@@ -24,6 +24,22 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Firestore</h2>
+{{with .Firestore}}{{if not .Running}}<p class="empty">Firestore isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read Firestore: {{.Err}}</p>
+{{else}}{{if eq .State "failed"}}<p class="bad">{{.Error}}</p>
+{{else if eq .State "not started"}}<p class="muted">The emulator starts with the first request for data.</p>
+{{else if eq .State "starting"}}<p class="warn">The emulator is starting.</p>{{end}}
+{{if not .Rows}}<p class="empty">No databases in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Database</th><th>Location</th><th>Root collections</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code>{{if not .Created}} <span class="muted">(not created through the Admin API)</span>{{end}}</td>
+  <td>{{.Location}}</td>
+  <td>{{if eq $.Firestore.State "running"}}{{range $i, $c := .Collections}}{{if $i}}, {{end}}<code>{{$c}}</code>{{else}}<span class="muted">none</span>{{end}}{{else}}<span class="muted">shown while the emulator runs</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}{{end}}
+
 <h2>Cloud Run services</h2>
 {{with .Services}}{{if not .Running}}<p class="empty">Cloud Run isn't running.</p>
 {{else if .Err}}<p class="bad">Couldn't read services: {{.Err}}</p>

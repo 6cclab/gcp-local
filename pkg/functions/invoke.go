@@ -2,9 +2,11 @@ package functions
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"local-stack/pkg/containers"
+	"local-stack/pkg/firestore"
 	"net/http"
 	"strings"
 	"time"
@@ -24,6 +26,10 @@ const maxRequestBytes = 32 << 20
 // serveInvoke answers calls to functions (/{project}/{region}/{function}/...)
 // and Pub/Sub event deliveries.
 func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
+	if project, id, ok := firestore.ParseEventPath(r.URL.Path); ok && r.Method == http.MethodPost {
+		s.serveFirestoreEvent(w, r, project, id)
+		return
+	}
 	if name, ok := strings.CutPrefix(r.URL.Path, eventPath); ok {
 		s.serveEvent(w, r, name)
 		return
@@ -59,6 +65,54 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 // calls the function with it. Without a retry policy, failures are
 // acknowledged anyway, as Eventarc does; with RETRY_POLICY_RETRY they're
 // returned to Pub/Sub, which redelivers with backoff.
+// serveFirestoreEvent passes a Firestore event from the emulator to the
+// function whose trigger it's for, as Eventarc delivers it: the emulator
+// sends the protobuf data base64-encoded, and a doubled "projects/" in
+// ce-source. The emulator doesn't retry, so neither does this.
+func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, project, id string) {
+	s.mu.Lock()
+	var rec *record
+	if db, err := s.db(project); err == nil {
+		recs, _ := s.listLocked(db, "")
+		for _, x := range recs {
+			if x.trigger.Firestore == id {
+				rec = x
+			}
+		}
+	}
+	s.mu.Unlock()
+	if rec == nil {
+		w.WriteHeader(http.StatusNoContent) // a trigger no function has any more
+		return
+	}
+	n, _ := parseFunctionName(rec.fn.Name)
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
+	if err != nil {
+		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
+		return
+	}
+	body, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil {
+		body = raw // already raw protobuf
+	}
+	h := http.Header{}
+	for k, v := range r.Header {
+		if strings.HasPrefix(strings.ToLower(k), "ce-") {
+			h[k] = v
+		}
+	}
+	h.Set("Ce-Source", strings.Replace(h.Get("Ce-Source"), "/projects/projects/", "/projects/", 1))
+	h.Set("Ce-Location", rec.fn.EventTrigger.GetTriggerRegion())
+	h.Set("Content-Type", "application/protobuf")
+	rec2 := &statusRecorder{header: http.Header{}}
+	s.forward(rec2, r, n, "/", h, body)
+	if rec2.code >= 300 {
+		w.WriteHeader(rec2.code)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string) {
 	n, err := parseFunctionName(name)
 	if err != nil {

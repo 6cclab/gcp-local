@@ -51,6 +51,10 @@ type Container struct {
 	// Platform forces an image platform ("linux/amd64"); empty means the
 	// image's own.
 	Platform string
+	// Mounts maps host directories to paths in the container.
+	Mounts map[string]string
+	// User runs the container as uid:gid; empty means the image's user.
+	User string
 }
 
 // Labels on every container local-stack starts.
@@ -162,6 +166,12 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	}
 	if c.Platform != "" {
 		args = append(args, "--platform", c.Platform)
+	}
+	if c.User != "" {
+		args = append(args, "--user", c.User)
+	}
+	for _, host := range SortedKeys(c.Mounts) {
+		args = append(args, "-v", host+":"+c.Mounts[host])
 	}
 	for _, k := range SortedKeys(c.Labels) {
 		args = append(args, "--label", k+"="+c.Labels[k])

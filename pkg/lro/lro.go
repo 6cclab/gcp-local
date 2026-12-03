@@ -1,7 +1,8 @@
 // Package lro stores long-running operations (google.longrunning) in a
 // service's project databases and serves the Operations API for them.
 // A service embeds *Store; operation names are
-// projects/{project}/locations/{location}/operations/{id}.
+// projects/{project}/{collection}/{id}/operations/{id}, where the collection
+// is locations (Cloud Run, functions) or databases (Firestore).
 package lro
 
 import (
@@ -106,11 +107,11 @@ func (st *Store) listLocked(db *sql.DB, prefix string) ([]*longrunningpb.Operati
 	return out, rows.Err()
 }
 
-// projectDB checks a name starts projects/{project}/locations/{location}
-// and returns the project's database.
+// projectDB checks a name starts projects/{project}/{collection}/{id} and
+// returns the project's database.
 func (st *Store) projectDB(name string, parts int) (*sql.DB, error) {
 	p := strings.Split(name, "/")
-	if len(p) != parts || p[0] != "projects" || p[2] != "locations" || (parts == 6 && p[4] != "operations") {
+	if len(p) != parts || p[0] != "projects" || p[2] == "" || p[3] == "" || (parts == 6 && p[4] != "operations") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid name %q.", name)
 	}
 	if localstack.ValidateProjectID(p[1]) != nil {
@@ -145,7 +146,7 @@ func (st *Store) GetOperation(_ context.Context, r *longrunningpb.GetOperationRe
 	return st.getLocked(r.GetName())
 }
 
-// ListOperations lists the operations under projects/{p}/locations/{l}.
+// ListOperations lists the operations under projects/{p}/{collection}/{id}.
 func (st *Store) ListOperations(_ context.Context, r *longrunningpb.ListOperationsRequest) (*longrunningpb.ListOperationsResponse, error) {
 	st.Lock.Lock()
 	defer st.Lock.Unlock()

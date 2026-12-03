@@ -1,15 +1,16 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager and Cloud Run services. Each service has its own port, and state is
-kept in SQLite under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and Firestore. Each service
+has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
 It's a development tool: there's no authentication, and IAM policies are stored but never checked.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and Firestore also
+need Docker.
 
 ```sh
 git clone <this repo> && cd local-stack
@@ -32,6 +33,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   iam            http://localhost:9004
   secretmanager  http://localhost:9005
   run            http://localhost:9006
+  firestore      http://localhost:9007    export FIRESTORE_EMULATOR_HOST=localhost:9007
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -47,10 +49,11 @@ State: /Users/you/.local-stack
 | 9004 | IAM service accounts and keys (gRPC and REST) | endpoint option |
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
+| 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
-backlogs, secrets (not their values), service accounts, functions with their build logs, and Cloud
-Run services.
+backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
+services, and Firestore databases with their root collections.
 
 ## Use it from code
 
@@ -92,15 +95,15 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 
 [`examples/terraform`](examples/terraform) has configs for each service:
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
-[IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions) and
-[Cloud Run](examples/terraform/run).
+[IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
+[Cloud Run](examples/terraform/run) and [Firestore](examples/terraform/firestore).
 
 ## Functions
 
 Deploying a function builds its source with Google's buildpacks in Docker, as Cloud Run functions
-does. Its first call starts a container, and later calls go to the same container. Pub/Sub and
-Cloud Storage triggers work: each message, or each change to an object in the bucket, reaches the
-function as a CloudEvent, through a Pub/Sub push subscription as in Google Cloud. Inside the
+does. Its first call starts a container, and later calls go to the same container. Pub/Sub, Cloud
+Storage and Firestore triggers work: each message, each change to an object in the bucket, or each
+matching document change reaches the function as a CloudEvent, as Eventarc delivers it. Inside the
 container, the emulator variables point at local-stack.
 
 Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The
@@ -123,6 +126,26 @@ Each service has two URLs, both in its `urls`:
   as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
 
 Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+
+## Firestore
+
+Firestore is Google's own emulator, run in Docker, so documents, queries, transactions and real-time
+listeners behave as they do in Firestore. It starts with the first request for data; that first
+start pulls a 1.5 GB image. local-stack adds what the emulator lacks:
+
+- Data that lasts. Each database is saved under `~/.local-stack/projects/PROJECT/firestore` a few
+  seconds after a write and when local-stack stops, and loaded when the emulator starts. If
+  local-stack is killed, the last few seconds of writes are lost.
+- The Firestore Admin API, for Terraform: databases, indexes and field settings (TTL included) are
+  stored and returned, but not enforced. Queries run without indexes, any database ID works without
+  being created, and TTL deletes nothing.
+- Triggers for functions (`google.cloud.firestore.document.v1.created`, `updated`, `deleted`,
+  `written`). The emulator doesn't retry a failed function.
+
+Server client libraries, gcloud and Terraform get admin access. A request with a Firebase ID token
+(from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
+them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
+`{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
 
 ## Commands
 
@@ -152,7 +175,7 @@ local-stack tofu …                # run OpenTofu against local-stack
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `LOCAL_STACK_HOME` (where the config and state live),
 `LOCAL_STACK_PORT_BASE` and `LOCAL_STACK_DEFAULT_PROJECT`. `LOCAL_STACK_FUNCTIONS_BUILDER` replaces
-the buildpacks builder image.
+the buildpacks builder image, and `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image.
 
 ## What's emulated
 
@@ -163,7 +186,7 @@ the buildpacks builder image.
 
 ```sh
 go test ./...                                   # everything except Docker builds
-LOCAL_STACK_DOCKER_TESTS=1 go test ./cmd/...    # also deploys real functions and services (minutes)
+LOCAL_STACK_DOCKER_TESTS=1 go test ./...       # also real functions, services and Firestore (minutes)
 ```
 
 The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run

@@ -74,14 +74,15 @@ func RemoveRunState() {
 // emulatorHostEnv names the variable each client library reads to find a
 // service's emulator, where one exists.
 var emulatorHostEnv = map[string]string{
-	"storage": "STORAGE_EMULATOR_HOST",
-	"pubsub":  "PUBSUB_EMULATOR_HOST",
+	"storage":   "STORAGE_EMULATOR_HOST",
+	"pubsub":    "PUBSUB_EMULATOR_HOST",
+	"firestore": "FIRESTORE_EMULATOR_HOST",
 }
 
 // EmulatorHost is the variable and value that point client libraries at a
 // service running at baseURL (http://host:port). Cloud Storage's takes the
-// URL: the Node.js client reads a bare host:port as https. Pub/Sub's takes
-// host:port, as its gRPC clients expect.
+// URL: the Node.js client reads a bare host:port as https. Pub/Sub's and
+// Firestore's take host:port, as their gRPC clients expect.
 func EmulatorHost(service, baseURL string) (variable, value string, ok bool) {
 	variable, ok = emulatorHostEnv[service]
 	if !ok {

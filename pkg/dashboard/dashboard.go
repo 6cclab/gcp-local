@@ -1,7 +1,7 @@
 // Package dashboard serves a read-only view of local-stack's state, per
 // project: buckets and objects, topics and subscriptions with their backlogs,
 // secrets (never their values), service accounts, functions with their
-// build logs, and Cloud Run services. It's served on the gateway port under /_local-stack/.
+// build logs, Cloud Run services, and Firestore databases. It's served on the gateway port under /_local-stack/.
 package dashboard
 
 import (
@@ -23,6 +23,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/localstack"
@@ -60,6 +61,7 @@ type Dashboard struct {
 	IAM       *iam.Service
 	Functions *functions.Service
 	Run       *run.Service
+	Firestore *firestore.Service
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -110,6 +112,7 @@ type projectPage struct {
 	Accounts  section[accountRow]
 	Functions section[functionRow]
 	Services  section[serviceRow]
+	Firestore firestoreSection
 }
 
 type serviceRow struct {
@@ -118,6 +121,12 @@ type serviceRow struct {
 }
 
 // section is one service's part of a page.
+// firestoreSection is the emulator's state and the project's databases.
+type firestoreSection struct {
+	section[firestore.DatabaseSummary]
+	State, Error string
+}
+
 type section[T any] struct {
 	Running bool   // the service is running
 	Err     string // reading it failed
@@ -243,6 +252,14 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 			p.Functions.Rows = append(p.Functions.Rows, row)
 		}
 	}
+	if d.Firestore != nil {
+		p.Firestore.Running = true
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sum, err := d.Firestore.Summary(ctx, project)
+		cancel()
+		p.Firestore.Err = errText(err)
+		p.Firestore.State, p.Firestore.Error, p.Firestore.Rows = sum.State, sum.Error, sum.Databases
+	}
 	if d.Run != nil {
 		p.Services.Running = true
 		sums, err := d.Run.Summaries(project)
@@ -325,6 +342,15 @@ func (d *Dashboard) serveBuildLog(w http.ResponseWriter, function string) {
 func triggerText(et *functionspb.EventTrigger) string {
 	if et == nil {
 		return "HTTP"
+	}
+	if event, ok := strings.CutPrefix(et.EventType, "google.cloud.firestore.document.v1."); ok {
+		doc := ""
+		for _, f := range et.EventFilters {
+			if f.Attribute == "document" {
+				doc = f.Value
+			}
+		}
+		return "Firestore: " + doc + " (" + strings.TrimSuffix(event, ".withAuthContext") + ")"
 	}
 	if strings.HasPrefix(et.EventType, "google.cloud.storage.object.v1.") {
 		bucket := ""

@@ -39,6 +39,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"local-stack/pkg/containers"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/lro"
@@ -90,6 +91,13 @@ type Secrets interface {
 }
 
 // Options wires the service to the rest of local-stack.
+// Firestore is what Firestore triggers need: the emulator posts matching
+// changes to the functions port.
+type Firestore interface {
+	SetTrigger(project, id string, t firestore.Trigger) error
+	RemoveTrigger(project, id string) error
+}
+
 type Options struct {
 	// BaseURL is the functions port's URL, which function URLs start with.
 	BaseURL string
@@ -98,6 +106,7 @@ type Options struct {
 	Runtime    containers.Runtime
 	Storage    Storage
 	PubSub     PubSub
+	Firestore  Firestore
 	Secrets    Secrets
 	// ContainerEnv is added to every function's environment: where
 	// local-stack's services are, as seen from a container.

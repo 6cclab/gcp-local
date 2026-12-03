@@ -38,6 +38,9 @@ type Runtime struct {
 	// Events receives each CloudEvent a container gets (later ones are
 	// dropped while it's full).
 	Events chan Echo
+	// Handler, when set, serves every container instead of the echo. Its
+	// servers accept unencrypted HTTP/2, so gRPC works too.
+	Handler func(c containers.Container) http.Handler
 
 	servers map[string]*httptest.Server
 }
@@ -146,6 +149,12 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 		}
 		json.NewEncoder(w).Encode(Echo{c.Image, r.Method, r.URL.Path, r.URL.RawQuery, string(body), h, c.Env, args})
 	}))
+	if f.Handler != nil {
+		srv.Config.Handler = f.Handler(c)
+	}
+	srv.Config.Protocols = new(http.Protocols)
+	srv.Config.Protocols.SetHTTP1(true)
+	srv.Config.Protocols.SetUnencryptedHTTP2(true)
 	srv.Listener = &droppingListener{Listener: srv.Listener, n: f.Resets}
 	srv.Start()
 	if f.servers == nil {

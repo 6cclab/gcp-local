@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	fsadminpb "cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
@@ -16,6 +18,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/containers/containerstest"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
@@ -91,8 +94,18 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("deploy: %v %v", done, err)
 	}
 
+	fs, err := firestore.Open(dir, firestore.Options{Runtime: containerstest.New(), ExportDelay: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	if _, err := fs.CreateDatabase(ctx, &fsadminpb.CreateDatabaseRequest{Parent: "projects/my-project", DatabaseId: "orders-db",
+		Database: &fsadminpb.Database{LocationId: "eur3"}}); err != nil {
+		t.Fatal(err)
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -108,6 +121,7 @@ func TestDashboard(t *testing.T) {
 		`app-runner@my-project.iam.gserviceaccount.com`,
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
+		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("project page lacks %q", want)

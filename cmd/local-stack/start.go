@@ -16,6 +16,7 @@ import (
 
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/gateway"
 	"local-stack/pkg/iam"
@@ -84,12 +85,32 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		store.SetNotifier(ps, cfg.Services["storage"].EndpointURL())
 	}
 	docker := &containers.Docker{Builder: os.Getenv(envFunctionsBuilder)}
+	var fsTriggers functions.Firestore
+	var fsHandler http.Handler
+	var fsSvc *firestore.Service
+	if cfg.Services["firestore"].Enabled {
+		fsOpts := firestore.Options{Runtime: docker, Image: os.Getenv(envFirestoreImage)}
+		if fn := cfg.Services["functions"]; fn.Enabled {
+			// The emulator posts trigger events to the functions port.
+			fsOpts.FunctionsHost = "host.docker.internal:" + strconv.Itoa(fn.Port)
+		}
+		fs, err := firestore.Open(cfg.StateDir, fsOpts)
+		if err != nil {
+			return fmt.Errorf("open Firestore state: %w", err)
+		}
+		defer fs.Close()
+		if fsHandler, err = fs.Handler(); err != nil {
+			return err
+		}
+		fsTriggers, fsSvc = fs, fs
+	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
 		Runtime:      docker,
 		Storage:      store,
 		PubSub:       ps,
+		Firestore:    fsTriggers,
 		Secrets:      secrets,
 		ContainerEnv: containerEnv(cfg),
 	})
@@ -137,6 +158,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["run"].Enabled {
 		dash.Run = runSvc
 	}
+	dash.Firestore = fsSvc // nil when disabled
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
@@ -144,6 +166,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"iam":           iamHandler,
 		"functions":     fnsHandler,
 		"run":           runHandler,
+		"firestore":     fsHandler,
 		"secretmanager": secretsHandler,
 	}
 
@@ -216,6 +239,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 // envFunctionsBuilder overrides the buildpacks builder image functions are
 // built with.
 const envFunctionsBuilder = "LOCAL_STACK_FUNCTIONS_BUILDER"
+
+// envFirestoreImage replaces the Firestore emulator image.
+const envFirestoreImage = "LOCAL_STACK_FIRESTORE_IMAGE"
 
 // containerEnv tells function containers where local-stack's services are:
 // the same variables as on the host, through host.docker.internal.

@@ -312,6 +312,43 @@ take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappi
 container serves every request; instance counts and concurrency are stored only), probes, VPC
 access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
 
+### Phase 7: Firestore
+- **Firestore** — documents, queries, transactions and listeners, for client libraries and IaC
+- **Firestore triggers** — functions that run for document changes
+
+Built:
+- **Google's emulator, not a rewrite**: local-stack runs the Firestore emulator from the Cloud SDK
+  image (pinned: `google-cloud-cli:594.0.1-emulators`, arm64 and amd64) in Docker, behind port 9007,
+  and proxies gRPC (over HTTP/2) and REST (over HTTP/1.1: the emulator's REST API refuses JSON over
+  HTTP/2). Query, transaction and listener behaviour is Google's. The emulator starts with the first
+  request for data, so a stack that doesn't use Firestore doesn't run it. Tokens that aren't Firebase
+  ID tokens (Terraform's, gcloud's) get admin access, as server client libraries do; requests with an
+  ID token or none are checked against the security rules loaded into the emulator.
+- **Persistence**: the emulator keeps data in memory and doesn't export on SIGTERM, so local-stack
+  calls its export API per database: a few seconds after a write and when it stops, into
+  `projects/P/firestore/DATABASE/export-N` (run as the user, so the files are theirs). On start it
+  imports the newest complete export. The databases to save are the ones requests named (the
+  `google-cloud-resource-prefix` header client libraries send, or the REST path) or the Admin API
+  created. A check at start makes sure Docker shares the state directory, since Docker mounts an
+  empty folder for one it may not share.
+- **Admin API** (gRPC and REST): databases (create, get, list, update, delete, with delete
+  protection; deleting one clears its documents), indexes (ending on `__name__`, duplicates
+  refused) and fields (index config, TTL), all as finished operations under
+  `projects/P/databases/D/operations`. Stored and returned, not enforced.
+- **Triggers**: functions take `google.cloud.firestore.document.v1.{created,updated,deleted,written}`
+  (and `.withAuthContext`) with `database`, `document` (exact or `match-path-pattern`) and
+  `namespace` filters. local-stack registers each with the emulator's trigger API, and again each
+  time the emulator starts; the emulator posts CloudEvents to the functions port, which decodes the
+  base64 body to Eventarc's protobuf `DocumentEventData`, fixes `ce-source`, and passes it on.
+- **IaC**: `examples/terraform/firestore`: `google_firestore_database`, `google_firestore_index`,
+  `google_firestore_field` (TTL), `google_firestore_document`, and a function that writes a receipt
+  for each new order.
+
+Not emulated: index requirements (queries run without them), TTL deletion, retries of failed
+Firestore-triggered functions, removing a trigger from a running emulator (its events are dropped
+until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
+mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -329,7 +366,6 @@ access, the ingress setting, and invoker checks. Deleting a single revision answ
 ## Future (Post-MVP)
 - BigQuery emulation
 - Cloud SQL / Spanner emulation
-- Firestore emulation
 - Compute Engine (minimal VM/instance management)
 - Vertex AI model serving proxy
 - Logging/Monitoring aggregation

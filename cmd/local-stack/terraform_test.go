@@ -110,6 +110,16 @@ var examples = []example{
 		afterApply: checkFunctions,
 	},
 	{
+		dir: "firestore", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 7, docker: true,
+		imports: []importCheck{{"google_firestore_document.settings", "projects/my-project/databases/(default)/documents/config/settings",
+			[]string{`"EUR"`, `"config"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/databases", base+7)
+		},
+		listKey:    "databases",
+		afterApply: checkFirestore,
+	},
+	{
 		dir: "run", files: []string{"main.tf"}, resources: 6, docker: true,
 		imports: []importCheck{{"google_cloud_run_v2_service.web", "projects/my-project/locations/europe-west1/services/web",
 			[]string{`"us-docker.pkg.dev/cloudrun/container/hello"`, `"APP_ENV"`, `"api-key"`}}},
@@ -120,6 +130,25 @@ var examples = []example{
 		listKey:    "services",
 		afterApply: checkRun,
 	},
+}
+
+// checkFirestore creates an order: the trigger runs the function, which
+// writes a receipt through the Firestore client library, using the
+// settings document Terraform made.
+func checkFirestore(t *testing.T, base int, _ func(string) string) {
+	docs := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/databases/(default)/documents", base+7)
+	res, err := http.Post(docs+"/orders?documentId=o1", "application/json",
+		strings.NewReader(`{"fields":{"total":{"integerValue":"42"},"status":{"stringValue":"new"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("create order: %d", res.StatusCode)
+	}
+	if got := waitForObject(t, docs+"/receipts/o1"); !strings.Contains(got, `"EUR"`) || !strings.Contains(got, `"orders/o1"`) {
+		t.Errorf("receipt: %s", got)
+	}
 }
 
 // checkRun calls the service at both its URLs: under the run port's path,
@@ -177,7 +206,8 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 	}
 }
 
-// waitForObject polls for an object written by a function and returns it.
+// waitForObject polls for an object (or document) written by a function and
+// returns it.
 func waitForObject(t *testing.T, objectURL string) string {
 	t.Helper()
 	backstop := time.Now().Add(5 * time.Minute) // a cold start under emulation is slow

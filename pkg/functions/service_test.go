@@ -9,11 +9,13 @@ package functions
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"local-stack/pkg/containers/containerstest"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
@@ -43,6 +46,29 @@ type env struct {
 	ps      *pubsub.Service
 	secrets *secretmanager.Service
 	client  *functions.FunctionClient
+	fs      *fakeFirestore
+}
+
+// fakeFirestore records the triggers functions set up in Firestore.
+type fakeFirestore struct {
+	mu       sync.Mutex
+	triggers map[string]firestore.Trigger // by project/ID
+	sets     int
+}
+
+func (f *fakeFirestore) SetTrigger(project, id string, t firestore.Trigger) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.triggers[project+"/"+id] = t
+	f.sets++
+	return nil
+}
+
+func (f *fakeFirestore) RemoveTrigger(project, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.triggers, project+"/"+id)
+	return nil
 }
 
 func newEnv(t *testing.T) *env {
@@ -64,10 +90,11 @@ func newEnv(t *testing.T) *env {
 	}
 	st.SetNotifier(ps, stSrv.URL)
 	rt := containerstest.New()
+	fs := &fakeFirestore{triggers: map[string]firestore.Trigger{}}
 	srv := httptest.NewUnstartedServer(nil)
 	svc, err := Open(dir, Options{
 		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
-		Runtime: rt, Storage: st, PubSub: ps, Secrets: sm,
+		Runtime: rt, Storage: st, PubSub: ps, Secrets: sm, Firestore: fs,
 		ContainerEnv: map[string]string{"STORAGE_EMULATOR_HOST": "host.docker.internal:9001"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
 	})
@@ -84,7 +111,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t, svc, rt, srv, stSrv, ps, sm, client}
+	e := &env{t, svc, rt, srv, stSrv, ps, sm, client, fs}
 	t.Cleanup(func() {
 		client.Close()
 		srv.Close()
@@ -492,6 +519,94 @@ func TestStorageTrigger(t *testing.T) {
 	}
 	if _, err := e.ps.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topic}); err == nil {
 		t.Errorf("the Eventarc topic %s is still there", topic)
+	}
+}
+
+// A Firestore trigger is registered with Firestore; the emulator's events
+// reach the function as Eventarc delivers them.
+func TestFirestoreTrigger(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.firestore.document.v1.written", EventFilters: []*functionspb.EventFilter{
+		{Attribute: "database", Value: "(default)"},
+		{Attribute: "document", Value: "users/{userId}", Operator: "match-path-pattern"},
+	}}
+	got := e.deploy("on-user", f)
+	e.fs.mu.Lock()
+	var id string
+	for k, tr := range e.fs.triggers {
+		id = strings.TrimPrefix(k, "my-project/")
+		if !strings.HasPrefix(id, "europe-west1-on-user-") || tr.Document != "users/{userId}" || !tr.Pattern || tr.Database != "(default)" {
+			t.Errorf("registered %s: %+v", k, tr)
+		}
+	}
+	e.fs.mu.Unlock()
+	if id == "" || got.EventTrigger.Trigger == "" {
+		t.Fatalf("no trigger: %v", got.EventTrigger)
+	}
+
+	// What the emulator sends: base64 protobuf, and a doubled projects/.
+	data := []byte("\x0a\x05alice")
+	post := func(id string) int {
+		req, _ := http.NewRequest("POST", e.srv.URL+"/functions/projects/my-project/triggers/"+id, strings.NewReader(base64.StdEncoding.EncodeToString(data)))
+		req.Header.Set("Content-Type", "application/protobuf")
+		req.Header.Set("ce-type", "google.cloud.firestore.document.v1.written")
+		req.Header.Set("ce-source", "//firestore.googleapis.com/projects/projects/my-project/databases/(default)")
+		req.Header.Set("ce-subject", "documents/users/alice")
+		req.Header.Set("ce-document", "users/alice")
+		req.Header.Set("ce-location", "us-central1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := post(id); code != 204 {
+		t.Fatalf("event: %d", code)
+	}
+	select {
+	case ev := <-e.rt.Events:
+		if ev.Body != string(data) || ev.Headers["Ce-Source"] != "//firestore.googleapis.com/projects/my-project/databases/(default)" ||
+			ev.Headers["Ce-Document"] != "users/alice" || ev.Headers["Ce-Location"] != "europe-west1" || ev.Headers["Content-Type"] != "application/protobuf" {
+			t.Errorf("event: %+v", ev)
+		}
+	case <-time.After(30 * time.Second): // backstop
+		t.Fatal("the Firestore event never reached the function")
+	}
+
+	// An update that keeps the filters keeps the trigger.
+	got.Labels = map[string]string{"team": "web"}
+	op, err := e.client.UpdateFunction(ctx, &functionspb.UpdateFunctionRequest{Function: got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	e.fs.mu.Lock()
+	if e.fs.sets != 1 || len(e.fs.triggers) != 1 {
+		t.Errorf("after a label change: %d registrations, %v", e.fs.sets, e.fs.triggers)
+	}
+	e.fs.mu.Unlock()
+
+	del, err := e.client.DeleteFunction(ctx, &functionspb.DeleteFunctionRequest{Name: parent + "/functions/on-user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(del.Name())
+	e.fs.mu.Lock()
+	if len(e.fs.triggers) != 0 {
+		t.Errorf("triggers left: %v", e.fs.triggers)
+	}
+	e.fs.mu.Unlock()
+	// The emulator keeps posting to a removed trigger until it restarts.
+	if code := post(id); code != 204 {
+		t.Errorf("event for a removed trigger: %d", code)
+	}
+	select {
+	case ev := <-e.rt.Events:
+		t.Errorf("a removed trigger delivered: %+v", ev)
+	default:
 	}
 }
 

@@ -15,10 +15,13 @@ import (
 )
 
 // triggerState is what an event trigger set up, so it can be kept across
-// updates and removed with the function. Events always arrive through a
-// push subscription; a Cloud Storage trigger adds a topic and a bucket
-// notification feeding it, as Eventarc does.
+// updates and removed with the function. Pub/Sub and Cloud Storage events
+// arrive through a push subscription; a Cloud Storage trigger adds a topic
+// and a bucket notification feeding it, as Eventarc does. Firestore events
+// come straight from the emulator, for the trigger registered with it.
 type triggerState struct {
+	Firestore    string `json:"firestore,omitempty"` // the trigger's ID in the emulator
+	Project      string `json:"project,omitempty"`
 	Subscription string `json:"subscription,omitempty"`
 	Topic        string `json:"topic,omitempty"`
 	OwnedTopic   bool   `json:"ownedTopic,omitempty"` // created for the trigger; deleted with it
@@ -30,6 +33,10 @@ type triggerState struct {
 // sourceOf names what a trigger listens to: two specs with the same source
 // can share a subscription. A Pub/Sub trigger without a topic has none yet.
 func sourceOf(et *functionspb.EventTrigger) string {
+	if firestoreEvents[et.EventType] {
+		t, _ := firestoreTrigger(et)
+		return fmt.Sprintf("firestore:%s:%s:%s:%s:%v", t.EventType, t.Database, t.Namespace, t.Document, t.Pattern)
+	}
 	if bucket := triggerBucket(et); bucket != "" {
 		return "storage:" + et.EventType + ":" + bucket
 	}
@@ -40,7 +47,7 @@ func sourceOf(et *functionspb.EventTrigger) string {
 }
 
 func encodeTrigger(t triggerState) string {
-	if t.Subscription == "" {
+	if t.Subscription == "" && t.Firestore == "" {
 		return ""
 	}
 	b, _ := json.Marshal(t)
@@ -68,6 +75,9 @@ func decodeTrigger(v string, f *functionspb.Function) triggerState {
 func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev triggerState) (triggerState, error) {
 	ctx := context.WithoutCancel(s.ctx)
 	et := f.GetEventTrigger()
+	if et != nil && firestoreEvents[et.EventType] {
+		return s.setFirestoreTrigger(n, et, prev)
+	}
 	if prev.Subscription != "" && et != nil && s.opts.PubSub != nil {
 		src := sourceOf(et)
 		same := src == prev.Source || (src == "" && strings.HasPrefix(prev.Source, "pubsub:") && prev.OwnedTopic)
@@ -130,9 +140,37 @@ func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev trigg
 	return t, nil
 }
 
+// setFirestoreTrigger registers a Firestore trigger with the emulator,
+// keeping the previous one when its filters are the same.
+func (s *Service) setFirestoreTrigger(n functionName, et *functionspb.EventTrigger, prev triggerState) (triggerState, error) {
+	if prev.Firestore != "" && prev.Source == sourceOf(et) {
+		s.fillTrigger(n, et, randomHex(2))
+		return prev, nil
+	}
+	s.removeTrigger(prev)
+	if s.opts.Firestore == nil {
+		return triggerState{}, status.Error(codes.Unavailable, "Firestore isn't running, so local-stack can't deliver its events to this function.")
+	}
+	ft, err := firestoreTrigger(et)
+	if err != nil {
+		return triggerState{}, err
+	}
+	suffix := randomHex(2)
+	t := triggerState{Firestore: n.Location + "-" + n.ID + "-" + suffix, Project: n.Project, Source: sourceOf(et)}
+	if err := s.opts.Firestore.SetTrigger(n.Project, t.Firestore, ft); err != nil {
+		return triggerState{}, fmt.Errorf("Couldn't set up the Firestore trigger: %s", messageOf(err))
+	}
+	et.Trigger = ""
+	s.fillTrigger(n, et, suffix)
+	return t, nil
+}
+
 // removeTrigger deletes what a trigger set up. Parts already gone are skipped.
 func (s *Service) removeTrigger(t triggerState) {
 	ctx := context.WithoutCancel(s.ctx)
+	if s.opts.Firestore != nil && t.Firestore != "" {
+		s.opts.Firestore.RemoveTrigger(t.Project, t.Firestore)
+	}
 	if s.opts.PubSub != nil && t.Subscription != "" {
 		s.opts.PubSub.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: t.Subscription})
 	}
