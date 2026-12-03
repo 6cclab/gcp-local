@@ -12,7 +12,11 @@ func newStatusCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show whether local-stack is running, and its settings",
-		Args:  cobra.NoArgs,
+		Long: `Show whether local-stack is running, and its settings. Exits with status 3
+when it isn't running, so scripts can wait for it:
+
+  until local-stack status >/dev/null; do sleep 1; done`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
 			cfg, err := localstack.LoadConfig(*configPath)
@@ -40,7 +44,14 @@ func newStatusCmd(configPath *string) *cobra.Command {
 			fmt.Fprintf(out, "Default project: %s\n", cfg.DefaultProject)
 			fmt.Fprintf(out, "State:           %s\n", cfg.StateDir)
 			fmt.Fprintf(out, "Config:          %s\n", *configPath)
+			if !rs.running() {
+				return exitCode(statusNotRunning)
+			}
 			return nil
 		},
 	}
 }
+
+// statusNotRunning is status's exit code when local-stack isn't running (the
+// LSB code for "program is not running"; 1 stays for errors).
+const statusNotRunning = 3

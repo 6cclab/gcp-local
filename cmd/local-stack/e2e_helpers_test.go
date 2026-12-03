@@ -130,7 +130,7 @@ func (s *stack) start() {
 	s.t.Cleanup(func() { server.Process.Kill() })
 
 	deadline := time.Now().Add(30 * time.Second)
-	for !strings.Contains(s.run("status"), "is running") {
+	for out, _ := s.runErr("status"); !strings.Contains(out, "is running"); out, _ = s.runErr("status") {
 		select {
 		case err := <-s.exited:
 			s.t.Fatalf("start exited early: %v\n%s", err, s.out.String())

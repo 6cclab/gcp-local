@@ -5,9 +5,11 @@ package main
 // pkg/localstack and pkg/storage.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,8 +22,10 @@ func TestCLILifecycle(t *testing.T) {
 	if out := s.run("config", "test-project"); !strings.Contains(out, "Default project is now test-project.") {
 		t.Errorf("config: %s", out)
 	}
-	if out := s.run("status"); !strings.Contains(out, "isn't running") || !strings.Contains(out, "test-project") {
-		t.Errorf("status before start: %s", out)
+	out, err := s.runErr("status")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != statusNotRunning || !strings.Contains(out, "isn't running") || !strings.Contains(out, "test-project") {
+		t.Errorf("status before start: %v %s", err, out)
 	}
 
 	s.start()

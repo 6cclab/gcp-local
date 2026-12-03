@@ -108,7 +108,7 @@ Google Cloud.
 ```sh
 local-stack start                 # run every service, in the foreground
 local-stack stop                  # stop a running local-stack
-local-stack status                # whether it's running, and its settings
+local-stack status                # whether it's running (exit 3 if not), and its settings
 local-stack config my-project     # set the default project
 local-stack reset [--project P]   # delete stored state and function images
 local-stack terraform …           # run Terraform against local-stack
