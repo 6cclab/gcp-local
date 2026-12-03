@@ -1,0 +1,46 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"local-stack/pkg/localstack"
+)
+
+func newStatusCmd(configPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show whether local-stack is running, and its settings",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			out := cmd.OutOrStdout()
+			cfg, err := localstack.LoadConfig(*configPath)
+			if err != nil {
+				return err
+			}
+			rs, err := readRunState()
+			if err != nil {
+				return fmt.Errorf("read %s: %w", runStatePath(), err)
+			}
+
+			if rs.running() {
+				fmt.Fprintf(out, "local-stack is running (pid %d).\n\n", rs.PID)
+				for _, s := range rs.Services {
+					state := "not responding"
+					if h, ok := probe(s.URL); ok && h.PID == rs.PID {
+						state = "ok"
+					}
+					fmt.Fprintf(out, "  %-14s %-28s %s\n", s.Name, s.URL, state)
+				}
+				fmt.Fprintln(out)
+			} else {
+				fmt.Fprint(out, "local-stack isn't running. Start it with `local-stack start`.\n\n")
+			}
+			fmt.Fprintf(out, "Default project: %s\n", cfg.DefaultProject)
+			fmt.Fprintf(out, "State:           %s\n", cfg.StateDir)
+			fmt.Fprintf(out, "Config:          %s\n", *configPath)
+			return nil
+		},
+	}
+}

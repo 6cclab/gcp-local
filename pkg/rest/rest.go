@@ -1,0 +1,402 @@
+// Package rest serves a gRPC service's REST API, transcoded from the
+// google.api.http annotations in its proto: the same mapping Google's own
+// front ends use. One implementation of the gRPC server interface then
+// answers both client libraries (gRPC) and tools like Terraform (REST).
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"google.golang.org/genproto/googleapis/api/annotations"
+	rpccode "google.golang.org/genproto/googleapis/rpc/code"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/descriptorpb"
+)
+
+const maxBody = 16 << 20
+
+// Mux sends gRPC requests (HTTP/2 with an application/grpc content type) to
+// grpcServer and everything else to rest. The HTTP server must accept
+// unencrypted HTTP/2 for gRPC clients to connect.
+func Mux(grpcServer *grpc.Server, rest http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+			grpcServer.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
+}
+
+// Handler routes REST requests to gRPC service implementations.
+type Handler struct {
+	routes []*route
+}
+
+type route struct {
+	httpMethod string
+	segments   []segment
+	verb       string // custom verb after ":" in the last segment, e.g. "publish"
+	body       string // "*", a field name, or "" for no body
+	input      protoreflect.MessageType
+	call       func(context.Context, proto.Message) (proto.Message, error)
+	name       string
+}
+
+// segment is a literal path segment or a variable capturing one or more segments.
+type segment struct {
+	literal string
+	field   string   // variable: dotted field path
+	pattern []string // variable: segments to match, "*" one, "**" the rest
+}
+
+// Register adds the annotated methods of a service. impl must implement the
+// service's generated server interface (unary methods are called by name).
+func (h *Handler) Register(sd protoreflect.ServiceDescriptor, impl any) error {
+	for i := 0; i < sd.Methods().Len(); i++ {
+		md := sd.Methods().Get(i)
+		opts, _ := md.Options().(*descriptorpb.MethodOptions)
+		rule, _ := proto.GetExtension(opts, annotations.E_Http).(*annotations.HttpRule)
+		if rule == nil || md.IsStreamingClient() || md.IsStreamingServer() {
+			continue
+		}
+		if err := h.AddRule(md, rule, impl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AddRule routes an HTTP rule (and its additional bindings) to a method of
+// impl. Register adds the rules annotated in the proto; AddRule covers the
+// ones an API's service config adds on top (Pub/Sub serves getIamPolicy with
+// GET, though google.iam.v1 annotates POST).
+func (h *Handler) AddRule(md protoreflect.MethodDescriptor, rule *annotations.HttpRule, impl any) error {
+	mt, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
+	if err != nil {
+		return fmt.Errorf("%s: %w", md.FullName(), err)
+	}
+	fn := reflect.ValueOf(impl).MethodByName(string(md.Name()))
+	if !fn.IsValid() {
+		return fmt.Errorf("%T has no method %s", impl, md.Name())
+	}
+	for _, r := range append([]*annotations.HttpRule{rule}, rule.GetAdditionalBindings()...) {
+		method, tmpl := httpPattern(r)
+		if method == "" {
+			continue
+		}
+		segs, verb, err := parseTemplate(tmpl)
+		if err != nil {
+			return fmt.Errorf("%s: %w", md.FullName(), err)
+		}
+		h.routes = append(h.routes, &route{
+			httpMethod: method, segments: segs, verb: verb, body: r.GetBody(),
+			input: mt, call: caller(fn), name: string(md.FullName()),
+		})
+	}
+	return nil
+}
+
+func httpPattern(r *annotations.HttpRule) (method, tmpl string) {
+	switch p := r.GetPattern().(type) {
+	case *annotations.HttpRule_Get:
+		return http.MethodGet, p.Get
+	case *annotations.HttpRule_Put:
+		return http.MethodPut, p.Put
+	case *annotations.HttpRule_Post:
+		return http.MethodPost, p.Post
+	case *annotations.HttpRule_Delete:
+		return http.MethodDelete, p.Delete
+	case *annotations.HttpRule_Patch:
+		return http.MethodPatch, p.Patch
+	case *annotations.HttpRule_Custom:
+		return p.Custom.GetKind(), p.Custom.GetPath()
+	}
+	return "", ""
+}
+
+func caller(fn reflect.Value) func(context.Context, proto.Message) (proto.Message, error) {
+	return func(ctx context.Context, in proto.Message) (proto.Message, error) {
+		out := fn.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(in)})
+		if err, _ := out[1].Interface().(error); err != nil {
+			return nil, err
+		}
+		return out[0].Interface().(proto.Message), nil
+	}
+}
+
+// parseTemplate parses a path template such as
+// "/v1/{name=projects/*/topics/*}:publish".
+func parseTemplate(tmpl string) ([]segment, string, error) {
+	path, verb := tmpl, ""
+	if i := strings.LastIndex(tmpl, ":"); i > strings.LastIndex(tmpl, "}") {
+		path, verb = tmpl[:i], tmpl[i+1:]
+	}
+	var segs []segment
+	rest := strings.TrimPrefix(path, "/")
+	for rest != "" {
+		if strings.HasPrefix(rest, "{") {
+			end := strings.Index(rest, "}")
+			if end < 0 {
+				return nil, "", fmt.Errorf("unclosed variable in %q", tmpl)
+			}
+			field, pattern, ok := strings.Cut(rest[1:end], "=")
+			if !ok {
+				pattern = "*"
+			}
+			segs = append(segs, segment{field: field, pattern: strings.Split(pattern, "/")})
+			rest = strings.TrimPrefix(rest[end+1:], "/")
+			continue
+		}
+		lit, after, _ := strings.Cut(rest, "/")
+		segs = append(segs, segment{literal: lit})
+		rest = after
+	}
+	return segs, verb, nil
+}
+
+// match matches unescaped path segments against the template and returns
+// the captured variables.
+func (rt *route) match(parts []string, verb string) (map[string]string, bool) {
+	if verb != rt.verb {
+		return nil, false
+	}
+	vars := map[string]string{}
+	i := 0
+	for _, s := range rt.segments {
+		if s.field == "" {
+			if i >= len(parts) || parts[i] != s.literal {
+				return nil, false
+			}
+			i++
+			continue
+		}
+		start := i
+		for _, p := range s.pattern {
+			switch {
+			case p == "**":
+				i = len(parts)
+			case i >= len(parts):
+				return nil, false
+			case p == "*" || p == parts[i]:
+				i++
+			default:
+				return nil, false
+			}
+		}
+		vars[s.field] = strings.Join(parts[start:i], "/")
+	}
+	return vars, i == len(parts)
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	escaped := strings.TrimPrefix(r.URL.EscapedPath(), "/")
+	verb := ""
+	if i := strings.LastIndex(escaped, ":"); i > strings.LastIndex(escaped, "/") {
+		escaped, verb = escaped[:i], escaped[i+1:]
+	}
+	var parts []string
+	for _, p := range strings.Split(escaped, "/") {
+		u, err := url.PathUnescape(p)
+		if err != nil {
+			writeError(w, status.Errorf(codes.InvalidArgument, "Invalid path segment %q.", p))
+			return
+		}
+		parts = append(parts, u)
+	}
+
+	pathMatched := false
+	for _, rt := range h.routes {
+		vars, ok := rt.match(parts, verb)
+		if !ok {
+			continue
+		}
+		pathMatched = true
+		if rt.httpMethod != r.Method {
+			continue
+		}
+		in, err := rt.decode(r, vars)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		out, err := rt.call(r.Context(), in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		data, err := protojson.Marshal(out)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+		w.Write(data)
+		return
+	}
+	if pathMatched {
+		writeError(w, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+		return
+	}
+	// Unimplemented, not NotFound: Terraform reads a 404 as "the resource is
+	// gone", which would hide that the API (schemas, IAM, …) isn't emulated.
+	writeError(w, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+}
+
+// decode builds the request message from the body, path variables and query
+// parameters. Path variables win over the same fields in the body.
+func (rt *route) decode(r *http.Request, vars map[string]string) (proto.Message, error) {
+	msg := rt.input.New().Interface()
+	unmarshal := protojson.UnmarshalOptions{DiscardUnknown: true}
+
+	if rt.body != "" {
+		data, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+		if err != nil {
+			return nil, err
+		}
+		if len(strings.TrimSpace(string(data))) > 0 {
+			target := msg
+			if rt.body != "*" {
+				fd := msg.ProtoReflect().Descriptor().Fields().ByName(protoreflect.Name(rt.body))
+				if fd == nil || fd.Message() == nil {
+					return nil, status.Errorf(codes.Internal, "%s: bad body field %q", rt.name, rt.body)
+				}
+				target = msg.ProtoReflect().Mutable(fd).Message().Interface()
+			}
+			if err := unmarshal.Unmarshal(data, target); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "Invalid JSON body: %v.", err)
+			}
+		}
+	}
+
+	params := map[string][]string{}
+	if rt.body != "*" {
+		for k, v := range r.URL.Query() {
+			if k == "alt" || k == "prettyPrint" || k == "$alt" || k == "key" {
+				continue
+			}
+			params[k] = v
+		}
+	}
+	for k, v := range vars {
+		params[k] = []string{v}
+	}
+	if len(params) == 0 {
+		return msg, nil
+	}
+	fields, err := fieldsJSON(msg.ProtoReflect().Descriptor(), params)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid parameters: %v.", err)
+	}
+	extra := rt.input.New().Interface()
+	if err := unmarshal.Unmarshal(fields, extra); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid parameters: %v.", err)
+	}
+	proto.Merge(msg, extra)
+	return msg, nil
+}
+
+// fieldsJSON turns dotted field paths with string values into a JSON object
+// protojson can read: {"topic": {"name": "..."}, "pageSize": "10"}.
+func fieldsJSON(md protoreflect.MessageDescriptor, params map[string][]string) ([]byte, error) {
+	root := map[string]any{}
+	for path, values := range params {
+		node, desc := root, md
+		parts := strings.Split(path, ".")
+		for i, p := range parts {
+			fd := desc.Fields().ByName(protoreflect.Name(p))
+			if fd == nil {
+				fd = desc.Fields().ByJSONName(p)
+			}
+			if fd == nil {
+				return nil, fmt.Errorf("unknown parameter %q", path)
+			}
+			if i < len(parts)-1 {
+				if fd.Message() == nil {
+					return nil, fmt.Errorf("parameter %q: %s isn't a message", path, p)
+				}
+				child, _ := node[string(fd.Name())].(map[string]any)
+				if child == nil {
+					child = map[string]any{}
+					node[string(fd.Name())] = child
+				}
+				node, desc = child, fd.Message()
+				continue
+			}
+			conv := func(s string) (any, error) {
+				if fd.Kind() == protoreflect.BoolKind {
+					return strconv.ParseBool(s)
+				}
+				return s, nil
+			}
+			if fd.IsList() {
+				var list []any
+				for _, s := range values {
+					v, err := conv(s)
+					if err != nil {
+						return nil, fmt.Errorf("parameter %q: %v", path, err)
+					}
+					list = append(list, v)
+				}
+				node[string(fd.Name())] = list
+			} else {
+				v, err := conv(values[len(values)-1])
+				if err != nil {
+					return nil, fmt.Errorf("parameter %q: %v", path, err)
+				}
+				node[string(fd.Name())] = v
+			}
+		}
+	}
+	return json.Marshal(root)
+}
+
+// httpStatus maps gRPC codes to HTTP statuses, as Google's REST APIs do.
+var httpStatus = map[codes.Code]int{
+	codes.OK:                 http.StatusOK,
+	codes.Canceled:           499,
+	codes.Unknown:            http.StatusInternalServerError,
+	codes.InvalidArgument:    http.StatusBadRequest,
+	codes.DeadlineExceeded:   http.StatusGatewayTimeout,
+	codes.NotFound:           http.StatusNotFound,
+	codes.AlreadyExists:      http.StatusConflict,
+	codes.PermissionDenied:   http.StatusForbidden,
+	codes.ResourceExhausted:  http.StatusTooManyRequests,
+	codes.FailedPrecondition: http.StatusBadRequest,
+	codes.Aborted:            http.StatusConflict,
+	codes.OutOfRange:         http.StatusBadRequest,
+	codes.Unimplemented:      http.StatusNotImplemented,
+	codes.Internal:           http.StatusInternalServerError,
+	codes.Unavailable:        http.StatusServiceUnavailable,
+	codes.DataLoss:           http.StatusInternalServerError,
+	codes.Unauthenticated:    http.StatusUnauthorized,
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	st, _ := status.FromError(err)
+	code := httpStatus[st.Code()]
+	if code == 0 {
+		code = http.StatusInternalServerError
+	}
+	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code":    code,
+		"message": st.Message(),
+		"status":  rpccode.Code(st.Code()).String(), // NOT_FOUND, as Google's REST APIs write it
+	}})
+}

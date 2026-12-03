@@ -1,0 +1,82 @@
+# An ordinary GCP Pub/Sub config: nothing in it knows about local-stack.
+# `local-stack terraform apply` provisions it into the emulator.
+
+terraform {
+  required_providers {
+    google = {
+      source = "hashicorp/google"
+    }
+  }
+}
+
+variable "project" {
+  type    = string
+  default = "my-project"
+}
+
+provider "google" {
+  project = var.project
+  region  = "europe-west1"
+}
+
+resource "google_pubsub_topic" "orders" {
+  name                       = "orders"
+  message_retention_duration = "86400s"
+  labels = {
+    team = "shop"
+  }
+}
+
+resource "google_pubsub_topic" "orders_dead_letter" {
+  name = "orders-dead-letter"
+}
+
+# A pull subscription with a filter, retries and a dead-letter topic.
+resource "google_pubsub_subscription" "fulfilment" {
+  name                       = "orders-fulfilment"
+  topic                      = google_pubsub_topic.orders.id
+  ack_deadline_seconds       = 30
+  message_retention_duration = "3600s"
+  enable_message_ordering    = true
+  filter                     = "attributes.region = \"eu\""
+
+  retry_policy {
+    minimum_backoff = "10s"
+    maximum_backoff = "300s"
+  }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.orders_dead_letter.id
+    max_delivery_attempts = 10
+  }
+
+  expiration_policy {
+    ttl = ""
+  }
+
+  labels = {
+    team = "warehouse"
+  }
+}
+
+# A push subscription: local-stack POSTs each message to the endpoint.
+resource "google_pubsub_subscription" "webhook" {
+  name  = "orders-webhook"
+  topic = google_pubsub_topic.orders.id
+
+  push_config {
+    push_endpoint = "http://localhost:8080/pubsub"
+    attributes = {
+      x-goog-version = "v1"
+    }
+  }
+}
+
+resource "google_pubsub_subscription" "dead_letter_audit" {
+  name  = "orders-dead-letter-audit"
+  topic = google_pubsub_topic.orders_dead_letter.id
+}
+
+output "orders_topic" {
+  value = google_pubsub_topic.orders.id
+}

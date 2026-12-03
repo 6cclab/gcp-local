@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/spf13/cobra"
+
+	"local-stack/pkg/gateway"
+	"local-stack/pkg/iam"
+	"local-stack/pkg/localstack"
+	"local-stack/pkg/pubsub"
+	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/storage"
+)
+
+// emulatorHostEnv names the variable each client library reads to find a
+// service's emulator, where one exists.
+var emulatorHostEnv = map[string]string{
+	"storage": "STORAGE_EMULATOR_HOST",
+	"pubsub":  "PUBSUB_EMULATOR_HOST",
+}
+
+func newStartCmd(configPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "start",
+		Short: "Start the emulators in the foreground",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runStart(cmd, *configPath)
+		},
+	}
+}
+
+func runStart(cmd *cobra.Command, configPath string) error {
+	out := cmd.OutOrStdout()
+	cfg, err := localstack.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	if rs, err := readRunState(); err == nil && rs.running() {
+		return fmt.Errorf("local-stack is already running (pid %d). Stop it with `local-stack stop`", rs.PID)
+	}
+
+	store, err := storage.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Cloud Storage state: %w", err)
+	}
+	defer store.Close()
+	ps, err := pubsub.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Pub/Sub state: %w", err)
+	}
+	defer ps.Close()
+	psHandler, err := ps.Handler()
+	if err != nil {
+		return err
+	}
+	secrets, err := secretmanager.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Secret Manager state: %w", err)
+	}
+	defer secrets.Close()
+	secretsHandler, err := secrets.Handler()
+	if err != nil {
+		return err
+	}
+	accounts, err := iam.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open IAM state: %w", err)
+	}
+	defer accounts.Close()
+	iamHandler, err := accounts.Handler()
+	if err != nil {
+		return err
+	}
+	gw := gateway.New(cfg.StateDir)
+	defer gw.Close()
+	handlers := map[string]http.Handler{
+		"gateway":       gw,
+		"storage":       store.Handler(),
+		"pubsub":        psHandler,
+		"iam":           iamHandler,
+		"secretmanager": secretsHandler,
+	}
+
+	sm := localstack.NewServerManager()
+	var started, notBuilt []string
+	for _, name := range localstack.ServiceNames {
+		sc := cfg.Services[name]
+		if !sc.Enabled {
+			continue
+		}
+		h, ok := handlers[name]
+		if !ok {
+			notBuilt = append(notBuilt, name)
+			continue
+		}
+		sm.Register(name, sc.Addr(), h)
+		started = append(started, name)
+	}
+	sm.OnShutdown("pubsub", ps.EndRequests)
+	if len(started) == 0 || started[0] != "gateway" {
+		return fmt.Errorf("the gateway is disabled in %s. It has to run: it answers the APIs local-stack doesn't emulate", configPath)
+	}
+	if len(started) == 1 {
+		return fmt.Errorf("no services to start: every built service is disabled in %s", configPath)
+	}
+
+	if err := sm.Listen(); err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("%w\nAnother program is using that port. Stop it, or set port_base in %s or %s to use other ports", err, configPath, localstack.EnvPortBase)
+		}
+		return err
+	}
+
+	rs := runState{PID: os.Getpid()}
+	for _, name := range started {
+		// Show the configured host with the bound port (they differ when port is 0).
+		_, port, _ := net.SplitHostPort(sm.Addr(name))
+		rs.Services = append(rs.Services, runningEntry{name, "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
+	}
+	if err := writeRunState(rs); err != nil {
+		return fmt.Errorf("write %s: %w", runStatePath(), err)
+	}
+	defer removeRunState()
+
+	fmt.Fprintf(out, "local-stack is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
+	for _, s := range rs.Services {
+		line := fmt.Sprintf("  %-14s %s", s.Name, s.URL)
+		if env, ok := emulatorHostEnv[s.Name]; ok {
+			line += fmt.Sprintf("    export %s=%s", env, strings.TrimPrefix(s.URL, "http://"))
+		}
+		fmt.Fprintln(out, line)
+	}
+	if len(notBuilt) > 0 {
+		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
+	}
+	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := sm.Serve(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "Stopped.")
+	return nil
+}

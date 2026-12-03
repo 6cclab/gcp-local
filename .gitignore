@@ -1,0 +1,4 @@
+/local-stack
+*.test
+*.out
+coverage*
