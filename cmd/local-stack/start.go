@@ -14,12 +14,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/gateway"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 )
@@ -81,10 +83,11 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		// Bucket notifications publish to Pub/Sub.
 		store.SetNotifier(ps, cfg.Services["storage"].EndpointURL())
 	}
+	docker := &containers.Docker{Builder: os.Getenv(envFunctionsBuilder)}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
-		Runtime:      &functions.Docker{Builder: os.Getenv(envFunctionsBuilder)},
+		Runtime:      docker,
 		Storage:      store,
 		PubSub:       ps,
 		Secrets:      secrets,
@@ -95,6 +98,20 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	defer fns.Close()
 	fnsHandler, err := fns.Handler()
+	if err != nil {
+		return err
+	}
+	runSvc, err := run.Open(cfg.StateDir, run.Options{
+		BaseURL:      cfg.Services["run"].EndpointURL(),
+		Runtime:      docker,
+		Secrets:      secrets,
+		ContainerEnv: containerEnv(cfg),
+	})
+	if err != nil {
+		return fmt.Errorf("open Cloud Run state: %w", err)
+	}
+	defer runSvc.Close()
+	runHandler, err := runSvc.Handler()
 	if err != nil {
 		return err
 	}
@@ -117,12 +134,16 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["functions"].Enabled {
 		dash.Functions = fns
 	}
+	if cfg.Services["run"].Enabled {
+		dash.Run = runSvc
+	}
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
 		"pubsub":        psHandler,
 		"iam":           iamHandler,
 		"functions":     fnsHandler,
+		"run":           runHandler,
 		"secretmanager": secretsHandler,
 	}
 

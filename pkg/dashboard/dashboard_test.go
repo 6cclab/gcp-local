@@ -10,11 +10,15 @@ import (
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
+	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 )
@@ -73,8 +77,22 @@ func TestDashboard(t *testing.T) {
 	}
 	ia.CreateServiceAccount(ctx, &adminpb.CreateServiceAccountRequest{Name: "projects/my-project", AccountId: "app-runner", ServiceAccount: &adminpb.ServiceAccount{DisplayName: "App runner"}})
 
+	rs, err := run.Open(dir, run.Options{BaseURL: "http://localhost:9006", Runtime: containerstest.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Close()
+	op, err := rs.CreateService(ctx, &runpb.CreateServiceRequest{Parent: "projects/my-project/locations/europe-west1", ServiceId: "web",
+		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: "example.com/web:1"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := rs.WaitOperation(ctx, &longrunningpb.WaitOperationRequest{Name: op.Name}); err != nil || !done.Done {
+		t.Fatalf("deploy: %v %v", done, err)
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -89,6 +107,7 @@ func TestDashboard(t *testing.T) {
 		`<code>db-password</code>`, `2 (enabled)`, // the secret's newest version
 		`app-runner@my-project.iam.gserviceaccount.com`,
 		`Cloud Run functions isn't running.`,
+		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("project page lacks %q", want)

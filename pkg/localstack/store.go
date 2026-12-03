@@ -1,7 +1,9 @@
 package localstack
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -119,4 +121,11 @@ func ListProjects(stateDir string) ([]string, error) {
 		}
 	}
 	return projects, nil
+}
+
+// StateKey is a short hash of a state directory. Container and image names
+// carry it, so two local-stack homes (two test runs, say) don't share them.
+func StateKey(stateDir string) string {
+	sum := sha256.Sum256([]byte(stateDir))
+	return hex.EncodeToString(sum[:4])
 }

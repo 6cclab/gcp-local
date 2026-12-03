@@ -1,0 +1,194 @@
+// Package containerstest is a fake containers.Runtime for tests: "builds"
+// are recorded, and each "container" is an in-process HTTP server that
+// echoes every request, with the container's environment, as JSON.
+package containerstest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+
+	"local-stack/pkg/containers"
+)
+
+// Runtime is the fake. Lock Mu to read its fields while containers run.
+type Runtime struct {
+	Mu sync.Mutex
+	// Builds records each build's environment.
+	Builds    []map[string]string
+	FailBuild bool
+	// Pulls records each image pulled; Missing images fail to pull. A pull
+	// of an image in Hold waits until its channel is closed.
+	Pulls   []string
+	Missing map[string]bool
+	Hold    map[string]chan struct{}
+	// Started records each container started.
+	Started []containers.Container
+	// Resets is how many connections a new container drops before serving,
+	// like a container whose app isn't listening yet.
+	Resets int
+	// Requests counts the requests containers received, by path.
+	Requests map[string]int
+	// Events receives each CloudEvent a container gets (later ones are
+	// dropped while it's full).
+	Events chan Echo
+
+	servers map[string]*httptest.Server
+}
+
+// New returns a fake with room for 10 events.
+func New() *Runtime { return &Runtime{Events: make(chan Echo, 10)} }
+
+// Echo is what a fake container answers: the request it got, and its
+// image, environment and arguments.
+type Echo struct {
+	Image, Method, Path, Query, Body string
+	Headers                          map[string]string
+	Env                              map[string]string
+	Args                             []string
+}
+
+func (f *Runtime) Build(_ context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Builds = append(f.Builds, env)
+	log.WriteString("building " + image + "\n")
+	if f.FailBuild {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (f *Runtime) Pull(ctx context.Context, image string, log *bytes.Buffer) error {
+	f.Mu.Lock()
+	hold := f.Hold[image]
+	f.Mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Pulls = append(f.Pulls, image)
+	if f.Missing[image] {
+		log.WriteString("manifest unknown\n")
+		return fmt.Errorf("pull access denied for %s, repository does not exist", image)
+	}
+	return nil
+}
+
+// droppingListener closes its first n connections, then accepts normally.
+type droppingListener struct {
+	net.Listener
+	mu sync.Mutex
+	n  int
+}
+
+func (l *droppingListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		drop := l.n > 0
+		l.n--
+		l.mu.Unlock()
+		if !drop {
+			return c, nil
+		}
+		c.Close()
+	}
+}
+
+// Start serves the container in-process. Paths /hang-up (drops the
+// connection) and /fail (answers 500), and CloudEvents with ID "fail",
+// simulate a failing app.
+func (f *Runtime) Start(_ context.Context, c containers.Container) (string, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Started = append(f.Started, c)
+	if f.Requests == nil {
+		f.Requests = map[string]int{}
+	}
+	args := append(append([]string{}, c.Command...), c.Args...)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		h := map[string]string{}
+		for k := range r.Header {
+			h[k] = r.Header.Get(k)
+		}
+		f.Mu.Lock()
+		f.Requests[r.URL.Path]++
+		f.Mu.Unlock()
+		if r.Header.Get("Ce-Type") != "" {
+			select {
+			case f.Events <- Echo{Path: r.URL.Path, Body: string(body), Headers: h}:
+			default:
+			}
+		}
+		switch {
+		case r.URL.Path == "/hang-up":
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		case r.URL.Path == "/fail", r.Header.Get("Ce-Id") == "fail":
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		json.NewEncoder(w).Encode(Echo{c.Image, r.Method, r.URL.Path, r.URL.RawQuery, string(body), h, c.Env, args})
+	}))
+	srv.Listener = &droppingListener{Listener: srv.Listener, n: f.Resets}
+	srv.Start()
+	if f.servers == nil {
+		f.servers = map[string]*httptest.Server{}
+	}
+	if old, ok := f.servers[c.Name]; ok {
+		old.Close()
+	}
+	f.servers[c.Name] = srv
+	return srv.Listener.Addr().String(), nil
+}
+
+func (f *Runtime) Stop(_ context.Context, name string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if srv, ok := f.servers[name]; ok {
+		srv.Close()
+		delete(f.servers, name)
+	}
+	return nil
+}
+
+func (f *Runtime) RemoveImage(context.Context, string) error { return nil }
+
+func (f *Runtime) RemoveImages(context.Context, string) (int, error) { return 0, nil }
+
+func (f *Runtime) StopAll(context.Context, map[string]string) error {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	for name, srv := range f.servers {
+		srv.Close()
+		delete(f.servers, name)
+	}
+	return nil
+}
+
+// Running returns the names of the containers running now.
+func (f *Runtime) Running() []string {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	var names []string
+	for name := range f.servers {
+		names = append(names, name)
+	}
+	return names
+}

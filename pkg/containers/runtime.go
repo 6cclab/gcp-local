@@ -1,0 +1,272 @@
+// Package containers runs local-stack's containers: functions built with
+// buildpacks and Cloud Run services' images. Runtime is Docker (or a fake
+// in tests); Pool starts a container on a service's first request and
+// proxies requests to it.
+package containers
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+)
+
+// Runtime builds images and runs containers. Docker is the real one; tests
+// use a fake.
+type Runtime interface {
+	// Build builds dir into image with Google's buildpacks. log receives the
+	// build output.
+	Build(ctx context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error
+	// Pull makes sure image is available: a local image is used as is, any
+	// other is pulled.
+	Pull(ctx context.Context, image string, log *bytes.Buffer) error
+	// Start runs a container and returns the host address ("127.0.0.1:port")
+	// its port is reachable at.
+	Start(ctx context.Context, c Container) (string, error)
+	// Stop removes a container, if it exists.
+	Stop(ctx context.Context, name string) error
+	// RemoveImage deletes an image, if it exists.
+	RemoveImage(ctx context.Context, image string) error
+	// StopAll removes every container that has all the labels.
+	StopAll(ctx context.Context, labels map[string]string) error
+	// RemoveImages deletes every image whose name starts with prefix, and
+	// returns how many it deleted.
+	RemoveImages(ctx context.Context, prefix string) (int, error)
+}
+
+// Container is a container to start.
+type Container struct {
+	Image, Name string
+	Env         map[string]string
+	Labels      map[string]string
+	// Port is the container port the app listens on (PORT in its
+	// environment); DefaultPort if empty.
+	Port string
+	// Command and Args replace the image's entrypoint and arguments when set.
+	Command, Args []string
+	// Platform forces an image platform ("linux/amd64"); empty means the
+	// image's own.
+	Platform string
+}
+
+// Labels on every container local-stack starts.
+const (
+	// LabelState is the short hash of the local-stack home that started the
+	// container (localstack.StateKey).
+	LabelState = "local-stack.state"
+	// LabelKind is what the container runs: KindFunction or KindRun.
+	LabelKind    = "local-stack.kind"
+	KindFunction = "function"
+	KindRun      = "run"
+)
+
+const (
+	// PackImage runs the pack CLI in a container, so building needs only Docker.
+	PackImage = "buildpacksio/pack:0.40.11"
+	// DefaultBuilder is Google's buildpacks builder, which builds functions
+	// as Cloud Run functions does. It's published for linux/amd64 only, so on
+	// arm64 machines builds and functions run under emulation.
+	DefaultBuilder = "gcr.io/buildpacks/builder:latest"
+	// DefaultPort is where containers listen unless they say otherwise, as on
+	// Cloud Run.
+	DefaultPort = "8080"
+)
+
+// Docker is the Runtime that shells out to the docker CLI.
+type Docker struct {
+	// Builder is the buildpacks builder image (DefaultBuilder if empty).
+	Builder string
+	// Binary is the docker CLI (docker if empty).
+	Binary string
+}
+
+func (d *Docker) bin() string {
+	if d.Binary != "" {
+		return d.Binary
+	}
+	return "docker"
+}
+
+func (d *Docker) run(ctx context.Context, out *bytes.Buffer, args ...string) error {
+	cmd := exec.CommandContext(ctx, d.bin(), args...)
+	var buf bytes.Buffer
+	if out == nil {
+		out = &buf
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		if _, lookErr := exec.LookPath(d.bin()); lookErr != nil {
+			return fmt.Errorf("local-stack runs containers with Docker, and the docker command isn't installed")
+		}
+		return fmt.Errorf("docker %s: %w: %s", args[0], err, LastLines(out.String(), 5))
+	}
+	return nil
+}
+
+// Available reports whether the Docker daemon answers.
+func (d *Docker) Available(ctx context.Context) error {
+	if err := d.run(ctx, nil, "info", "--format", "{{.ServerVersion}}"); err != nil {
+		return fmt.Errorf("local-stack runs containers with Docker, and Docker isn't running. Start it and deploy again (%v)", err)
+	}
+	return nil
+}
+
+func (d *Docker) Build(ctx context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error {
+	if err := d.Available(ctx); err != nil {
+		return err
+	}
+	builder := d.Builder
+	if builder == "" {
+		builder = DefaultBuilder
+	}
+	args := []string{"run", "--rm",
+		"-v", "/var/run/docker.sock:/var/run/docker.sock",
+		"-v", dir + ":/workspace", "-w", "/workspace",
+		// A fixed key lets builds reuse their cache volumes.
+		"-e", "PACK_VOLUME_KEY=local-stack",
+		PackImage, "build", image,
+		"--builder", builder, "--trust-builder", "--pull-policy", "if-not-present",
+		"--platform", "linux/amd64",
+	}
+	for _, k := range SortedKeys(env) {
+		args = append(args, "--env", k+"="+env[k])
+	}
+	return d.run(ctx, log, args...)
+}
+
+func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) error {
+	if err := d.Available(ctx); err != nil {
+		return err
+	}
+	if d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil {
+		return nil // a local image, or one pulled before
+	}
+	return d.run(ctx, log, "pull", image)
+}
+
+func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
+	d.Stop(ctx, c.Name) // a leftover from an earlier run
+	port := c.Port
+	if port == "" {
+		port = DefaultPort
+	}
+	args := []string{"run", "-d", "--rm", "--name", c.Name,
+		"-p", "127.0.0.1::" + port,
+		// Lets the container reach local-stack on the host (Docker Desktop
+		// and OrbStack define it already; on Linux this adds it).
+		"--add-host", "host.docker.internal:host-gateway",
+	}
+	if c.Platform != "" {
+		args = append(args, "--platform", c.Platform)
+	}
+	for _, k := range SortedKeys(c.Labels) {
+		args = append(args, "--label", k+"="+c.Labels[k])
+	}
+	for _, k := range SortedKeys(c.Env) {
+		args = append(args, "-e", k+"="+c.Env[k])
+	}
+	if len(c.Command) > 0 {
+		args = append(args, "--entrypoint", c.Command[0])
+	}
+	args = append(args, c.Image)
+	if len(c.Command) > 1 {
+		args = append(args, c.Command[1:]...)
+	}
+	args = append(args, c.Args...)
+	if err := d.run(ctx, nil, args...); err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "port", c.Name, port+"/tcp"); err != nil {
+		return "", err
+	}
+	// "127.0.0.1:32768", possibly followed by an IPv6 line.
+	addr := strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0])
+	if addr == "" {
+		return "", fmt.Errorf("Docker didn't publish a port for container %s", c.Name)
+	}
+	return addr, nil
+}
+
+func (d *Docker) Stop(ctx context.Context, name string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "rm", "-f", name)
+	if err != nil && strings.Contains(out.String(), "No such container") {
+		return nil
+	}
+	return err
+}
+
+func (d *Docker) RemoveImage(ctx context.Context, image string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "rmi", "-f", image)
+	if err != nil && strings.Contains(out.String(), "No such image") {
+		return nil
+	}
+	return err
+}
+
+func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
+	if len(labels) == 0 {
+		return errors.New("StopAll needs a label: without one it would remove every container")
+	}
+	args := []string{"ps", "-aq"}
+	for _, k := range SortedKeys(labels) {
+		args = append(args, "--filter", "label="+k+"="+labels[k]) // Docker matches all of them
+	}
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, args...); err != nil {
+		return err
+	}
+	ids := strings.Fields(out.String())
+	if len(ids) == 0 {
+		return nil
+	}
+	return d.run(ctx, nil, append([]string{"rm", "-f"}, ids...)...)
+}
+
+func (d *Docker) RemoveImages(ctx context.Context, prefix string) (int, error) {
+	var out bytes.Buffer
+	repo, _, _ := strings.Cut(prefix, "/")
+	if err := d.run(ctx, &out, "images", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "reference="+repo+"/*/*/*/*"); err != nil {
+		return 0, err
+	}
+	var images []string
+	for _, image := range strings.Fields(out.String()) {
+		if strings.HasPrefix(image, prefix) {
+			images = append(images, image)
+		}
+	}
+	if len(images) == 0 {
+		return 0, nil
+	}
+	return len(images), d.run(ctx, nil, append([]string{"rmi", "-f"}, images...)...)
+}
+
+// SortedKeys returns a map's keys in order.
+func SortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// LastLines returns the last n lines of s.
+func LastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// WriteLog saves a log next to a service's state.
+func WriteLog(path string, log *bytes.Buffer) {
+	os.WriteFile(path, log.Bytes(), 0o644)
+}

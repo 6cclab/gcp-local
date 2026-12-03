@@ -1,7 +1,7 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM and Secret Manager. Each service has its own port, and state is
+Pub/Sub, Cloud Run functions, IAM, Secret Manager and Cloud Run services. Each service has its own port, and state is
 kept in SQLite under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -31,6 +31,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   functions      http://localhost:9003
   iam            http://localhost:9004
   secretmanager  http://localhost:9005
+  run            http://localhost:9006
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -45,9 +46,11 @@ State: /Users/you/.local-stack
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
 | 9004 | IAM service accounts and keys (gRPC and REST) | endpoint option |
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
+| 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
-backlogs, secrets (not their values), service accounts, and functions with their build logs.
+backlogs, secrets (not their values), service accounts, functions with their build logs, and Cloud
+Run services.
 
 ## Use it from code
 
@@ -89,7 +92,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 
 [`examples/terraform`](examples/terraform) has configs for each service:
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
-[IAM and Secret Manager](examples/terraform/iam) and [functions](examples/terraform/functions).
+[IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions) and
+[Cloud Run](examples/terraform/run).
 
 ## Functions
 
@@ -103,6 +107,23 @@ Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The
 [functions example](examples/terraform/functions) covers build times and what's different from
 Google Cloud.
 
+## Cloud Run services
+
+Deploying a service pulls its image into Docker; an image you built locally is used as it is, so it
+doesn't have to be pushed anywhere. The service's first request starts a container, with the port,
+command, arguments and environment variables from its template. Secret variables are read from
+Secret Manager when the container starts. A change to the template makes a new revision, and the
+next request starts a container for it.
+
+Each service has two URLs, both in its `urls`:
+
+- `http://localhost:9006/PROJECT/REGION/SERVICE/…`, its `uri`. The app sees the path after the
+  service name.
+- `http://SERVICE.REGION.PROJECT.localhost:9006/…`, for apps that need to own the whole path, such
+  as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
+
+Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+
 ## Commands
 
 ```sh
@@ -110,7 +131,7 @@ local-stack start                 # run every service, in the foreground
 local-stack stop                  # stop a running local-stack
 local-stack status                # whether it's running (exit 3 if not), and its settings
 local-stack config my-project     # set the default project
-local-stack reset [--project P]   # delete stored state and function images
+local-stack reset [--project P]   # delete stored state, function images and leftover containers
 local-stack terraform …           # run Terraform against local-stack
 local-stack tofu …                # run OpenTofu against local-stack
 ```
@@ -142,7 +163,7 @@ the buildpacks builder image.
 
 ```sh
 go test ./...                                   # everything except Docker builds
-LOCAL_STACK_DOCKER_TESTS=1 go test ./cmd/...    # also deploys real functions (minutes)
+LOCAL_STACK_DOCKER_TESTS=1 go test ./cmd/...    # also deploys real functions and services (minutes)
 ```
 
 The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run

@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
@@ -39,8 +38,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"local-stack/pkg/containers"
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/lro"
 	"local-stack/pkg/rest"
 	"local-stack/pkg/storage"
 )
@@ -94,7 +95,7 @@ type Options struct {
 	BaseURL string
 	// StorageURL is the Cloud Storage port's URL, for upload URLs.
 	StorageURL string
-	Runtime    Runtime
+	Runtime    containers.Runtime
 	Storage    Storage
 	PubSub     PubSub
 	Secrets    Secrets
@@ -110,28 +111,19 @@ type Options struct {
 // Service is the Cloud Functions emulator.
 type Service struct {
 	functionspb.UnimplementedFunctionServiceServer
-	longrunningpb.UnimplementedOperationsServer
+	*lro.Store // the Operations API
 
 	opts     Options
 	stateDir string
 	stateKey string // short hash of stateDir, in container and image names
 
-	mu        sync.Mutex
-	dbs       map[string]*sql.DB
-	instances map[string]*instance
-	opsDone   chan struct{} // closed and replaced when an operation finishes
+	mu   sync.Mutex
+	dbs  map[string]*sql.DB
+	pool *containers.Pool // the functions' running containers
 
 	ctx    context.Context // ends when the service closes
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-}
-
-// instance is a function's running container.
-type instance struct {
-	mu       sync.Mutex
-	image    string
-	addr     string
-	answered atomic.Bool // the container has answered a request
 }
 
 // Open starts the service on stateDir. Operations a previous run left
@@ -145,10 +137,11 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: stateKeyOf(stateDir),
-		dbs: map[string]*sql.DB{}, instances: map[string]*instance{}, opsDone: make(chan struct{}),
+		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
 		ctx: ctx, cancel: cancel,
 	}
+	s.Store = &lro.Store{Table: "fn_operations", Lock: &s.mu, DB: s.db}
 	projects, err := localstack.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
@@ -162,7 +155,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		}
 	}
 	if opts.Runtime != nil {
-		opts.Runtime.StopAll(ctx, "local-stack.state", s.stateKey)
+		opts.Runtime.StopAll(ctx, s.containerLabels())
 	}
 	return s, nil
 }
@@ -173,20 +166,10 @@ func (s *Service) recoverLocked(project string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := db.Query(`SELECT spec FROM fn_operations`)
+	open, err := s.UnfinishedLocked(db)
 	if err != nil {
 		return err
 	}
-	var open []*longrunningpb.Operation
-	for rows.Next() {
-		var spec string
-		rows.Scan(&spec)
-		var op longrunningpb.Operation
-		if protojson.Unmarshal([]byte(spec), &op) == nil && !op.Done {
-			open = append(open, &op)
-		}
-	}
-	rows.Close()
 	for _, op := range open {
 		s.finishOpLocked(db, op, nil, status.New(codes.Aborted, "local-stack stopped before this operation finished. Deploy again."))
 	}
@@ -216,7 +199,7 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		s.opts.Runtime.StopAll(ctx, "local-stack.state", s.stateKey)
+		s.opts.Runtime.StopAll(ctx, s.containerLabels())
 		cancel()
 	}
 	s.mu.Lock()
@@ -376,15 +359,6 @@ func (s *Service) listLocked(db *sql.DB, prefix string) ([]*record, error) {
 	return out, rows.Err()
 }
 
-func (s *Service) saveOpLocked(db *sql.DB, op *longrunningpb.Operation) error {
-	data, err := protojson.Marshal(op)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(`INSERT INTO fn_operations (name, spec) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET spec = excluded.spec`, op.Name, string(data))
-	return err
-}
-
 // newOpLocked records a new, unfinished operation on a function.
 func (s *Service) newOpLocked(db *sql.DB, n functionName, verb string, t functionspb.OperationType, req proto.Message) (*longrunningpb.Operation, error) {
 	md := &functionspb.OperationMetadata{
@@ -407,7 +381,7 @@ func (s *Service) newOpLocked(db *sql.DB, n functionName, verb string, t functio
 		Name:     n.parent() + "/operations/operation-" + fmt.Sprint(now(s).UnixMicro()) + "-" + randomHex(6),
 		Metadata: mda,
 	}
-	return op, s.saveOpLocked(db, op)
+	return op, s.SaveLocked(db, op)
 }
 
 // finishOpLocked completes an operation with a response or an error.
@@ -419,20 +393,7 @@ func (s *Service) finishOpLocked(db *sql.DB, op *longrunningpb.Operation, res pr
 			op.Metadata = a
 		}
 	}
-	op.Done = true
-	if st != nil {
-		op.Result = &longrunningpb.Operation_Error{Error: st.Proto()}
-	} else {
-		a, err := anypb.New(res)
-		if err != nil {
-			return err
-		}
-		op.Result = &longrunningpb.Operation_Response{Response: a}
-	}
-	err := s.saveOpLocked(db, op)
-	close(s.opsDone)
-	s.opsDone = make(chan struct{})
-	return err
+	return s.FinishLocked(db, op, res, st)
 }
 
 // ---- FunctionService ----
@@ -605,7 +566,9 @@ func (s *Service) DeleteFunction(_ context.Context, r *functionspb.DeleteFunctio
 
 func (s *Service) delete(n functionName, rec *record, op *longrunningpb.Operation) {
 	ctx := context.WithoutCancel(s.ctx)
-	s.stopInstance(ctx, n)
+	if s.opts.Runtime != nil {
+		s.pool.Stop(ctx, n.String())
+	}
 	if s.opts.Runtime != nil && rec.image != "" {
 		s.opts.Runtime.RemoveImage(ctx, rec.image)
 	}
@@ -718,7 +681,9 @@ func (s *Service) deploy(n functionName, op *longrunningpb.Operation, rebuild bo
 	s.saveLocked(db, cur)
 	s.finishOpLocked(db, op, cur.fn, nil)
 	// The next call starts a container with the new revision.
-	go s.stopInstance(context.WithoutCancel(s.ctx), n)
+	if s.opts.Runtime != nil {
+		go s.pool.Stop(context.WithoutCancel(s.ctx), n.String())
+	}
 	if old != "" && old != image && s.opts.Runtime != nil {
 		go s.opts.Runtime.RemoveImage(context.WithoutCancel(s.ctx), old)
 	}
@@ -757,109 +722,14 @@ func (s *Service) build(n functionName, f *functionspb.Function, image string, l
 	}
 	err = s.opts.Runtime.Build(s.ctx, src, image, buildEnv(f), log)
 	logPath := s.buildLogPath(n)
-	writeLog(logPath, log)
+	containers.WriteLog(logPath, log)
 	if err != nil {
-		return status.Errorf(codes.InvalidArgument, "Build failed: %s. The full build log is in %s.", lastLines(strings.TrimSpace(err.Error()), 3), logPath)
+		return status.Errorf(codes.InvalidArgument, "Build failed: %s. The full build log is in %s.", containers.LastLines(strings.TrimSpace(err.Error()), 3), logPath)
 	}
 	return nil
 }
 
 // ---- Operations ----
-
-func (s *Service) opDB(name string) (*sql.DB, error) {
-	parts := strings.Split(name, "/")
-	if len(parts) != 6 || parts[0] != "projects" || parts[4] != "operations" {
-		return nil, status.Errorf(codes.InvalidArgument, "Invalid operation name %q.", name)
-	}
-	if localstack.ValidateProjectID(parts[1]) != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
-	}
-	return s.db(parts[1])
-}
-
-func (s *Service) getOpLocked(name string) (*longrunningpb.Operation, error) {
-	db, err := s.opDB(name)
-	if err != nil {
-		return nil, err
-	}
-	var spec string
-	err = db.QueryRow(`SELECT spec FROM fn_operations WHERE name = ?`, name).Scan(&spec)
-	if err == sql.ErrNoRows {
-		return nil, status.Errorf(codes.NotFound, "Operation %s doesn't exist.", name)
-	}
-	if err != nil {
-		return nil, err
-	}
-	var op longrunningpb.Operation
-	if err := protojson.Unmarshal([]byte(spec), &op); err != nil {
-		return nil, err
-	}
-	return &op, nil
-}
-
-func (s *Service) GetOperation(_ context.Context, r *longrunningpb.GetOperationRequest) (*longrunningpb.Operation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.getOpLocked(r.GetName())
-}
-
-func (s *Service) ListOperations(_ context.Context, r *longrunningpb.ListOperationsRequest) (*longrunningpb.ListOperationsResponse, error) {
-	project, _, err := parseParent(r.GetName())
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	db, err := s.db(project)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := db.Query(`SELECT spec FROM fn_operations WHERE name LIKE ? ORDER BY name`, r.GetName()+"/operations/%")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	res := &longrunningpb.ListOperationsResponse{}
-	for rows.Next() {
-		var spec string
-		if err := rows.Scan(&spec); err != nil {
-			return nil, err
-		}
-		var op longrunningpb.Operation
-		if err := protojson.Unmarshal([]byte(spec), &op); err != nil {
-			return nil, err
-		}
-		res.Operations = append(res.Operations, &op)
-	}
-	return res, rows.Err()
-}
-
-// WaitOperation waits until the operation is done or the timeout (default
-// one minute) passes, and returns it either way.
-func (s *Service) WaitOperation(ctx context.Context, r *longrunningpb.WaitOperationRequest) (*longrunningpb.Operation, error) {
-	timeout := time.Minute
-	if r.GetTimeout() != nil {
-		timeout = r.GetTimeout().AsDuration()
-	}
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	for {
-		s.mu.Lock()
-		op, err := s.getOpLocked(r.GetName())
-		changed := s.opsDone
-		s.mu.Unlock()
-		if err != nil || op.Done {
-			return op, err
-		}
-		select {
-		case <-changed:
-		case <-deadline.C:
-			return op, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-}
 
 // ---- IAM ----
 
@@ -902,4 +772,9 @@ func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissi
 		return nil, err
 	}
 	return iampolicy.Test(r.GetPermissions()), nil
+}
+
+// containerLabels select the function containers of this local-stack home.
+func (s *Service) containerLabels() map[string]string {
+	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction}
 }

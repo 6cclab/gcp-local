@@ -24,6 +24,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud Run services</h2>
+{{with .Services}}{{if not .Running}}<p class="empty">Cloud Run isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read services: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No services in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Service</th><th>Region</th><th>State</th><th>Image</th><th>Container</th></tr>
+{{range .Rows}}<tr>
+  <td>{{if .URL}}<a href="{{.URL}}">{{.ID}}</a>{{else}}{{.ID}}{{end}}</td>
+  <td>{{.Location}}</td>
+  <td class="{{if eq .State "ready"}}ok{{else if eq .State "failed"}}bad{{else}}warn{{end}}">{{.State}}{{if .Message}}<div class="muted">{{.Message}}</div>{{end}}</td>
+  <td><code>{{.Image}}</code></td>
+  <td>{{if .Running}}<span class="ok">running</span>{{else if eq .State "ready"}}<span class="muted">starts on the next request</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Storage</h2>
 {{with .Buckets}}{{if not .Running}}<p class="empty">Cloud Storage isn't running.</p>
 {{else if .Err}}<p class="bad">Couldn't read buckets: {{.Err}}</p>

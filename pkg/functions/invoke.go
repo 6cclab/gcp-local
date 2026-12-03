@@ -1,17 +1,12 @@
 package functions
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log"
-	"net"
+	"local-stack/pkg/containers"
 	"net/http"
-	"net/url"
 	"strings"
-	"syscall"
 	"time"
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
@@ -140,60 +135,23 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 		http.Error(w, msg, http.StatusServiceUnavailable)
 		return
 	}
-	timeout := time.Duration(rec.fn.GetServiceConfig().GetTimeoutSeconds()) * time.Second
-	if timeout <= 0 {
-		timeout = time.Minute
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), s.opts.ColdStart+timeout)
-	defer cancel()
-	inst, addr, err := s.ensureRunning(ctx, n, rec)
-	if err != nil {
-		log.Printf("functions: start %s: %v", n, err)
-		http.Error(w, fmt.Sprintf("Function %s couldn't start: %v", n.ID, err), http.StatusInternalServerError)
-		return
-	}
-
-	target := "http://" + addr + path
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
-	}
-	// A new container accepts connections before the function listens, so
-	// until it first answers, retry while the connection is refused or
-	// dropped, up to the cold-start limit. Once it has answered, a dropped
-	// connection means the function failed, and retrying could run it twice.
-	startBy := time.Now().Add(s.opts.ColdStart)
-	var res *http.Response
-	for {
-		req, err := http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		for k, v := range header {
-			if !hopHeader(k) {
-				req.Header[k] = v
+	s.pool.Forward(w, r, n.String(), containers.Request{
+		Label:   "Function " + n.ID,
+		Version: rec.image,
+		Container: func(ctx context.Context) (containers.Container, error) {
+			env, err := s.containerEnv(ctx, n, rec.fn)
+			if err != nil {
+				return containers.Container{}, err
 			}
-		}
-		req.Header.Set("X-Forwarded-Host", r.Host)
-		res, err = (&http.Client{Timeout: timeout}).Do(req)
-		if err == nil {
-			break
-		}
-		if inst.answered.Load() || !notListening(err) || time.Now().After(startBy) || ctx.Err() != nil {
-			http.Error(w, fmt.Sprintf("Function %s didn't answer: %v", n.ID, err), http.StatusBadGateway)
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	inst.answered.Store(true)
-	defer res.Body.Close()
-	for k, v := range res.Header {
-		if !hopHeader(k) {
-			w.Header()[k] = v
-		}
-	}
-	w.WriteHeader(res.StatusCode)
-	io.Copy(w, res.Body)
+			return containers.Container{
+				Image: rec.image, Name: containerName(s.stateKey, n), Env: env,
+				Labels:   map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction, "local-stack.function": n.String()},
+				Platform: "linux/amd64", // the buildpacks builder only makes amd64 images
+			}, nil
+		},
+		Path: path, RawQuery: r.URL.RawQuery, Header: header, Body: body,
+		Timeout: time.Duration(rec.fn.GetServiceConfig().GetTimeoutSeconds()) * time.Second,
+	})
 }
 
 func firstMessage(f *functionspb.Function) string {
@@ -201,80 +159,6 @@ func firstMessage(f *functionspb.Function) string {
 		return f.StateMessages[0].Message
 	}
 	return "no details"
-}
-
-// notListening reports whether a request failed because nothing was
-// listening yet (as opposed to the function failing).
-func notListening(err error) bool {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Timeout() {
-		return false
-	}
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || isOpDial(err) ||
-		// net/http's unexported errServerClosedIdle: a pooled connection the
-		// container dropped.
-		strings.Contains(err.Error(), "server closed idle connection")
-}
-
-func isOpDial(err error) bool {
-	var op *net.OpError
-	return errors.As(err, &op) && op.Op == "dial"
-}
-
-func hopHeader(k string) bool {
-	switch http.CanonicalHeaderKey(k) {
-	case "Connection", "Keep-Alive", "Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length":
-		return true
-	}
-	return false
-}
-
-// ensureRunning returns the address of the function's container, starting
-// one for its current image if none runs.
-func (s *Service) ensureRunning(ctx context.Context, n functionName, rec *record) (*instance, string, error) {
-	s.mu.Lock()
-	inst, ok := s.instances[n.String()]
-	if !ok {
-		inst = &instance{}
-		s.instances[n.String()] = inst
-	}
-	s.mu.Unlock()
-
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-	if inst.addr != "" && inst.image == rec.image {
-		return inst, inst.addr, nil
-	}
-	env, err := s.containerEnv(ctx, n, rec.fn)
-	if err != nil {
-		return nil, "", err
-	}
-	labels := map[string]string{"local-stack.state": s.stateKey, "local-stack.function": n.String()}
-	addr, err := s.opts.Runtime.Start(ctx, rec.image, containerName(s.stateKey, n), env, labels)
-	if err != nil {
-		return nil, "", err
-	}
-	inst.addr, inst.image = addr, rec.image
-	inst.answered.Store(false)
-	return inst, addr, nil
-}
-
-// stopInstance removes a function's container; the next call starts a new one.
-func (s *Service) stopInstance(ctx context.Context, n functionName) {
-	s.mu.Lock()
-	inst, ok := s.instances[n.String()]
-	delete(s.instances, n.String())
-	s.mu.Unlock()
-	if !ok || s.opts.Runtime == nil {
-		return
-	}
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-	if inst.addr != "" {
-		s.opts.Runtime.Stop(ctx, containerName(s.stateKey, n))
-		inst.addr = ""
-	}
 }
 
 // containerEnv is a function's environment: what Cloud Run sets, local-stack's
@@ -308,7 +192,7 @@ func (s *Service) containerEnv(ctx context.Context, n functionName, f *functions
 		}
 		env[sv.Key] = string(res.GetPayload().GetData())
 	}
-	env["PORT"] = containerPort
+	env["PORT"] = containers.DefaultPort
 	env["K_SERVICE"] = n.ID
 	env["K_REVISION"] = sc.GetRevision()
 	env["K_CONFIGURATION"] = n.ID

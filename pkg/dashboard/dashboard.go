@@ -1,7 +1,7 @@
 // Package dashboard serves a read-only view of local-stack's state, per
 // project: buckets and objects, topics and subscriptions with their backlogs,
-// secrets (never their values), service accounts, and functions with their
-// build logs. It's served on the gateway port under /_local-stack/.
+// secrets (never their values), service accounts, functions with their
+// build logs, and Cloud Run services. It's served on the gateway port under /_local-stack/.
 package dashboard
 
 import (
@@ -20,12 +20,14 @@ import (
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/functions"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 )
@@ -57,6 +59,7 @@ type Dashboard struct {
 	Secrets   *secretmanager.Service
 	IAM       *iam.Service
 	Functions *functions.Service
+	Run       *run.Service
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -106,6 +109,12 @@ type projectPage struct {
 	Secrets   section[secretRow]
 	Accounts  section[accountRow]
 	Functions section[functionRow]
+	Services  section[serviceRow]
+}
+
+type serviceRow struct {
+	ID, Location, State, URL, Image, Message string
+	Running                                  bool
 }
 
 // section is one service's part of a page.
@@ -232,6 +241,28 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 				row.BuildLog = Prefix + "build-log?function=" + url.QueryEscape(f.Name)
 			}
 			p.Functions.Rows = append(p.Functions.Rows, row)
+		}
+	}
+	if d.Run != nil {
+		p.Services.Running = true
+		sums, err := d.Run.Summaries(project)
+		p.Services.Err = errText(err)
+		for _, s := range sums {
+			svc := s.Service
+			parts := strings.Split(svc.Name, "/")
+			row := serviceRow{ID: parts[len(parts)-1], Location: parts[3], Image: svc.GetTemplate().GetContainers()[0].GetImage(), Running: s.Running}
+			switch {
+			case svc.Reconciling:
+				row.State = "deploying"
+			case svc.GetTerminalCondition().GetState() == runpb.Condition_CONDITION_FAILED:
+				row.State, row.Message = "failed", svc.TerminalCondition.Message
+			default:
+				row.State = "ready"
+			}
+			if svc.LatestReadyRevision != "" {
+				row.URL = svc.Uri
+			}
+			p.Services.Rows = append(p.Services.Rows, row)
 		}
 	}
 	render(w, "project.html", p)

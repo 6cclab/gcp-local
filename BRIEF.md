@@ -282,6 +282,36 @@ Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: by
 Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL
 (`http://…`), since the Node.js client reads a bare `host:port` as https.
 
+### Phase 6: Cloud Run services
+- **Services** — `google_cloud_run_v2_service` deploys a user's image, as Cloud Run does
+
+Built:
+- **Cloud Run Admin API v2** (gRPC and REST on port 9006): services (create, get, list, update,
+  delete, all as long-running operations, `validate_only` included), revisions (get, list), IAM
+  policies on services (stored, not checked), and operations (get, list, wait) under `/v2/`.
+- **Deploying**: the image is pulled (a local image is used as is), so a missing image fails the
+  deploy, as in Cloud Run. A template change makes a revision named like `web-00002-abc`; other
+  changes (labels, say) don't. An update while a deploy runs is refused. Defaults Cloud Run fills in
+  come back the same (port 8080, 1 CPU and 512Mi, a 300s timeout, the compute service account, all
+  traffic to the latest revision), so a plan after apply shows no changes.
+- **Running**: one container per service, started by its first request, with the image's own
+  platform, the template's port, command, arguments and environment variables, and secret variables
+  read from Secret Manager. The container also gets `K_SERVICE`, `K_REVISION`, `K_CONFIGURATION`,
+  `GOOGLE_CLOUD_PROJECT` and the emulator variables. Requests reach it at
+  `/PROJECT/REGION/SERVICE/…` and at the root of `SERVICE.REGION.PROJECT.localhost`, with the
+  template's timeout.
+- **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
+  proxy) moved to `pkg/containers`, and long-running operations to `pkg/lro`. Every container is
+  labelled with the local-stack home that started it and what it runs; `reset` removes the ones a
+  killed stack left behind.
+- **IaC**: `examples/terraform/run`: a service with a service account, a plain and a secret
+  environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
+
+Not emulated: more than one container per service (sidecars), volumes, traffic splits and tags that
+take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappings, scaling (one
+container serves every request; instance counts and concurrency are stored only), probes, VPC
+access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

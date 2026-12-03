@@ -39,10 +39,7 @@ func (s *Service) Summaries(project string) ([]Summary, error) {
 			continue
 		}
 		sum := Summary{Function: r.fn}
-		if inst, ok := s.instances[r.fn.Name]; ok && inst.mu.TryLock() {
-			sum.Running = inst.addr != ""
-			inst.mu.Unlock()
-		}
+		sum.Running = s.pool.Running(r.fn.Name)
 		if path := s.buildLogPath(n); fileExists(path) {
 			sum.BuildLog = path
 		}

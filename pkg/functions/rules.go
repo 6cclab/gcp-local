@@ -6,8 +6,6 @@ package functions
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -293,12 +291,6 @@ func imagePrefix(stateKey, project string) string {
 }
 
 const imageRepo = "local-stack-fn"
-
-// stateKeyOf is a short hash of a state directory.
-func stateKeyOf(stateDir string) string {
-	sum := sha256.Sum256([]byte(stateDir))
-	return hex.EncodeToString(sum[:4])
-}
 
 // containerName is the running container of a function.
 func containerName(stateKey string, n functionName) string {

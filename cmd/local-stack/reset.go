@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"local-stack/pkg/containers"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/localstack"
 )
@@ -23,7 +24,8 @@ func newResetCmd(configPath *string) *cobra.Command {
 		Short: "Delete emulator state for one project or all projects",
 		Long: `Delete emulator state: every bucket, object and other resource local-stack
 has stored, for one project (--project) or all projects, and the Docker images
-their functions were built into. The config file is kept. This can't be undone.`,
+their functions were built into. Containers left running by a local-stack that
+was killed are removed too. The config file is kept. This can't be undone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -90,16 +92,19 @@ func confirmed(in io.Reader) bool {
 	return answer == "y" || answer == "yes"
 }
 
-// removeFunctionImages deletes the Docker images functions were built into.
-// Without Docker there are none, so failures are ignored.
+// removeFunctionImages deletes the Docker images functions were built into,
+// and the containers a stack that was killed left running (local-stack isn't
+// running, so none is in use). Without Docker there are none, so failures
+// are ignored.
 func removeFunctionImages(ctx context.Context, stateDir, project string) int {
-	d := &functions.Docker{}
+	d := &containers.Docker{}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if d.Available(ctx) != nil {
 		return 0
 	}
+	d.StopAll(ctx, map[string]string{containers.LabelState: localstack.StateKey(stateDir)})
 	n, _ := functions.RemoveImages(ctx, d, stateDir, project)
 	return n
 }

@@ -11,11 +11,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
@@ -35,141 +34,10 @@ import (
 
 const parent = "projects/my-project/locations/europe-west1"
 
-// fakeRuntime "builds" by recording the build and "runs" an image as an
-// HTTP server that echoes each request and the container's environment.
-type fakeRuntime struct {
-	mu        sync.Mutex
-	builds    []map[string]string
-	failBuild bool
-	servers   map[string]*httptest.Server
-	starts    int
-	// resets is how many connections a new container drops before serving,
-	// like a container whose function hasn't started listening.
-	resets int
-	// requests counts the requests containers received, by path.
-	requests map[string]int
-	// events receives each CloudEvent a container gets (later ones are
-	// dropped while it's full).
-	events chan echo
-}
-
-func (f *fakeRuntime) Build(_ context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.builds = append(f.builds, env)
-	log.WriteString("building " + image + "\n")
-	if f.failBuild {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-type echo struct {
-	Image, Method, Path, Query, Body string
-	Headers                          map[string]string
-	Env                              map[string]string
-}
-
-// droppingListener closes its first n connections, then accepts normally.
-type droppingListener struct {
-	net.Listener
-	mu sync.Mutex
-	n  int
-}
-
-func (l *droppingListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		l.mu.Lock()
-		drop := l.n > 0
-		l.n--
-		l.mu.Unlock()
-		if !drop {
-			return c, nil
-		}
-		c.Close()
-	}
-}
-
-func (f *fakeRuntime) Start(_ context.Context, image, name string, env, _ map[string]string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.starts++
-	if f.requests == nil {
-		f.requests = map[string]int{}
-	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		h := map[string]string{}
-		for k := range r.Header {
-			h[k] = r.Header.Get(k)
-		}
-		f.mu.Lock()
-		f.requests[r.URL.Path]++
-		f.mu.Unlock()
-		if r.Header.Get("Ce-Type") != "" {
-			h := map[string]string{}
-			for k := range r.Header {
-				h[k] = r.Header.Get(k)
-			}
-			select {
-			case f.events <- echo{Path: r.URL.Path, Body: string(body), Headers: h}:
-			default:
-			}
-		}
-		switch {
-		case r.URL.Path == "/hang-up": // the function crashes mid-request
-			conn, _, _ := w.(http.Hijacker).Hijack()
-			conn.Close()
-			return
-		case r.URL.Path == "/fail", r.Header.Get("Ce-Id") == "fail":
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-		json.NewEncoder(w).Encode(echo{image, r.Method, r.URL.Path, r.URL.RawQuery, string(body), h, env})
-	}))
-	srv.Listener = &droppingListener{Listener: srv.Listener, n: f.resets}
-	srv.Start()
-	if f.servers == nil {
-		f.servers = map[string]*httptest.Server{}
-	}
-	if old, ok := f.servers[name]; ok {
-		old.Close()
-	}
-	f.servers[name] = srv
-	return srv.Listener.Addr().String(), nil
-}
-
-func (f *fakeRuntime) Stop(_ context.Context, name string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if srv, ok := f.servers[name]; ok {
-		srv.Close()
-		delete(f.servers, name)
-	}
-	return nil
-}
-
-func (f *fakeRuntime) RemoveImage(context.Context, string) error { return nil }
-
-func (f *fakeRuntime) RemoveImages(context.Context, string) (int, error) { return 0, nil }
-
-func (f *fakeRuntime) StopAll(context.Context, string, string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for name, srv := range f.servers {
-		srv.Close()
-		delete(f.servers, name)
-	}
-	return nil
-}
-
 type env struct {
 	t       *testing.T
 	svc     *Service
-	rt      *fakeRuntime
+	rt      *containerstest.Runtime
 	srv     *httptest.Server
 	storage *httptest.Server
 	ps      *pubsub.Service
@@ -195,7 +63,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	st.SetNotifier(ps, stSrv.URL)
-	rt := &fakeRuntime{events: make(chan echo, 10)}
+	rt := containerstest.New()
 	srv := httptest.NewUnstartedServer(nil)
 	svc, err := Open(dir, Options{
 		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
@@ -272,7 +140,7 @@ func (e *env) deploy(id string, f *functionspb.Function) *functionspb.Function {
 	return got
 }
 
-func (e *env) call(method, path, body string) (int, echo) {
+func (e *env) call(method, path, body string) (int, containerstest.Echo) {
 	e.t.Helper()
 	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
 	res, err := http.DefaultClient.Do(req)
@@ -281,7 +149,7 @@ func (e *env) call(method, path, body string) (int, echo) {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
-	var out echo
+	var out containerstest.Echo
 	if json.Unmarshal(raw, &out) != nil {
 		out.Body = string(raw) // an error from local-stack, not the function's echo
 	}
@@ -298,14 +166,14 @@ func httpFunction(src *functionspb.StorageSource) *functionspb.Function {
 
 func TestDeployAndCall(t *testing.T) {
 	e := newEnv(t)
-	e.rt.resets = 2 // the first two connections fail, as during a cold start
+	e.rt.Resets = 2 // the first two connections fail, as during a cold start
 	src := e.upload(map[string]string{"index.js": "exports.hello = () => {}"})
 	f := e.deploy("hello", httpFunction(src))
 	if f.State != functionspb.Function_ACTIVE || f.Url != e.srv.URL+"/my-project/europe-west1/hello" ||
 		f.BuildConfig.SourceProvenance.GetResolvedStorageSource().GetGeneration() == 0 {
 		t.Fatalf("deployed: %v", f)
 	}
-	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_TARGET"] != "hello" || b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "http" || b["GOOGLE_RUNTIME"] != "nodejs22" {
+	if b := e.rt.Builds[0]; b["GOOGLE_FUNCTION_TARGET"] != "hello" || b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "http" || b["GOOGLE_RUNTIME"] != "nodejs22" {
 		t.Errorf("build env: %v", b)
 	}
 
@@ -319,8 +187,8 @@ func TestDeployAndCall(t *testing.T) {
 	}
 	// The container stays up between calls.
 	e.call("GET", "/my-project/europe-west1/hello", "")
-	if e.rt.starts != 1 {
-		t.Errorf("containers started: %d", e.rt.starts)
+	if len(e.rt.Started) != 1 {
+		t.Errorf("containers started: %d", len(e.rt.Started))
 	}
 	sums, err := e.svc.Summaries("my-project")
 	if err != nil || len(sums) != 1 || !sums[0].Running || sums[0].BuildLog == "" || sums[0].Function.State != functionspb.Function_ACTIVE {
@@ -349,8 +217,8 @@ func TestUpdateRebuildsOnlyWhenNeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wait(op.Name())
-	if len(e.rt.builds) != 1 {
-		t.Errorf("builds after an env change: %d", len(e.rt.builds))
+	if len(e.rt.Builds) != 1 {
+		t.Errorf("builds after an env change: %d", len(e.rt.Builds))
 	}
 	if _, got := e.call("GET", "/my-project/europe-west1/svc", ""); got.Env["GREETING"] != "hello" {
 		t.Errorf("env after update: %v", got.Env)
@@ -367,14 +235,14 @@ func TestUpdateRebuildsOnlyWhenNeeded(t *testing.T) {
 	}
 	e.wait(op.Name())
 	_, after := e.call("GET", "/my-project/europe-west1/svc", "")
-	if len(e.rt.builds) != 2 || after.Image == before.Image {
-		t.Errorf("after a source change: %d builds, image %q → %q", len(e.rt.builds), before.Image, after.Image)
+	if len(e.rt.Builds) != 2 || after.Image == before.Image {
+		t.Errorf("after a source change: %d builds, image %q → %q", len(e.rt.Builds), before.Image, after.Image)
 	}
 }
 
 func TestFailedBuild(t *testing.T) {
 	e := newEnv(t)
-	e.rt.failBuild = true
+	e.rt.FailBuild = true
 	src := e.upload(map[string]string{"index.js": "broken"})
 	op, err := e.client.CreateFunction(context.Background(), &functionspb.CreateFunctionRequest{Parent: parent, FunctionId: "broken", Function: httpFunction(src)})
 	if err != nil {
@@ -405,7 +273,7 @@ func TestPubSubTrigger(t *testing.T) {
 	if got.EventTrigger.Trigger == "" || got.EventTrigger.TriggerRegion != "europe-west1" {
 		t.Errorf("trigger: %v", got.EventTrigger)
 	}
-	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
+	if b := e.rt.Builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
 		t.Errorf("signature type: %v", b)
 	}
 
@@ -414,7 +282,7 @@ func TestPubSubTrigger(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case ev := <-e.rt.events:
+	case ev := <-e.rt.Events:
 		if ev.Headers["Ce-Type"] != pubsubEvent || ev.Headers["Ce-Id"] != res.MessageIds[0] ||
 			ev.Headers["Ce-Source"] != "//pubsub.googleapis.com/projects/my-project/topics/orders" ||
 			!strings.Contains(ev.Body, `"data":"b3JkZXItMQ=="`) {
@@ -490,9 +358,9 @@ func TestNoRetryAfterContainerAnswered(t *testing.T) {
 	if code, _ := e.call("POST", "/my-project/europe-west1/crashy/hang-up", "x"); code != http.StatusBadGateway {
 		t.Errorf("call to a crashing function: %d", code)
 	}
-	e.rt.mu.Lock()
-	defer e.rt.mu.Unlock()
-	if n := e.rt.requests["/hang-up"]; n != 1 {
+	e.rt.Mu.Lock()
+	defer e.rt.Mu.Unlock()
+	if n := e.rt.Requests["/hang-up"]; n != 1 {
 		t.Errorf("the crashing request ran %d times", n)
 	}
 }
@@ -593,7 +461,7 @@ func TestStorageTrigger(t *testing.T) {
 	if !strings.HasPrefix(topic, "projects/my-project/topics/eventarc-europe-west1-on-photo-") || got.EventTrigger.Trigger == "" {
 		t.Fatalf("trigger: %v", got.EventTrigger)
 	}
-	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
+	if b := e.rt.Builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
 		t.Errorf("signature type: %v", b)
 	}
 
@@ -603,7 +471,7 @@ func TestStorageTrigger(t *testing.T) {
 	}
 	res.Body.Close()
 	select {
-	case ev := <-e.rt.events:
+	case ev := <-e.rt.Events:
 		if ev.Headers["Ce-Type"] != "google.cloud.storage.object.v1.finalized" || ev.Headers["Ce-Subject"] != "objects/cats/tom.jpg" ||
 			ev.Headers["Ce-Source"] != "//storage.googleapis.com/projects/_/buckets/my-project-photos" ||
 			!strings.Contains(ev.Body, `"name":"cats/tom.jpg"`) || !strings.Contains(ev.Body, `"size":"4"`) {

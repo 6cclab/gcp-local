@@ -45,6 +45,10 @@ type example struct {
 	files     []string
 	resources int
 	imports   []importCheck
+	// applyAfterImport runs apply after the imports, which writes the
+	// Terraform-only settings an import can't read (deletion_protection
+	// defaults to true) back to state before destroy.
+	applyAfterImport bool
 	// leftURL lists what's left after destroy; listKey is its JSON array.
 	leftURL func(base int) string
 	listKey string
@@ -105,6 +109,33 @@ var examples = []example{
 		listKey:    "functions",
 		afterApply: checkFunctions,
 	},
+	{
+		dir: "run", files: []string{"main.tf"}, resources: 6, docker: true,
+		imports: []importCheck{{"google_cloud_run_v2_service.web", "projects/my-project/locations/europe-west1/services/web",
+			[]string{`"us-docker.pkg.dev/cloudrun/container/hello"`, `"APP_ENV"`, `"api-key"`}}},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/-/services", base+6)
+		},
+		listKey:    "services",
+		afterApply: checkRun,
+	},
+}
+
+// checkRun calls the service at both its URLs: under the run port's path,
+// and at the root of its *.localhost name.
+func checkRun(t *testing.T, base int, output func(string) string) {
+	for _, u := range []string{output("web_url") + "/", fmt.Sprintf("http://web.europe-west1.my-project.localhost:%d/", base+6)} {
+		res, err := http.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !strings.Contains(string(body), "Congratulations") {
+			t.Errorf("%s: %d %.200s", u, res.StatusCode, body)
+		}
+	}
 }
 
 // checkFunctions calls the HTTP function, and publishes an order for the
@@ -215,7 +246,8 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		mustTF("init", "-input=false")
 		if ex.docker {
 			// Registered before start, so it runs after the stack is killed:
-			// removes the function images even when the test fails before destroy.
+			// removes containers and function images even when the test fails
+			// before destroy.
 			t.Cleanup(func() { s.runErr("reset", "--yes") })
 		}
 	}
@@ -257,6 +289,10 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 						t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
 					}
 				}
+			}
+
+			if ex.applyAfterImport {
+				mustTF("apply", "-auto-approve", "-input=false")
 			}
 
 			if out := mustTF("destroy", "-auto-approve", "-input=false"); !strings.Contains(out, fmt.Sprintf("Destroy complete! Resources: %d destroyed", ex.resources)) {

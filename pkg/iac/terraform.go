@@ -35,6 +35,7 @@ var emulated = map[string]struct{ service, path string }{
 	"iam_beta_custom_endpoint":        {"iam", "/v1/"}, // service accounts, despite the name
 	"secret_manager_custom_endpoint":  {"secretmanager", "/v1/"},
 	"cloudfunctions2_custom_endpoint": {"functions", "/v2/"},
+	"cloud_run_v2_custom_endpoint":    {"run", "/v2/"},
 }
 
 // GoogleProviders reads the Google providers (hashicorp/google and
