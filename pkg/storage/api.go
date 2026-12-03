@@ -135,8 +135,60 @@ func (s *Service) serveJSON(w http.ResponseWriter, r *http.Request, segs []strin
 		return s.copyObject(w, r, segs, q, base)
 	case match(segs, "b", "*", "o", "*", "compose"):
 		return notImplemented("Compose")
+	case match(segs, "b", "*", "notificationConfigs"), match(segs, "b", "*", "notificationConfigs", "*"):
+		return s.serveNotifications(w, r, segs[1], segs[3:], base)
+	case match(segs, "projects", "*", "serviceAccount"):
+		if r.Method != http.MethodGet {
+			return methodNotAllowed()
+		}
+		// The service agent that publishes notifications. IaC grants it
+		// pubsub.publisher on notification topics.
+		return writeJSON(w, http.StatusOK, map[string]string{
+			"kind":          "storage#serviceAccount",
+			"email_address": "service-" + projectNumber(segs[1]) + "@gs-project-accounts.iam.gserviceaccount.com",
+		})
 	default:
 		return notFound("Not found.")
+	}
+	return methodNotAllowed()
+}
+
+// -- notification configs --
+
+func (s *Service) serveNotifications(w http.ResponseWriter, r *http.Request, bucket string, rest []string, base string) error {
+	switch {
+	case len(rest) == 0 && r.Method == http.MethodGet:
+		list, err := s.ListNotifications(bucket)
+		if err != nil {
+			return err
+		}
+		items := make([]Notification, len(list))
+		for i, n := range list {
+			items[i] = n.render(base, bucket)
+		}
+		return writeJSON(w, http.StatusOK, map[string]any{"kind": "storage#notifications", "items": items})
+	case len(rest) == 0 && r.Method == http.MethodPost:
+		var n Notification
+		if err := decodeJSON(r, &n); err != nil {
+			return err
+		}
+		created, err := s.InsertNotification(bucket, n)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, created.render(base, bucket))
+	case len(rest) == 1 && r.Method == http.MethodGet:
+		n, err := s.GetNotification(bucket, rest[0])
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, n.render(base, bucket))
+	case len(rest) == 1 && r.Method == http.MethodDelete:
+		if err := s.DeleteNotification(bucket, rest[0]); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
 	}
 	return methodNotAllowed()
 }

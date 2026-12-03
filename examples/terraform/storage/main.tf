@@ -111,3 +111,30 @@ data "google_project" "this" {}
 output "assets_url" {
   value = google_storage_bucket.assets.url
 }
+
+# Pub/Sub notifications: every new object in the assets bucket is announced
+# on a topic. Cloud Storage's service agent needs to be allowed to publish.
+resource "google_pubsub_topic" "asset_uploads" {
+  name = "asset-uploads"
+}
+
+data "google_storage_project_service_account" "gcs" {}
+
+resource "google_pubsub_topic_iam_member" "gcs_publishes" {
+  topic  = google_pubsub_topic.asset_uploads.id
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:${data.google_storage_project_service_account.gcs.email_address}"
+}
+
+resource "google_storage_notification" "asset_uploads" {
+  bucket             = google_storage_bucket.assets.name
+  topic              = google_pubsub_topic.asset_uploads.id
+  payload_format     = "JSON_API_V1"
+  event_types        = ["OBJECT_FINALIZE"]
+  object_name_prefix = "uploads/"
+  custom_attributes = {
+    app = "assets"
+  }
+
+  depends_on = [google_pubsub_topic_iam_member.gcs_publishes]
+}

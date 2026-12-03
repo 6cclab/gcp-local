@@ -48,6 +48,9 @@ type fakeRuntime struct {
 	resets int
 	// requests counts the requests containers received, by path.
 	requests map[string]int
+	// events receives each CloudEvent a container gets (later ones are
+	// dropped while it's full).
+	events chan echo
 }
 
 func (f *fakeRuntime) Build(_ context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error {
@@ -107,6 +110,16 @@ func (f *fakeRuntime) Start(_ context.Context, image, name string, env, _ map[st
 		f.mu.Lock()
 		f.requests[r.URL.Path]++
 		f.mu.Unlock()
+		if r.Header.Get("Ce-Type") != "" {
+			h := map[string]string{}
+			for k := range r.Header {
+				h[k] = r.Header.Get(k)
+			}
+			select {
+			case f.events <- echo{Path: r.URL.Path, Body: string(body), Headers: h}:
+			default:
+			}
+		}
 		switch {
 		case r.URL.Path == "/hang-up": // the function crashes mid-request
 			conn, _, _ := w.(http.Hijacker).Hijack()
@@ -181,11 +194,12 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := &fakeRuntime{}
+	st.SetNotifier(ps, stSrv.URL)
+	rt := &fakeRuntime{events: make(chan echo, 10)}
 	srv := httptest.NewUnstartedServer(nil)
 	svc, err := Open(dir, Options{
 		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
-		Runtime: rt, Sources: st, PubSub: ps, Secrets: sm,
+		Runtime: rt, Storage: st, PubSub: ps, Secrets: sm,
 		ContainerEnv: map[string]string{"STORAGE_EMULATOR_HOST": "host.docker.internal:9001"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
 	})
@@ -395,36 +409,12 @@ func TestPubSubTrigger(t *testing.T) {
 		t.Errorf("signature type: %v", b)
 	}
 
-	// Watch the container: each delivery shows up as a request to it.
-	delivered := make(chan echo, 1)
-	e.rt.mu.Lock()
-	e.rt.resets = 0
-	e.rt.mu.Unlock()
-	// Start the container through a call, then swap its handler to capture
-	// the event (the fake echoes into the response, which Pub/Sub discards).
-	e.call("GET", "/my-project/europe-west1/on-order", "")
-	e.rt.mu.Lock()
-	for _, srv := range e.rt.servers {
-		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, _ := io.ReadAll(r.Body)
-			h := map[string]string{}
-			for k := range r.Header {
-				h[k] = r.Header.Get(k)
-			}
-			select { // redeliveries after the first are dropped
-			case delivered <- echo{Path: r.URL.Path, Body: string(body), Headers: h}:
-			default:
-			}
-		})
-	}
-	e.rt.mu.Unlock()
-
 	res, err := e.ps.Publish(ctx, &pubsubpb.PublishRequest{Topic: "projects/my-project/topics/orders", Messages: []*pubsubpb.PubsubMessage{{Data: []byte("order-1")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case ev := <-delivered:
+	case ev := <-e.rt.events:
 		if ev.Headers["Ce-Type"] != pubsubEvent || ev.Headers["Ce-Id"] != res.MessageIds[0] ||
 			ev.Headers["Ce-Source"] != "//pubsub.googleapis.com/projects/my-project/topics/orders" ||
 			!strings.Contains(ev.Body, `"data":"b3JkZXItMQ=="`) {
@@ -582,5 +572,69 @@ func TestTriggerSurvivesUpdates(t *testing.T) {
 	update(f, "event_trigger.pubsub_topic")
 	if len(subsOf("topic-a")) != 0 || len(subsOf("topic-b")) != 1 {
 		t.Errorf("after moving topics: a %v, b %v", subsOf("topic-a"), subsOf("topic-b"))
+	}
+}
+
+// A Cloud Storage trigger watches its bucket through a notification on an
+// Eventarc topic; each change arrives as a storage CloudEvent with the object
+// as data. Deleting the function removes all three.
+func TestStorageTrigger(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	st := e.svc.opts.Storage
+	if err := st.EnsureBucket("my-project", "my-project-photos", "EU"); err != nil {
+		t.Fatal(err)
+	}
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.storage.object.v1.finalized",
+		EventFilters: []*functionspb.EventFilter{{Attribute: "bucket", Value: "my-project-photos"}}}
+	got := e.deploy("on-photo", f)
+	topic := got.EventTrigger.PubsubTopic
+	if !strings.HasPrefix(topic, "projects/my-project/topics/eventarc-europe-west1-on-photo-") || got.EventTrigger.Trigger == "" {
+		t.Fatalf("trigger: %v", got.EventTrigger)
+	}
+	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
+		t.Errorf("signature type: %v", b)
+	}
+
+	res, err := http.Post(e.storage.URL+"/upload/storage/v1/b/my-project-photos/o?uploadType=media&name=cats/tom.jpg", "image/jpeg", strings.NewReader("meow"))
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("upload: %v %v", res, err)
+	}
+	res.Body.Close()
+	select {
+	case ev := <-e.rt.events:
+		if ev.Headers["Ce-Type"] != "google.cloud.storage.object.v1.finalized" || ev.Headers["Ce-Subject"] != "objects/cats/tom.jpg" ||
+			ev.Headers["Ce-Source"] != "//storage.googleapis.com/projects/_/buckets/my-project-photos" ||
+			!strings.Contains(ev.Body, `"name":"cats/tom.jpg"`) || !strings.Contains(ev.Body, `"size":"4"`) {
+			t.Errorf("event: %+v", ev)
+		}
+	case <-time.After(30 * time.Second): // backstop
+		t.Fatal("the storage event never reached the function")
+	}
+
+	op, err := e.client.DeleteFunction(ctx, &functionspb.DeleteFunctionRequest{Name: parent + "/functions/on-photo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	s := e.svc.opts.Storage.(*storage.Service)
+	if list, _ := s.ListNotifications("my-project-photos"); len(list) != 0 {
+		t.Errorf("notifications left: %v", list)
+	}
+	if _, err := e.ps.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topic}); err == nil {
+		t.Errorf("the Eventarc topic %s is still there", topic)
+	}
+}
+
+// Rows written before trigger state hold a Pub/Sub trigger's subscription.
+func TestDecodeLegacyTrigger(t *testing.T) {
+	f := &functionspb.Function{EventTrigger: &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "projects/p/topics/t"}}
+	got := decodeTrigger("projects/p/subscriptions/s", f)
+	if got.Subscription != "projects/p/subscriptions/s" || got.Source != "pubsub:projects/p/topics/t" || got.OwnedTopic {
+		t.Errorf("%+v", got)
+	}
+	if round := decodeTrigger(encodeTrigger(got), f); round != got {
+		t.Errorf("round trip: %+v", round)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
@@ -125,5 +126,18 @@ func TestDashboard(t *testing.T) {
 	// Everything else goes to the gateway.
 	if code, _ := get(t, h, "GET", "/storage/v1/b"); code != http.StatusTeapot {
 		t.Errorf("API path: %d", code)
+	}
+}
+
+func TestTriggerText(t *testing.T) {
+	for want, et := range map[string]*functionspb.EventTrigger{
+		"HTTP":            nil,
+		"Pub/Sub: orders": {EventType: "google.cloud.pubsub.topic.v1.messagePublished", PubsubTopic: "projects/p/topics/orders"},
+		"Cloud Storage: uploads (finalized)": {EventType: "google.cloud.storage.object.v1.finalized", PubsubTopic: "projects/p/topics/eventarc-x",
+			EventFilters: []*functionspb.EventFilter{{Attribute: "bucket", Value: "uploads"}}},
+	} {
+		if got := triggerText(et); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }

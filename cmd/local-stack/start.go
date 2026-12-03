@@ -77,11 +77,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Services["pubsub"].Enabled {
+		// Bucket notifications publish to Pub/Sub.
+		store.SetNotifier(ps, cfg.Services["storage"].EndpointURL())
+	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
 		Runtime:      &functions.Docker{Builder: os.Getenv(envFunctionsBuilder)},
-		Sources:      store,
+		Storage:      store,
 		PubSub:       ps,
 		Secrets:      secrets,
 		ContainerEnv: containerEnv(cfg),

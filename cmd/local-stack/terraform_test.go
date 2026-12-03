@@ -65,8 +65,11 @@ type importCheck struct {
 
 var examples = []example{
 	{
-		dir: "storage", files: []string{"main.tf", "README.txt"}, resources: 7,
-		imports: []importCheck{{"google_storage_bucket.logs", "my-project/my-project-logs", []string{"location", `"EUROPE-WEST1"`}}},
+		dir: "storage", files: []string{"main.tf", "README.txt"}, resources: 10,
+		imports: []importCheck{
+			{"google_storage_bucket.logs", "my-project/my-project-logs", []string{"location", `"EUROPE-WEST1"`}},
+			{"google_storage_notification.asset_uploads", "my-project-assets/notificationConfigs/1", []string{`"uploads/"`, `"OBJECT_FINALIZE"`}},
+		},
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/storage/v1/b?project=my-project", base+1)
 		},
@@ -93,7 +96,7 @@ var examples = []example{
 		listKey: "accounts",
 	},
 	{
-		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 7, docker: true,
+		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 10, docker: true,
 		imports: []importCheck{{"google_cloudfunctions2_function.hello", "projects/my-project/locations/europe-west1/functions/hello",
 			[]string{`"nodejs22"`, `"Says hello"`}}},
 		leftURL: func(base int) string {
@@ -106,8 +109,9 @@ var examples = []example{
 
 // checkFunctions calls the HTTP function, and publishes an order for the
 // Pub/Sub-triggered one, which records it in a bucket through the Cloud
-// Storage client library, so the order showing up proves the event reached
-// the function and the function reached local-stack from its container.
+// Storage client library; that write triggers the storage-triggered one. Each
+// object showing up proves an event reached a function and the function
+// reached local-stack from its container.
 func checkFunctions(t *testing.T, base int, output func(string) string) {
 	res, err := http.Get(output("hello_url") + "?name=test")
 	if err != nil {
@@ -130,22 +134,32 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 	if len(pub.MessageIds) != 1 {
 		t.Fatalf("publish: %d %v", res.StatusCode, pub)
 	}
-	object := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-orders/o/orders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
+	// record-order saves the order; that write fires audit-order, which
+	// writes an audit entry: a Pub/Sub trigger, then a storage trigger.
+	order := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-orders/o/orders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
+	if got := waitForObject(t, order); got != `{"order":1}` {
+		t.Errorf("recorded order: %s", got)
+	}
+	audit := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-audit/o/audit%%2Forders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
+	if got := waitForObject(t, audit); !strings.Contains(got, `"bucket":"my-project-orders"`) || !strings.Contains(got, `"size":"11"`) {
+		t.Errorf("audit entry: %s", got)
+	}
+}
+
+// waitForObject polls for an object written by a function and returns it.
+func waitForObject(t *testing.T, objectURL string) string {
+	t.Helper()
 	backstop := time.Now().Add(5 * time.Minute) // a cold start under emulation is slow
 	for {
-		res, err := http.Get(object)
-		if err == nil {
+		if res, err := http.Get(objectURL); err == nil {
 			body, _ := io.ReadAll(res.Body)
 			res.Body.Close()
 			if res.StatusCode == 200 {
-				if string(body) != `{"order":1}` {
-					t.Errorf("recorded order: %s", body)
-				}
-				return
+				return string(body)
 			}
 		}
 		if time.Now().After(backstop) {
-			t.Fatal("the order never reached the bucket")
+			t.Fatalf("%s never appeared", objectURL)
 		}
 		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it
 	}

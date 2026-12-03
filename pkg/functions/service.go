@@ -1,8 +1,9 @@
 // Package functions emulates Cloud Run functions (the Cloud Functions v2
 // API). Deploying a function builds its source with Google's buildpacks in
 // Docker, as Cloud Run functions does; calling it runs the image in a
-// container and proxies the request. Functions triggered by Pub/Sub get a
-// push subscription that delivers CloudEvents, as Eventarc sets up.
+// container and proxies the request. Event triggers (Pub/Sub, and Cloud
+// Storage through bucket notifications) get a push subscription that
+// delivers CloudEvents, as Eventarc sets up.
 package functions
 
 import (
@@ -41,14 +42,15 @@ import (
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/rest"
+	"local-stack/pkg/storage"
 )
 
 const serviceName = "functions"
 
 // migrations is the Functions schema. Append new steps; never edit old ones.
 // spec is the function as protojson; image is the last image that built
-// (what calls run, even while a new revision deploys); trigger is the
-// Pub/Sub subscription delivering its events.
+// (what calls run, even while a new revision deploys); trigger is what its
+// event trigger set up (triggerState as JSON).
 var migrations = []string{`
 CREATE TABLE fn_functions (
 	name     TEXT PRIMARY KEY,
@@ -63,10 +65,13 @@ CREATE TABLE fn_operations (
 );
 `}
 
-// SourceReader reads function sources from Cloud Storage.
-type SourceReader interface {
+// Storage is what functions need from Cloud Storage: sources, upload
+// buckets, and notifications for storage triggers.
+type Storage interface {
 	ReadObject(bucket, name string, generation int64) (io.ReadCloser, int64, error)
 	EnsureBucket(project, bucket, location string) error
+	InsertNotification(bucket string, n storage.Notification) (storage.Notification, error)
+	DeleteNotification(bucket, id string) error
 }
 
 // PubSub is what event triggers need from the Pub/Sub service.
@@ -75,6 +80,7 @@ type PubSub interface {
 	CreateSubscription(context.Context, *pubsubpb.Subscription) (*pubsubpb.Subscription, error)
 	GetSubscription(context.Context, *pubsubpb.GetSubscriptionRequest) (*pubsubpb.Subscription, error)
 	DeleteSubscription(context.Context, *pubsubpb.DeleteSubscriptionRequest) (*emptypb.Empty, error)
+	DeleteTopic(context.Context, *pubsubpb.DeleteTopicRequest) (*emptypb.Empty, error)
 }
 
 // Secrets resolves secret environment variables.
@@ -89,7 +95,7 @@ type Options struct {
 	// StorageURL is the Cloud Storage port's URL, for upload URLs.
 	StorageURL string
 	Runtime    Runtime
-	Sources    SourceReader
+	Storage    Storage
 	PubSub     PubSub
 	Secrets    Secrets
 	// ContainerEnv is added to every function's environment: where
@@ -310,7 +316,7 @@ type record struct {
 	fn       *functionspb.Function
 	image    string
 	revision int
-	trigger  string
+	trigger  triggerState
 }
 
 func (s *Service) loadLocked(n functionName) (*sql.DB, *record, error) {
@@ -320,7 +326,8 @@ func (s *Service) loadLocked(n functionName) (*sql.DB, *record, error) {
 	}
 	var spec string
 	r := &record{}
-	err = db.QueryRow(`SELECT spec, image, revision, trigger FROM fn_functions WHERE name = ?`, n.String()).Scan(&spec, &r.image, &r.revision, &r.trigger)
+	var trigger string
+	err = db.QueryRow(`SELECT spec, image, revision, trigger FROM fn_functions WHERE name = ?`, n.String()).Scan(&spec, &r.image, &r.revision, &trigger)
 	if err == sql.ErrNoRows {
 		return db, nil, status.Errorf(codes.NotFound, "Function %s doesn't exist.", n.ID)
 	}
@@ -331,6 +338,7 @@ func (s *Service) loadLocked(n functionName) (*sql.DB, *record, error) {
 	if err := protojson.Unmarshal([]byte(spec), r.fn); err != nil {
 		return nil, nil, err
 	}
+	r.trigger = decodeTrigger(trigger, r.fn)
 	return db, r, nil
 }
 
@@ -341,7 +349,7 @@ func (s *Service) saveLocked(db *sql.DB, r *record) error {
 	}
 	_, err = db.Exec(`INSERT INTO fn_functions (name, spec, image, revision, trigger) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (name) DO UPDATE SET spec = excluded.spec, image = excluded.image, revision = excluded.revision, trigger = excluded.trigger`,
-		r.fn.Name, string(data), r.image, r.revision, r.trigger)
+		r.fn.Name, string(data), r.image, r.revision, encodeTrigger(r.trigger))
 	return err
 }
 
@@ -354,14 +362,15 @@ func (s *Service) listLocked(db *sql.DB, prefix string) ([]*record, error) {
 	defer rows.Close()
 	var out []*record
 	for rows.Next() {
-		var spec string
+		var spec, trigger string
 		r := &record{fn: &functionspb.Function{}}
-		if err := rows.Scan(&spec, &r.image, &r.revision, &r.trigger); err != nil {
+		if err := rows.Scan(&spec, &r.image, &r.revision, &trigger); err != nil {
 			return nil, err
 		}
 		if err := protojson.Unmarshal([]byte(spec), r.fn); err != nil {
 			return nil, err
 		}
+		r.trigger = decodeTrigger(trigger, r.fn)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -600,9 +609,7 @@ func (s *Service) delete(n functionName, rec *record, op *longrunningpb.Operatio
 	if s.opts.Runtime != nil && rec.image != "" {
 		s.opts.Runtime.RemoveImage(ctx, rec.image)
 	}
-	if rec.trigger != "" && s.opts.PubSub != nil {
-		s.opts.PubSub.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: rec.trigger})
-	}
+	s.removeTrigger(rec.trigger)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.db(n.Project)
@@ -619,11 +626,11 @@ func (s *Service) GenerateUploadUrl(_ context.Context, r *functionspb.GenerateUp
 	if err != nil {
 		return nil, err
 	}
-	if s.opts.Sources == nil || s.opts.StorageURL == "" {
+	if s.opts.Storage == nil || s.opts.StorageURL == "" {
 		return nil, status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't take function uploads.")
 	}
 	bucket := "gcf-v2-uploads-" + localstack.ProjectNumber(project) + "-" + location
-	if err := s.opts.Sources.EnsureBucket(project, bucket, strings.ToUpper(location)); err != nil {
+	if err := s.opts.Storage.EnsureBucket(project, bucket, strings.ToUpper(location)); err != nil {
 		return nil, err
 	}
 	object := randomHex(16) + ".zip"
@@ -723,10 +730,10 @@ func (s *Service) build(n functionName, f *functionspb.Function, image string, l
 		return status.Error(codes.Unavailable, "local-stack can't build functions: no container runtime is set up.")
 	}
 	ss := f.BuildConfig.Source.GetStorageSource()
-	if s.opts.Sources == nil {
+	if s.opts.Storage == nil {
 		return status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't read the function's source.")
 	}
-	rc, gen, err := s.opts.Sources.ReadObject(ss.Bucket, ss.Object, ss.Generation)
+	rc, gen, err := s.opts.Storage.ReadObject(ss.Bucket, ss.Object, ss.Generation)
 	if err != nil {
 		return status.Errorf(codes.InvalidArgument, "Couldn't read the source gs://%s/%s: %v", ss.Bucket, ss.Object, err)
 	}
@@ -755,64 +762,6 @@ func (s *Service) build(n functionName, f *functionspb.Function, image string, l
 		return status.Errorf(codes.InvalidArgument, "Build failed: %s. The full build log is in %s.", lastLines(strings.TrimSpace(err.Error()), 3), logPath)
 	}
 	return nil
-}
-
-// setTrigger gives an event-triggered function a push subscription on its
-// topic and returns the subscription's name. An update that keeps the topic
-// keeps the subscription, and the messages waiting in it; a new topic gets a
-// new subscription, and the previous one is deleted.
-func (s *Service) setTrigger(n functionName, f *functionspb.Function, previous string) (string, error) {
-	ctx := context.WithoutCancel(s.ctx)
-	et := f.GetEventTrigger()
-	if previous != "" && s.opts.PubSub != nil {
-		prev, err := s.opts.PubSub.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: previous})
-		if err == nil && et != nil && (et.PubsubTopic == "" || et.PubsubTopic == prev.Topic) {
-			et.PubsubTopic = prev.Topic
-			s.fillTrigger(n, et, randomHex(2))
-			return previous, nil
-		}
-		s.opts.PubSub.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: previous})
-	}
-	if et == nil {
-		return "", nil
-	}
-	if s.opts.PubSub == nil {
-		return "", status.Error(codes.Unavailable, "Pub/Sub isn't running, so local-stack can't deliver events to this function.")
-	}
-	suffix := randomHex(2)
-	if et.PubsubTopic == "" {
-		topic := "projects/" + n.Project + "/topics/eventarc-" + n.Location + "-" + n.ID + "-" + suffix
-		if _, err := s.opts.PubSub.CreateTopic(ctx, &pubsubpb.Topic{Name: topic}); err != nil {
-			return "", err
-		}
-		et.PubsubTopic = topic
-	}
-	et.Trigger = ""
-	s.fillTrigger(n, et, suffix)
-	sub := "projects/" + n.Project + "/subscriptions/eventarc-" + n.Location + "-" + n.ID + "-" + suffix + "-sub"
-	_, err := s.opts.PubSub.CreateSubscription(ctx, &pubsubpb.Subscription{
-		Name:               sub,
-		Topic:              et.PubsubTopic,
-		AckDeadlineSeconds: 600,
-		PushConfig:         &pubsubpb.PushConfig{PushEndpoint: strings.TrimSuffix(s.opts.BaseURL, "/") + eventPath + n.String()},
-	})
-	if err != nil {
-		return "", fmt.Errorf("Couldn't subscribe the function to %s: %v", et.PubsubTopic, status.Convert(err).Message())
-	}
-	return sub, nil
-}
-
-// fillTrigger sets the trigger's output fields, keeping any it has.
-func (s *Service) fillTrigger(n functionName, et *functionspb.EventTrigger, suffix string) {
-	if et.TriggerRegion == "" {
-		et.TriggerRegion = n.Location
-	}
-	if et.ServiceAccountEmail == "" {
-		et.ServiceAccountEmail = computeServiceAccount(n.Project)
-	}
-	if et.Trigger == "" {
-		et.Trigger = n.parent() + "/triggers/" + n.ID + "-" + suffix
-	}
 }
 
 // ---- Operations ----

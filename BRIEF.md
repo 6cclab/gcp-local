@@ -242,12 +242,41 @@ Built:
   Read-only; reload to refresh.
 - **Docs**: README, and a README per Terraform example.
 
-Not emulated: event sources other than Pub/Sub (Cloud Storage, Firestore, Eventarc channels), event
-filters, builds from source repositories, and Cloud Run services. These fail with 501. Stored but
+Not emulated: event sources other than Pub/Sub and Cloud Storage (see Phase 5), event filters,
+builds from source repositories, and Cloud Run services. These fail with 501. Stored but
 without effect: memory, CPU, instance and concurrency limits, ingress settings, worker pools, VPC
 connectors and the invoker role. Each function runs in one container. Function URLs
 use the functions port, not `run.app`. On arm64 machines the builder and functions run under amd64
 emulation: a build takes about a minute.
+
+### Phase 5: Cloud Storage triggers
+- **Bucket notifications** — Pub/Sub notification configs on buckets
+- **Storage triggers** — functions that run for object changes, as Eventarc delivers them
+
+Built:
+- **Notifications**: notification configs (`/b/{bucket}/notificationConfigs`: insert, list, get,
+  delete) with event types, an object name prefix, custom attributes and the `JSON_API_V1` or
+  `NONE` payload. Object writes, overwrites, deletes and metadata updates publish to their topics
+  with Cloud Storage's attributes (`eventType`, `bucketId`, `objectId`, `objectGeneration`,
+  `overwroteGeneration` and so on). An overwrite reports the old generation deleted (archived, with
+  versioning) and then the new one finalized. Publishing happens before the write returns; a
+  notification whose topic is gone is dropped, as in Cloud Storage. `GET /projects/{p}/serviceAccount`
+  returns the project's Cloud Storage service agent, which IaC grants publish rights.
+- **Storage triggers**: a function with a `google.cloud.storage.object.v1.*` trigger and a `bucket`
+  filter gets an Eventarc topic, a notification on the bucket for that event type, and a push
+  subscription. Each change reaches the function as a CloudEvent with the object resource as its
+  data (`ce-source //storage.googleapis.com/projects/_/buckets/B`, `ce-subject objects/NAME`).
+  Updating the function keeps all three while the bucket and event type stay the same; deleting it
+  removes them. Topics local-stack creates for Pub/Sub triggers without a topic are now removed with
+  the function too.
+- **IaC**: `google_storage_notification` and `data.google_storage_project_service_account` (in the
+  storage example), and a storage-triggered function in the functions example, fired by another
+  function's write.
+- **Fixed along the way**: Pub/Sub accepts messages with attributes and no data.
+
+Not emulated: Cloud Storage event filters other than `bucket` (Eventarc's path patterns). ACL
+changes made through the `/acl` endpoints publish nothing (an object patch that changes the ACL
+publishes a metadata update).
 
 Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: bytes N-*/*` the
 Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL

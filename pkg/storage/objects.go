@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -154,6 +155,8 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 		return nil, err
 	}
 
+	var out []outbound
+	defer s.send(&out) // after the unlock below
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -234,7 +237,26 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	if exists && !versioning {
 		os.Remove(s.blobPath(project, w.Bucket, current.Generation))
 	}
-	return s.getObjectLocked(db, w.Bucket, w.Name, gen, true)
+	obj, err := s.getObjectLocked(db, w.Bucket, w.Name, gen, true)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		// The replaced generation is archived (versioning) or deleted, then
+		// the new one finalized, as Cloud Storage reports an overwrite.
+		old, event := current, EventDelete
+		if versioning {
+			event = EventArchive
+			if o, err := s.getObjectLocked(db, w.Bucket, w.Name, current.Generation, false); err == nil {
+				old = o
+			}
+		}
+		s.notifyLocked(&out, db, event, old, map[string]string{"overwrittenByGeneration": strconv.FormatInt(gen, 10)})
+		s.notifyLocked(&out, db, EventFinalize, obj, map[string]string{"overwroteGeneration": strconv.FormatInt(current.Generation, 10)})
+	} else {
+		s.notifyLocked(&out, db, EventFinalize, obj, nil)
+	}
+	return obj, nil
 }
 
 // retireLocked takes the live generation out of service: with versioning it
@@ -421,6 +443,8 @@ func (s *Service) PatchObject(bucket, name string, generation int64, p objectPat
 			return nil, err
 		}
 	}
+	var out []outbound
+	defer s.send(&out) // after the unlock below
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, db, err := s.bucketDB(bucket)
@@ -463,13 +487,19 @@ func (s *Service) PatchObject(bucket, name string, generation int64, p objectPat
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return s.getObjectLocked(db, bucket, name, o.Generation, true)
+	updated, err := s.getObjectLocked(db, bucket, name, o.Generation, true)
+	if err == nil {
+		s.notifyLocked(&out, db, EventMetadataUpdate, updated, nil)
+	}
+	return updated, err
 }
 
 // DeleteObject deletes the live object (generation 0) or one specific generation.
 // Deleting the live object in a versioned bucket keeps it as a noncurrent version;
 // deleting a specific generation removes it for good.
 func (s *Service) DeleteObject(bucket, name string, generation int64, conds conditions) error {
+	var out []outbound
+	defer s.send(&out) // after the unlock below
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	project, db, err := s.bucketDB(bucket)
@@ -499,8 +529,13 @@ func (s *Service) DeleteObject(bucket, name string, generation int64, conds cond
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if !keep {
+	if keep {
+		if archived, err := s.getObjectLocked(db, bucket, name, o.Generation, false); err == nil {
+			s.notifyLocked(&out, db, EventArchive, archived, nil)
+		}
+	} else {
 		os.Remove(s.blobPath(project, bucket, o.Generation))
+		s.notifyLocked(&out, db, EventDelete, o, nil)
 	}
 	return nil
 }

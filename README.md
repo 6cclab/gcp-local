@@ -94,8 +94,9 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 ## Functions
 
 Deploying a function builds its source with Google's buildpacks in Docker, as Cloud Run functions
-does. Its first call starts a container, and later calls go to the same container. A function with
-a Pub/Sub trigger gets a push subscription, and each message reaches it as a CloudEvent. Inside the
+does. Its first call starts a container, and later calls go to the same container. Pub/Sub and
+Cloud Storage triggers work: each message, or each change to an object in the bucket, reaches the
+function as a CloudEvent, through a Pub/Sub push subscription as in Google Cloud. Inside the
 container, the emulator variables point at local-stack.
 
 Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The

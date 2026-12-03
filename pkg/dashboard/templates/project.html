@@ -18,7 +18,7 @@
   <td class="{{if eq .State "active"}}ok{{else if eq .State "failed"}}bad{{else}}warn{{end}}">{{.State}}{{if .Message}}<div class="muted">{{.Message}}</div>{{end}}</td>
   <td>{{.Runtime}}</td>
   <td><code>{{.EntryPoint}}</code></td>
-  <td>{{if .Topic}}Pub/Sub: {{last .Topic}}{{else}}HTTP{{end}}</td>
+  <td>{{.Trigger}}</td>
   <td>{{if .Running}}<span class="ok">running</span>{{else}}<span class="muted">starts on the next call</span>{{end}}</td>
   <td>{{if .BuildLog}}<a href="{{.BuildLog}}">Build log</a>{{end}}</td>
 </tr>{{end}}

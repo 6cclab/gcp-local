@@ -668,3 +668,16 @@ func TestIAMPolicy(t *testing.T) {
 		t.Errorf("recreated topic kept its policy: %v", got)
 	}
 }
+
+// A message can carry attributes and no data (Cloud Storage notifications
+// with payload format NONE do).
+func TestAttributesOnlyMessage(t *testing.T) {
+	e := newEmulator(t)
+	e.topic("events")
+	e.sub(&pubsubpb.Subscription{Name: subName("events-sub"), Topic: topicName("events")})
+	e.publish("events", &pubsub.Message{Attributes: map[string]string{"eventType": "OBJECT_FINALIZE"}})
+	got := e.pull("events-sub", 10)
+	if len(got) != 1 || len(got[0].Message.Data) != 0 || got[0].Message.Attributes["eventType"] != "OBJECT_FINALIZE" {
+		t.Fatalf("pulled %v", got)
+	}
+}

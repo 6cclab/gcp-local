@@ -59,8 +59,9 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	s.forward(w, r, n, path, r.Header, body)
 }
 
-// serveEvent turns a Pub/Sub push into the CloudEvent Eventarc would send,
-// and calls the function with it. Without a retry policy, failures are
+// serveEvent turns a Pub/Sub push into the CloudEvent Eventarc would send
+// (a Pub/Sub message, or a Cloud Storage change for storage triggers), and
+// calls the function with it. Without a retry policy, failures are
 // acknowledged anyway, as Eventarc does; with RETRY_POLICY_RETRY they're
 // returned to Pub/Sub, which redelivers with backoff.
 func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string) {
@@ -83,6 +84,13 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 	headers, body, err := cloudEvent(push, rec.fn.EventTrigger.PubsubTopic)
+	if triggerBucket(rec.fn.EventTrigger) != "" {
+		headers, body, err = storageCloudEvent(push)
+		if err == nil && headers["Ce-Type"] != rec.fn.EventTrigger.EventType {
+			w.WriteHeader(http.StatusNoContent) // not an event this trigger wants
+			return
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

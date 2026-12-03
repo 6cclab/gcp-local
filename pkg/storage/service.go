@@ -77,6 +77,14 @@ CREATE TABLE uploads (
 -- Fields local-stack stores as sent without modelling them (see extraFields).
 ALTER TABLE buckets ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE objects ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
+`, `
+-- Pub/Sub notification configs; spec is the config as JSON.
+CREATE TABLE notifications (
+	bucket TEXT NOT NULL,
+	id     INTEGER NOT NULL,
+	spec   TEXT NOT NULL,
+	PRIMARY KEY (bucket, id)
+);
 `}
 
 // Service is the Cloud Storage emulator's state: one SQLite database per project
@@ -94,6 +102,9 @@ type Service struct {
 	lastGen int64
 
 	uploadLocks sync.Map // upload id → *sync.Mutex
+
+	publisher  Publisher // nil until SetNotifier; guarded by mu
+	notifyBase string
 }
 
 // Open loads every project's storage state under stateDir. now is the clock for
@@ -515,7 +526,7 @@ func (s *Service) DeleteBucket(name string, conds conditions) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`} {
+	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`, `DELETE FROM notifications WHERE bucket = ?`} {
 		if _, err := tx.Exec(q, name); err != nil {
 			return err
 		}

@@ -18,3 +18,15 @@ functions.cloudEvent('recordOrder', async (event) => {
     .file(`orders/${message.messageId}.json`)
     .save(order, {contentType: 'application/json'});
 });
+
+// Runs for each new object in the orders bucket, and writes an audit entry
+// for it to the bucket named by AUDIT_BUCKET.
+functions.cloudEvent('auditOrder', async (event) => {
+  const object = event.data;
+  await storage
+    .bucket(process.env.AUDIT_BUCKET)
+    .file(`audit/${object.name}`)
+    .save(JSON.stringify({bucket: object.bucket, name: object.name, size: object.size}), {
+      contentType: 'application/json',
+    });
+});

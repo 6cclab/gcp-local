@@ -74,8 +74,40 @@ func parseFunctionName(name string) (functionName, error) {
 
 // ---- Validation and defaults ----
 
-// pubsubEvent is the one event type local-stack delivers.
+// pubsubEvent is the event type of Pub/Sub triggers.
 const pubsubEvent = "google.cloud.pubsub.topic.v1.messagePublished"
+
+// storageEvents maps Cloud Storage trigger event types to the notification
+// event they come from.
+var storageEvents = map[string]string{
+	"google.cloud.storage.object.v1.finalized":       "OBJECT_FINALIZE",
+	"google.cloud.storage.object.v1.deleted":         "OBJECT_DELETE",
+	"google.cloud.storage.object.v1.archived":        "OBJECT_ARCHIVE",
+	"google.cloud.storage.object.v1.metadataUpdated": "OBJECT_METADATA_UPDATE",
+}
+
+// storageEventTypes is the inverse of storageEvents.
+var storageEventTypes = func() map[string]string {
+	m := map[string]string{}
+	for k, v := range storageEvents {
+		m[v] = k
+	}
+	return m
+}()
+
+// triggerBucket returns a Cloud Storage trigger's bucket (its "bucket"
+// event filter), or "" for other triggers.
+func triggerBucket(et *functionspb.EventTrigger) string {
+	if _, ok := storageEvents[et.GetEventType()]; !ok {
+		return ""
+	}
+	for _, f := range et.EventFilters {
+		if f.Attribute == "bucket" {
+			return f.Value
+		}
+	}
+	return ""
+}
 
 // validateFunction checks what local-stack needs to build and run a function.
 func validateFunction(f *functionspb.Function) error {
@@ -101,11 +133,18 @@ func validateFunction(f *functionspb.Function) error {
 		return status.Error(codes.InvalidArgument, "The function needs build_config.source.storage_source: the zip archive of its code.")
 	}
 	if et := f.GetEventTrigger(); et != nil {
-		if et.EventType != pubsubEvent {
-			return status.Errorf(codes.Unimplemented, "local-stack only delivers Pub/Sub events (%s), not %s.", pubsubEvent, et.EventType)
-		}
-		if len(et.EventFilters) > 0 {
-			return status.Error(codes.Unimplemented, "local-stack doesn't emulate event filters.")
+		_, isStorage := storageEvents[et.EventType]
+		switch {
+		case isStorage:
+			if len(et.EventFilters) != 1 || et.EventFilters[0].Attribute != "bucket" || et.EventFilters[0].Operator != "" || et.EventFilters[0].Value == "" {
+				return status.Error(codes.InvalidArgument, "A Cloud Storage trigger takes exactly one event filter: attribute bucket, set to the bucket's name.")
+			}
+		case et.EventType == pubsubEvent:
+			if len(et.EventFilters) > 0 {
+				return status.Error(codes.Unimplemented, "local-stack doesn't emulate event filters on Pub/Sub triggers.")
+			}
+		default:
+			return status.Errorf(codes.Unimplemented, "local-stack delivers Pub/Sub and Cloud Storage events, not %s.", et.EventType)
 		}
 		if et.PubsubTopic != "" {
 			if _, err := parseTopic(et.PubsubTopic); err != nil {
@@ -320,6 +359,42 @@ func unzip(data []byte, dir string) error {
 }
 
 // ---- Events ----
+
+// storageCloudEvent turns the push of a Cloud Storage notification into the
+// CloudEvent Eventarc delivers for a storage trigger: ce-* headers, and the
+// object resource (the notification's payload) as the data.
+func storageCloudEvent(pushBody []byte) (map[string]string, []byte, error) {
+	var push struct {
+		Message struct {
+			Data        []byte            `json:"data"`
+			Attributes  map[string]string `json:"attributes"`
+			MessageID   string            `json:"messageId"`
+			PublishTime string            `json:"publishTime"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(pushBody, &push); err != nil || push.Message.MessageID == "" {
+		return nil, nil, fmt.Errorf("not a Pub/Sub push request")
+	}
+	a := push.Message.Attributes
+	eventType, ok := storageEventTypes[a["eventType"]]
+	if !ok || a["bucketId"] == "" {
+		return nil, nil, fmt.Errorf("not a Cloud Storage notification")
+	}
+	t := a["eventTime"]
+	if t == "" {
+		t = push.Message.PublishTime
+	}
+	headers := map[string]string{
+		"Ce-Specversion": "1.0",
+		"Ce-Id":          push.Message.MessageID,
+		"Ce-Source":      "//storage.googleapis.com/projects/_/buckets/" + a["bucketId"],
+		"Ce-Type":        eventType,
+		"Ce-Subject":     "objects/" + a["objectId"],
+		"Ce-Time":        t,
+		"Content-Type":   "application/json",
+	}
+	return headers, push.Message.Data, nil
+}
 
 // cloudEvent turns a Pub/Sub push request body into the CloudEvent Eventarc
 // delivers for google.cloud.pubsub.topic.v1.messagePublished, in binary mode:

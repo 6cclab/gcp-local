@@ -116,6 +116,58 @@ resource "google_cloudfunctions2_function" "record_order" {
   }
 }
 
+# A function that runs for each new object in the orders bucket (so for each
+# order record-order saves) and writes an audit entry to another bucket.
+resource "google_storage_bucket" "audit" {
+  name          = "${var.project}-audit"
+  location      = "EU"
+  force_destroy = true
+}
+
+# Storage triggers deliver through Pub/Sub, so Cloud Storage's service agent
+# needs to be allowed to publish.
+data "google_storage_project_service_account" "gcs" {}
+
+resource "google_project_iam_member" "gcs_publishes" {
+  project = var.project
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:${data.google_storage_project_service_account.gcs.email_address}"
+}
+
+resource "google_cloudfunctions2_function" "audit_order" {
+  name     = "audit-order"
+  location = "europe-west1"
+
+  build_config {
+    runtime     = "nodejs22"
+    entry_point = "auditOrder"
+    source {
+      storage_source {
+        bucket = google_storage_bucket.source.name
+        object = google_storage_bucket_object.source.name
+      }
+    }
+  }
+
+  service_config {
+    environment_variables = {
+      AUDIT_BUCKET = google_storage_bucket.audit.name
+    }
+  }
+
+  event_trigger {
+    trigger_region = "europe-west1"
+    event_type     = "google.cloud.storage.object.v1.finalized"
+    retry_policy   = "RETRY_POLICY_RETRY"
+    event_filters {
+      attribute = "bucket"
+      value     = google_storage_bucket.orders.name
+    }
+  }
+
+  depends_on = [google_project_iam_member.gcs_publishes]
+}
+
 output "hello_url" {
   value = google_cloudfunctions2_function.hello.url
 }

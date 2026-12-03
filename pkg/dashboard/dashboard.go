@@ -139,9 +139,9 @@ type accountRow struct {
 }
 
 type functionRow struct {
-	ID, Location, State, URL, Runtime, EntryPoint, Topic, Message string
-	Running                                                       bool
-	BuildLog                                                      string // link, or ""
+	ID, Location, State, URL, Runtime, EntryPoint, Trigger, Message string
+	Running                                                         bool
+	BuildLog                                                        string // link, or ""
 }
 
 func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
@@ -220,7 +220,7 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 			row := functionRow{
 				ID: parts[len(parts)-1], Location: parts[3], State: strings.ToLower(f.State.String()),
 				Runtime: f.GetBuildConfig().GetRuntime(), EntryPoint: f.GetBuildConfig().GetEntryPoint(),
-				Topic: f.GetEventTrigger().GetPubsubTopic(), Running: s.Running,
+				Trigger: triggerText(f.GetEventTrigger()), Running: s.Running,
 			}
 			if f.State == functionspb.Function_ACTIVE {
 				row.URL = f.Url
@@ -287,6 +287,24 @@ func (d *Dashboard) serveBuildLog(w http.ResponseWriter, function string) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write(data)
+}
+
+// triggerText describes what calls a function: "HTTP", "Pub/Sub: orders" or
+// "Cloud Storage: uploads (finalized)".
+func triggerText(et *functionspb.EventTrigger) string {
+	if et == nil {
+		return "HTTP"
+	}
+	if strings.HasPrefix(et.EventType, "google.cloud.storage.object.v1.") {
+		bucket := ""
+		for _, f := range et.EventFilters {
+			if f.Attribute == "bucket" {
+				bucket = f.Value
+			}
+		}
+		return "Cloud Storage: " + bucket + " (" + strings.TrimPrefix(et.EventType, "google.cloud.storage.object.v1.") + ")"
+	}
+	return "Pub/Sub: " + et.PubsubTopic[strings.LastIndex(et.PubsubTopic, "/")+1:]
 }
 
 // ---- Helpers ----

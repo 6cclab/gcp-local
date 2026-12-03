@@ -43,6 +43,12 @@ func TestValidateFunction(t *testing.T) {
 	if err := validateFunction(validFunction()); err != nil {
 		t.Fatal(err)
 	}
+	storageFn := validFunction()
+	storageFn.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.storage.object.v1.deleted",
+		EventFilters: []*functionspb.EventFilter{{Attribute: "bucket", Value: "uploads"}}}
+	if err := validateFunction(storageFn); err != nil || triggerBucket(storageFn.EventTrigger) != "uploads" {
+		t.Fatalf("storage trigger: %v", err)
+	}
 	cases := map[string]struct {
 		edit func(*functionspb.Function)
 		code codes.Code
@@ -54,8 +60,18 @@ func TestValidateFunction(t *testing.T) {
 		"repo source": {func(f *functionspb.Function) {
 			f.BuildConfig.Source = &functionspb.Source{Source: &functionspb.Source_RepoSource{RepoSource: &functionspb.RepoSource{}}}
 		}, codes.Unimplemented},
-		"storage event": {func(f *functionspb.Function) {
+		"storage event without a bucket": {func(f *functionspb.Function) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.storage.object.v1.finalized"}
+		}, codes.InvalidArgument},
+		"storage event with another filter": {func(f *functionspb.Function) {
+			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.storage.object.v1.finalized",
+				EventFilters: []*functionspb.EventFilter{{Attribute: "bucket", Value: "b"}, {Attribute: "name", Value: "x"}}}
+		}, codes.InvalidArgument},
+		"firestore event": {func(f *functionspb.Function) {
+			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.firestore.document.v1.written"}
+		}, codes.Unimplemented},
+		"pub/sub event with a filter": {func(f *functionspb.Function) {
+			f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, EventFilters: []*functionspb.EventFilter{{Attribute: "x", Value: "y"}}}
 		}, codes.Unimplemented},
 		"bad topic": {func(f *functionspb.Function) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "orders"}
@@ -161,5 +177,21 @@ func TestImagePrefixSeparatesProjects(t *testing.T) {
 	}
 	if !strings.HasPrefix(image, imagePrefix("k", "my-project-two")) || !strings.HasPrefix(image, imagePrefix("k", "")) {
 		t.Error("prefix doesn't match its own images")
+	}
+}
+
+func TestStorageCloudEvent(t *testing.T) {
+	push := []byte(`{"message":{"data":"eyJuYW1lIjoiYS50eHQifQ==","messageId":"7","publishTime":"2026-12-03T12:00:01Z",
+		"attributes":{"eventType":"OBJECT_FINALIZE","bucketId":"uploads","objectId":"in/a.txt","eventTime":"2026-12-03T12:00:00Z"}}}`)
+	h, body, err := storageCloudEvent(push)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h["Ce-Type"] != "google.cloud.storage.object.v1.finalized" || h["Ce-Source"] != "//storage.googleapis.com/projects/_/buckets/uploads" ||
+		h["Ce-Subject"] != "objects/in/a.txt" || h["Ce-Id"] != "7" || h["Ce-Time"] != "2026-12-03T12:00:00Z" || string(body) != `{"name":"a.txt"}` {
+		t.Errorf("%v %s", h, body)
+	}
+	if _, _, err := storageCloudEvent([]byte(`{"message":{"messageId":"1","attributes":{"eventType":"SOMETHING"}}}`)); err == nil {
+		t.Error("a message that isn't a storage notification was accepted")
 	}
 }

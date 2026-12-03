@@ -114,7 +114,7 @@ func (s *Service) publishLocked(topic string, msgs []*pubsubpb.PubsubMessage) ([
 				continue
 			}
 			if _, err := tx.Exec(`INSERT INTO pubsub_deliveries (subscription, message_id, data, attributes, ordering_key, publish_time)
-				VALUES (?, ?, ?, ?, ?, ?)`, name, r.id, r.msg.GetData(), string(r.attrs), r.msg.GetOrderingKey(), micros(now)); err != nil {
+				VALUES (?, ?, ?, ?, ?, ?)`, name, r.id, append([]byte{}, r.msg.GetData()...), string(r.attrs), r.msg.GetOrderingKey(), micros(now)); err != nil {
 				tx.Rollback()
 				return nil, err
 			}
