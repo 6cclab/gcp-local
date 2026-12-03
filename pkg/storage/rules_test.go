@@ -144,6 +144,8 @@ func TestParseUploadRange(t *testing.T) {
 		{"bytes */200", uploadRange{Total: 200}},
 		{"bytes */*", uploadRange{Total: -1}},
 		{"bytes */0", uploadRange{Total: 0}},
+		{"bytes 0-*/*", uploadRange{HasData: true, First: 0, Last: -1, ToEnd: true, Total: -1}},
+		{"bytes 5-*/11", uploadRange{HasData: true, First: 5, Last: -1, ToEnd: true, Total: 11}},
 	}
 	for _, tt := range tests {
 		got, err := parseUploadRange(tt.in)
@@ -151,7 +153,7 @@ func TestParseUploadRange(t *testing.T) {
 			t.Errorf("%q: got %+v, %v; want %+v", tt.in, got, err, tt.want)
 		}
 	}
-	for _, bad := range []string{"", "0-99/*", "bytes 0-99", "bytes 5-4/*", "bytes 0-200/200", "bytes a-b/*", "bytes -1-5/*", "bytes 0-1/x"} {
+	for _, bad := range []string{"", "0-99/*", "bytes 0-99", "bytes 5-4/*", "bytes 0-200/200", "bytes a-b/*", "bytes -1-5/*", "bytes 0-1/x", "bytes 12-*/11", "bytes x-*/*"} {
 		if _, err := parseUploadRange(bad); err == nil {
 			t.Errorf("%q: want error", bad)
 		}

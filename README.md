@@ -1,0 +1,148 @@
+# local-stack
+
+Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
+Pub/Sub, Cloud Run functions, IAM and Secret Manager. Each service has its own port, and state is
+kept in SQLite under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
+Terraform work against it.
+
+It's a development tool: there's no authentication, and IAM policies are stored but never checked.
+
+## Install
+
+You need Go 1.26 or later with cgo (for SQLite). Functions also need Docker.
+
+```sh
+git clone <this repo> && cd local-stack
+go install ./cmd/local-stack
+```
+
+## Start
+
+```sh
+local-stack start
+```
+
+```
+local-stack is running (pid 4242). Press Ctrl+C to stop.
+
+  gateway        http://localhost:9000
+  storage        http://localhost:9001    export STORAGE_EMULATOR_HOST=http://localhost:9001
+  pubsub         http://localhost:9002    export PUBSUB_EMULATOR_HOST=localhost:9002
+  functions      http://localhost:9003
+  iam            http://localhost:9004
+  secretmanager  http://localhost:9005
+
+Dashboard: http://localhost:9000/_local-stack/
+
+State: /Users/you/.local-stack
+```
+
+| Port | Service | Clients find it through |
+|------|---------|-------------------------|
+| 9000 | Gateway: project lookups, the dashboard, and a 501 for every API local-stack doesn't emulate | Terraform override |
+| 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
+| 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
+| 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
+| 9004 | IAM service accounts and keys (gRPC and REST) | endpoint option |
+| 9005 | Secret Manager (gRPC and REST) | endpoint option |
+
+The dashboard shows each project's buckets and objects, topics and subscriptions with their
+backlogs, secrets (not their values), service accounts, and functions with their build logs.
+
+## Use it from code
+
+The Cloud Storage and Pub/Sub libraries look for an emulator variable: export the two lines `start`
+prints. The other services have no such variable, so point the client at the port, without
+credentials:
+
+```go
+sm, err := secretmanager.NewRESTClient(ctx,
+	option.WithEndpoint("http://localhost:9005"),
+	option.WithoutAuthentication())
+```
+
+In Go, `pkg/client` does both. It finds the running local-stack, sets the emulator variables in
+your process and gives you the options for the rest:
+
+```go
+ep, err := client.SetEndpoints("my-project")
+gcs, _ := storage.NewClient(ctx)                                // uses STORAGE_EMULATOR_HOST
+sm, _ := secretmanager.NewClient(ctx, ep.GRPC("secretmanager")...) // gRPC, no TLS
+fns, _ := functions.NewFunctionRESTClient(ctx, ep.REST("functions")...)
+```
+
+The module path is `local-stack`, so another module needs a `replace` directive pointing at a clone
+of this repo to import it.
+
+## Terraform and OpenTofu
+
+Run your own config against local-stack, unchanged:
+
+```sh
+local-stack terraform init
+local-stack terraform apply
+```
+
+`local-stack tofu …` does the same with OpenTofu. For each command, local-stack adds an override
+file that points every Google API at local-stack and keeps state in `local-stack.tfstate`, and
+removes the file afterwards. Calls to other hosts are blocked, except during `init`.
+
+[`examples/terraform`](examples/terraform) has configs for each service:
+[Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
+[IAM and Secret Manager](examples/terraform/iam) and [functions](examples/terraform/functions).
+
+## Functions
+
+Deploying a function builds its source with Google's buildpacks in Docker, as Cloud Run functions
+does. Its first call starts a container, and later calls go to the same container. A function with
+a Pub/Sub trigger gets a push subscription, and each message reaches it as a CloudEvent. Inside the
+container, the emulator variables point at local-stack.
+
+Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The
+[functions example](examples/terraform/functions) covers build times and what's different from
+Google Cloud.
+
+## Commands
+
+```sh
+local-stack start                 # run every service, in the foreground
+local-stack stop                  # stop a running local-stack
+local-stack status                # whether it's running, and its settings
+local-stack config my-project     # set the default project
+local-stack reset [--project P]   # delete stored state and function images
+local-stack terraform …           # run Terraform against local-stack
+local-stack tofu …                # run OpenTofu against local-stack
+```
+
+## Configuration
+
+`~/.local-stack/config.json`, created by `local-stack config`:
+
+```json
+{
+  "default_project": "my-project",
+  "port_base": 9000,
+  "state_dir": "/Users/you/.local-stack",
+  "services": { "functions": { "enabled": false } }
+}
+```
+
+Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
+own `port`. These variables override the file: `LOCAL_STACK_HOME` (where the config and state live),
+`LOCAL_STACK_PORT_BASE` and `LOCAL_STACK_DEFAULT_PROJECT`. `LOCAL_STACK_FUNCTIONS_BUILDER` replaces
+the buildpacks builder image.
+
+## What's emulated
+
+[BRIEF.md](BRIEF.md) lists, per service, what's built and what isn't. Anything not emulated answers
+501 with the method and path, so a call never silently reaches real Google Cloud.
+
+## Development
+
+```sh
+go test ./...                                   # everything except Docker builds
+LOCAL_STACK_DOCKER_TESTS=1 go test ./cmd/...    # also deploys real functions (minutes)
+```
+
+The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run
+two copies of the suite at once.

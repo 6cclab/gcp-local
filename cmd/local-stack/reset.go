@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"local-stack/pkg/functions"
 	"local-stack/pkg/localstack"
 )
 
@@ -20,8 +22,8 @@ func newResetCmd(configPath *string) *cobra.Command {
 		Use:   "reset",
 		Short: "Delete emulator state for one project or all projects",
 		Long: `Delete emulator state: every bucket, object and other resource local-stack
-has stored, for one project (--project) or all projects. The config file is kept.
-This can't be undone.`,
+has stored, for one project (--project) or all projects, and the Docker images
+their functions were built into. The config file is kept. This can't be undone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -41,6 +43,11 @@ This can't be undone.`,
 				target, what = localstack.ProjectDir(cfg.StateDir, project), "project "+project
 			}
 			if _, err := os.Stat(target); os.IsNotExist(err) {
+				// No state is left that could use them.
+				if removed := removeFunctionImages(cmd.Context(), cfg.StateDir, project); removed > 0 {
+					fmt.Fprintf(out, "Removed %s left from earlier deploys.\n", images(removed))
+					return nil
+				}
 				if project != "" {
 					fmt.Fprintf(out, "Nothing to delete: project %s has no stored state.\n", project)
 				} else {
@@ -60,6 +67,9 @@ This can't be undone.`,
 				return err
 			}
 			fmt.Fprintf(out, "Deleted all state for %s (%s).\n", what, target)
+			if removed := removeFunctionImages(cmd.Context(), cfg.StateDir, project); removed > 0 {
+				fmt.Fprintf(out, "Removed %s.\n", images(removed))
+			}
 			return nil
 		},
 	}
@@ -78,4 +88,25 @@ func confirmed(in io.Reader) bool {
 	line, _ := bufio.NewReader(in).ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"
+}
+
+// removeFunctionImages deletes the Docker images functions were built into.
+// Without Docker there are none, so failures are ignored.
+func removeFunctionImages(ctx context.Context, stateDir, project string) int {
+	d := &functions.Docker{}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if d.Available(ctx) != nil {
+		return 0
+	}
+	n, _ := functions.RemoveImages(ctx, d, stateDir, project)
+	return n
+}
+
+func images(n int) string {
+	if n == 1 {
+		return "1 function image"
+	}
+	return fmt.Sprintf("%d function images", n)
 }

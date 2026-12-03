@@ -189,10 +189,13 @@ func encodeCursor(c pageCursor) string {
 
 // uploadRange is a parsed resumable-upload Content-Range header:
 // "bytes 0-99/*" (a chunk, total unknown), "bytes 0-99/100" (the final chunk),
-// "bytes */100" (finalize with no data) or "bytes */*" (status query).
+// "bytes */100" (finalize with no data), "bytes */*" (status query), or
+// "bytes 0-*/*" (the rest of the object, however long the body is: the
+// Node.js client's single-request upload).
 type uploadRange struct {
 	HasData     bool
-	First, Last int64
+	First, Last int64 // Last is -1 when ToEnd
+	ToEnd       bool  // the body runs to the end of the object
 	Total       int64 // -1 when unknown
 }
 
@@ -222,6 +225,15 @@ func parseUploadRange(header string) (uploadRange, error) {
 	first, last, ok := strings.Cut(span, "-")
 	if !ok {
 		return bad()
+	}
+	if last == "*" {
+		var err error
+		r.First, err = strconv.ParseInt(first, 10, 64)
+		if err != nil || r.First < 0 || (r.Total >= 0 && r.First > r.Total) {
+			return bad()
+		}
+		r.HasData, r.ToEnd, r.Last = true, true, -1
+		return r, nil
 	}
 	var err1, err2 error
 	r.First, err1 = strconv.ParseInt(first, 10, 64)

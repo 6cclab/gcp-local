@@ -44,7 +44,7 @@ func TestCLILifecycle(t *testing.T) {
 	}
 
 	s.stop()
-	if !strings.Contains(s.out.String(), "export STORAGE_EMULATOR_HOST=localhost:"+strconv.Itoa(s.base+1)) ||
+	if !strings.Contains(s.out.String(), "export STORAGE_EMULATOR_HOST=http://localhost:"+strconv.Itoa(s.base+1)) ||
 		!strings.Contains(s.out.String(), "export PUBSUB_EMULATOR_HOST=localhost:"+strconv.Itoa(s.base+2)) ||
 		!strings.Contains(s.out.String(), "Stopped.") {
 		t.Errorf("start output:\n%s", s.out.String())

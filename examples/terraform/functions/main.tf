@@ -1,0 +1,121 @@
+# An ordinary GCP config for two Cloud Run functions: nothing in it knows
+# about local-stack. `local-stack terraform apply` builds and deploys them
+# into the emulator (with Docker).
+
+terraform {
+  required_providers {
+    google = {
+      source = "hashicorp/google"
+    }
+    archive = {
+      source = "hashicorp/archive"
+    }
+  }
+}
+
+variable "project" {
+  type    = string
+  default = "my-project"
+}
+
+provider "google" {
+  project = var.project
+  region  = "europe-west1"
+}
+
+# The functions' source, zipped and uploaded to a bucket.
+data "archive_file" "source" {
+  type        = "zip"
+  source_dir  = "${path.module}/function"
+  output_path = "${path.module}/build/function.zip"
+}
+
+resource "google_storage_bucket" "source" {
+  name                        = "${var.project}-functions-source"
+  location                    = "EU"
+  uniform_bucket_level_access = true
+}
+
+resource "google_storage_bucket_object" "source" {
+  name   = "function-${data.archive_file.source.output_md5}.zip"
+  bucket = google_storage_bucket.source.name
+  source = data.archive_file.source.output_path
+}
+
+# An HTTP function anyone can call.
+resource "google_cloudfunctions2_function" "hello" {
+  name        = "hello"
+  location    = "europe-west1"
+  description = "Says hello"
+
+  build_config {
+    runtime     = "nodejs22"
+    entry_point = "hello"
+    source {
+      storage_source {
+        bucket = google_storage_bucket.source.name
+        object = google_storage_bucket_object.source.name
+      }
+    }
+  }
+
+  service_config {
+    available_memory = "256M"
+    timeout_seconds  = 30
+    environment_variables = {
+      GREETING = "Hello"
+    }
+  }
+}
+
+resource "google_cloudfunctions2_function_iam_member" "public" {
+  project        = var.project
+  location       = google_cloudfunctions2_function.hello.location
+  cloud_function = google_cloudfunctions2_function.hello.name
+  role           = "roles/cloudfunctions.invoker"
+  member         = "allUsers"
+}
+
+# A function that records each message published to the orders topic.
+resource "google_pubsub_topic" "orders" {
+  name = "orders"
+}
+
+resource "google_storage_bucket" "orders" {
+  name          = "${var.project}-orders"
+  location      = "EU"
+  force_destroy = true
+}
+
+resource "google_cloudfunctions2_function" "record_order" {
+  name     = "record-order"
+  location = "europe-west1"
+
+  build_config {
+    runtime     = "nodejs22"
+    entry_point = "recordOrder"
+    source {
+      storage_source {
+        bucket = google_storage_bucket.source.name
+        object = google_storage_bucket_object.source.name
+      }
+    }
+  }
+
+  service_config {
+    environment_variables = {
+      ORDERS_BUCKET = google_storage_bucket.orders.name
+    }
+  }
+
+  event_trigger {
+    trigger_region = "europe-west1"
+    event_type     = "google.cloud.pubsub.topic.v1.messagePublished"
+    pubsub_topic   = google_pubsub_topic.orders.id
+    retry_policy   = "RETRY_POLICY_RETRY"
+  }
+}
+
+output "hello_url" {
+  value = google_cloudfunctions2_function.hello.url
+}

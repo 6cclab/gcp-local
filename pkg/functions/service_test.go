@@ -1,0 +1,586 @@
+package functions
+
+// These tests drive the service with the real Go client (REST, as Terraform
+// uses it) against the real Storage, Pub/Sub and Secret Manager services, with
+// a fake container runtime: "containers" are in-process HTTP servers that
+// echo what they receive. The Docker runtime itself is tested by the
+// Terraform acceptance test (cmd/local-stack) when LOCAL_STACK_DOCKER_TESTS=1.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	functions "cloud.google.com/go/functions/apiv2"
+	"cloud.google.com/go/functions/apiv2/functionspb"
+	"cloud.google.com/go/longrunning/autogen/longrunningpb"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+	"google.golang.org/api/option"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"local-stack/pkg/pubsub"
+	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/storage"
+)
+
+const parent = "projects/my-project/locations/europe-west1"
+
+// fakeRuntime "builds" by recording the build and "runs" an image as an
+// HTTP server that echoes each request and the container's environment.
+type fakeRuntime struct {
+	mu        sync.Mutex
+	builds    []map[string]string
+	failBuild bool
+	servers   map[string]*httptest.Server
+	starts    int
+	// resets is how many connections a new container drops before serving,
+	// like a container whose function hasn't started listening.
+	resets int
+	// requests counts the requests containers received, by path.
+	requests map[string]int
+}
+
+func (f *fakeRuntime) Build(_ context.Context, dir, image string, env map[string]string, log *bytes.Buffer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.builds = append(f.builds, env)
+	log.WriteString("building " + image + "\n")
+	if f.failBuild {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+type echo struct {
+	Image, Method, Path, Query, Body string
+	Headers                          map[string]string
+	Env                              map[string]string
+}
+
+// droppingListener closes its first n connections, then accepts normally.
+type droppingListener struct {
+	net.Listener
+	mu sync.Mutex
+	n  int
+}
+
+func (l *droppingListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		drop := l.n > 0
+		l.n--
+		l.mu.Unlock()
+		if !drop {
+			return c, nil
+		}
+		c.Close()
+	}
+}
+
+func (f *fakeRuntime) Start(_ context.Context, image, name string, env, _ map[string]string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.starts++
+	if f.requests == nil {
+		f.requests = map[string]int{}
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		h := map[string]string{}
+		for k := range r.Header {
+			h[k] = r.Header.Get(k)
+		}
+		f.mu.Lock()
+		f.requests[r.URL.Path]++
+		f.mu.Unlock()
+		switch {
+		case r.URL.Path == "/hang-up": // the function crashes mid-request
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		case r.URL.Path == "/fail", r.Header.Get("Ce-Id") == "fail":
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		json.NewEncoder(w).Encode(echo{image, r.Method, r.URL.Path, r.URL.RawQuery, string(body), h, env})
+	}))
+	srv.Listener = &droppingListener{Listener: srv.Listener, n: f.resets}
+	srv.Start()
+	if f.servers == nil {
+		f.servers = map[string]*httptest.Server{}
+	}
+	if old, ok := f.servers[name]; ok {
+		old.Close()
+	}
+	f.servers[name] = srv
+	return srv.Listener.Addr().String(), nil
+}
+
+func (f *fakeRuntime) Stop(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if srv, ok := f.servers[name]; ok {
+		srv.Close()
+		delete(f.servers, name)
+	}
+	return nil
+}
+
+func (f *fakeRuntime) RemoveImage(context.Context, string) error { return nil }
+
+func (f *fakeRuntime) RemoveImages(context.Context, string) (int, error) { return 0, nil }
+
+func (f *fakeRuntime) StopAll(context.Context, string, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name, srv := range f.servers {
+		srv.Close()
+		delete(f.servers, name)
+	}
+	return nil
+}
+
+type env struct {
+	t       *testing.T
+	svc     *Service
+	rt      *fakeRuntime
+	srv     *httptest.Server
+	storage *httptest.Server
+	ps      *pubsub.Service
+	secrets *secretmanager.Service
+	client  *functions.FunctionClient
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	clock := func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
+	st, err := storage.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stSrv := httptest.NewServer(st.Handler())
+	ps, err := pubsub.Open(dir, nil) // real clock: push delivery is part of the flow
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm, err := secretmanager.Open(dir, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &fakeRuntime{}
+	srv := httptest.NewUnstartedServer(nil)
+	svc, err := Open(dir, Options{
+		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
+		Runtime: rt, Sources: st, PubSub: ps, Secrets: sm,
+		ContainerEnv: map[string]string{"STORAGE_EMULATOR_HOST": "host.docker.internal:9001"},
+		Now:          clock, ColdStart: 30 * time.Second, // backstop
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := svc.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Config.Handler = h
+	srv.Start()
+	client, err := functions.NewFunctionRESTClient(context.Background(), option.WithEndpoint(srv.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t, svc, rt, srv, stSrv, ps, sm, client}
+	t.Cleanup(func() {
+		client.Close()
+		srv.Close()
+		svc.Close()
+		ps.Close()
+		sm.Close()
+		stSrv.Close()
+		st.Close()
+	})
+	return e
+}
+
+// upload puts a source zip in Cloud Storage through an upload URL, as gcloud does.
+func (e *env) upload(files map[string]string) *functionspb.StorageSource {
+	e.t.Helper()
+	res, err := e.client.GenerateUploadUrl(context.Background(), &functionspb.GenerateUploadUrlRequest{Parent: parent})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPut, res.UploadUrl, bytes.NewReader(zipOf(e.t, files)))
+	req.Header.Set("Content-Type", "application/zip")
+	put, err := http.DefaultClient.Do(req)
+	if err != nil || put.StatusCode != 200 {
+		e.t.Fatalf("upload: %v %v", put, err)
+	}
+	put.Body.Close()
+	return res.StorageSource
+}
+
+// wait waits for an operation to finish (WaitOperation blocks until it does).
+func (e *env) wait(opName string) *longrunningpb.Operation {
+	e.t.Helper()
+	op, err := e.svc.WaitOperation(context.Background(), &longrunningpb.WaitOperationRequest{Name: opName, Timeout: durationpb.New(30 * time.Second)})
+	if err != nil || !op.Done {
+		e.t.Fatalf("operation %s didn't finish: %v %v", opName, op, err)
+	}
+	return op
+}
+
+func (e *env) deploy(id string, f *functionspb.Function) *functionspb.Function {
+	e.t.Helper()
+	op, err := e.client.CreateFunction(context.Background(), &functionspb.CreateFunctionRequest{Parent: parent, FunctionId: id, Function: f})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if res := e.wait(op.Name()); res.GetError() != nil {
+		e.t.Fatalf("deploy %s: %v", id, res.GetError())
+	}
+	got, err := op.Poll(context.Background()) // the client reads the finished operation over REST
+	if err != nil || got == nil {
+		e.t.Fatalf("poll: %v %v", got, err)
+	}
+	return got
+}
+
+func (e *env) call(method, path, body string) (int, echo) {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	var out echo
+	if json.Unmarshal(raw, &out) != nil {
+		out.Body = string(raw) // an error from local-stack, not the function's echo
+	}
+	return res.StatusCode, out
+}
+
+func httpFunction(src *functionspb.StorageSource) *functionspb.Function {
+	return &functionspb.Function{
+		BuildConfig: &functionspb.BuildConfig{Runtime: "nodejs22", EntryPoint: "hello",
+			Source: &functionspb.Source{Source: &functionspb.Source_StorageSource{StorageSource: src}}},
+		ServiceConfig: &functionspb.ServiceConfig{EnvironmentVariables: map[string]string{"GREETING": "hi"}},
+	}
+}
+
+func TestDeployAndCall(t *testing.T) {
+	e := newEnv(t)
+	e.rt.resets = 2 // the first two connections fail, as during a cold start
+	src := e.upload(map[string]string{"index.js": "exports.hello = () => {}"})
+	f := e.deploy("hello", httpFunction(src))
+	if f.State != functionspb.Function_ACTIVE || f.Url != e.srv.URL+"/my-project/europe-west1/hello" ||
+		f.BuildConfig.SourceProvenance.GetResolvedStorageSource().GetGeneration() == 0 {
+		t.Fatalf("deployed: %v", f)
+	}
+	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_TARGET"] != "hello" || b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "http" || b["GOOGLE_RUNTIME"] != "nodejs22" {
+		t.Errorf("build env: %v", b)
+	}
+
+	code, got := e.call("POST", "/my-project/europe-west1/hello/orders/7?verbose=1", "payload")
+	if code != 200 || got.Path != "/orders/7" || got.Query != "verbose=1" || got.Body != "payload" || got.Method != "POST" {
+		t.Fatalf("call: %d %+v", code, got)
+	}
+	if got.Env["GREETING"] != "hi" || got.Env["K_SERVICE"] != "hello" || got.Env["PORT"] != "8080" ||
+		got.Env["FUNCTION_TARGET"] != "hello" || got.Env["STORAGE_EMULATOR_HOST"] != "host.docker.internal:9001" {
+		t.Errorf("container env: %v", got.Env)
+	}
+	// The container stays up between calls.
+	e.call("GET", "/my-project/europe-west1/hello", "")
+	if e.rt.starts != 1 {
+		t.Errorf("containers started: %d", e.rt.starts)
+	}
+	sums, err := e.svc.Summaries("my-project")
+	if err != nil || len(sums) != 1 || !sums[0].Running || sums[0].BuildLog == "" || sums[0].Function.State != functionspb.Function_ACTIVE {
+		t.Errorf("summary: %+v %v", sums, err)
+	}
+	if e.svc.BuildLog(parent+"/functions/hello") != sums[0].BuildLog || e.svc.BuildLog("projects/../x") != "" {
+		t.Error("BuildLog doesn't find the log, or accepts a bad name")
+	}
+	if code, _ := e.call("GET", "/my-project/europe-west1/missing", ""); code != 404 {
+		t.Errorf("missing function: %d", code)
+	}
+}
+
+func TestUpdateRebuildsOnlyWhenNeeded(t *testing.T) {
+	e := newEnv(t)
+	src := e.upload(map[string]string{"index.js": "v1"})
+	f := e.deploy("svc", httpFunction(src))
+	e.call("GET", "/my-project/europe-west1/svc", "")
+
+	// A new environment variable: no rebuild, but a new container.
+	f.ServiceConfig.EnvironmentVariables = map[string]string{"GREETING": "hello"}
+	op, err := e.client.UpdateFunction(context.Background(), &functionspb.UpdateFunctionRequest{
+		Function: f, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"service_config.environment_variables"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	if len(e.rt.builds) != 1 {
+		t.Errorf("builds after an env change: %d", len(e.rt.builds))
+	}
+	if _, got := e.call("GET", "/my-project/europe-west1/svc", ""); got.Env["GREETING"] != "hello" {
+		t.Errorf("env after update: %v", got.Env)
+	}
+
+	// New source: rebuilt, and the new image serves.
+	_, before := e.call("GET", "/my-project/europe-west1/svc", "")
+	f.BuildConfig.Source = &functionspb.Source{Source: &functionspb.Source_StorageSource{StorageSource: e.upload(map[string]string{"index.js": "v2"})}}
+	op, err = e.client.UpdateFunction(context.Background(), &functionspb.UpdateFunctionRequest{
+		Function: f, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"build_config.source"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	_, after := e.call("GET", "/my-project/europe-west1/svc", "")
+	if len(e.rt.builds) != 2 || after.Image == before.Image {
+		t.Errorf("after a source change: %d builds, image %q → %q", len(e.rt.builds), before.Image, after.Image)
+	}
+}
+
+func TestFailedBuild(t *testing.T) {
+	e := newEnv(t)
+	e.rt.failBuild = true
+	src := e.upload(map[string]string{"index.js": "broken"})
+	op, err := e.client.CreateFunction(context.Background(), &functionspb.CreateFunctionRequest{Parent: parent, FunctionId: "broken", Function: httpFunction(src)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := e.wait(op.Name())
+	if res.GetError() == nil || !strings.Contains(res.GetError().Message, "Build failed") || !strings.Contains(res.GetError().Message, "build.log") {
+		t.Fatalf("operation: %v", res)
+	}
+	f, _ := e.client.GetFunction(context.Background(), &functionspb.GetFunctionRequest{Name: parent + "/functions/broken"})
+	if f.State != functionspb.Function_FAILED || len(f.StateMessages) == 0 {
+		t.Errorf("function: %v", f)
+	}
+	if code, _ := e.call("GET", "/my-project/europe-west1/broken", ""); code != 503 {
+		t.Errorf("call to a failed function: %d", code)
+	}
+}
+
+func TestPubSubTrigger(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if _, err := e.ps.CreateTopic(ctx, &pubsubpb.Topic{Name: "projects/my-project/topics/orders"}); err != nil {
+		t.Fatal(err)
+	}
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "projects/my-project/topics/orders"}
+	got := e.deploy("on-order", f)
+	if got.EventTrigger.Trigger == "" || got.EventTrigger.TriggerRegion != "europe-west1" {
+		t.Errorf("trigger: %v", got.EventTrigger)
+	}
+	if b := e.rt.builds[0]; b["GOOGLE_FUNCTION_SIGNATURE_TYPE"] != "cloudevent" {
+		t.Errorf("signature type: %v", b)
+	}
+
+	// Watch the container: each delivery shows up as a request to it.
+	delivered := make(chan echo, 1)
+	e.rt.mu.Lock()
+	e.rt.resets = 0
+	e.rt.mu.Unlock()
+	// Start the container through a call, then swap its handler to capture
+	// the event (the fake echoes into the response, which Pub/Sub discards).
+	e.call("GET", "/my-project/europe-west1/on-order", "")
+	e.rt.mu.Lock()
+	for _, srv := range e.rt.servers {
+		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			h := map[string]string{}
+			for k := range r.Header {
+				h[k] = r.Header.Get(k)
+			}
+			select { // redeliveries after the first are dropped
+			case delivered <- echo{Path: r.URL.Path, Body: string(body), Headers: h}:
+			default:
+			}
+		})
+	}
+	e.rt.mu.Unlock()
+
+	res, err := e.ps.Publish(ctx, &pubsubpb.PublishRequest{Topic: "projects/my-project/topics/orders", Messages: []*pubsubpb.PubsubMessage{{Data: []byte("order-1")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-delivered:
+		if ev.Headers["Ce-Type"] != pubsubEvent || ev.Headers["Ce-Id"] != res.MessageIds[0] ||
+			ev.Headers["Ce-Source"] != "//pubsub.googleapis.com/projects/my-project/topics/orders" ||
+			!strings.Contains(ev.Body, `"data":"b3JkZXItMQ=="`) {
+			t.Errorf("event: %+v", ev)
+		}
+	case <-time.After(30 * time.Second): // backstop
+		t.Fatal("the event never reached the function")
+	}
+
+	// Deleting the function removes its subscription.
+	op, err := e.client.DeleteFunction(ctx, &functionspb.DeleteFunctionRequest{Name: parent + "/functions/on-order"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	subs, _ := e.ps.ListTopicSubscriptions(ctx, &pubsubpb.ListTopicSubscriptionsRequest{Topic: "projects/my-project/topics/orders"})
+	if len(subs.Subscriptions) != 0 {
+		t.Errorf("subscriptions left: %v", subs.Subscriptions)
+	}
+}
+
+func TestSecretEnvironmentVariables(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	sec, err := e.secrets.CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{Parent: "projects/my-project", SecretId: "api-key",
+		Secret: &secretmanagerpb.Secret{Replication: &secretmanagerpb.Replication{Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.secrets.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: sec.Name, Payload: &secretmanagerpb.SecretPayload{Data: []byte("s3cret")}})
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.ServiceConfig.SecretEnvironmentVariables = []*functionspb.SecretEnvVar{{Key: "API_KEY", Secret: "api-key", Version: "latest"}}
+	e.deploy("uses-secret", f)
+	if _, got := e.call("GET", "/my-project/europe-west1/uses-secret", ""); got.Env["API_KEY"] != "s3cret" {
+		t.Errorf("secret env: %v", got.Env)
+	}
+}
+
+func TestDeleteAndRecreate(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src := e.upload(map[string]string{"index.js": "x"})
+	e.deploy("temp", httpFunction(src))
+	if _, err := e.client.CreateFunction(ctx, &functionspb.CreateFunctionRequest{Parent: parent, FunctionId: "temp", Function: httpFunction(src)}); err == nil {
+		t.Error("a duplicate function was accepted")
+	}
+	list := e.client.ListFunctions(ctx, &functionspb.ListFunctionsRequest{Parent: parent})
+	if f, err := list.Next(); err != nil || f.Name != parent+"/functions/temp" {
+		t.Errorf("list: %v %v", f, err)
+	}
+	op, err := e.client.DeleteFunction(ctx, &functionspb.DeleteFunctionRequest{Name: parent + "/functions/temp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	if _, err := e.client.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: parent + "/functions/temp"}); err == nil {
+		t.Error("function still there after delete")
+	}
+	if code, _ := e.call("GET", "/my-project/europe-west1/temp", ""); code != 404 {
+		t.Errorf("call after delete: %d", code)
+	}
+	e.deploy("temp", httpFunction(src))
+}
+
+// Once a container has answered, a dropped connection means the function
+// failed: the call isn't retried, which could run it twice.
+func TestNoRetryAfterContainerAnswered(t *testing.T) {
+	e := newEnv(t)
+	e.deploy("crashy", httpFunction(e.upload(map[string]string{"index.js": "x"})))
+	if code, _ := e.call("GET", "/my-project/europe-west1/crashy", ""); code != 200 {
+		t.Fatalf("first call: %d", code)
+	}
+	if code, _ := e.call("POST", "/my-project/europe-west1/crashy/hang-up", "x"); code != http.StatusBadGateway {
+		t.Errorf("call to a crashing function: %d", code)
+	}
+	e.rt.mu.Lock()
+	defer e.rt.mu.Unlock()
+	if n := e.rt.requests["/hang-up"]; n != 1 {
+		t.Errorf("the crashing request ran %d times", n)
+	}
+}
+
+// A failed event goes back to Pub/Sub for redelivery only with
+// RETRY_POLICY_RETRY; otherwise it's acknowledged.
+func TestEventRetryPolicy(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	e.ps.CreateTopic(ctx, &pubsubpb.Topic{Name: "projects/my-project/topics/jobs"})
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "projects/my-project/topics/jobs"}
+	f = e.deploy("worker", f)
+
+	deliver := func() int {
+		body := `{"message":{"data":"eA==","messageId":"fail","publishTime":"2026-12-03T12:00:00Z"},"subscription":"projects/my-project/subscriptions/s"}`
+		res, err := http.Post(e.srv.URL+eventPath+parent+"/functions/worker", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := deliver(); code != http.StatusNoContent {
+		t.Errorf("failed event without a retry policy: %d, want 204", code)
+	}
+	f.EventTrigger.RetryPolicy = functionspb.EventTrigger_RETRY_POLICY_RETRY
+	op, err := e.client.UpdateFunction(ctx, &functionspb.UpdateFunctionRequest{Function: f, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"event_trigger.retry_policy"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	if code := deliver(); code != http.StatusInternalServerError {
+		t.Errorf("failed event with RETRY_POLICY_RETRY: %d, want 500", code)
+	}
+}
+
+// An update that keeps the topic keeps the subscription, and so the messages
+// waiting in it; a new topic moves the function to a new subscription.
+func TestTriggerSurvivesUpdates(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	for _, topic := range []string{"topic-a", "topic-b"} {
+		if _, err := e.ps.CreateTopic(ctx, &pubsubpb.Topic{Name: "projects/my-project/topics/" + topic}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subsOf := func(topic string) []string {
+		res, err := e.ps.ListTopicSubscriptions(ctx, &pubsubpb.ListTopicSubscriptionsRequest{Topic: "projects/my-project/topics/" + topic})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Subscriptions
+	}
+	update := func(f *functionspb.Function, paths ...string) *functionspb.Function {
+		op, err := e.client.UpdateFunction(ctx, &functionspb.UpdateFunctionRequest{Function: f, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.wait(op.Name())
+		got, _ := e.client.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: f.Name})
+		return got
+	}
+
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "projects/my-project/topics/topic-a"}
+	f = e.deploy("listener", f)
+	before := subsOf("topic-a")
+
+	f.ServiceConfig.EnvironmentVariables = map[string]string{"X": "1"}
+	f = update(f, "service_config.environment_variables")
+	if after := subsOf("topic-a"); len(after) != 1 || after[0] != before[0] {
+		t.Errorf("an env change replaced the subscription: %v → %v", before, after)
+	}
+
+	f.EventTrigger.PubsubTopic = "projects/my-project/topics/topic-b"
+	update(f, "event_trigger.pubsub_topic")
+	if len(subsOf("topic-a")) != 0 || len(subsOf("topic-b")) != 1 {
+		t.Errorf("after moving topics: a %v, b %v", subsOf("topic-a"), subsOf("topic-b"))
+	}
+}

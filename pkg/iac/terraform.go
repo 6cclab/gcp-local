@@ -29,11 +29,12 @@ type Provider struct {
 // emulated maps an endpoint setting to the local-stack service that serves it
 // and the path the provider expects under that service's URL.
 var emulated = map[string]struct{ service, path string }{
-	"storage_custom_endpoint":        {"storage", "/storage/v1/"},
-	"pubsub_custom_endpoint":         {"pubsub", "/v1/"},
-	"iam_custom_endpoint":            {"iam", "/v1/"},
-	"iam_beta_custom_endpoint":       {"iam", "/v1/"}, // service accounts, despite the name
-	"secret_manager_custom_endpoint": {"secretmanager", "/v1/"},
+	"storage_custom_endpoint":         {"storage", "/storage/v1/"},
+	"pubsub_custom_endpoint":          {"pubsub", "/v1/"},
+	"iam_custom_endpoint":             {"iam", "/v1/"},
+	"iam_beta_custom_endpoint":        {"iam", "/v1/"}, // service accounts, despite the name
+	"secret_manager_custom_endpoint":  {"secretmanager", "/v1/"},
+	"cloudfunctions2_custom_endpoint": {"functions", "/v2/"},
 }
 
 // GoogleProviders reads the Google providers (hashicorp/google and

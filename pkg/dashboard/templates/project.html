@@ -1,0 +1,75 @@
+{{define "project.html"}}{{template "head" .Project}}
+<header>
+  <h1>local-stack</h1>
+  <nav aria-label="Projects">{{range .Projects}}<a href="/_local-stack/projects/{{.}}"{{if eq . $.Project}} class="current" aria-current="page"{{end}}>{{.}}</a>{{end}}</nav>
+  <span class="muted">Reload the page to see changes.</span>
+</header>
+<main>
+
+<h2>Cloud Run functions</h2>
+{{with .Functions}}{{if not .Running}}<p class="empty">Cloud Run functions isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read functions: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No functions in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Function</th><th>Region</th><th>State</th><th>Runtime</th><th>Entry point</th><th>Trigger</th><th>Container</th><th>Build</th></tr>
+{{range .Rows}}<tr>
+  <td>{{if .URL}}<a href="{{.URL}}">{{.ID}}</a>{{else}}{{.ID}}{{end}}</td>
+  <td>{{.Location}}</td>
+  <td class="{{if eq .State "active"}}ok{{else if eq .State "failed"}}bad{{else}}warn{{end}}">{{.State}}{{if .Message}}<div class="muted">{{.Message}}</div>{{end}}</td>
+  <td>{{.Runtime}}</td>
+  <td><code>{{.EntryPoint}}</code></td>
+  <td>{{if .Topic}}Pub/Sub: {{last .Topic}}{{else}}HTTP{{end}}</td>
+  <td>{{if .Running}}<span class="ok">running</span>{{else}}<span class="muted">starts on the next call</span>{{end}}</td>
+  <td>{{if .BuildLog}}<a href="{{.BuildLog}}">Build log</a>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
+<h2>Cloud Storage</h2>
+{{with .Buckets}}{{if not .Running}}<p class="empty">Cloud Storage isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read buckets: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No buckets in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Bucket</th><th>Location</th><th class="num">Objects</th><th class="num">Size</th></tr>
+{{range .Rows}}<tr><td><a href="/_local-stack/projects/{{$.Project}}/buckets/{{.Name}}">{{.Name}}</a></td><td>{{.Location}}</td><td class="num">{{.Objects}}</td><td class="num">{{bytes .Bytes}}</td></tr>{{end}}
+</table></div>{{end}}{{end}}
+
+<h2>Pub/Sub</h2>
+{{with .Topics}}{{if not .Running}}<p class="empty">Pub/Sub isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read topics: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No topics in {{$.Project}}.</p>
+{{else}}<p>Topics: {{range $i, $t := .Rows}}{{if $i}}, {{end}}<code>{{last $t.Name}}</code>{{end}}</p>{{end}}{{end}}
+{{with .Subs}}{{if and .Running (not .Err) .Rows}}<div class="table"><table>
+<tr><th>Subscription</th><th>Topic</th><th>Delivery</th><th class="num">Waiting</th><th class="num">Out for delivery</th><th class="num">Most attempts</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{last .Name}}</code></td>
+  <td><code>{{last .Topic}}</code></td>
+  <td>{{if .Push}}Push to <span class="mono">{{.Push}}</span>{{else}}Pull{{end}}</td>
+  <td class="num">{{.Backlog.Messages}}</td>
+  <td class="num">{{.Backlog.Leased}}</td>
+  <td class="num{{if gt .Backlog.MaxAttempts 1}} warn{{end}}">{{.Backlog.MaxAttempts}}</td>
+</tr>{{end}}
+</table></div>{{else if .Err}}<p class="bad">Couldn't read subscriptions: {{.Err}}</p>{{end}}{{end}}
+
+<h2>Secret Manager</h2>
+{{with .Secrets}}{{if not .Running}}<p class="empty">Secret Manager isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read secrets: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No secrets in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Secret</th><th class="num">Versions</th><th>Newest version</th></tr>
+{{range .Rows}}<tr><td><code>{{last .Name}}</code></td><td class="num">{{.Versions}}</td><td>{{.Latest}}</td></tr>{{end}}
+</table></div>
+<p class="muted">Secret values aren't shown here.</p>{{end}}{{end}}
+
+<h2>Service accounts</h2>
+{{with .Accounts}}{{if not .Running}}<p class="empty">IAM isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read service accounts: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No service accounts in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Email</th><th>Name</th><th>Status</th><th class="num">Keys</th></tr>
+{{range .Rows}}<tr><td><code>{{.Email}}</code></td><td>{{.DisplayName}}</td><td>{{if .Disabled}}<span class="warn">disabled</span>{{else}}enabled{{end}}</td><td class="num">{{.Keys}}</td></tr>{{end}}
+</table></div>{{end}}{{end}}
+
+</main>
+</body>
+</html>
+{{end}}

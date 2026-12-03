@@ -1,0 +1,129 @@
+package dashboard
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"cloud.google.com/go/iam/admin/apiv1/adminpb"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+
+	"local-stack/pkg/iam"
+	"local-stack/pkg/pubsub"
+	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/storage"
+)
+
+func get(t *testing.T, h http.Handler, method, path string) (int, string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+	body, _ := io.ReadAll(rec.Result().Body)
+	return rec.Code, string(body)
+}
+
+func TestDashboard(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := storage.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ps, err := pubsub.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.Close()
+	sm, err := secretmanager.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sm.Close()
+	ia, err := iam.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ia.Close()
+
+	// Seed one of each, through the services' own APIs.
+	if err := st.EnsureBucket("my-project", "my-project-data", "EU"); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	st.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/upload/storage/v1/b/my-project-data/o?uploadType=media&name=reports/q1.csv", strings.NewReader("a,b\n1,2\n")))
+	if rec.Code != 200 {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	ps.CreateTopic(ctx, &pubsubpb.Topic{Name: "projects/my-project/topics/orders"})
+	ps.CreateSubscription(ctx, &pubsubpb.Subscription{Name: "projects/my-project/subscriptions/orders-worker", Topic: "projects/my-project/topics/orders"})
+	ps.Publish(ctx, &pubsubpb.PublishRequest{Topic: "projects/my-project/topics/orders", Messages: []*pubsubpb.PubsubMessage{{Data: []byte("1")}, {Data: []byte("2")}}})
+	sec, err := sm.CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{Parent: "projects/my-project", SecretId: "db-password", Secret: &secretmanagerpb.Secret{
+		Replication: &secretmanagerpb.Replication{Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"first-value", "hunter2-do-not-show"} {
+		sm.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: sec.Name, Payload: &secretmanagerpb.SecretPayload{Data: []byte(v)}})
+	}
+	ia.CreateServiceAccount(ctx, &adminpb.CreateServiceAccountRequest{Name: "projects/my-project", AccountId: "app-runner", ServiceAccount: &adminpb.ServiceAccount{DisplayName: "App runner"}})
+
+	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia}
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	h := d.Mount(next)
+
+	code, page := get(t, h, "GET", "/_local-stack/projects/my-project")
+	if code != 200 {
+		t.Fatalf("project page: %d %s", code, page)
+	}
+	for _, want := range []string{
+		`my-project-data</a>`,                                  // the bucket, linked
+		`<td class="num">1</td><td class="num">8 B</td>`,       // one object, 8 bytes
+		`<code>orders-worker</code>`, `<td class="num">2</td>`, // the subscription, two messages waiting
+		`<code>db-password</code>`, `2 (enabled)`, // the secret's newest version
+		`app-runner@my-project.iam.gserviceaccount.com`,
+		`Cloud Run functions isn't running.`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("project page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "hunter2") || strings.Contains(page, "first-value") {
+		t.Error("the project page shows a secret's value")
+	}
+
+	code, page = get(t, h, "GET", "/_local-stack/projects/my-project/buckets/my-project-data")
+	if code != 200 || !strings.Contains(page, "reports/q1.csv") ||
+		!strings.Contains(page, `href="http://localhost:9001/storage/v1/b/my-project-data/o/reports%2Fq1.csv?alt=media"`) {
+		t.Errorf("bucket page: %d %s", code, page)
+	}
+
+	// An empty project still renders, with each section saying it's empty.
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") {
+		t.Errorf("empty project: %d", code)
+	}
+	if code, _ := get(t, h, "GET", "/"); code != http.StatusFound {
+		t.Errorf("/ should redirect to the dashboard: %d", code)
+	}
+	if code, _ := get(t, h, "GET", "/_local-stack/"); code != http.StatusFound {
+		t.Errorf("dashboard root should redirect to the default project: %d", code)
+	}
+	if code, _ := get(t, h, "POST", "/_local-stack/projects/my-project"); code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", code)
+	}
+	if code, _ := get(t, h, "GET", "/_local-stack/build-log?function=projects/my-project/locations/europe-west1/functions/x"); code != 404 {
+		t.Errorf("build log without functions: %d", code)
+	}
+	if code, _ := get(t, h, "GET", "/_local-stack/projects/Not_Valid"); code != 404 {
+		t.Errorf("invalid project: %d", code)
+	}
+	// Everything else goes to the gateway.
+	if code, _ := get(t, h, "GET", "/storage/v1/b"); code != http.StatusTeapot {
+		t.Errorf("API path: %d", code)
+	}
+}

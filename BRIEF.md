@@ -75,10 +75,10 @@ second `plan` reports no changes, `import` works for the resources the provider 
 ## Architecture
 Single binary with embedded per-service HTTP servers on dedicated ports:
 ```
-localhost:9000 → Gateway          (project lookups, "not emulated" answers, network guard)
+localhost:9000 → Gateway          (project lookups, "not emulated" answers, network guard, dashboard)
 localhost:9001 → Cloud Storage (REST API)
 localhost:9002 → Pub/Sub          (gRPC for client libraries and REST, on one port)
-localhost:9003 → Functions        (REST + handler proxy)
+localhost:9003 → Functions        (Cloud Functions v2 API, gRPC and REST; function URLs proxied to containers)
 localhost:9004 → IAM              (service accounts; gRPC and REST, on one port)
 localhost:9005 → Secret Manager   (gRPC and REST, on one port)
 ```
@@ -96,8 +96,11 @@ Each service shares a persistent state directory (`~/.local-stack/projects/<proj
   from anyone who can read your home directory. `reset` leaves the key in place
 - **IAM policies**: one table per project database (`pkg/iampolicy`), shared by every service that has
   resources with policies: buckets, topics, subscriptions, secrets, service accounts, projects
+- **Functions**: specs and long-running operations in SQLite; each build is a Docker image
+  (`local-stack-fn/<state key>/<project>/<region>/<function>`), and the last build's log is under
+  `projects/<p>/functions/`. Containers are started on the first call and removed on stop
 - **Persistence**: Every change is written through to SQLite, so nothing is lost on a crash or
-  restart; `local-stack reset` clears all
+  restart; `local-stack reset` clears all, function images included
 
 ## Auth Model
 No real GCP credentials needed. A local config file (`~/.local-stack/config.json`) defines projects and endpoints. All endpoints bypass auth checks — purely for development/testing.
@@ -108,57 +111,36 @@ local-stack start    # Start all services (foreground)
 local-stack stop     # Graceful shutdown
 local-stack status   # Show running state + project info
 local-stack config PROJECT  # Set default project
-local-stack reset [--project]  # Wipe state
+local-stack reset [--project]  # Wipe state and function images
+local-stack terraform|tofu ... # Run IaC against local-stack
 ```
 
 ## Directory Structure
+Tests sit next to the code they test (`*_test.go`), so unit tests can reach unexported rules.
 ```
 local-stack/
-├── cmd/local-stack/       # CLI entry point
-│   ├── main.go            # Program entry
-│   ├── root.go            # Root command
-│   ├── start.go           # Start stack
-│   ├── stop.go            # Stop all services
-│   ├── config.go          # Config management
-│   ├── reset.go           # State wipe
-│   └── terraform.go       # terraform/tofu wrappers (override, local state, network guard)
-├── pkg/gateway/           # Project lookups + "not emulated" for every other API
+├── cmd/local-stack/       # CLI: start, stop, status, config, reset, terraform/tofu wrappers
+│                          # (plus the CLI and IaC acceptance tests)
+├── pkg/localstack/        # Shared: config, server lifecycle, SQLite helpers, run state
+├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
+├── pkg/dashboard/         # Read-only dashboard on the gateway port
+├── pkg/client/            # SetEndpoints: points google-cloud-go at a running local-stack
 ├── pkg/iac/               # Renders the Terraform override from the provider schema
-├── pkg/localstack/        # Shared library
-│   ├── config.go          # Configuration loader
-│   ├── models.go          # All GCP resource types
-│   ├── server.go          # HTTP server lifecycle manager
-│   └── store.go           # SQLite persistence helpers
-├── pkg/storage/           # Cloud Storage emulator
-│   ├── bucket.go          # Bucket CRUD
-│   └── object.go          # Object CRUD + presigned URLs
-├── pkg/pubsub/            # Pub/Sub emulator
-│   ├── service.go         # Topics and subscriptions
-│   ├── delivery.go        # Publish, pull, streaming pull, push, ack/nack, dead letters
-│   ├── rules.go           # Pure rules: names, filters, update masks, backoff, ordering
-│   └── server.go          # gRPC and REST on one port
 ├── pkg/rest/              # REST → gRPC transcoding from google.api.http annotations
-├── pkg/functions/         # Functions emulator
-│   ├── handler.go         # REST endpoint handlers
-│   └── deployer.go        # Deploy/list/invoke logic
-├── pkg/iam/               # IAM emulator
-│   ├── service.go         # Service accounts and their IAM policies
-│   ├── keys.go            # Service account keys
-│   └── rules.go           # Pure rules: account IDs, names
 ├── pkg/iampolicy/         # IAM policies for every service's resources (etags, masks, validation)
-├── pkg/secretmanager/     # Secret Manager emulator
-│   ├── service.go         # Secrets, versions, IAM policies
-│   └── rules.go           # Pure rules: names, version references, checksums, encryption
-├── tests/                 # Tests per service
-│   ├── storage_test.go
-│   ├── pubsub_test.go
-│   ├── secretmanager_test.go
-│   ├── functions_test.go
-│   └── iam_test.go
-├── examples/hello_app/    # Example apps
+├── pkg/storage/           # Cloud Storage: buckets, objects, uploads, ACLs, signed URLs, IAM
+├── pkg/pubsub/            # Pub/Sub: topics, subscriptions, delivery, push, dead letters
+├── pkg/secretmanager/     # Secret Manager: secrets, versions, encryption
+├── pkg/iam/               # IAM: service accounts, keys
+├── pkg/functions/         # Cloud Run functions
+│   ├── service.go         # Functions API, operations, deploys
+│   ├── invoke.go          # Function URLs, cold starts, Pub/Sub events as CloudEvents
+│   ├── runtime.go         # Docker: buildpacks builds and containers
+│   └── rules.go           # Pure rules: names, validation, defaults, build env, archives
 ├── examples/terraform/    # Terraform configs used by the IaC acceptance tests
+├── README.md
 ├── BRIEF.md               # This document
-└── go.mod                 # Module definition
+└── go.mod
 ```
 
 ## Phase Plan
@@ -233,6 +215,44 @@ every call returns at once.
 - Dashboard for inspection/debugging
 - Documentation, examples, README
 
+Built:
+- **Functions**: the Cloud Functions v2 API (create, get, list, update, delete, upload URLs,
+  runtimes, IAM policies) with long-running operations, over gRPC and REST. Deploying reads the zip
+  from Cloud Storage and builds it with Google's buildpacks in Docker (`gcr.io/buildpacks/builder`,
+  run through the `pack` CLI in a container, so only Docker is needed). A change to the service
+  config alone redeploys without a rebuild. Calls to `http://localhost:9003/PROJECT/REGION/FUNCTION`
+  start the function's container if it isn't running and are proxied to it, retrying while a new
+  container starts. Containers get the emulator variables (through `host.docker.internal`), the
+  function's environment variables and its secret environment variables, read from Secret Manager.
+- **Pub/Sub triggers**: deploying creates a push subscription on the topic (and the topic, when the
+  trigger names none), and each push reaches the function as a binary-mode CloudEvent, as Eventarc
+  sends it. `RETRY_POLICY_RETRY` hands failures back to Pub/Sub for redelivery; otherwise they're
+  acknowledged. An update that keeps the topic keeps the subscription and the messages waiting in
+  it.
+- **IaC**: `google_cloudfunctions2_function` and its IAM resources, through
+  `cloudfunctions2_custom_endpoint`. The functions example runs in the acceptance test with
+  `LOCAL_STACK_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
+- **Client helper**: `pkg/client.SetEndpoints(project)` finds the running local-stack, sets
+  `STORAGE_EMULATOR_HOST`, `PUBSUB_EMULATOR_HOST` and `GOOGLE_CLOUD_PROJECT`, and returns gRPC and REST
+  client options for the other services. It returns an `*Endpoints` as well as the error, since
+  those services have no emulator variable.
+- **Dashboard** at `http://localhost:9000/_local-stack/`: per project, buckets and objects (with
+  download links), topics and subscriptions with their backlogs and delivery attempts, secrets
+  (never their values), service accounts, and functions with their state, container and build log.
+  Read-only; reload to refresh.
+- **Docs**: README, and a README per Terraform example.
+
+Not emulated: event sources other than Pub/Sub (Cloud Storage, Firestore, Eventarc channels), event
+filters, builds from source repositories, and Cloud Run services. These fail with 501. Stored but
+without effect: memory, CPU, instance and concurrency limits, ingress settings, worker pools, VPC
+connectors and the invoker role. Each function runs in one container. Function URLs
+use the functions port, not `run.app`. On arm64 machines the builder and functions run under amd64
+emulation: a build takes about a minute.
+
+Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: bytes N-*/*` the
+Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL
+(`http://…`), since the Node.js client reads a bare `host:port` as https.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -243,6 +263,9 @@ every call returns at once.
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows
 6. **IaC without edits**: Terraform configs reach local-stack through override files and endpoint
    settings, never through a fork of the provider or changes to the user's `.tf` files
+7. **Functions are really built**: buildpacks in Docker, as Cloud Run functions does, rather than
+   running source with a local runtime. Slower to deploy, but what runs locally is what would run in
+   Google Cloud, dependencies and all
 
 ## Future (Post-MVP)
 - BigQuery emulation
@@ -251,7 +274,7 @@ every call returns at once.
 - Compute Engine (minimal VM/instance management)
 - Vertex AI model serving proxy
 - Logging/Monitoring aggregation
-- Dashboard UI for inspecting state/logs
+- Dashboard: function logs, message contents, editing state
 - Web UI for manual testing endpoints
 
 ## Notes

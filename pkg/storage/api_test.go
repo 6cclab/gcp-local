@@ -169,6 +169,30 @@ func TestResumableProtocol(t *testing.T) {
 	}
 }
 
+// The Node.js client uploads in one request with "bytes 0-*/*": the body is
+// the whole object, and the upload finishes when the body ends.
+func TestResumableOpenEndedRange(t *testing.T) {
+	e := newRawEmulator(t)
+	session := startSession(t, e, "n.txt")
+	res := e.do("PUT", session, map[string]string{"Content-Range": "bytes 0-*/*"}, "hello world")
+	if res.code != 200 || !strings.Contains(res.body, `"size":"11"`) {
+		t.Fatalf("open-ended upload: %d %s", res.code, res.body)
+	}
+	if res := e.do("GET", "/raw/n.txt", nil, ""); res.body != "hello world" {
+		t.Errorf("content %q", res.body)
+	}
+
+	// Resumed after an interruption: the rest from byte 5, total known.
+	session = startSession(t, e, "m.txt")
+	e.do("PUT", session, map[string]string{"Content-Range": "bytes 0-4/*"}, "hello")
+	if res := e.do("PUT", session, map[string]string{"Content-Range": "bytes 5-*/11"}, " world"); res.code != 200 {
+		t.Fatalf("resumed open-ended upload: %d %s", res.code, res.body)
+	}
+	if res := e.do("GET", "/raw/m.txt", nil, ""); res.body != "hello world" {
+		t.Errorf("content %q", res.body)
+	}
+}
+
 func TestResumableRejectsGapsAndBadChecksums(t *testing.T) {
 	e := newRawEmulator(t)
 	session := startSession(t, e, "g.txt")

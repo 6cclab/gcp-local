@@ -2,61 +2,29 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"local-stack/pkg/localstack"
 )
 
-// runState is written by `start` while it runs: its pid and the base URL of each
-// service it serves, in start order.
-type runState struct {
-	PID      int            `json:"pid"`
-	Services []runningEntry `json:"services"`
-}
+// runState is the run state (see localstack.RunState), with the checks the
+// CLI makes on it.
+type runState struct{ localstack.RunState }
 
-type runningEntry struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-}
+func runStatePath() string { return localstack.RunStatePath() }
 
-func runStatePath() string {
-	return filepath.Join(localstack.Home(), "local-stack.pid")
-}
+func writeRunState(rs runState) error { return localstack.WriteRunState(rs.RunState) }
 
-func writeRunState(rs runState) error {
-	data, err := json.MarshalIndent(rs, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(runStatePath()), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(runStatePath(), data, 0o644)
-}
+func removeRunState() { localstack.RemoveRunState() }
 
 // readRunState returns nil when there is no run state file.
 func readRunState() (*runState, error) {
-	data, err := os.ReadFile(runStatePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	rs, err := localstack.ReadRunState()
+	if rs == nil || err != nil {
 		return nil, err
 	}
-	var rs runState
-	if err := json.Unmarshal(data, &rs); err != nil {
-		return nil, err
-	}
-	return &rs, nil
-}
-
-func removeRunState() {
-	os.Remove(runStatePath())
+	return &runState{*rs}, nil
 }
 
 var healthClient = &http.Client{Timeout: time.Second}
@@ -104,8 +72,8 @@ func (rs *runState) serviceURLs() map[string]string {
 func (rs *runState) emulatorEnv() []string {
 	var env []string
 	for _, s := range rs.Services {
-		if name, ok := emulatorHostEnv[s.Name]; ok {
-			env = append(env, name+"="+strings.TrimPrefix(s.URL, "http://"))
+		if variable, value, ok := localstack.EmulatorHost(s.Name, s.URL); ok {
+			env = append(env, variable+"="+value)
 		}
 	}
 	return env

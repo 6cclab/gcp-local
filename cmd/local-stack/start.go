@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/dashboard"
+	"local-stack/pkg/functions"
 	"local-stack/pkg/gateway"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/localstack"
@@ -20,13 +23,6 @@ import (
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 )
-
-// emulatorHostEnv names the variable each client library reads to find a
-// service's emulator, where one exists.
-var emulatorHostEnv = map[string]string{
-	"storage": "STORAGE_EMULATOR_HOST",
-	"pubsub":  "PUBSUB_EMULATOR_HOST",
-}
 
 func newStartCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
@@ -81,13 +77,48 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	fns, err := functions.Open(cfg.StateDir, functions.Options{
+		BaseURL:      cfg.Services["functions"].EndpointURL(),
+		StorageURL:   cfg.Services["storage"].EndpointURL(),
+		Runtime:      &functions.Docker{Builder: os.Getenv(envFunctionsBuilder)},
+		Sources:      store,
+		PubSub:       ps,
+		Secrets:      secrets,
+		ContainerEnv: containerEnv(cfg),
+	})
+	if err != nil {
+		return fmt.Errorf("open Cloud Run functions state: %w", err)
+	}
+	defer fns.Close()
+	fnsHandler, err := fns.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
+	dash := &dashboard.Dashboard{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, StorageURL: cfg.Services["storage"].EndpointURL()}
+	// The dashboard shows a disabled service as not running.
+	if cfg.Services["storage"].Enabled {
+		dash.Storage = store
+	}
+	if cfg.Services["pubsub"].Enabled {
+		dash.PubSub = ps
+	}
+	if cfg.Services["secretmanager"].Enabled {
+		dash.Secrets = secrets
+	}
+	if cfg.Services["iam"].Enabled {
+		dash.IAM = accounts
+	}
+	if cfg.Services["functions"].Enabled {
+		dash.Functions = fns
+	}
 	handlers := map[string]http.Handler{
-		"gateway":       gw,
+		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
 		"pubsub":        psHandler,
 		"iam":           iamHandler,
+		"functions":     fnsHandler,
 		"secretmanager": secretsHandler,
 	}
 
@@ -121,11 +152,11 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return err
 	}
 
-	rs := runState{PID: os.Getpid()}
+	rs := runState{localstack.RunState{PID: os.Getpid()}}
 	for _, name := range started {
 		// Show the configured host with the bound port (they differ when port is 0).
 		_, port, _ := net.SplitHostPort(sm.Addr(name))
-		rs.Services = append(rs.Services, runningEntry{name, "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
+		rs.Services = append(rs.Services, localstack.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
 	}
 	if err := writeRunState(rs); err != nil {
 		return fmt.Errorf("write %s: %w", runStatePath(), err)
@@ -135,10 +166,13 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	fmt.Fprintf(out, "local-stack is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	for _, s := range rs.Services {
 		line := fmt.Sprintf("  %-14s %s", s.Name, s.URL)
-		if env, ok := emulatorHostEnv[s.Name]; ok {
-			line += fmt.Sprintf("    export %s=%s", env, strings.TrimPrefix(s.URL, "http://"))
+		if variable, value, ok := localstack.EmulatorHost(s.Name, s.URL); ok {
+			line += fmt.Sprintf("    export %s=%s", variable, value)
 		}
 		fmt.Fprintln(out, line)
+	}
+	if gw := rs.URL("gateway"); gw != "" {
+		fmt.Fprintf(out, "\nDashboard: %s%s\n", gw, dashboard.Prefix)
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
@@ -152,4 +186,20 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	fmt.Fprintln(out, "Stopped.")
 	return nil
+}
+
+// envFunctionsBuilder overrides the buildpacks builder image functions are
+// built with.
+const envFunctionsBuilder = "LOCAL_STACK_FUNCTIONS_BUILDER"
+
+// containerEnv tells function containers where local-stack's services are:
+// the same variables as on the host, through host.docker.internal.
+func containerEnv(cfg *localstack.Config) map[string]string {
+	env := map[string]string{}
+	for name, sc := range cfg.Services {
+		if variable, value, ok := localstack.EmulatorHost(name, "http://host.docker.internal:"+strconv.Itoa(sc.Port)); ok && sc.Enabled {
+			env[variable] = value
+		}
+	}
+	return env
 }

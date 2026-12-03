@@ -9,15 +9,18 @@ package main
 // reuse it from a plugin cache in the user cache dir.
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"local-stack/pkg/iac"
 )
@@ -45,6 +48,12 @@ type example struct {
 	// leftURL lists what's left after destroy; listKey is its JSON array.
 	leftURL func(base int) string
 	listKey string
+	// docker marks examples that build containers: they run only when
+	// LOCAL_STACK_DOCKER_TESTS=1 (they need Docker and take minutes), and
+	// only with Terraform (OpenTofu adds nothing to what they test).
+	docker bool
+	// afterApply checks what the example built, once apply has finished.
+	afterApply func(t *testing.T, base int, output func(name string) string)
 }
 
 // importCheck removes addr from state and imports it again by id; shows must
@@ -83,6 +92,63 @@ var examples = []example{
 		},
 		listKey: "accounts",
 	},
+	{
+		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 7, docker: true,
+		imports: []importCheck{{"google_cloudfunctions2_function.hello", "projects/my-project/locations/europe-west1/functions/hello",
+			[]string{`"nodejs22"`, `"Says hello"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/-/functions", base+3)
+		},
+		listKey:    "functions",
+		afterApply: checkFunctions,
+	},
+}
+
+// checkFunctions calls the HTTP function, and publishes an order for the
+// Pub/Sub-triggered one, which records it in a bucket through the Cloud
+// Storage client library, so the order showing up proves the event reached
+// the function and the function reached local-stack from its container.
+func checkFunctions(t *testing.T, base int, output func(string) string) {
+	res, err := http.Get(output("hello_url") + "?name=test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(body) != "Hello, test!" {
+		t.Fatalf("hello: %d %s", res.StatusCode, body)
+	}
+
+	res, err = http.Post(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/topics/orders:publish", base+2), "application/json",
+		strings.NewReader(`{"messages":[{"data":"`+base64.StdEncoding.EncodeToString([]byte(`{"order":1}`))+`"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pub struct{ MessageIds []string }
+	json.NewDecoder(res.Body).Decode(&pub)
+	res.Body.Close()
+	if len(pub.MessageIds) != 1 {
+		t.Fatalf("publish: %d %v", res.StatusCode, pub)
+	}
+	object := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-orders/o/orders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
+	backstop := time.Now().Add(5 * time.Minute) // a cold start under emulation is slow
+	for {
+		res, err := http.Get(object)
+		if err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode == 200 {
+				if string(body) != `{"order":1}` {
+					t.Errorf("recorded order: %s", body)
+				}
+				return
+			}
+		}
+		if time.Now().After(backstop) {
+			t.Fatal("the order never reached the bucket")
+		}
+		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it
+	}
 }
 
 func iacAcceptance(t *testing.T, tool string, slot int) {
@@ -97,14 +163,21 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	os.MkdirAll(pluginCache, 0o755)
 	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1")
 
-	dirs := map[string]string{}
+	var active []example
 	for _, ex := range examples {
+		if !ex.docker || (os.Getenv("LOCAL_STACK_DOCKER_TESTS") == "1" && tool == "terraform") {
+			active = append(active, ex)
+		}
+	}
+	dirs := map[string]string{}
+	for _, ex := range active {
 		dir := t.TempDir()
 		for _, f := range ex.files {
 			data, err := os.ReadFile(filepath.Join("..", "..", "examples", "terraform", ex.dir, f))
 			if err != nil {
 				t.Fatal(err)
 			}
+			os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 			os.WriteFile(filepath.Join(dir, f), data, 0o644)
 		}
 		dirs[ex.dir] = dir
@@ -123,19 +196,33 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		}
 	}
 
-	for _, ex := range examples {
+	for _, ex := range active {
 		_, mustTF := tfIn(dirs[ex.dir])
 		mustTF("init", "-input=false")
+		if ex.docker {
+			// Registered before start, so it runs after the stack is killed:
+			// removes the function images even when the test fails before destroy.
+			t.Cleanup(func() { s.runErr("reset", "--yes") })
+		}
 	}
 	s.start()
 
-	for _, ex := range examples {
+	for _, ex := range active {
 		t.Run(ex.dir, func(t *testing.T) {
 			dir := dirs[ex.dir]
 			tf, mustTF := tfIn(dir)
 			out := mustTF("apply", "-auto-approve", "-input=false")
 			if !strings.Contains(out, fmt.Sprintf("Apply complete! Resources: %d added", ex.resources)) {
 				t.Fatalf("apply:\n%s", out)
+			}
+
+			if ex.afterApply != nil {
+				ex.afterApply(t, s.base, func(name string) string {
+					// The output is the last line; the wrapper's notice (on stderr,
+					// which runIn merges) comes before it.
+					out := strings.Split(strings.TrimSpace(mustTF("output", "-raw", name)), "\n")
+					return out[len(out)-1]
+				})
 			}
 
 			// No drift: the emulator returns what the provider wrote. Exit code 0

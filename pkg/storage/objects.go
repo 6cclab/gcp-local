@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -752,6 +753,9 @@ func (s *Service) UploadChunk(id string, rng uploadRange, body io.Reader, finalC
 			return uploadProgress{}, err
 		}
 	}
+	if rng.ToEnd && rng.Total < 0 {
+		rng.Total = u.received // the body ended, and so did the object
+	}
 	if rng.Total >= 0 && u.received > rng.Total {
 		return uploadProgress{}, badRequest("invalid", fmt.Sprintf("Upload has %d bytes, more than the declared total of %d.", u.received, rng.Total))
 	}
@@ -788,6 +792,9 @@ func (s *Service) appendChunk(u *uploadSession, rng uploadRange, body io.Reader)
 		return badRequest("invalid", fmt.Sprintf("Chunk starts at byte %d, but the upload has only received %d bytes.", rng.First, u.received))
 	}
 	want := rng.Last - rng.First + 1
+	if rng.ToEnd {
+		want = math.MaxInt64
+	}
 	if skip := u.received - rng.First; skip > 0 {
 		n, err := io.CopyN(io.Discard, body, min(skip, want))
 		if err != nil {
@@ -801,6 +808,14 @@ func (s *Service) appendChunk(u *uploadSession, rng uploadRange, body io.Reader)
 	}
 	defer f.Close()
 	n, err := io.Copy(f, io.LimitReader(body, want))
+	if rng.ToEnd {
+		if err != nil {
+			f.Truncate(u.received)
+			return err
+		}
+		u.received += n
+		return nil
+	}
 	if err == nil && n != want {
 		err = badRequest("invalid", fmt.Sprintf("Chunk body is shorter than its Content-Range: got %d bytes, expected %d.", n, want))
 	}

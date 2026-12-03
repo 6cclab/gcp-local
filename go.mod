@@ -3,7 +3,9 @@ module local-stack
 go 1.26.0
 
 require (
+	cloud.google.com/go/functions v1.27.1
 	cloud.google.com/go/iam v1.15.1
+	cloud.google.com/go/longrunning v1.5.0
 	cloud.google.com/go/pubsub/v2 v2.9.0
 	cloud.google.com/go/secretmanager v1.24.0
 	cloud.google.com/go/storage v1.71.1
