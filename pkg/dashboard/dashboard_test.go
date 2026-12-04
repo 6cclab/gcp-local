@@ -17,6 +17,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/firestore"
@@ -29,6 +30,7 @@ import (
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
 
+	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
@@ -162,6 +164,18 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	ar, err := artifactregistry.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ar.Close()
+	for id, format := range map[string]artifactregistrypb.Repository_Format{"containers": artifactregistrypb.Repository_DOCKER, "js": artifactregistrypb.Repository_NPM} {
+		if _, err := ar.CreateRepository(ctx, &artifactregistrypb.CreateRepositoryRequest{Parent: "projects/my-project/locations/europe-west1", RepositoryId: id,
+			Repository: &artifactregistrypb.Repository{Format: format}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	km, err := kms.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +190,8 @@ func TestDashboard(t *testing.T) {
 	}
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
+		ArtifactRegistry: ar, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -194,6 +209,8 @@ func TestDashboard(t *testing.T) {
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
+		`<code>containers</code><div class="muted">europe-west1-docker.pkg.dev/my-project/containers</div>`, `<code>localhost:9012/my-project/containers/IMAGE</code>`,
+		`<td>npm</td>`, `local-stack serves Docker repositories only`,
 		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,

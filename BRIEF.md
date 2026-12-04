@@ -497,6 +497,27 @@ Built:
 Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection levels, key handles
 and Autokey. Ciphertexts aren't compatible with Google's.
 
+### Phase 13: Artifact Registry
+- **Repositories** and a Docker registry, so images built locally deploy to Cloud Run
+
+Built:
+- **Artifact Registry API v1** (gRPC and REST on port 9012): repositories (create and delete as
+  finished operations, get, list, update), Docker images, packages, versions (delete, with force for
+  tagged ones) and tags (create, update, delete), and IAM policies on repositories. Repositories
+  report Google Cloud's `registry_uri` and their size.
+- **Docker registry** (OCI distribution spec) under `/v2/` on the same port, for standard DOCKER
+  repositories: chunked, monolithic and mounted blob uploads with digest checks, manifests and
+  indexes (Docker and OCI) by tag or digest, references checked on push, tag listing with paging,
+  deletes by digest or tag, immutable tags. Blobs are content-addressed per project under its state
+  directory; unreferenced ones are deleted an hour after upload, at the next delete.
+- **Cloud Run**: images at `LOCATION-docker.pkg.dev/...` are pulled from the local registry.
+- **IaC**: `examples/terraform/artifactregistry`: Docker repositories (cleanup policy, immutable
+  tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
+  `docker pull` and a Cloud Run deploy of the pushed image.
+
+Not emulated: formats other than Docker (stored, not served), remote and virtual repositories (stored,
+not proxied), cleanup policies (stored, not applied), vulnerability scanning, attachments and rules.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

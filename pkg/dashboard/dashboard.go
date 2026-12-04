@@ -9,6 +9,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/tasks"
@@ -70,6 +71,10 @@ type Dashboard struct {
 	Tasks     *tasks.Service
 	Scheduler *scheduler.Service
 	KMS       *kms.Service
+	// ArtifactRegistry lists repositories; RegistryHost is where its
+	// registry listens, for push addresses.
+	ArtifactRegistry *artifactregistry.Service
+	RegistryHost     func() string
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -125,6 +130,7 @@ type projectPage struct {
 	Queues    section[tasks.QueueSummary]
 	Jobs      section[scheduler.JobSummary]
 	Keys      section[kms.KeySummary]
+	Repos     section[artifactregistry.RepositorySummary]
 }
 
 type serviceRow struct {
@@ -298,6 +304,13 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.LBs.Running = true
 		rows, err := d.Compute.Summaries(project)
 		p.LBs.Rows, p.LBs.Err = rows, errText(err)
+	}
+	if d.ArtifactRegistry != nil {
+		host := ""
+		if d.RegistryHost != nil {
+			host = d.RegistryHost()
+		}
+		p.Repos.Running, p.Repos.Rows = true, d.ArtifactRegistry.Summaries(project, host)
 	}
 	if d.KMS != nil {
 		p.Keys.Running, p.Keys.Rows = true, d.KMS.Summaries(project)

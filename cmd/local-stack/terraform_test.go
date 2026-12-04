@@ -26,6 +26,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+
 	"local-stack/pkg/iac"
 )
 
@@ -158,6 +162,17 @@ var examples = []example{
 		afterApply: checkTasks,
 	},
 	{
+		dir: "artifactregistry", files: []string{"main.tf"}, resources: 6,
+		imports: []importCheck{{"google_artifact_registry_repository.releases", "projects/my-project/locations/europe-west1/repositories/releases",
+			[]string{"immutable_tags = true", `"europe-west1-docker.pkg.dev/my-project/releases"`}}},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/repositories", base+12)
+		},
+		listKey:    "repositories",
+		afterApply: checkArtifactRegistry,
+	},
+	{
 		dir: "kms", files: []string{"main.tf"}, resources: 6,
 		imports: []importCheck{{"google_kms_crypto_key.data", "projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data",
 			[]string{`"7776000s"`, `"payments"`}}},
@@ -191,6 +206,43 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkArtifactRegistry pushes an image to the Docker repository Terraform
+// made, as docker push would, and finds it through the API under its
+// Google Cloud URI.
+func checkArtifactRegistry(t *testing.T, base int, output func(string) string) {
+	if got := output("containers_registry"); got != "europe-west1-docker.pkg.dev/my-project/containers" {
+		t.Errorf("registry_uri: %s", got)
+	}
+	img, err := random.Image(1024, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := name.ParseReference(fmt.Sprintf("localhost:%d/my-project/containers/app:v1", base+12), name.Insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, img); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/repositories/containers/dockerImages", base+12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		DockerImages []struct {
+			URI  string
+			Tags []string
+		}
+	}
+	json.NewDecoder(res.Body).Decode(&got)
+	res.Body.Close()
+	d, _ := img.Digest()
+	if len(got.DockerImages) != 1 || got.DockerImages[0].URI != "europe-west1-docker.pkg.dev/my-project/containers/app@"+d.String() ||
+		len(got.DockerImages[0].Tags) != 1 || got.DockerImages[0].Tags[0] != "v1" {
+		t.Errorf("docker images: %+v", got)
+	}
 }
 
 // checkKMS decrypts the ciphertext Terraform stored, and reads the signing

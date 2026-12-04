@@ -2,7 +2,8 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, external Application Load Balancers and VPC networks. Each service
+Cloud Scheduler, Cloud KMS, Artifact Registry, external Application Load Balancers and VPC networks.
+Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -39,6 +40,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   tasks          http://localhost:9009
   scheduler      http://localhost:9010
   kms            http://localhost:9011
+  artifactregistry http://localhost:9012
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -59,13 +61,14 @@ State: /Users/you/.local-stack
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
+| 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
-tasks, Cloud Scheduler jobs with their next and last runs, Cloud KMS keys, and load balancers with
-their local URLs.
+tasks, Cloud Scheduler jobs with their next and last runs, Cloud KMS keys, Artifact Registry
+repositories with their push addresses, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -110,8 +113,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
 [load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
-[Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler) and
-[Cloud KMS keys](examples/terraform/kms).
+[Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
+[Cloud KMS keys](examples/terraform/kms) and [Artifact Registry repositories](examples/terraform/artifactregistry).
 
 ## Functions
 
@@ -185,6 +188,25 @@ Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as 
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
 while local-stack was stopped are skipped. To run a job now, use `RunJob`
 (`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
+
+## Artifact Registry
+
+Docker repositories have a registry that `docker push` and `docker pull` work with, at
+`localhost:9012/PROJECT/REPOSITORY/IMAGE`: the path that follows `LOCATION-docker.pkg.dev/` in Google
+Cloud. Docker trusts plain HTTP on localhost, so no login or daemon setting is needed.
+
+```
+docker tag my-app localhost:9012/my-project/containers/my-app:1
+docker push localhost:9012/my-project/containers/my-app:1
+```
+
+Repositories report Google Cloud's `registry_uri` (`europe-west1-docker.pkg.dev/my-project/containers`),
+so configs that build image names from it don't change. A Cloud Run service whose image is
+`europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Immutable
+tags are enforced. Other formats (npm, Maven, Python and so on), remote and virtual repositories,
+and cleanup policies are stored for Terraform but not served or applied. Since the location isn't in
+the local address, two repositories with the same ID in different locations of one project can't be
+told apart by the registry.
 
 ## Cloud KMS
 

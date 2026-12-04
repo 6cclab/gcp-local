@@ -70,6 +70,20 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Artifact Registry</h2>
+{{with .Repos}}{{if not .Running}}<p class="empty">Artifact Registry isn't running.</p>
+{{else if not .Rows}}<p class="empty">No repositories in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Repository</th><th>Format</th><th class="num">Images</th><th class="num">Size</th><th>Push to</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code><div class="muted">{{.URI}}</div></td>
+  <td>{{.Format}}</td>
+  <td class="num">{{.Images}}</td>
+  <td class="num">{{bytes .Size}}</td>
+  <td>{{if .LocalURI}}<code>{{.LocalURI}}/IMAGE</code>{{else}}<span class="muted">local-stack serves Docker repositories only</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud KMS</h2>
 {{with .Keys}}{{if not .Running}}<p class="empty">Cloud KMS isn't running.</p>
 {{else if not .Rows}}<p class="empty">No keys in {{$.Project}}.</p>

@@ -120,7 +120,7 @@ func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Servi
 	env["K_CONFIGURATION"] = n.ID
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project
 	return containers.Container{
-		Image: c.Image, Name: "local-stack-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
+		Image: s.localImage(c.Image), Name: "local-stack-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
 		Env: env, Port: port, Command: c.Command, Args: c.Args,
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.service": n.String()},
 	}, nil

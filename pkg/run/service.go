@@ -70,6 +70,10 @@ type Options struct {
 	Now func() time.Time
 	// ColdStart caps how long a request waits for a new container to listen.
 	ColdStart time.Duration
+	// Images maps a service's image to the one to pull and run: Artifact
+	// Registry images come from local-stack's registry. Nil leaves images
+	// as they are.
+	Images func(image string) string
 }
 
 // Service is the Cloud Run emulator.
@@ -567,10 +571,18 @@ func (s *Service) pull(image string) error {
 		return status.Error(codes.Unavailable, "local-stack can't run Cloud Run services: no container runtime is set up.")
 	}
 	var log bytes.Buffer
-	if err := s.opts.Runtime.Pull(s.ctx, image, &log); err != nil {
+	if err := s.opts.Runtime.Pull(s.ctx, s.localImage(image), &log); err != nil {
 		return fmt.Errorf("Image %s couldn't be pulled: %s", image, containers.LastLines(strings.TrimSpace(err.Error()), 2))
 	}
 	return nil
+}
+
+// localImage is the image to pull and run for one a service names.
+func (s *Service) localImage(image string) string {
+	if s.opts.Images == nil {
+		return image
+	}
+	return s.opts.Images(image)
 }
 
 // ---- Revisions API ----

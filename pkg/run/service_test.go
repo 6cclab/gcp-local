@@ -55,6 +55,9 @@ func newEnv(t *testing.T) *env {
 		BaseURL: "http://" + srv.Listener.Addr().String(), Runtime: rt, Secrets: sm,
 		ContainerEnv: map[string]string{"PUBSUB_EMULATOR_HOST": "host.docker.internal:9002"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
+		Images: func(image string) string {
+			return strings.Replace(image, "europe-west1-docker.pkg.dev/", "localhost:9012/", 1)
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +213,25 @@ func TestDeployAndCall(t *testing.T) {
 	}
 	if code, _ := e.call("GET", "", "/my-project/europe-west1/missing"); code != 404 {
 		t.Errorf("missing service: %d", code)
+	}
+}
+
+// An image Artifact Registry would hold comes from local-stack's registry,
+// while the service keeps the name it was given.
+func TestRegistryImage(t *testing.T) {
+	e := newEnv(t)
+	image := "europe-west1-docker.pkg.dev/my-project/docker/web:1"
+	got := e.create("web", webService(image))
+	if got.Template.Containers[0].Image != image {
+		t.Errorf("service image: %s", got.Template.Containers[0].Image)
+	}
+	if code, echo := e.call("GET", "", "/my-project/europe-west1/web/"); code != 200 || echo.Image != "localhost:9012/my-project/docker/web:1" {
+		t.Errorf("container: %d %s", code, echo.Image)
+	}
+	e.rt.Mu.Lock()
+	defer e.rt.Mu.Unlock()
+	if len(e.rt.Pulls) != 1 || e.rt.Pulls[0] != "localhost:9012/my-project/docker/web:1" {
+		t.Errorf("pulls: %v", e.rt.Pulls)
 	}
 }
 

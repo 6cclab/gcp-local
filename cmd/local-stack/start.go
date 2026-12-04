@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
@@ -131,7 +132,21 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	// Created before the services: Cloud Run asks it where the registry
+	// listens when it deploys.
+	sm := localstack.NewServerManager()
+	registryHost := func() string {
+		if !cfg.Services["artifactregistry"].Enabled {
+			return ""
+		}
+		_, port, err := net.SplitHostPort(sm.Addr("artifactregistry"))
+		if err != nil {
+			return ""
+		}
+		return "localhost:" + port
+	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
+		Images:       func(image string) string { return artifactregistry.LocalImage(image, registryHost()) },
 		BaseURL:      cfg.Services["run"].EndpointURL(),
 		Runtime:      docker,
 		Secrets:      secrets,
@@ -204,6 +219,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	registry, err := artifactregistry.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Artifact Registry state: %w", err)
+	}
+	defer registry.Close()
+	registryHandler, err := registry.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -244,22 +268,25 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["kms"].Enabled {
 		dash.KMS = keys
 	}
+	if cfg.Services["artifactregistry"].Enabled {
+		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
+	}
 	handlers := map[string]http.Handler{
-		"gateway":       dash.Mount(gw),
-		"storage":       store.Handler(),
-		"pubsub":        psHandler,
-		"iam":           iamHandler,
-		"functions":     fnsHandler,
-		"run":           runHandler,
-		"firestore":     fsHandler,
-		"compute":       computeHandler,
-		"tasks":         tasksHandler,
-		"scheduler":     schedulerHandler,
-		"kms":           kmsHandler,
-		"secretmanager": secretsHandler,
+		"gateway":          dash.Mount(gw),
+		"storage":          store.Handler(),
+		"pubsub":           psHandler,
+		"iam":              iamHandler,
+		"functions":        fnsHandler,
+		"run":              runHandler,
+		"firestore":        fsHandler,
+		"compute":          computeHandler,
+		"tasks":            tasksHandler,
+		"scheduler":        schedulerHandler,
+		"kms":              kmsHandler,
+		"artifactregistry": registryHandler,
+		"secretmanager":    secretsHandler,
 	}
 
-	sm := localstack.NewServerManager()
 	var started, notBuilt []string
 	for _, name := range localstack.ServiceNames {
 		sc := cfg.Services[name]
