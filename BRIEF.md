@@ -935,6 +935,10 @@ again loses its rows.
   model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
 - Compute Engine (minimal VM/instance management)
+- **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
+- **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
+- **Cloud Billing**: billing accounts and project billing info, enough for Terraform's
+  `google_billing_*` and `google_project` with `billing_account`.
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability
