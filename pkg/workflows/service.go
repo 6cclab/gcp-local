@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,7 +62,11 @@ CREATE TABLE workflows_executions (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + lro.Schema("workflows_operations")}
+` + lro.Schema("workflows_operations"), `
+CREATE TABLE workflows_step_entries (
+	execution TEXT PRIMARY KEY,
+	spec TEXT NOT NULL
+);`}
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
@@ -90,12 +95,13 @@ type Service struct {
 	opts     Options
 	conn     *Connectors
 
-	mu      sync.Mutex
-	dbs     map[string]*sql.DB
-	running map[string]*run // active executions, by name
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	dbs       map[string]*sql.DB
+	running   map[string]*run // active executions, by name
+	callbacks callbacks
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 // run is an active execution.
@@ -182,7 +188,12 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := r.AddRule(ops.ByName("ListOperations"), &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/{name=projects/*/locations/*}/operations"}}, s.Store); err != nil {
 		return nil, err
 	}
-	return rest.Mux(g, r), nil
+	mux := rest.Mux(g, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !s.extraRoutes(w, req) {
+			mux.ServeHTTP(w, req)
+		}
+	}), nil
 }
 
 func (s *Service) db(project string) (*sql.DB, error) {
@@ -658,6 +669,7 @@ func (s *Service) envFor(w *workflowspb.Workflow, ex *executionspb.Execution) *E
 			}
 		}
 	}
+	s.callbackHooks(env, n)
 	return env
 }
 
@@ -720,6 +732,7 @@ func (s *Service) execute(ctx context.Context, rn *run, n execName, arg any) {
 	defer s.wg.Done()
 	res, err := rn.machine.Run(ctx, arg)
 	rn.cancel()
+	s.callbacks.drop(n.String())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.running, n.String())
@@ -729,6 +742,9 @@ func (s *Service) execute(ctx context.Context, rn *run, n execName, arg any) {
 	db, err2 := s.db(n.Workflow.Project)
 	if err2 != nil {
 		return
+	}
+	if hist, jerr := json.Marshal(rn.machine.History()); jerr == nil {
+		db.Exec(`INSERT OR REPLACE INTO workflows_step_entries (execution, spec) VALUES (?, ?)`, n.String(), string(hist))
 	}
 	ex := &executionspb.Execution{}
 	if ok, _ := load(db, "workflows_executions", n.String(), ex); !ok || ex.State != executionspb.Execution_ACTIVE {

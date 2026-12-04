@@ -375,7 +375,7 @@ var examples = []example{
 		afterApply: checkBigQuery,
 	},
 	{
-		dir: "workflows", files: []string{"main.tf"}, resources: 5,
+		dir: "workflows", files: []string{"main.tf"}, resources: 6,
 		// The provider's workflow resource has no importer.
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/workflows", base+portIndex("workflows"))

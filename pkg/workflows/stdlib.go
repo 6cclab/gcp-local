@@ -37,15 +37,19 @@ func isStdlib(name string) bool { _, ok := stdlib[name]; return ok }
 func builtinConst(name string) (any, bool) {
 	policy := func(pred string) any {
 		return map[string]any{"predicate": funcRef(pred), "max_retries": int64(5),
-			"backoff": map[string]any{"initial_delay": int64(1), "max_delay": int64(60), "multiplier": int64(2)}}
+			"backoff": map[string]any{"initial_delay": int64(1), "max_delay": int64(60), "multiplier": 1.25}}
 	}
 	switch name {
 	case "http.default_retry":
 		return policy("http.default_retry_predicate"), true
 	case "http.default_retry_non_idempotent":
 		return policy("http.default_retry_non_idempotent_predicate"), true
-	case "http.default_retry_predicate", "http.default_retry_non_idempotent_predicate":
+	case "http.default_retry_predicate", "http.default_retry_non_idempotent_predicate", "retry.always", "retry.never":
 		return funcRef(name), true
+	case "http.default_retry_predicate_non_idempotent":
+		return funcRef("http.default_retry_non_idempotent_predicate"), true
+	case "retry.default_backoff":
+		return map[string]any{"initial_delay": int64(1), "max_delay": int64(60), "multiplier": 1.25}, true
 	}
 	return nil, false
 }

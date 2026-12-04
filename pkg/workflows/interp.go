@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +37,12 @@ type Env struct {
 	Connect func(ctx context.Context, name string, args map[string]any) (any, error)
 	// UUID makes uuid.generate's value.
 	UUID func() string
+	// CreateCallback makes a callback endpoint for events.create_callback_endpoint
+	// and returns its URL; nil means callbacks aren't available.
+	CreateCallback func(method string) (url string, err error)
+	// AwaitCallback waits for a request on a callback's URL, up to timeout on
+	// the clock, and returns it as events.await_callback does.
+	AwaitCallback func(ctx context.Context, url string, timeout time.Duration) (any, error)
 }
 
 // CurrentStep is where a thread of the execution is.
@@ -50,6 +57,9 @@ type Machine struct {
 	assign  sync.Mutex // makes an assign step in a parallel branch atomic
 	threads map[*thread]bool
 	steps   atomic.Int64
+
+	hmu  sync.Mutex
+	hist []*StepEntry
 }
 
 type thread struct{ routine, step string }
@@ -301,7 +311,12 @@ func (f *frame) runStep(st *Step) (ctl, error) {
 	if st.Name != "" {
 		f.setStep(st.Name)
 	}
+	var entry *StepEntry
+	if st.Name != "" && st.kind != "steps" {
+		entry = f.m.beginEntry(f, st)
+	}
 	c, err := f.exec(st)
+	f.m.endEntry(entry, err)
 	if err != nil {
 		if we, ok := err.(*wfError); ok {
 			seen := false
@@ -421,7 +436,7 @@ func (f *frame) callNamed(name string, args map[string]any) (any, error) {
 
 // callRef calls a function used as a value: a retry predicate.
 func (f *frame) callRef(r funcRef, args ...any) (any, error) {
-	if strings.HasPrefix(string(r), "http.") {
+	if isStdlib(string(r)) {
 		return f.callFunc(string(r), args)
 	}
 	sub := f.m.prog.Subs[string(r)]
@@ -715,21 +730,23 @@ func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
 	defer cancel()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var first error
-	record := func(err error) {
+	failures := map[int]*wfError{}
+	record := func(idx int, err error) {
+		we, ok := err.(*wfError)
+		if !ok {
+			return // a sibling's failure cancelled this branch
+		}
 		mu.Lock()
 		defer mu.Unlock()
-		if first == nil {
-			first = err
-			if !p.ContinueAll {
-				cancel()
-			}
+		failures[idx] = we
+		if !p.ContinueAll {
+			cancel()
 		}
 	}
 	sem := make(chan struct{}, p.Limit)
 	parentTh := f.th
 	var children []*frame
-	launch := func(child *frame, steps []*Step) {
+	launch := func(idx int, child *frame, steps []*Step) {
 		children = append(children, child)
 		wg.Add(1)
 		go func() {
@@ -741,7 +758,7 @@ func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
 				return
 			}
 			if _, err := child.runSteps(steps); err != nil {
-				record(err)
+				record(idx, err)
 			}
 		}()
 	}
@@ -756,12 +773,12 @@ func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
 				if p.For.Index != "" {
 					child.sc.vars[p.For.Index] = i
 				}
-				launch(child, p.For.Steps)
+				launch(int(i), child, p.For.Steps)
 			}
 		}
 	} else {
-		for _, b := range p.Branches {
-			launch(f.branch(ctx, p.Shared), b.Steps)
+		for i, b := range p.Branches {
+			launch(i, f.branch(ctx, p.Shared), b.Steps)
 		}
 	}
 	wg.Wait()
@@ -774,8 +791,28 @@ func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
 	if err != nil {
 		return ctl{}, err
 	}
-	if first != nil {
-		return ctl{}, first
+	if len(failures) > 0 {
+		return ctl{}, parallelError(failures)
 	}
 	return ctl{}, f.ctx.Err()
+}
+
+// parallelError is what a parallel step raises when branches fail: a
+// ParallelNestedError whose errors are the branches' errors, in branch order.
+// The shape is a guess; Google's reference doesn't document it.
+func parallelError(failures map[int]*wfError) *wfError {
+	idx := make([]int, 0, len(failures))
+	for i := range failures {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	errs := make([]any, 0, len(idx))
+	for _, i := range idx {
+		errs = append(errs, copyVal(failures[i].val))
+	}
+	return &wfError{val: map[string]any{
+		"message": "ParallelNestedError: " + strconv.Itoa(len(errs)) + " parallel branch(es) or iteration(s) raised an error",
+		"tags":    []any{"ParallelNestedError"},
+		"errors":  errs,
+	}}
 }

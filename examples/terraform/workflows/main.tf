@@ -102,6 +102,40 @@ resource "google_workflows_workflow" "process_order" {
   depends_on = [google_storage_bucket.archive, google_pubsub_subscription.order_audit]
 }
 
+# A workflow that waits for an HTTP request. Its callback URL is on the
+# Executions API (GET .../executions/ID/callbacks lists it); a POST to it
+# resumes the execution. Locally the URL points at gcp-local's Workflows port.
+resource "google_workflows_workflow" "await_approval" {
+  name                = "await-approval"
+  region              = "europe-west1"
+  description         = "Waits for an approval sent as an HTTP request"
+  service_account     = google_service_account.workflows.email
+  deletion_protection = false
+
+  source_contents = <<-EOT
+  main:
+    steps:
+      - make_endpoint:
+          call: events.create_callback_endpoint
+          args:
+            http_callback_method: POST
+          result: callback
+      - wait:
+          call: events.await_callback
+          args:
+            callback: $${callback}
+            timeout: 3600
+          result: request
+      - done:
+          return:
+            approved: $${request.http_request.body.approved}
+  EOT
+}
+
+output "approval_workflow" {
+  value = google_workflows_workflow.await_approval.id
+}
+
 output "workflow" {
   value = google_workflows_workflow.process_order.id
 }
