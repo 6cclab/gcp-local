@@ -84,6 +84,23 @@ var steps = []string{
 		ids TEXT NOT NULL,
 		PRIMARY KEY (region, queue, attempt)
 	)`,
+	`ALTER TABLE sqs_queues ADD COLUMN last_purge INTEGER`,
+	`CREATE TABLE sqs_move_tasks (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		handle TEXT NOT NULL UNIQUE,
+		region TEXT NOT NULL,
+		queue TEXT NOT NULL,
+		destination TEXT NOT NULL,
+		rate INTEGER,
+		started INTEGER NOT NULL,
+		last_tick INTEGER NOT NULL,
+		status TEXT NOT NULL,
+		moved INTEGER NOT NULL DEFAULT 0,
+		initial_count INTEGER NOT NULL,
+		failure TEXT NOT NULL DEFAULT '',
+		FOREIGN KEY (region, queue) REFERENCES sqs_queues (region, name) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX sqs_move_tasks_source ON sqs_move_tasks (region, queue, id)`,
 }
 
 // Service is SQS.
@@ -277,8 +294,8 @@ func (s *Service) inQueue(ctx context.Context, ref queueRef, f func(tx *sql.Tx, 
 
 func (s *Service) nowMs() int64 { return s.now().UnixMilli() }
 
-// Tick deletes expired messages and moves messages that used up their
-// receives to their dead-letter queue, in every queue of every account.
+// Tick sweeps queues before advancing redrive tasks so expired messages
+// cannot be returned to a destination queue.
 func (s *Service) Tick(ctx context.Context) {
 	accounts, err := awslocal.ListAccounts(s.stateDir)
 	if err != nil {
@@ -304,5 +321,6 @@ func (s *Service) Tick(ctx context.Context) {
 		for _, ref := range refs {
 			s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.sweep(ctx, tx, q, s.nowMs()) })
 		}
+		s.tickMoveTasks(ctx, account, db)
 	}
 }

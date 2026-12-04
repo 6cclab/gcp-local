@@ -654,3 +654,187 @@ func TestReceiverAndBatchAPI(t *testing.T) {
 		t.Errorf("queue holds %s messages", n)
 	}
 }
+
+func TestPurgeQueueLock(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	queue := e.create(t, "purge", nil)
+	other := e.create(t, "other", nil)
+	purge := func(url string) error {
+		_, err := e.c.PurgeQueue(ctx, &awssqs.PurgeQueueInput{QueueUrl: &url})
+		return err
+	}
+	e.send(t, queue, "purge me")
+	if err := purge(queue); err != nil {
+		t.Fatal(err)
+	}
+	e.send(t, queue, "keep me")
+	e.clock.Advance(59 * time.Second)
+	var inProgress *types.PurgeQueueInProgress
+	if err := purge(queue); !errors.As(err, &inProgress) {
+		t.Fatalf("second purge after 59s = %v, want PurgeQueueInProgress", err)
+	}
+	status, body := post(t, queue, url.Values{"Action": {"PurgeQueue"}})
+	if status != http.StatusBadRequest || !strings.Contains(body, "<Code>AWS.SimpleQueueService.PurgeQueueInProgress</Code>") {
+		t.Fatalf("awsQuery purge while locked: %d %s", status, body)
+	}
+	if err := purge(other); err != nil {
+		t.Fatalf("purge of a different queue: %v", err)
+	}
+	if got := e.receive(t, queue, 1); len(got) != 1 || aws.ToString(got[0].Body) != "keep me" {
+		t.Fatalf("after rejected purge, got %v", bodies(got))
+	}
+	e.clock.Advance(time.Second)
+	if err := purge(queue); err != nil {
+		t.Fatalf("purge after 60s: %v", err)
+	}
+}
+
+func TestMessageMoveTasks(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	dlq := e.create(t, "dlq", nil)
+	dlqARN := attrOf(t, e, dlq, "QueueArn")["QueueArn"]
+	src := e.create(t, "source", map[string]string{
+		"VisibilityTimeout": "10",
+		"RedrivePolicy":     fmt.Sprintf(`{"deadLetterTargetArn":%q,"maxReceiveCount":1}`, dlqARN),
+	})
+	srcARN := attrOf(t, e, src, "QueueArn")["QueueArn"]
+	if _, err := e.c.StartMessageMoveTask(ctx, &awssqs.StartMessageMoveTaskInput{SourceArn: &srcARN}); code(err) != "InvalidParameterValue" {
+		t.Fatalf("start on non-DLQ: %v", err)
+	}
+	var missing *types.ResourceNotFoundException
+	if _, err := e.c.StartMessageMoveTask(ctx, &awssqs.StartMessageMoveTaskInput{
+		SourceArn: aws.String(srcARN + "-missing"),
+	}); !errors.As(err, &missing) {
+		t.Fatalf("start on missing queue: %v", err)
+	}
+
+	sent, err := e.c.SendMessage(ctx, &awssqs.SendMessageInput{QueueUrl: &src, MessageBody: aws.String("first"),
+		MessageAttributes: map[string]types.MessageAttributeValue{"key": {DataType: aws.String("String"), StringValue: aws.String("value")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.send(t, src, "second")
+	if got := e.receive(t, src, 2); len(got) != 2 {
+		t.Fatalf("initial deliveries: %v", bodies(got))
+	}
+	e.clock.Advance(10 * time.Second)
+	if got := e.receive(t, src, 2); len(got) != 0 {
+		t.Fatalf("deliveries after maxReceiveCount: %v", bodies(got))
+	}
+	if got := attrOf(t, e, dlq, "ApproximateNumberOfMessages")["ApproximateNumberOfMessages"]; got != "2" {
+		t.Fatalf("DLQ count = %s, want 2", got)
+	}
+
+	startMove := func(dest *string, rate *int32) *string {
+		t.Helper()
+		out, err := e.c.StartMessageMoveTask(ctx, &awssqs.StartMessageMoveTaskInput{
+			SourceArn: &dlqARN, DestinationArn: dest, MaxNumberOfMessagesPerSecond: rate,
+		})
+		if err != nil || aws.ToString(out.TaskHandle) == "" {
+			t.Fatalf("start move = %+v, %v", out, err)
+		}
+		return out.TaskHandle
+	}
+	list := func(limit *int32) []types.ListMessageMoveTasksResultEntry {
+		t.Helper()
+		out, err := e.c.ListMessageMoveTasks(ctx, &awssqs.ListMessageMoveTasksInput{SourceArn: &dlqARN, MaxResults: limit})
+		if err != nil || len(out.Results) == 0 {
+			t.Fatalf("list moves = %+v, %v", out, err)
+		}
+		return out.Results
+	}
+	check := func(status string, moved, toMove int64) types.ListMessageMoveTasksResultEntry {
+		t.Helper()
+		tasks := list(nil)
+		task := tasks[0]
+		if len(tasks) != 1 || aws.ToString(task.Status) != status || task.ApproximateNumberOfMessagesMoved != moved ||
+			aws.ToInt64(task.ApproximateNumberOfMessagesToMove) != toMove {
+			t.Fatalf("latest task = %+v, want status %s, %d moved, %d to move",
+				tasks, status, moved, toMove)
+		}
+		return task
+	}
+
+	started := e.clock.Now().UnixMilli()
+	handle := startMove(nil, aws.Int32(1))
+	task := check("RUNNING", 0, 2)
+	if aws.ToString(task.TaskHandle) != *handle || task.StartedTimestamp != started ||
+		aws.ToString(task.SourceArn) != dlqARN || aws.ToInt32(task.MaxNumberOfMessagesPerSecond) != 1 || task.DestinationArn != nil {
+		t.Fatalf("running task fields = %+v", task)
+	}
+	status, body := post(t, e.st.URL, url.Values{"Action": {"ListMessageMoveTasks"}, "SourceArn": {dlqARN}})
+	if status != http.StatusOK || !strings.Contains(body, "<Result>") ||
+		!strings.Contains(body, "<ApproximateNumberOfMessagesMoved>0</ApproximateNumberOfMessagesMoved>") ||
+		!strings.Contains(body, "<TaskHandle>"+*handle+"</TaskHandle>") {
+		t.Fatalf("awsQuery task list: %d %s", status, body)
+	}
+	var conflict *types.UnsupportedOperation
+	if _, err := e.c.StartMessageMoveTask(ctx, &awssqs.StartMessageMoveTaskInput{SourceArn: &dlqARN}); !errors.As(err, &conflict) {
+		t.Fatalf("start while running: %v", err)
+	}
+
+	e.clock.Advance(999 * time.Millisecond)
+	e.svc.Tick(ctx)
+	check("RUNNING", 0, 2)
+	e.clock.Advance(time.Millisecond)
+	e.svc.Tick(ctx)
+	e.svc.Tick(ctx)
+	check("RUNNING", 1, 2)
+	first := e.receive(t, src, 2)
+	if len(first) != 1 || aws.ToString(first[0].Body) != "first" ||
+		aws.ToString(first[0].MessageAttributes["key"].StringValue) != "value" ||
+		first[0].Attributes["ApproximateReceiveCount"] != "1" || aws.ToString(first[0].MessageId) == aws.ToString(sent.MessageId) {
+		t.Fatalf("first redriven message = %+v", first)
+	}
+	e.clock.Advance(time.Second)
+	e.svc.Tick(ctx)
+	if completed := check("COMPLETED", 2, 0); completed.TaskHandle != nil {
+		t.Fatalf("completed task still has a handle: %+v", completed)
+	}
+	if second := e.receive(t, src, 2); len(second) != 1 || aws.ToString(second[0].Body) != "second" {
+		t.Fatalf("second redriven delivery: %v", bodies(second))
+	}
+
+	dest := e.create(t, "destination", nil)
+	destARN := attrOf(t, e, dest, "QueueArn")["QueueArn"]
+	e.send(t, dlq, "custom destination")
+	e.send(t, dlq, "cancelled")
+	handle = startMove(&destARN, aws.Int32(1))
+	e.clock.Advance(time.Second)
+	e.svc.Tick(ctx)
+	cancelled, err := e.c.CancelMessageMoveTask(ctx, &awssqs.CancelMessageMoveTaskInput{TaskHandle: handle})
+	if err != nil || cancelled.ApproximateNumberOfMessagesMoved != 1 {
+		t.Fatalf("cancel move = %+v, %v", cancelled, err)
+	}
+	check("CANCELLING", 1, 2)
+	e.clock.Advance(time.Second)
+	e.svc.Tick(ctx)
+	check("CANCELLED", 1, 2)
+	if _, err := e.c.CancelMessageMoveTask(ctx, &awssqs.CancelMessageMoveTaskInput{TaskHandle: handle}); !errors.As(err, &missing) {
+		t.Fatalf("cancel inactive task: %v", err)
+	}
+	tasks := list(aws.Int32(10))
+	if len(tasks) != 2 || aws.ToString(tasks[0].DestinationArn) != destARN || aws.ToString(tasks[1].Status) != "COMPLETED" {
+		t.Fatalf("task history = %+v", tasks)
+	}
+	if got := e.receive(t, dest, 2); len(got) != 1 || aws.ToString(got[0].Body) != "custom destination" {
+		t.Fatalf("custom destination received %v", bodies(got))
+	}
+	if got := e.receive(t, dlq, 2); len(got) != 1 || aws.ToString(got[0].Body) != "cancelled" {
+		t.Fatalf("DLQ after cancellation received %v", bodies(got))
+	}
+
+	e.send(t, dlq, "no original source")
+	startMove(nil, nil)
+	if task := check("RUNNING", 0, 2); task.MaxNumberOfMessagesPerSecond != nil {
+		t.Fatalf("default rate should be omitted: %+v", task)
+	}
+	e.clock.Advance(time.Second)
+	e.svc.Tick(ctx)
+	if task := check("FAILED", 0, 2); aws.ToString(task.FailureReason) == "" {
+		t.Fatalf("failed task missing failure reason: %+v", task)
+	}
+}

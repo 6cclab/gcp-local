@@ -693,3 +693,61 @@ func (c *captureReceiver) Receive(_ context.Context, arn string, m awslocal.Mess
 	c.arn, c.body = arn, m.Body
 	return nil
 }
+
+func TestTopicPermissions(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	arn := e.topic(t, "permissions", nil)
+	getPolicy := func() string {
+		t.Helper()
+		out, err := e.c.GetTopicAttributes(ctx, &awssns.GetTopicAttributesInput{TopicArn: &arn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Attributes["Policy"]
+	}
+	original := getPolicy()
+	in := &awssns.AddPermissionInput{
+		TopicArn: &arn, Label: aws.String("allow-publish"),
+		AWSAccountId: []string{"111122223333", "444455556666"}, ActionName: []string{"Publish", "GetTopicAttributes"},
+	}
+	if _, err := e.c.AddPermission(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	var policy struct {
+		Statement []struct {
+			Sid, Effect, Resource string
+			Principal             struct{ AWS json.RawMessage }
+			Action                []string
+		}
+	}
+	if err := json.Unmarshal([]byte(getPolicy()), &policy); err != nil {
+		t.Fatal(err)
+	}
+	if len(policy.Statement) != 2 || policy.Statement[0].Sid != "__default_statement_ID" {
+		t.Fatalf("policy statements = %+v", policy.Statement)
+	}
+	grant := policy.Statement[1]
+	if grant.Sid != *in.Label || grant.Effect != "Allow" || grant.Resource != arn ||
+		string(grant.Principal.AWS) != `["111122223333","444455556666"]` ||
+		strings.Join(grant.Action, ",") != "sns:Publish,sns:GetTopicAttributes" {
+		t.Fatalf("permission statement = %+v", grant)
+	}
+	if _, err := e.c.AddPermission(ctx, in); code(err) != "InvalidParameter" {
+		t.Fatalf("duplicate permission: %v", err)
+	}
+	remove := &awssns.RemovePermissionInput{TopicArn: &arn, Label: in.Label}
+	if _, err := e.c.RemovePermission(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+	if got := getPolicy(); got != original {
+		t.Fatalf("policy after removal = %s, want %s", got, original)
+	}
+	if _, err := e.c.RemovePermission(ctx, remove); code(err) != "InvalidParameter" {
+		t.Fatalf("remove unknown label: %v", err)
+	}
+	remove.TopicArn = aws.String(arn + "-missing")
+	if _, err := e.c.RemovePermission(ctx, remove); code(err) != "NotFound" {
+		t.Fatalf("remove from missing topic: %v", err)
+	}
+}

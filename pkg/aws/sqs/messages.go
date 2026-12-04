@@ -137,6 +137,9 @@ func (s *Service) registerMessages() {
 	protocol.Register(t, "ChangeMessageVisibility", s.changeMessageVisibility)
 	protocol.Register(t, "ChangeMessageVisibilityBatch", s.changeMessageVisibilityBatch)
 	protocol.Register(t, "PurgeQueue", s.purgeQueue)
+	protocol.Register(t, "StartMessageMoveTask", s.startMessageMoveTask)
+	protocol.Register(t, "ListMessageMoveTasks", s.listMessageMoveTasks)
+	protocol.Register(t, "CancelMessageMoveTask", s.cancelMessageMoveTask)
 }
 
 // row is a stored message. Times are milliseconds since the epoch.
@@ -773,7 +776,22 @@ func (s *Service) purgeQueue(ctx context.Context, in *queueIn) (*struct{}, error
 		return nil, err
 	}
 	return nil, s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM sqs_messages WHERE region = ? AND queue = ?`, ref.region, ref.name)
+		now := s.nowMs()
+		result, err := tx.ExecContext(ctx, `UPDATE sqs_queues SET last_purge = ?
+			WHERE region = ? AND name = ? AND (last_purge IS NULL OR last_purge <= ?)`,
+			now, ref.region, ref.name, now-time.Minute.Milliseconds())
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return qerr("PurgeQueueInProgress", "AWS.SimpleQueueService.PurgeQueueInProgress",
+				"Only one PurgeQueue operation on %s is allowed every 60 seconds.", ref.name)
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM sqs_messages WHERE region = ? AND queue = ?`, ref.region, ref.name)
 		return err
 	})
 }

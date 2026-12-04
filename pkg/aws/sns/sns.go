@@ -286,6 +286,8 @@ func (s *Service) registerTopics() {
 	protocol.Register(t, "ListTopics", s.listTopics)
 	protocol.Register(t, "GetTopicAttributes", s.getTopicAttributes)
 	protocol.Register(t, "SetTopicAttributes", s.setTopicAttributes)
+	protocol.Register(t, "AddPermission", s.addPermission)
+	protocol.Register(t, "RemovePermission", s.removePermission)
 	protocol.Register(t, "TagResource", s.tagResource)
 	protocol.Register(t, "UntagResource", s.untagResource)
 	protocol.Register(t, "ListTagsForResource", s.listTagsForResource)
