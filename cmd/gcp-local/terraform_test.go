@@ -322,6 +322,22 @@ var examples = []example{
 		afterApply: checkEventarc,
 	},
 	{
+		// The provider pinned to 6.x: paths with the version twice, and the
+		// DNS record set that crashed it (examples/terraform/provider-6).
+		dir: "provider-6", files: []string{"main.tf", "README.md"}, resources: 9,
+		imports: []importCheck{{"google_service_account.legacy", "projects/my-project/serviceAccounts/legacy-worker@my-project.iam.gserviceaccount.com",
+			[]string{`"legacy-worker"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/dns/v1/projects/my-project/managedZones", dnsPort(base))
+		},
+		listKey: "managedZones",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if got := output("project_number"); got != gcplocal.ProjectNumber("my-project") {
+				t.Errorf("project_number: %s", got)
+			}
+		},
+	},
+	{
 		dir: "dns", files: []string{"main.tf"}, resources: 15,
 		imports: []importCheck{
 			{"google_dns_managed_zone.public", "projects/my-project/managedZones/example-com", []string{`"example.com."`, `"platform"`}},

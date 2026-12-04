@@ -542,6 +542,14 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			notBuilt = append(notBuilt, name)
 			continue
 		}
+		// The Google provider before 8.0 repeats some paths' version.
+		switch name {
+		case "gateway":
+			h = gcplocal.OneVersionAfterAPI(h)
+		case "storage": // its XML paths are /BUCKET/OBJECT
+		default:
+			h = gcplocal.OneVersion(h)
+		}
 		sm.Register(name, sc.Addr(), h)
 		started = append(started, name)
 	}

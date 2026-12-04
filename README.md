@@ -175,7 +175,8 @@ gcp-local terraform init
 gcp-local terraform apply
 ```
 
-`gcp-local tofu …` does the same with OpenTofu. For each command, gcp-local adds an override
+`gcp-local tofu …` does the same with OpenTofu. The Google provider works from 6.x (the
+[6.x example](examples/terraform/provider-6) pins it). For each command, gcp-local adds an override
 file that points every Google API at gcp-local and keeps state in `gcp-local.tfstate`, and
 removes the file afterwards. Calls to other hosts are blocked, except during `init`.
 

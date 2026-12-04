@@ -16,6 +16,13 @@ import (
 // Handler returns the HTTP handler for the Cloud DNS API:
 //
 //	/dns/v1/projects/{project}/...       (v1beta2 is served the same way)
+//
+// The Terraform endpoint is /v1/dns/ (pkg/iac): the Google provider's older
+// DNS client takes "/dns/" out of the endpoint, and before 8.0 doesn't drop
+// its version first on http://, which left http://localhost:PORTv1/. From
+// /v1/dns/ that client sends /dns/v1/... before 8.0 and /v1/dns/v1/... from
+// 8.0, and generated resources send /v1/dns/projects/...; all three are
+// served.
 func (s *Service) Handler() http.Handler {
 	return http.HandlerFunc(s.serveHTTP)
 }
@@ -48,7 +55,14 @@ func (c *call) params() (doc, error) {
 }
 
 func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/dns/")
+	path := r.URL.EscapedPath()
+	if p, ok := strings.CutPrefix(path, "/v1/dns/"); ok { // the Terraform endpoint, see Handler
+		path = "/dns/" + p
+		if strings.HasPrefix(p, "projects/") {
+			path = "/dns/v1/" + p
+		}
+	}
+	rest, ok := strings.CutPrefix(path, "/dns/")
 	if ok {
 		// Only the version segment: v1 and v1beta2 share one implementation.
 		version, after, _ := strings.Cut(rest, "/")
