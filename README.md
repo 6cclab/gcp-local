@@ -101,14 +101,16 @@ State: /Users/you/.gcp-local
   place or as JSON (checked against the API's schema, with each field's docs beside it), created and
   deleted. Changes go through the services' own APIs, as Terraform's do. That includes workflows
   with their executions, AlloyDB clusters, instances, users and backups, and Pub/Sub snapshots and
-  schemas.
+  schemas. Long lists load a page at a time, with Load more.
 - **Terraform**: resources Terraform manages are marked `tf`. Saving a change to one first shows
-  what the next `terraform apply` puts back, and the HCL that would keep the change.
+  what the next `terraform apply` puts back, nested blocks and maps included, and the HCL that would
+  keep the change. Values Terraform marks sensitive are never read.
   `gcp-local terraform` and `tofu` record each configuration they run in
   (`~/.gcp-local/terraform-dirs.json`); the console reads their `gcp-local.tfstate`.
 - **Actions**: upload, download and delete objects; publish to a topic; pull and ack a
   subscription's messages; add a secret version and read one; run a Cloud Run job and read each
-  task's output; read a function's build log; edit Firestore documents.
+  task's output; read a function's build log; edit Firestore documents; see an alert policy's
+  incidents.
 - **Invoke** a function or a Cloud Run service: an HTTP request, or the Pub/Sub or Cloud Storage
   event Eventarc would deliver (nothing is published), with the call's log entries.
 - **Logs**: entries filtered with the Logging query language.
@@ -350,8 +352,11 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
   seconds after a write and when gcp-local stops, and loaded when the emulator starts. If
   gcp-local is killed, the last few seconds of writes are lost.
 - The Firestore Admin API, for Terraform: databases, indexes and field settings (TTL included) are
-  stored and returned, but not enforced. Queries run without indexes, any database ID works without
-  being created, and TTL deletes nothing.
+  stored and returned. Queries run without indexes, and any database ID works without being created.
+- TTL policies delete. A field with a TTL policy (`google_firestore_field` with `ttl_config`) marks
+  its documents for deletion once the field's timestamp has passed. gcp-local sweeps every minute
+  (Google takes up to 24 hours) and deletes them through the emulator, so delete triggers fire.
+  Subcollections of a deleted document stay, as in Google Cloud.
 - Triggers for functions and Eventarc, as in Google Cloud. See below.
 
 Server client libraries, gcloud and Terraform get admin access. A request with a Firebase ID token
@@ -944,6 +949,7 @@ gcp-local env [--unset]         # variables for client libraries and gcloud: eva
 gcp-local pull [SERVICE...]     # fetch the Docker images services run, before first use
 gcp-local config my-project     # set the default project
 gcp-local reset [--project P]   # delete stored state, function images and leftover containers
+                                # (while running: services restart for a moment; asks first)
 gcp-local terraform …           # run Terraform against gcp-local
 gcp-local tofu …                # run OpenTofu against gcp-local
 gcp-local snapshot save|restore|list|delete   # save a project's state, put it back

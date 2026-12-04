@@ -111,7 +111,7 @@ gcp-local start    # Start all services (foreground)
 gcp-local stop     # Graceful shutdown
 gcp-local status   # Show running state + project info
 gcp-local config PROJECT  # Set default project
-gcp-local reset [--project]  # Wipe state and function images
+gcp-local reset [--project]  # Wipe state and function images (while running: through the admin API, as snapshot restore)
 gcp-local terraform|tofu ... # Run IaC against gcp-local
 ```
 
@@ -357,7 +357,11 @@ Built:
   `google_firestore_field` (TTL), `google_firestore_document`, a function that writes a receipt
   for each new order, and (Phase 27) an Eventarc trigger on the same collection.
 
-Not emulated: index requirements (queries run without them), TTL deletion, removing a trigger from a
+TTL (wave 2): `ttlConfig` fields are swept every minute (`Options.TTLInterval`, injected clock) once
+the emulator runs; expired documents are deleted through its REST API (`pkg/firestore/ttl.go`), so
+delete triggers fire. Field paths with backticks or dots weren't tried.
+
+Not emulated: index requirements (queries run without them), removing a trigger from a
 running emulator (its events are dropped until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
 mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
 
@@ -915,8 +919,13 @@ Built:
   `kill(pid, 0)`, so `start` now removes its run state file as its very last step and `stop`
   takes that as stopped.
 
-Not built: the console doesn't page lists past 20 pages of results, doesn't diff nested Terraform
-attributes (it says the next apply may change them), and has no sign-in, like every gcp-local API.
+Built later (wave 2): lists load a page at a time with Load more (`web/src/lib/paging.ts`); the
+Terraform drift diff covers nested blocks and maps (`web/src/lib/terraform.ts`), with
+`/_gcp-local/api/v1/terraform` returning nested state values minus sensitive paths
+(`pkg/console/terraform.go`); an alert policy's page lists its incidents (`incidents?policy=`).
+
+Not built: no sign-in, like every gcp-local API. The drift diff matches list elements by position, and
+maps only a bucket's `lifecycle` to `lifecycle_rule` among API fields Terraform names differently.
 
 ### Phase 24: BigQuery
 - **BigQuery** through `ghcr.io/goccy/bigquery-emulator` (ZetaSQL on SQLite), with what Terraform,
