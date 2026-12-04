@@ -82,6 +82,22 @@ func canonical(project, ref string) string {
 // ref is a parsed self link.
 type ref struct{ Project, Scope, Collection, Name string }
 
+func (r ref) region() string {
+	region, ok := strings.CutPrefix(r.Scope, "regions/")
+	if ok {
+		return region
+	}
+	return ""
+}
+
+func requireScopedRef(link, collection, scope, field string) error {
+	r, ok := parseRef(link)
+	if !ok || r.Scope != scope || (collection != "" && r.Collection != collection) {
+		return status.Errorf(codes.InvalidArgument, "Use a %s reference in %s for %s: %q.", field, scope, field, link)
+	}
+	return nil
+}
+
 func parseRef(link string) (ref, bool) {
 	p := strings.Split(relative(link), "/")
 	switch {
@@ -210,8 +226,25 @@ func (c collection[T]) list(project, region string) ([]T, error) {
 	return c.listLocked(db, scopeOf(region))
 }
 
+func (c collection[T]) listAll(project string) ([]T, error) {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	db, err := c.s.db(project)
+	if err != nil {
+		return nil, err
+	}
+	return c.listLocked(db, "")
+}
+
+// An empty scope lists all scopes.
 func (c collection[T]) listLocked(db *sql.DB, scope string) ([]T, error) {
-	rows, err := db.Query(`SELECT spec FROM compute_resources WHERE collection = ? AND scope = ? ORDER BY name`, c.name, scope)
+	query := `SELECT spec FROM compute_resources WHERE collection = ?`
+	args := []any{c.name}
+	if scope != "" {
+		query += " AND scope = ?"
+		args = append(args, scope)
+	}
+	rows, err := db.Query(query+" ORDER BY scope, name", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +358,10 @@ func (c collection[T]) change(project, region, name, opType string, fn func(res 
 // update replaces a resource (PUT), or merges into it (PATCH), keeping what
 // the server manages.
 func (c collection[T]) update(project, region, name string, in T, patch bool) (*computepb.Operation, error) {
+	return c.updateWith(project, region, name, in, patch, mergePatch)
+}
+
+func (c collection[T]) updateWith(project, region, name string, in T, patch bool, merge func(dst, in protoreflect.Message)) (*computepb.Operation, error) {
 	if any(in) == nil || !in.ProtoReflect().IsValid() {
 		return nil, status.Errorf(codes.InvalidArgument, "The request needs a %s.", c.singular)
 	}
@@ -340,7 +377,7 @@ func (c collection[T]) update(project, region, name string, in T, patch bool) (*
 		if !patch {
 			proto.Reset(res)
 		}
-		mergePatch(res.ProtoReflect(), in.ProtoReflect())
+		merge(res.ProtoReflect(), in.ProtoReflect())
 		for f, v := range keep {
 			if v != "" {
 				setStr(res, f, v)
@@ -402,7 +439,7 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 // refFields are the fields that point at other resources.
 var refFields = map[string]bool{
 	"target": true, "default_service": true, "service": true, "backend_service": true, "group": true,
-	"url_map": true, "ssl_certificates": true, "health_checks": true,
+	"url_map": true, "ssl_certificates": true, "ssl_policy": true, "health_checks": true,
 	"network": true, "subnetwork": true,
 }
 
@@ -440,6 +477,7 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 var managed = map[string]bool{
 	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
 	"urlMaps": true, "backendServices": true, "backendBuckets": true, "networkEndpointGroups": true, "sslCertificates": true,
+	"healthChecks": true, "sslPolicies": true,
 	"networks": true, "subnetworks": true, "firewalls": true, "routers": true, "routes": true,
 }
 
@@ -518,6 +556,10 @@ func newOf(coll string) (proto.Message, bool) {
 		return &computepb.NetworkEndpointGroup{}, true
 	case "sslCertificates":
 		return &computepb.SslCertificate{}, true
+	case "healthChecks":
+		return &computepb.HealthCheck{}, true
+	case "sslPolicies":
+		return &computepb.SslPolicy{}, true
 	case "networks":
 		return &computepb.Network{}, true
 	case "subnetworks":
