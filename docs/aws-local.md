@@ -145,10 +145,10 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
 | CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
-| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied; Kinesis isn't yet a source for Lambda or Firehose |
+| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
-| Data Firehose | Direct PUT streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
-| Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS and DynamoDB Streams | Layers are stored, not applied; function URLs aren't emulated |
+| Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
+| Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
