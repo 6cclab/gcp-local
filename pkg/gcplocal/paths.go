@@ -1,6 +1,7 @@
 package gcplocal
 
 import (
+	"bytes"
 	"net/http"
 	"regexp"
 	"strings"
@@ -58,4 +59,42 @@ func without(r *http.Request, start, end int) *http.Request {
 	}
 	r2.RequestURI = r2.URL.RequestURI()
 	return r2
+}
+
+// NotEmulatedFinal answers "not emulated" (501) with 400 to the Google
+// provider's DCL-based resources (google_firebaserules_ruleset,
+// google_apikeys_key, …): DCL retries any status but 400, 403, 404 and 409
+// until the resource's timeout, so a 501 left `apply` "Still creating…" for
+// 20 minutes. They're known by their User-Agent ("DeclarativeClientLib/").
+// The error body's code changes too, since Google's client libraries read
+// the code from it; the message is the same. Everyone else still gets 501.
+func NotEmulatedFinal(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.UserAgent(), "DeclarativeClientLib/") {
+			w = &finalStatus{ResponseWriter: w}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+type finalStatus struct {
+	http.ResponseWriter
+	rewrite bool // the response is a 501
+}
+
+func (f *finalStatus) WriteHeader(code int) {
+	if code == http.StatusNotImplemented {
+		code, f.rewrite = http.StatusBadRequest, true
+	}
+	f.ResponseWriter.WriteHeader(code)
+}
+
+// Write changes the error body's code (same length, so Content-Length
+// holds). Error bodies are written whole, in one call.
+func (f *finalStatus) Write(b []byte) (int, error) {
+	if f.rewrite {
+		b = bytes.ReplaceAll(b, []byte(`"code":501`), []byte(`"code":400`))
+		b = bytes.ReplaceAll(b, []byte(`"code": 501`), []byte(`"code": 400`))
+	}
+	return f.ResponseWriter.Write(b)
 }

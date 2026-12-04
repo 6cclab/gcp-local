@@ -1,8 +1,10 @@
 package gcplocal
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -44,6 +46,40 @@ func TestOneVersionAfterAPI(t *testing.T) {
 	} {
 		if got, _ := pathSeen(OneVersionAfterAPI, target); got != want {
 			t.Errorf("%s: %s, want %s", target, got, want)
+		}
+	}
+}
+
+// DCL-based resources retry a 501 until their timeout; they get a 400.
+func TestNotEmulatedFinal(t *testing.T) {
+	h := NotEmulatedFinal(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ok" {
+			w.Write([]byte("{}"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		w.Write([]byte(`{"error":{"code":501,"message":"gcp-local doesn't emulate this API: POST /x.","status":"UNIMPLEMENTED"}}`))
+	}))
+	for _, c := range []struct {
+		ua, path string
+		want     int
+	}{
+		{"Terraform/1.17.2 terraform-provider-google/6.50.0 DeclarativeClientLib/0.0.1", "/firebaserules/v1/projects/p/rulesets", 400},
+		{"Terraform/1.17.2 terraform-provider-google/6.50.0 DeclarativeClientLib/0.0.1", "/ok", 200},
+		{"Terraform/1.17.2 terraform-provider-google/6.50.0", "/firebaserules/v1/projects/p/rulesets", 501},
+		{"google-cloud-sdk gcloud/500.0.0", "/x", 501},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", c.path, nil)
+		req.Header.Set("User-Agent", c.ua)
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s %s: %d, want %d", c.ua, c.path, rec.Code, c.want)
+		}
+		// Google's client libraries take the code from the body.
+		if c.want != 200 && !strings.Contains(rec.Body.String(), fmt.Sprintf(`"code":%d,`, c.want)) {
+			t.Errorf("%s %s: body %s", c.ua, c.path, rec.Body)
 		}
 	}
 }

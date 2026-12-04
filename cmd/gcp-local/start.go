@@ -542,7 +542,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			notBuilt = append(notBuilt, name)
 			continue
 		}
-		// The Google provider before 8.0 repeats some paths' version.
+		// The Google provider's DCL resources retry a 501 for 20 minutes,
+		// and before 8.0 its older clients repeat some paths' version.
+		h = gcplocal.NotEmulatedFinal(h)
 		switch name {
 		case "gateway":
 			h = gcplocal.OneVersionAfterAPI(h)
