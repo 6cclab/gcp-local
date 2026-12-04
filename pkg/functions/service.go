@@ -778,13 +778,14 @@ func (s *Service) SetIamPolicy(_ context.Context, r *iampb.SetIamPolicyRequest) 
 	return iampolicy.Set(db, name, r.GetPolicy(), r.GetUpdateMask(), nil)
 }
 
-func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {
+func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, _, err := s.policyDB(r.GetResource()); err != nil {
+	_, _, err := s.policyDB(r.GetResource())
+	s.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	return iampolicy.Test(r.GetPermissions()), nil
+	return iampolicy.Test(ctx, r.GetResource(), r.GetPermissions()), nil
 }
 
 // containerLabels select the function containers of this gcp-local home.

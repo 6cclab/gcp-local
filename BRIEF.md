@@ -1182,8 +1182,14 @@ Tests: the evaluator, tables and tokens as pure tests; Google's clients in-proce
 denied identity per service; Terraform acceptance with enforcement on (the after-apply checks are skipped
 then: they use token-less clients).
 
+`testIamPermissions` (every service, Storage's bucket test, the gateway's project) answers through
+`iampolicy.Test(ctx, resource, permissions)`: the guard puts itself in the request context as an
+`iampolicy.Tester`, and `Holds` keeps the permissions `Check` would allow. Services check the resource
+exists under their lock and call `Test` after releasing it (the guard reads accounts and bucket policies
+through IAM and Storage).
+
 Not emulated: conditions, custom roles, deny policies, groups, organization and folder hierarchy, VPC
-Service Controls, `testIamPermissions` filtering, `actAs`, the dead-letter publishing identity, task and
+Service Controls, `actAs`, the dead-letter publishing identity, task and
 job targets called as their service account, and enforcement on other services. The role tables were
 written from Google's reference without checking each entry.
 

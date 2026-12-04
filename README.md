@@ -934,7 +934,8 @@ between gcp-local's own services (Cloud Tasks, Cloud Scheduler, Workflows, BigQu
 Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
 organization and folder policies, and `actAs`. Predefined roles come from a table of the ones these
 services use, written from Google's role reference but not checked against it; a role that isn't in
-it grants nothing. `testIamPermissions` still answers that everything is allowed. Dead letters are
+it grants nothing. `testIamPermissions` answers with the permissions the caller holds, as the checks
+see them (with enforcement off, it answers that everything is allowed). Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked. Cloud Tasks and Scheduler call their targets as `gcp-local:admin`, not as the queue's or job's
 service account.

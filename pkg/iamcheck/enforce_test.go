@@ -594,3 +594,84 @@ func (s *stack) pubsub(t *testing.T, token string) *pubsub.Client {
 	}
 	return c
 }
+
+// testIamPermissions answers with what the caller holds, checked as the
+// requests needing those permissions are.
+func TestTestIamPermissions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // backstop: a lock held across the check would hang
+	defer cancel()
+	s := newStack(t)
+	const admin = "gcp-local:user:admin@example.com"
+	for _, role := range []string{"roles/secretmanager.admin", "roles/storage.admin", "roles/iam.serviceAccountAdmin"} {
+		s.grant(t, devProject, "projects/"+devProject, role, "user:admin@example.com")
+	}
+	same := func(got []string, want ...string) bool { return strings.Join(got, ",") == strings.Join(want, ",") }
+
+	// Secret Manager, over gRPC.
+	secret := "projects/" + devProject + "/secrets/api-key"
+	sm := func(token string) *secretmanager.Client {
+		c, err := secretmanager.NewClient(ctx, s.opts("secretmanager", token)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	if _, err := sm(admin).CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{Parent: "projects/" + devProject, SecretId: "api-key",
+		Secret: &secretmanagerpb.Secret{Replication: &secretmanagerpb.Replication{Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	s.grant(t, devProject, secret, "roles/secretmanager.secretAccessor", "user:allowed@example.com")
+	asked := []string{"secretmanager.versions.access", "secretmanager.secrets.delete"}
+	for token, want := range map[string][]string{allowed: {"secretmanager.versions.access"}, denied: nil, iamcheck.AdminToken: asked, admin: asked} {
+		res, err := sm(token).TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: secret, Permissions: asked})
+		if err != nil || !same(res.GetPermissions(), want...) {
+			t.Errorf("secret, as %s: %v %v, want %v", token, res.GetPermissions(), err, want)
+		}
+	}
+
+	// Cloud Storage, over its JSON API.
+	gs := func(token string) *gcs.Client {
+		hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			r.Header.Set("Authorization", "Bearer "+token)
+			return http.DefaultTransport.RoundTrip(r)
+		})}
+		c, err := gcs.NewClient(ctx, option.WithEndpoint("http://"+s.addr["storage"]+"/storage/v1/"), option.WithHTTPClient(hc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	if err := gs(admin).Bucket("reports").Create(ctx, devProject, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.grant(t, devProject, "projects/_/buckets/reports", "roles/storage.objectViewer", "user:allowed@example.com")
+	got, err := gs(allowed).Bucket("reports").IAM().TestPermissions(ctx, []string{"storage.objects.get", "storage.objects.delete"})
+	if err != nil || !same(got, "storage.objects.get") {
+		t.Errorf("bucket, as the viewer: %v %v", got, err)
+	}
+
+	// IAM: a service account (the guard looks accounts up in the IAM
+	// service while answering).
+	adm, err := iamadmin.NewIamClient(ctx, s.opts("iam", admin)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adm.Close()
+	sa, err := adm.CreateServiceAccount(ctx, &adminpb.CreateServiceAccountRequest{Name: "projects/" + devProject, AccountId: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saName := "projects/" + devProject + "/serviceAccounts/" + sa.Email
+	s.grant(t, devProject, saName, "roles/iam.serviceAccountTokenCreator", "user:allowed@example.com")
+	ia, err := iamadmin.NewIamClient(ctx, s.opts("iam", allowed)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ia.Close()
+	tr, err := ia.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: saName, Permissions: []string{"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.delete"}})
+	if err != nil || !same(tr.GetPermissions(), "iam.serviceAccounts.getAccessToken") {
+		t.Errorf("service account, as the token creator: %v %v", tr.GetPermissions(), err)
+	}
+}

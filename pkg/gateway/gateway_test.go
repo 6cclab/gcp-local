@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iamcheck"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, map[string]any) {
@@ -141,5 +142,41 @@ func TestProjectIAMPolicy(t *testing.T) {
 	}
 	if code, _ := call("/resource_manager/v1/projects/my-project:setIamPolicy", `{"policy":{"bindings":[{"role":"viewer","members":["user:a@b.c"]}]}}`); code != 400 {
 		t.Errorf("bad role: %d", code)
+	}
+}
+
+// With IAM enforced, a project's testIamPermissions answers with what the
+// caller holds.
+func TestProjectTestIamPermissionsEnforced(t *testing.T) {
+	dir := t.TempDir()
+	h := New(dir)
+	t.Cleanup(func() { h.Close() })
+	guard := iamcheck.New(iamcheck.Options{StateDir: dir, Tokens: iamcheck.NewTokens(nil, nil)})
+	t.Cleanup(func() { guard.Close() })
+	h.SetGuard(guard)
+	call := func(token, verb, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/resource_manager/v1/projects/my-project:"+verb, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		h.ServeHTTP(rec, req)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	if code, body := call(iamcheck.AdminToken, "setIamPolicy",
+		`{"policy":{"bindings":[{"role":"roles/resourcemanager.projectIamAdmin","members":["user:dev@example.com"]}]}}`); code != 200 {
+		t.Fatalf("set the policy: %d %s", code, body)
+	}
+	ask := `{"permissions":["resourcemanager.projects.getIamPolicy","resourcemanager.projects.delete"]}`
+	for token, want := range map[string]string{
+		"gcp-local:user:dev@example.com":   `{"permissions":["resourcemanager.projects.getIamPolicy"]}`,
+		"gcp-local:user:other@example.com": `{"permissions":[]}`,
+		iamcheck.AdminToken:                `{"permissions":["resourcemanager.projects.getIamPolicy","resourcemanager.projects.delete"]}`,
+	} {
+		if code, body := call(token, "testIamPermissions", ask); code != 200 || body != want {
+			t.Errorf("as %s: %d %s, want %s", token, code, body, want)
+		}
+	}
+	if code, _ := call("not-a-token", "testIamPermissions", ask); code != http.StatusUnauthorized {
+		t.Errorf("an unknown token: %d", code)
 	}
 }

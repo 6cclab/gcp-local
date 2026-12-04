@@ -7,6 +7,7 @@
 package iampolicy
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
@@ -107,8 +108,28 @@ func Delete(db *sql.DB, resource string) error {
 	return err
 }
 
-// Test answers testIamPermissions: gcp-local allows everything.
-func Test(permissions []string) *iampb.TestIamPermissionsResponse {
+// Tester says which of some permissions the caller holds on a resource.
+// With IAM enforced, the guard in front of a service puts one in the
+// request's context.
+type Tester interface {
+	Holds(ctx context.Context, resource string, permissions []string) []string
+}
+
+type testerKey struct{}
+
+// WithTester returns a context whose testIamPermissions answers come from t.
+func WithTester(ctx context.Context, t Tester) context.Context {
+	return context.WithValue(ctx, testerKey{}, t)
+}
+
+// Test answers testIamPermissions on resource: every permission asked for,
+// unless IAM is enforced, when only the ones the caller holds. Call it
+// without holding a lock the Tester may need (it reads policies and
+// service accounts).
+func Test(ctx context.Context, resource string, permissions []string) *iampb.TestIamPermissionsResponse {
+	if t, ok := ctx.Value(testerKey{}).(Tester); ok {
+		permissions = t.Holds(ctx, resource, permissions)
+	}
 	return &iampb.TestIamPermissionsResponse{Permissions: permissions}
 }
 

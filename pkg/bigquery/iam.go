@@ -43,7 +43,7 @@ func (h *handler) iam() (*reply, error) {
 		if err := unmarshalProto(h.body, &in); err != nil {
 			return nil, err
 		}
-		out = iampolicy.Test(in.GetPermissions())
+		out = iampolicy.Test(h.r.Context(), h.rt.resource, in.GetPermissions())
 	}
 	if err != nil {
 		return nil, &apiError{http.StatusBadRequest, "invalid", err.Error()}

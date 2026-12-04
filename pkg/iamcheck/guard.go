@@ -327,7 +327,7 @@ func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Er
 			writeDenied(w, err.(*Error), isGRPC)
 			return
 		}
-		ctx := rest.WithAuthorizer(WithPrincipal(r.Context(), p), g)
+		ctx := rest.WithAuthorizer(iampolicy.WithTester(WithPrincipal(r.Context(), p), g), g)
 		r = r.WithContext(ctx)
 		switch {
 		case isGRPC:
@@ -410,25 +410,58 @@ func (g *Guard) checkStorage(p Principal, r *http.Request) *Error {
 		return unauthError("", "", p, unauthenticated)
 	}
 	for _, c := range checks {
-		var policies []*iampb.Policy
-		resource, project := "projects/"+c.project, c.project
-		if c.bucket != "" {
-			var pol *iampb.Policy
-			var ok bool
-			if project, pol, ok = g.opts.Bucket(c.bucket); !ok {
-				continue // no such bucket: the service answers 404
-			}
-			resource = "projects/_/buckets/" + c.bucket
-			policies = append(policies, pol)
-		}
-		if id, ok := g.projectID(project); ok {
-			policies = append(policies, g.policy("projects/"+id))
-		}
-		if !g.evaluator().Allowed(p, c.perm, policies...) {
+		if allowed, resource := g.storageAllowed(p, c); !allowed {
 			return denial(p, c.perm, resource)
 		}
 	}
 	return nil
+}
+
+// storageAllowed reports whether p holds c's permission, on its bucket and
+// the bucket's project (or on its project), and names the resource. A
+// bucket that doesn't exist is allowed: the service answers 404.
+func (g *Guard) storageAllowed(p Principal, c storageCheck) (bool, string) {
+	var policies []*iampb.Policy
+	resource, project := "projects/"+c.project, c.project
+	if c.bucket != "" {
+		var pol *iampb.Policy
+		var ok bool
+		if project, pol, ok = g.opts.Bucket(c.bucket); !ok {
+			return true, ""
+		}
+		resource = "projects/_/buckets/" + c.bucket
+		policies = append(policies, pol)
+	}
+	if id, ok := g.projectID(project); ok {
+		policies = append(policies, g.policy("projects/"+id))
+	}
+	return g.evaluator().Allowed(p, c.perm, policies...), resource
+}
+
+// Holds answers testIamPermissions when IAM is enforced: the permissions
+// the caller holds on resource (a bucket's projects/_/buckets/B, or any
+// projects/P/... name), checked as a request needing each would be.
+func (g *Guard) Holds(ctx context.Context, resource string, permissions []string) []string {
+	p := PrincipalFrom(ctx)
+	if p.Admin {
+		return permissions
+	}
+	held := []string{}
+	for _, perm := range permissions {
+		ok := false
+		if bucket, isBucket := strings.CutPrefix(resource, "projects/_/buckets/"); isBucket {
+			ok = g.opts.Bucket != nil && !strings.Contains(bucket, "/")
+			if ok {
+				ok, _ = g.storageAllowed(p, storageCheck{perm: perm, bucket: bucket})
+			}
+		} else {
+			ok = g.Check(p, perm, resource, allCollections) == nil
+		}
+		if ok {
+			held = append(held, perm)
+		}
+	}
+	return held
 }
 
 // writeDenied answers a refused request in the protocol it came in.

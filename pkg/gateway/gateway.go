@@ -154,7 +154,18 @@ func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idO
 		}
 	}
 	if verb == "testIamPermissions" {
-		writeJSON(w, http.StatusOK, map[string]any{"permissions": req.Permissions})
+		held := req.Permissions
+		if g.guard != nil {
+			p, err := g.guard.Principal(r)
+			if err != nil {
+				e := err.(*iamcheck.Error)
+				code, st := e.HTTPStatus()
+				writeError(w, code, st, e.Error())
+				return
+			}
+			held = g.guard.Holds(iamcheck.WithPrincipal(r.Context(), p), "projects/"+id, req.Permissions)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"permissions": held})
 		return
 	}
 	if g.guard != nil {

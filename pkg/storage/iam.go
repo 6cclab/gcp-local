@@ -15,7 +15,7 @@ import (
 )
 
 // Bucket IAM policies (GET/PUT /b/{bucket}/iam, GET .../iam/testPermissions).
-// Stored and returned, not enforced.
+// Stored and returned; checked only when IAM is enforced (pkg/iamcheck).
 
 func bucketPolicyName(bucket string) string { return "projects/_/buckets/" + bucket }
 
@@ -29,6 +29,21 @@ func defaultBucketPolicy(project string) *iampb.Policy {
 }
 
 func (s *Service) serveIAM(w http.ResponseWriter, r *http.Request, bucket string, test bool) error {
+	if test {
+		if r.Method != http.MethodGet {
+			return methodNotAllowed()
+		}
+		s.mu.Lock()
+		_, err := s.getBucketLocked(bucket)
+		s.mu.Unlock() // the tester reads the bucket's policy through this service
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, map[string]any{
+			"kind":        "storage#testIamPermissionsResponse",
+			"permissions": iampolicy.Test(r.Context(), bucketPolicyName(bucket), r.URL.Query()["permissions"]).Permissions,
+		})
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.getBucketLocked(bucket); err != nil {
@@ -37,15 +52,6 @@ func (s *Service) serveIAM(w http.ResponseWriter, r *http.Request, bucket string
 	project, db, err := s.bucketDB(bucket)
 	if err != nil {
 		return err
-	}
-	if test {
-		if r.Method != http.MethodGet {
-			return methodNotAllowed()
-		}
-		return writeJSON(w, http.StatusOK, map[string]any{
-			"kind":        "storage#testIamPermissionsResponse",
-			"permissions": iampolicy.Test(r.URL.Query()["permissions"]).Permissions,
-		})
 	}
 	var p *iampb.Policy
 	switch r.Method {

@@ -58,5 +58,5 @@ func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermis
 	if _, err := s.policyDB(ctx, r.GetResource()); err != nil {
 		return nil, err
 	}
-	return iampolicy.Test(r.GetPermissions()), nil
+	return iampolicy.Test(ctx, r.GetResource(), r.GetPermissions()), nil
 }
