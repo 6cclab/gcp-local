@@ -638,3 +638,15 @@ func TestCancel(t *testing.T) {
 		t.Fatalf("error = %v, want context.Canceled (not catchable by except)", err)
 	}
 }
+
+func TestRetryBackoff(t *testing.T) {
+	p := &retryPolicy{initial: 1, maxDelay: 5, multiplier: 2}
+	var got []time.Duration
+	for attempt := int64(0); attempt < 5; attempt++ {
+		got = append(got, p.delay(attempt))
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second, 5 * time.Second}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("delays %v, want %v: they double up to max_delay", got, want)
+	}
+}

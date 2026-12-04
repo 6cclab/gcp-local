@@ -355,9 +355,6 @@ func parseAssign(st *Step, where string, raw any) error {
 	if !ok || len(list) == 0 {
 		return srcErr("%s: assign is a list of name: value pairs.", where)
 	}
-	if len(list) > 50 {
-		return srcErr("%s: assign has %d entries; Workflows allows 50. Split it.", where, len(list))
-	}
 	for _, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok || len(m) != 1 {
@@ -643,7 +640,7 @@ func compile(v any, where string) (*tmpl, error) {
 			return &tmpl{kind: 'e', expr: n}, nil
 		}
 		if strings.Contains(x, "${") {
-			return nil, srcErr("%s: %q has an expression inside text, which Workflows doesn't allow. Build the text with +, for example ${\"Hello \" + name}.", where, x)
+			return nil, srcErr("%s: %q has an expression inside text. An expression must be the whole value, so build the text with +, for example ${\"Hello \" + name}.", where, x)
 		}
 	case []any:
 		t := &tmpl{kind: 'a'}

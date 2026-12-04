@@ -147,6 +147,26 @@ func (c *manualClock) driveUntil(t *testing.T, done <-chan *executionspb.Executi
 	}
 }
 
+// waitNoSleepers blocks until no workflow is asleep on the clock: the
+// sleepers were woken, or cancelled.
+func (c *manualClock) waitNoSleepers(t *testing.T) {
+	t.Helper()
+	backstop := time.After(30 * time.Second)
+	for {
+		c.mu.Lock()
+		have, changed := len(c.sleepers), c.changed
+		c.mu.Unlock()
+		if have == 0 {
+			return
+		}
+		select {
+		case <-changed:
+		case <-backstop:
+			t.Fatalf("%d sleepers still asleep after 30s", have)
+		}
+	}
+}
+
 type logSink struct {
 	mu      sync.Mutex
 	entries []*loggingpb.LogEntry
@@ -547,7 +567,8 @@ func TestCancelExecution(t *testing.T) {
 	if err != nil || got.State != executionspb.Execution_CANCELLED || got.EndTime == nil {
 		t.Fatalf("cancel: %v %v", got, err)
 	}
-	e.clock.Advance(2 * time.Hour) // the workflow must not wake up and finish
+	e.clock.waitNoSleepers(t)      // cancelling wakes the sleeper
+	e.clock.Advance(2 * time.Hour) // the workflow must not finish after it
 	again, _ := e.ex.GetExecution(e.ctx, &executionspb.GetExecutionRequest{Name: ex.Name})
 	if again.State != executionspb.Execution_CANCELLED || again.Result != "" {
 		t.Errorf("after the clock moved: %v", again)
@@ -695,7 +716,7 @@ func TestExecutionsEndWhenTheWorkflowIsDeleted(t *testing.T) {
 	if _, err := e.ex.GetExecution(e.ctx, &executionspb.GetExecutionRequest{Name: ex.Name}); status.Code(err) != codes.NotFound {
 		t.Errorf("execution of a deleted workflow: %v", err)
 	}
-	e.clock.waitSleepers(t, 0) // the sleeper was cancelled, not left behind
+	e.clock.waitNoSleepers(t) // the sleeper was cancelled, not left behind
 }
 
 func TestStateSurvivesARestart(t *testing.T) {
