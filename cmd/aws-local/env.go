@@ -18,13 +18,18 @@ func newEnvCmd(configPath *string) *cobra.Command {
 		Use:   "env",
 		Short: "Print the variables that point the AWS SDKs and CLI at aws-local",
 		Long: `Print shell commands that point the AWS SDKs, the AWS CLI and Terraform's
-AWS provider at the running aws-local:
+AWS provider at aws-local:
 
   eval "$(aws-local env)"
 
 AWS_ENDPOINT_URL sends every service to aws-local. The access key is a
 placeholder, so your own credentials are never sent, and AWS_PROFILE is unset
 so a profile in ~/.aws doesn't replace it.
+
+When aws-local isn't running, env still prints the commands, for the port in
+the config, and exits with status 3. Clients then fail to connect rather than
+reach AWS.
+
 eval "$(aws-local env --unset)" undoes it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -37,11 +42,13 @@ eval "$(aws-local env --unset)" undoes it.`,
 			if err != nil {
 				return fmt.Errorf("read %s: %w", awslocal.RunStatePath(), err)
 			}
-			if !running(rs) {
-				fmt.Fprintln(cmd.ErrOrStderr(), "aws-local isn't running. Start it with `aws-local start`.")
-				return exitCode(statusNotRunning)
+			// Stopped, the variables still point at this machine: an eval
+			// that set nothing would leave the next AWS command going to AWS.
+			url, up := cfg.EndpointURL(), running(rs)
+			if up {
+				url = rs.URL(edgeName)
 			}
-			vars, err := envVars(cfg, rs)
+			vars, err := envVars(cfg, url)
 			if err != nil {
 				return err
 			}
@@ -58,6 +65,10 @@ eval "$(aws-local env --unset)" undoes it.`,
 			for _, v := range vars {
 				fmt.Fprintf(out, "export %s=%s\n", v[0], shellQuote(v[1]))
 			}
+			if !up {
+				fmt.Fprintf(cmd.ErrOrStderr(), "aws-local isn't running, so AWS calls to %s will fail until you start it with `aws-local start`.\n", url)
+				return exitCode(statusNotRunning)
+			}
 			return nil
 		},
 	}
@@ -65,12 +76,11 @@ eval "$(aws-local env --unset)" undoes it.`,
 	return cmd
 }
 
-// envVars are the variables `aws-local env` sets. It refuses a run state
-// that would send clients anywhere but this machine.
-func envVars(cfg *awslocal.Config, rs *gcplocal.RunState) ([][2]string, error) {
-	url := rs.URL(edgeName)
+// envVars are the variables `aws-local env` sets for an edge at url. It
+// refuses a url that would send clients anywhere but this machine.
+func envVars(cfg *awslocal.Config, url string) ([][2]string, error) {
 	if !gcplocal.IsLocalURL(url) {
-		return nil, fmt.Errorf("The run state (%s) puts aws-local at %q, which isn't on this machine. Refusing to set up clients: they could reach AWS. Stop aws-local and start it again, and check \"listen\" in the config file", awslocal.RunStatePath(), url)
+		return nil, fmt.Errorf("aws-local's address %q isn't on this machine. Refusing to set up clients: they could reach AWS. Check \"listen\" in the config file, then stop aws-local and start it again", url)
 	}
 	return [][2]string{
 		{"AWS_ENDPOINT_URL", url},

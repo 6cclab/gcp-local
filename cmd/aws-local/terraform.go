@@ -106,7 +106,7 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 		if err != nil {
 			return err
 		}
-		vars, err := envVars(cfg, rs)
+		vars, err := envVars(cfg, rs.URL(edgeName))
 		if err != nil {
 			return err
 		}
