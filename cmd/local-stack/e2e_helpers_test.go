@@ -55,7 +55,9 @@ func (e *buildError) Error() string { return "build: " + e.err.Error() + "\n" + 
 // suite its own range: set TEST_PORT_OFFSET to 1, 2, … for extra copies.
 func testPortBase(slot int) int {
 	offset, _ := strconv.Atoi(os.Getenv("TEST_PORT_OFFSET"))
-	return 19200 + offset*100 + slot*10
+	// 200 ports a stack: its services from base, its load balancers from
+	// base+100 (lbPortOffset).
+	return 20000 + offset*1000 + slot*200
 }
 
 // stack is a local-stack home and port range for one test.

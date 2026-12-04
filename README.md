@@ -1,7 +1,8 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and Firestore. Each service
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore and external
+Application Load Balancers. Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -34,6 +35,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   secretmanager  http://localhost:9005
   run            http://localhost:9006
   firestore      http://localhost:9007    export FIRESTORE_EMULATOR_HOST=localhost:9007
+  compute        http://localhost:9008
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -50,10 +52,12 @@ State: /Users/you/.local-stack
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
+| 9008 | Compute API, for load balancers | endpoint option |
+| 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
-services, and Firestore databases with their root collections.
+services, Firestore databases with their root collections, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -96,7 +100,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [`examples/terraform`](examples/terraform) has configs for each service:
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
-[Cloud Run](examples/terraform/run) and [Firestore](examples/terraform/firestore).
+[Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore) and a
+[load balancer](examples/terraform/loadbalancer).
 
 ## Functions
 
@@ -146,6 +151,33 @@ Server client libraries, gcloud and Terraform get admin access. A request with a
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
 them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
 `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+
+## Load balancers
+
+An external Application Load Balancer is a set of Compute resources: a forwarding rule, a target
+HTTP or HTTPS proxy, a URL map, and backend services and buckets. local-stack stores them, and each
+global forwarding rule gets a port of its own on localhost, from 9100 upwards, kept across restarts.
+`local-stack status` and the dashboard list them.
+
+Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
+with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
+
+- A backend service with a serverless network endpoint group sends the request to its Cloud Run
+  service or function, with the path unchanged.
+- A backend bucket serves the bucket's objects, with its website settings: the main page for a path
+  ending in `/`, and the 404 page for a missing object.
+
+Some things work differently on your machine:
+
+- Every address and forwarding rule has the IP `127.0.0.1`.
+- Host rules match the `Host` header. A host rule for `shop.example.com` also matches
+  `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
+  without editing `/etc/hosts`.
+- HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
+  there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
+- Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
+  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, and health checks
+  aren't run.
 
 ## Commands
 

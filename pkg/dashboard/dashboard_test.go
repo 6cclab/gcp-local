@@ -17,6 +17,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
@@ -104,8 +105,31 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	lbs, err := compute.Open(dir, compute.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lbs.Close()
+	ch, err := lbs.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{
+		{"backendBuckets", `{"name":"site","bucketName":"my-project-data"}`},
+		{"urlMaps", `{"name":"web","defaultService":"global/backendBuckets/site","hostRules":[{"hosts":["shop.example.com"],"pathMatcher":"m"}],"pathMatchers":[{"name":"m","defaultService":"global/backendBuckets/site"}]}`},
+		{"targetHttpsProxies", `{"name":"web","urlMap":"global/urlMaps/web"}`},
+		{"forwardingRules", `{"name":"web-https","target":"global/targetHttpsProxies/web"}`},
+	} {
+		rec := httptest.NewRecorder()
+		ch.ServeHTTP(rec, httptest.NewRequest("POST", "/compute/v1/projects/my-project/global/"+c[0], strings.NewReader(c[1])))
+		if rec.Code != 200 {
+			t.Fatalf("create %s: %d %s", c[0], rec.Code, rec.Body)
+		}
+	}
+	lbURL := lbs.LoadBalancers("my-project")[0].URL
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -122,6 +146,7 @@ func TestDashboard(t *testing.T) {
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
+		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("project page lacks %q", want)
@@ -138,7 +163,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	// An empty project still renders, with each section saying it's empty.
-	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") {
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") {
 		t.Errorf("empty project: %d", code)
 	}
 	if code, _ := get(t, h, "GET", "/"); code != http.StatusFound {

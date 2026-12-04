@@ -9,6 +9,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"local-stack/pkg/compute"
 	"net/http"
 	"net/url"
 	"os"
@@ -62,6 +63,7 @@ type Dashboard struct {
 	Functions *functions.Service
 	Run       *run.Service
 	Firestore *firestore.Service
+	Compute   *compute.Service
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -113,6 +115,7 @@ type projectPage struct {
 	Functions section[functionRow]
 	Services  section[serviceRow]
 	Firestore firestoreSection
+	LBs       section[compute.Summary]
 }
 
 type serviceRow struct {
@@ -281,6 +284,11 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 			}
 			p.Services.Rows = append(p.Services.Rows, row)
 		}
+	}
+	if d.Compute != nil {
+		p.LBs.Running = true
+		rows, err := d.Compute.Summaries(project)
+		p.LBs.Rows, p.LBs.Err = rows, errText(err)
 	}
 	render(w, "project.html", p)
 }

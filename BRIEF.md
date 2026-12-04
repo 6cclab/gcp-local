@@ -349,6 +349,42 @@ Firestore-triggered functions, removing a trigger from a running emulator (its e
 until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
 mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
 
+### Phase 8: Load balancers
+- **External Application Load Balancer** — the Compute resources Terraform makes one from, and the
+  load balancer itself, routing to Cloud Run services, functions and buckets
+
+Built:
+- **Compute API, load balancing part** (REST on port 9008, under `/compute/v1/`): global addresses,
+  global forwarding rules, target HTTP and HTTPS proxies, URL maps, backend services, backend
+  buckets, regional network endpoint groups, SSL certificates, and global and regional operations.
+  Changes finish at once and return a `DONE` operation, as Compute's own operations look. References
+  are stored as self links, must point at resources that exist, and a resource something uses can't
+  be deleted (Compute's `resourceInUseByAnotherResource`, so Terraform's delete order matters as it
+  does in Google Cloud). Fingerprints are checked on update. Defaults Compute fills in come back the
+  same, so a plan after apply shows no changes. Every other Compute API answers 501.
+- **No separate proxy**: the load balancer is a Go reverse proxy inside local-stack, like the Cloud
+  Run and functions proxies. Each global forwarding rule listens on its own port from
+  `port_base + 100`, kept in `compute_ports` so it survives restarts. Every request reads the rule,
+  proxy and URL map, so changes apply at once.
+- **Routing** (`pkg/compute/urlmap.go`, unit tested as a pure function): host rules (exact, then the
+  longest wildcard, then `*`; a `.localhost` suffix is ignored), route rules by priority (prefix,
+  full path, regex, header and query matches, `invert_match`, `ignore_case`), path rules by longest
+  match, weighted backend services, redirects (`https_redirect`, host, path, prefix, `strip_query`,
+  response codes), prefix and host rewrites, request and response header actions, the backend
+  service's custom headers, and the route's or backend's timeout. Requests get `X-Forwarded-For`,
+  `X-Forwarded-Proto` and `Via: 1.1 google`.
+- **Backends**: serverless network endpoint groups for Cloud Run services and functions, reached
+  in-process with the path unchanged; backend buckets, with the bucket's `website` settings (main
+  page and 404 page).
+- **IaC**: `examples/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
+  load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
+
+Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
+active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
+groups, App Engine, path template matches and rewrites, regional and internal load balancers,
+target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
+retries, fault injection, mirroring, CORS policies and session affinity.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

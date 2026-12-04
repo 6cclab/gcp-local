@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -38,4 +39,24 @@ func (s *Service) EnsureBucket(project, bucket, location string) error {
 		return nil // created meanwhile
 	}
 	return err
+}
+
+// Website returns a bucket's website settings: the object served for a path
+// ending in / (mainPageSuffix), and for a missing object (notFoundPage).
+func (s *Service) Website(bucket string) (mainPage, notFound string, err error) {
+	b, err := s.GetBucket(bucket, conditions{})
+	if err != nil {
+		if ae := asAPIError(err); ae.Code == http.StatusNotFound {
+			return "", "", ErrNotFound
+		}
+		return "", "", err
+	}
+	var w struct {
+		MainPageSuffix string `json:"mainPageSuffix"`
+		NotFoundPage   string `json:"notFoundPage"`
+	}
+	if raw, ok := b.Extra["website"]; ok {
+		json.Unmarshal(raw, &w)
+	}
+	return w.MainPageSuffix, w.NotFoundPage, nil
 }

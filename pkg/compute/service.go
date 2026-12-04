@@ -1,0 +1,683 @@
+// Package compute emulates Google Cloud's external Application Load
+// Balancer: the Compute API resources that make one (addresses, forwarding
+// rules, target proxies, URL maps, backend services and buckets, serverless
+// network endpoint groups, SSL certificates), and the load balancer itself.
+// Each forwarding rule gets a local port, where requests are routed by its
+// URL map to Cloud Run services, functions and Cloud Storage buckets.
+package compute
+
+import (
+	"context"
+	"crypto/x509"
+	"database/sql"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"local-stack/pkg/localstack"
+	"local-stack/pkg/rest"
+)
+
+const migrationKey = "compute"
+
+// migrations is the Compute schema. Append new steps; never edit old ones.
+var migrations = []string{`
+CREATE TABLE compute_resources (
+	collection TEXT NOT NULL,
+	scope      TEXT NOT NULL,
+	name       TEXT NOT NULL,
+	spec       TEXT NOT NULL,
+	PRIMARY KEY (collection, scope, name)
+);
+CREATE TABLE compute_operations (
+	scope   TEXT NOT NULL,
+	name    TEXT NOT NULL,
+	spec    TEXT NOT NULL,
+	created INTEGER NOT NULL,
+	PRIMARY KEY (scope, name)
+);
+CREATE TABLE compute_ports (
+	forwarding_rule TEXT PRIMARY KEY,
+	port            INTEGER NOT NULL
+);
+`}
+
+// Backends are the local-stack services a load balancer sends requests to.
+// Each serves its resources at /{project}/{region}/{name}/..., and Cloud
+// Storage at /{bucket}/{object}. A nil one isn't running.
+type Backends struct {
+	Run, Functions, Storage http.Handler
+	// Website reads a bucket's website settings (main page, 404 page).
+	Website func(bucket string) (mainPage, notFound string, err error)
+}
+
+// Options wires the service to the rest of local-stack.
+type Options struct {
+	Backends Backends
+	// ListenHost is the interface load balancer ports listen on.
+	ListenHost string
+	// PortBase is the first port load balancers take; 0 means any free port.
+	PortBase int
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// Service is the Compute API (load balancing) and the load balancers.
+type Service struct {
+	opts     Options
+	stateDir string
+	seq      atomic.Uint64
+
+	mu  sync.Mutex
+	dbs map[string]*sql.DB
+
+	lbMu      sync.Mutex
+	listeners map[string]*listener // by forwarding rule self link
+
+	addresses   collection[*computepb.Address]
+	rules       collection[*computepb.ForwardingRule]
+	httpProxies collection[*computepb.TargetHttpProxy]
+	tlsProxies  collection[*computepb.TargetHttpsProxy]
+	urlMaps     collection[*computepb.UrlMap]
+	backends    collection[*computepb.BackendService]
+	buckets     collection[*computepb.BackendBucket]
+	negs        collection[*computepb.NetworkEndpointGroup]
+	certs       collection[*computepb.SslCertificate]
+}
+
+// Open opens the service and starts the load balancers stored in stateDir.
+func Open(stateDir string, opts Options) (*Service, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.ListenHost == "" {
+		opts.ListenHost = "127.0.0.1"
+	}
+	s := &Service{opts: opts, stateDir: stateDir, dbs: map[string]*sql.DB{}, listeners: map[string]*listener{}}
+	s.addresses = collection[*computepb.Address]{s, "addresses", "compute#address", "address", func() *computepb.Address { return &computepb.Address{} }, prepareAddress}
+	s.rules = collection[*computepb.ForwardingRule]{s, "forwardingRules", "compute#forwardingRule", "forwarding rule", func() *computepb.ForwardingRule { return &computepb.ForwardingRule{} }, s.prepareRule}
+	s.httpProxies = collection[*computepb.TargetHttpProxy]{s, "targetHttpProxies", "compute#targetHttpProxy", "target HTTP proxy", func() *computepb.TargetHttpProxy { return &computepb.TargetHttpProxy{} }, prepareHTTPProxy}
+	s.tlsProxies = collection[*computepb.TargetHttpsProxy]{s, "targetHttpsProxies", "compute#targetHttpsProxy", "target HTTPS proxy", func() *computepb.TargetHttpsProxy { return &computepb.TargetHttpsProxy{} }, prepareHTTPSProxy}
+	s.urlMaps = collection[*computepb.UrlMap]{s, "urlMaps", "compute#urlMap", "URL map", func() *computepb.UrlMap { return &computepb.UrlMap{} }, prepareURLMap}
+	s.backends = collection[*computepb.BackendService]{s, "backendServices", "compute#backendService", "backend service", func() *computepb.BackendService { return &computepb.BackendService{} }, prepareBackendService}
+	s.buckets = collection[*computepb.BackendBucket]{s, "backendBuckets", "compute#backendBucket", "backend bucket", func() *computepb.BackendBucket { return &computepb.BackendBucket{} }, prepareBackendBucket}
+	s.negs = collection[*computepb.NetworkEndpointGroup]{s, "networkEndpointGroups", "compute#networkEndpointGroup", "network endpoint group", func() *computepb.NetworkEndpointGroup { return &computepb.NetworkEndpointGroup{} }, prepareNEG}
+	s.certs = collection[*computepb.SslCertificate]{s, "sslCertificates", "compute#sslCertificate", "SSL certificate", func() *computepb.SslCertificate { return &computepb.SslCertificate{} }, prepareCert}
+
+	projects, err := localstack.ListProjects(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range projects {
+		rules, err := s.rules.list(p, "")
+		if err != nil {
+			s.Close()
+			return nil, fmt.Errorf("load Compute state for %s: %w", p, err)
+		}
+		for _, r := range rules {
+			if err := s.openListener(p, r); err != nil {
+				s.Close()
+				return nil, err
+			}
+		}
+	}
+	return s, nil
+}
+
+// Close stops the load balancers and closes the databases.
+func (s *Service) Close() error {
+	s.lbMu.Lock()
+	for _, l := range s.listeners {
+		l.srv.Close()
+	}
+	s.listeners = map[string]*listener{}
+	s.lbMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var errs []error
+	for _, db := range s.dbs {
+		errs = append(errs, db.Close())
+	}
+	s.dbs = map[string]*sql.DB{}
+	return errors.Join(errs...)
+}
+
+// db returns a project's database. Callers hold s.mu.
+func (s *Service) db(project string) (*sql.DB, error) {
+	if db, ok := s.dbs[project]; ok {
+		return db, nil
+	}
+	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	if err != nil {
+		return nil, err
+	}
+	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s.dbs[project] = db
+	return db, nil
+}
+
+// Handler serves the Compute API's load balancing resources over REST, as
+// Terraform calls them. Everything else in Compute answers 501.
+func (s *Service) Handler() (http.Handler, error) {
+	r := &rest.Handler{}
+	sds := computepb.File_google_cloud_compute_v1_compute_proto.Services()
+	for name, impl := range map[string]any{
+		"GlobalAddresses": &globalAddresses{s: s}, "GlobalForwardingRules": &globalRules{s: s},
+		"TargetHttpProxies": &httpProxies{s: s}, "TargetHttpsProxies": &httpsProxies{s: s},
+		"UrlMaps": &urlMaps{s: s}, "BackendServices": &backendServices{s: s}, "BackendBuckets": &backendBuckets{s: s},
+		"RegionNetworkEndpointGroups": &regionNEGs{s: s}, "SslCertificates": &sslCertificates{s: s},
+		"GlobalOperations": &globalOperations{s: s}, "RegionOperations": &regionOperations{s: s},
+	} {
+		if err := r.Register(sds.ByName(protoreflect.Name(name)), impl); err != nil {
+			return nil, err
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/_local-stack/load-balancers" {
+			s.serveLoadBalancers(w, req)
+			return
+		}
+		r.ServeHTTP(w, req)
+	}), nil
+}
+
+// ---- Defaults and checks, per kind ----
+
+// localIP is every address's IP: load balancers listen on this machine.
+const localIP = "127.0.0.1"
+
+func prepareAddress(_, _ string, a *computepb.Address) error {
+	if a.Address == nil {
+		a.Address = proto.String(localIP)
+	}
+	def(&a.AddressType, "EXTERNAL")
+	def(&a.NetworkTier, "PREMIUM")
+	def(&a.IpVersion, "IPV4")
+	def(&a.Status, "RESERVED")
+	a.LabelFingerprint = proto.String(fingerprint(&computepb.Address{Labels: a.Labels}))
+	return nil
+}
+
+// def sets *field to v when it's unset.
+func def(field **string, v string) {
+	if *field == nil || **field == "" {
+		*field = proto.String(v)
+	}
+}
+
+func (s *Service) prepareRule(project, _ string, r *computepb.ForwardingRule) error {
+	if r.GetTarget() == "" && r.GetBackendService() == "" {
+		return status.Error(codes.InvalidArgument, "The forwarding rule needs a target: a target HTTP or HTTPS proxy.")
+	}
+	if t, ok := parseRef(r.GetTarget()); ok && t.Collection != "targetHttpProxies" && t.Collection != "targetHttpsProxies" {
+		return status.Errorf(codes.Unimplemented, "local-stack's load balancers take target HTTP and HTTPS proxies, not %s.", t.Collection)
+	}
+	def(&r.IPProtocol, "TCP")
+	def(&r.LoadBalancingScheme, "EXTERNAL")
+	def(&r.NetworkTier, "PREMIUM")
+	if r.GetPortRange() == "" {
+		r.PortRange = proto.String("80-80")
+		if t, _ := parseRef(r.GetTarget()); t.Collection == "targetHttpsProxies" {
+			r.PortRange = proto.String("443-443")
+		}
+	} else if !strings.Contains(r.GetPortRange(), "-") {
+		r.PortRange = proto.String(r.GetPortRange() + "-" + r.GetPortRange())
+	}
+	// An address resource's IP, or an IP.
+	switch ip := r.GetIPAddress(); {
+	case ip == "":
+		r.IPAddress = proto.String(localIP)
+	case strings.Contains(ip, "/"):
+		a, ok := parseRef(canonical(project, ip))
+		if !ok || a.Collection != "addresses" {
+			return status.Errorf(codes.InvalidArgument, "Invalid value for field 'resource.IPAddress': %q.", ip)
+		}
+		db, err := s.db(a.Project)
+		if err != nil {
+			return err
+		}
+		addr, found, err := s.addresses.load(db, a.Scope, a.Name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notFound(a.Project, a.Scope, "addresses", a.Name)
+		}
+		r.IPAddress = proto.String(addr.GetAddress())
+	}
+	r.LabelFingerprint = proto.String(fingerprint(&computepb.ForwardingRule{Labels: r.Labels}))
+	return nil
+}
+
+func prepareHTTPProxy(_, _ string, p *computepb.TargetHttpProxy) error {
+	if p.GetUrlMap() == "" {
+		return status.Error(codes.InvalidArgument, "The target HTTP proxy needs a URL map.")
+	}
+	return nil
+}
+
+func prepareHTTPSProxy(_, _ string, p *computepb.TargetHttpsProxy) error {
+	if p.GetUrlMap() == "" {
+		return status.Error(codes.InvalidArgument, "The target HTTPS proxy needs a URL map.")
+	}
+	def(&p.QuicOverride, "NONE")
+	def(&p.TlsEarlyData, "DISABLED")
+	return nil
+}
+
+func prepareURLMap(_, _ string, m *computepb.UrlMap) error {
+	if m.GetDefaultService() == "" && m.DefaultUrlRedirect == nil && m.DefaultRouteAction.GetWeightedBackendServices() == nil {
+		return status.Error(codes.InvalidArgument, "The URL map needs a default service or a default redirect.")
+	}
+	matchers := map[string]bool{}
+	for _, pm := range m.PathMatchers {
+		matchers[pm.GetName()] = true
+		for _, pr := range pm.PathRules {
+			for _, p := range pr.Paths {
+				if !strings.HasPrefix(p, "/") || strings.Contains(strings.TrimSuffix(p, "*"), "*") || strings.HasSuffix(p, "*") && !strings.HasSuffix(p, "/*") {
+					return status.Errorf(codes.InvalidArgument, "Invalid path %q in path matcher %s: paths start with / and can end with /*.", p, pm.GetName())
+				}
+			}
+		}
+		for _, rr := range pm.RouteRules {
+			for _, mr := range rr.MatchRules {
+				if mr.RegexMatch != nil {
+					if _, err := regexp.Compile(mr.GetRegexMatch()); err != nil {
+						return status.Errorf(codes.InvalidArgument, "Invalid regex_match %q: %v.", mr.GetRegexMatch(), err)
+					}
+				}
+				if mr.PathTemplateMatch != nil {
+					return status.Error(codes.Unimplemented, "local-stack doesn't match path templates (path_template_match) in route rules.")
+				}
+			}
+		}
+	}
+	for _, hr := range m.HostRules {
+		if !matchers[hr.GetPathMatcher()] {
+			return status.Errorf(codes.InvalidArgument, "Host rule %v names path matcher %q, which the URL map doesn't have.", hr.Hosts, hr.GetPathMatcher())
+		}
+	}
+	return nil
+}
+
+func prepareBackendService(_, _ string, b *computepb.BackendService) error {
+	def(&b.Protocol, "HTTP")
+	def(&b.PortName, "http")
+	def(&b.LoadBalancingScheme, "EXTERNAL")
+	def(&b.SessionAffinity, "NONE")
+	if b.TimeoutSec == nil {
+		b.TimeoutSec = proto.Int32(30)
+	}
+	if b.ConnectionDraining == nil {
+		b.ConnectionDraining = &computepb.ConnectionDraining{DrainingTimeoutSec: proto.Int32(0)}
+	}
+	for _, be := range b.Backends {
+		if g, ok := parseRef(be.GetGroup()); ok && g.Collection != "networkEndpointGroups" {
+			return status.Errorf(codes.Unimplemented, "local-stack's backend services take serverless network endpoint groups, not %s.", g.Collection)
+		}
+		def(&be.BalancingMode, "UTILIZATION")
+		if be.CapacityScaler == nil {
+			be.CapacityScaler = proto.Float32(1)
+		}
+	}
+	return nil
+}
+
+func prepareBackendBucket(_, _ string, b *computepb.BackendBucket) error {
+	if b.GetBucketName() == "" {
+		return status.Error(codes.InvalidArgument, "The backend bucket needs a bucket_name.")
+	}
+	return nil
+}
+
+func prepareNEG(_, scope string, n *computepb.NetworkEndpointGroup) error {
+	if !strings.HasPrefix(scope, "regions/") {
+		return status.Error(codes.Unimplemented, "local-stack emulates regional serverless network endpoint groups only.")
+	}
+	def(&n.NetworkEndpointType, "SERVERLESS")
+	switch {
+	case n.GetNetworkEndpointType() != "SERVERLESS":
+		return status.Errorf(codes.Unimplemented, "local-stack routes to serverless network endpoint groups (Cloud Run, functions), not %s.", n.GetNetworkEndpointType())
+	case n.CloudRun != nil && n.CloudRun.GetService() != "":
+	case n.CloudFunction != nil && n.CloudFunction.GetFunction() != "":
+	case n.CloudRun != nil || n.CloudFunction != nil:
+		return status.Error(codes.Unimplemented, "local-stack routes serverless network endpoint groups to a named Cloud Run service or function, not by URL mask.")
+	case n.AppEngine != nil:
+		return status.Error(codes.Unimplemented, "local-stack doesn't emulate App Engine.")
+	default:
+		return status.Error(codes.InvalidArgument, "A serverless network endpoint group needs cloud_run or cloud_function.")
+	}
+	if n.Size == nil {
+		n.Size = proto.Int32(0)
+	}
+	return nil
+}
+
+func prepareCert(_, _ string, c *computepb.SslCertificate) error {
+	switch {
+	case c.Managed != nil:
+		def(&c.Type, "MANAGED")
+		c.Managed.Status = proto.String("ACTIVE")
+		c.Managed.DomainStatus = map[string]string{}
+		for _, d := range c.Managed.Domains {
+			c.Managed.DomainStatus[d] = "ACTIVE"
+		}
+		c.SubjectAlternativeNames = c.Managed.Domains
+	case c.GetCertificate() != "":
+		def(&c.Type, "SELF_MANAGED")
+		block, _ := pem.Decode([]byte(c.GetCertificate()))
+		if block == nil {
+			return status.Error(codes.InvalidArgument, "The certificate isn't PEM.")
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return status.Errorf(codes.InvalidArgument, "The certificate can't be read: %v.", err)
+		}
+		c.ExpireTime = proto.String(cert.NotAfter.Format(timeFormat))
+		c.SubjectAlternativeNames = cert.DNSNames
+		c.PrivateKey = nil // Compute never returns it
+	default:
+		return status.Error(codes.InvalidArgument, "The SSL certificate needs a certificate and private key, or managed domains.")
+	}
+	return nil
+}
+
+// ---- Services ----
+
+type globalAddresses struct {
+	computepb.UnimplementedGlobalAddressesServer
+	s *Service
+}
+
+func (x *globalAddresses) Insert(_ context.Context, r *computepb.InsertGlobalAddressRequest) (*computepb.Operation, error) {
+	return x.s.addresses.insert(r.GetProject(), "", r.GetAddressResource())
+}
+func (x *globalAddresses) Get(_ context.Context, r *computepb.GetGlobalAddressRequest) (*computepb.Address, error) {
+	return x.s.addresses.get(r.GetProject(), "", r.GetAddress())
+}
+func (x *globalAddresses) List(_ context.Context, r *computepb.ListGlobalAddressesRequest) (*computepb.AddressList, error) {
+	items, err := x.s.addresses.list(r.GetProject(), "")
+	return &computepb.AddressList{Kind: proto.String("compute#addressList"), Items: items}, err
+}
+func (x *globalAddresses) Delete(_ context.Context, r *computepb.DeleteGlobalAddressRequest) (*computepb.Operation, error) {
+	return x.s.addresses.delete(r.GetProject(), "", r.GetAddress())
+}
+func (x *globalAddresses) SetLabels(_ context.Context, r *computepb.SetLabelsGlobalAddressRequest) (*computepb.Operation, error) {
+	return x.s.addresses.change(r.GetProject(), "", r.GetResource(), "setLabels", func(a *computepb.Address) error {
+		a.Labels = r.GetGlobalSetLabelsRequestResource().GetLabels()
+		return nil
+	})
+}
+
+type globalRules struct {
+	computepb.UnimplementedGlobalForwardingRulesServer
+	s *Service
+}
+
+func (x *globalRules) Insert(_ context.Context, r *computepb.InsertGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	op, err := x.s.rules.insert(r.GetProject(), "", r.GetForwardingRuleResource())
+	if err != nil {
+		return nil, err
+	}
+	rule, err := x.s.rules.get(r.GetProject(), "", r.GetForwardingRuleResource().GetName())
+	if err == nil {
+		err = x.s.openListener(r.GetProject(), rule)
+	}
+	return op, err
+}
+func (x *globalRules) Get(_ context.Context, r *computepb.GetGlobalForwardingRuleRequest) (*computepb.ForwardingRule, error) {
+	return x.s.rules.get(r.GetProject(), "", r.GetForwardingRule())
+}
+func (x *globalRules) List(_ context.Context, r *computepb.ListGlobalForwardingRulesRequest) (*computepb.ForwardingRuleList, error) {
+	items, err := x.s.rules.list(r.GetProject(), "")
+	return &computepb.ForwardingRuleList{Kind: proto.String("compute#forwardingRuleList"), Items: items}, err
+}
+func (x *globalRules) Delete(_ context.Context, r *computepb.DeleteGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	op, err := x.s.rules.delete(r.GetProject(), "", r.GetForwardingRule())
+	if err == nil {
+		x.s.closeListener(selfLink(r.GetProject(), "global", "forwardingRules", r.GetForwardingRule()))
+	}
+	return op, err
+}
+func (x *globalRules) Patch(_ context.Context, r *computepb.PatchGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	return x.s.rules.update(r.GetProject(), "", r.GetForwardingRule(), r.GetForwardingRuleResource(), true)
+}
+func (x *globalRules) SetTarget(_ context.Context, r *computepb.SetTargetGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	return x.s.rules.change(r.GetProject(), "", r.GetForwardingRule(), "setTarget", func(f *computepb.ForwardingRule) error {
+		f.Target = proto.String(r.GetTargetReferenceResource().GetTarget())
+		return nil
+	})
+}
+func (x *globalRules) SetLabels(_ context.Context, r *computepb.SetLabelsGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	return x.s.rules.change(r.GetProject(), "", r.GetResource(), "setLabels", func(f *computepb.ForwardingRule) error {
+		f.Labels = r.GetGlobalSetLabelsRequestResource().GetLabels()
+		return nil
+	})
+}
+
+type httpProxies struct {
+	computepb.UnimplementedTargetHttpProxiesServer
+	s *Service
+}
+
+func (x *httpProxies) Insert(_ context.Context, r *computepb.InsertTargetHttpProxyRequest) (*computepb.Operation, error) {
+	return x.s.httpProxies.insert(r.GetProject(), "", r.GetTargetHttpProxyResource())
+}
+func (x *httpProxies) Get(_ context.Context, r *computepb.GetTargetHttpProxyRequest) (*computepb.TargetHttpProxy, error) {
+	return x.s.httpProxies.get(r.GetProject(), "", r.GetTargetHttpProxy())
+}
+func (x *httpProxies) List(_ context.Context, r *computepb.ListTargetHttpProxiesRequest) (*computepb.TargetHttpProxyList, error) {
+	items, err := x.s.httpProxies.list(r.GetProject(), "")
+	return &computepb.TargetHttpProxyList{Kind: proto.String("compute#targetHttpProxyList"), Items: items}, err
+}
+func (x *httpProxies) Delete(_ context.Context, r *computepb.DeleteTargetHttpProxyRequest) (*computepb.Operation, error) {
+	return x.s.httpProxies.delete(r.GetProject(), "", r.GetTargetHttpProxy())
+}
+func (x *httpProxies) Patch(_ context.Context, r *computepb.PatchTargetHttpProxyRequest) (*computepb.Operation, error) {
+	return x.s.httpProxies.update(r.GetProject(), "", r.GetTargetHttpProxy(), r.GetTargetHttpProxyResource(), true)
+}
+func (x *httpProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapTargetHttpProxyRequest) (*computepb.Operation, error) {
+	return x.s.httpProxies.change(r.GetProject(), "", r.GetTargetHttpProxy(), "setUrlMap", func(p *computepb.TargetHttpProxy) error {
+		p.UrlMap = proto.String(r.GetUrlMapReferenceResource().GetUrlMap())
+		return nil
+	})
+}
+
+type httpsProxies struct {
+	computepb.UnimplementedTargetHttpsProxiesServer
+	s *Service
+}
+
+func (x *httpsProxies) Insert(_ context.Context, r *computepb.InsertTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.insert(r.GetProject(), "", r.GetTargetHttpsProxyResource())
+}
+func (x *httpsProxies) Get(_ context.Context, r *computepb.GetTargetHttpsProxyRequest) (*computepb.TargetHttpsProxy, error) {
+	return x.s.tlsProxies.get(r.GetProject(), "", r.GetTargetHttpsProxy())
+}
+func (x *httpsProxies) List(_ context.Context, r *computepb.ListTargetHttpsProxiesRequest) (*computepb.TargetHttpsProxyList, error) {
+	items, err := x.s.tlsProxies.list(r.GetProject(), "")
+	return &computepb.TargetHttpsProxyList{Kind: proto.String("compute#targetHttpsProxyList"), Items: items}, err
+}
+func (x *httpsProxies) Delete(_ context.Context, r *computepb.DeleteTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.delete(r.GetProject(), "", r.GetTargetHttpsProxy())
+}
+func (x *httpsProxies) Patch(_ context.Context, r *computepb.PatchTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.update(r.GetProject(), "", r.GetTargetHttpsProxy(), r.GetTargetHttpsProxyResource(), true)
+}
+func (x *httpsProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.change(r.GetProject(), "", r.GetTargetHttpsProxy(), "setUrlMap", func(p *computepb.TargetHttpsProxy) error {
+		p.UrlMap = proto.String(r.GetUrlMapReferenceResource().GetUrlMap())
+		return nil
+	})
+}
+func (x *httpsProxies) SetSslCertificates(_ context.Context, r *computepb.SetSslCertificatesTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.change(r.GetProject(), "", r.GetTargetHttpsProxy(), "setSslCertificates", func(p *computepb.TargetHttpsProxy) error {
+		p.SslCertificates = r.GetTargetHttpsProxiesSetSslCertificatesRequestResource().GetSslCertificates()
+		return nil
+	})
+}
+
+type urlMaps struct {
+	computepb.UnimplementedUrlMapsServer
+	s *Service
+}
+
+func (x *urlMaps) Insert(_ context.Context, r *computepb.InsertUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.insert(r.GetProject(), "", r.GetUrlMapResource())
+}
+func (x *urlMaps) Get(_ context.Context, r *computepb.GetUrlMapRequest) (*computepb.UrlMap, error) {
+	return x.s.urlMaps.get(r.GetProject(), "", r.GetUrlMap())
+}
+func (x *urlMaps) List(_ context.Context, r *computepb.ListUrlMapsRequest) (*computepb.UrlMapList, error) {
+	items, err := x.s.urlMaps.list(r.GetProject(), "")
+	return &computepb.UrlMapList{Kind: proto.String("compute#urlMapList"), Items: items}, err
+}
+func (x *urlMaps) Delete(_ context.Context, r *computepb.DeleteUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.delete(r.GetProject(), "", r.GetUrlMap())
+}
+func (x *urlMaps) Update(_ context.Context, r *computepb.UpdateUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.update(r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource(), false)
+}
+func (x *urlMaps) Patch(_ context.Context, r *computepb.PatchUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.update(r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource(), true)
+}
+func (x *urlMaps) InvalidateCache(_ context.Context, r *computepb.InvalidateCacheUrlMapRequest) (*computepb.Operation, error) {
+	m, err := x.s.urlMaps.get(r.GetProject(), "", r.GetUrlMap())
+	if err != nil {
+		return nil, err
+	}
+	x.s.mu.Lock()
+	defer x.s.mu.Unlock()
+	db, err := x.s.db(r.GetProject())
+	if err != nil {
+		return nil, err
+	}
+	return x.s.opLocked(db, r.GetProject(), "", "invalidateCache", m.GetSelfLink(), m.GetId()) // there's no cache
+}
+
+type backendServices struct {
+	computepb.UnimplementedBackendServicesServer
+	s *Service
+}
+
+func (x *backendServices) Insert(_ context.Context, r *computepb.InsertBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.insert(r.GetProject(), "", r.GetBackendServiceResource())
+}
+func (x *backendServices) Get(_ context.Context, r *computepb.GetBackendServiceRequest) (*computepb.BackendService, error) {
+	return x.s.backends.get(r.GetProject(), "", r.GetBackendService())
+}
+func (x *backendServices) List(_ context.Context, r *computepb.ListBackendServicesRequest) (*computepb.BackendServiceList, error) {
+	items, err := x.s.backends.list(r.GetProject(), "")
+	return &computepb.BackendServiceList{Kind: proto.String("compute#backendServiceList"), Items: items}, err
+}
+func (x *backendServices) Delete(_ context.Context, r *computepb.DeleteBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.delete(r.GetProject(), "", r.GetBackendService())
+}
+func (x *backendServices) Update(_ context.Context, r *computepb.UpdateBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.update(r.GetProject(), "", r.GetBackendService(), r.GetBackendServiceResource(), false)
+}
+func (x *backendServices) Patch(_ context.Context, r *computepb.PatchBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.update(r.GetProject(), "", r.GetBackendService(), r.GetBackendServiceResource(), true)
+}
+
+type backendBuckets struct {
+	computepb.UnimplementedBackendBucketsServer
+	s *Service
+}
+
+func (x *backendBuckets) Insert(_ context.Context, r *computepb.InsertBackendBucketRequest) (*computepb.Operation, error) {
+	return x.s.buckets.insert(r.GetProject(), "", r.GetBackendBucketResource())
+}
+func (x *backendBuckets) Get(_ context.Context, r *computepb.GetBackendBucketRequest) (*computepb.BackendBucket, error) {
+	return x.s.buckets.get(r.GetProject(), "", r.GetBackendBucket())
+}
+func (x *backendBuckets) List(_ context.Context, r *computepb.ListBackendBucketsRequest) (*computepb.BackendBucketList, error) {
+	items, err := x.s.buckets.list(r.GetProject(), "")
+	return &computepb.BackendBucketList{Kind: proto.String("compute#backendBucketList"), Items: items}, err
+}
+func (x *backendBuckets) Delete(_ context.Context, r *computepb.DeleteBackendBucketRequest) (*computepb.Operation, error) {
+	return x.s.buckets.delete(r.GetProject(), "", r.GetBackendBucket())
+}
+func (x *backendBuckets) Update(_ context.Context, r *computepb.UpdateBackendBucketRequest) (*computepb.Operation, error) {
+	return x.s.buckets.update(r.GetProject(), "", r.GetBackendBucket(), r.GetBackendBucketResource(), false)
+}
+func (x *backendBuckets) Patch(_ context.Context, r *computepb.PatchBackendBucketRequest) (*computepb.Operation, error) {
+	return x.s.buckets.update(r.GetProject(), "", r.GetBackendBucket(), r.GetBackendBucketResource(), true)
+}
+
+type regionNEGs struct {
+	computepb.UnimplementedRegionNetworkEndpointGroupsServer
+	s *Service
+}
+
+func (x *regionNEGs) Insert(_ context.Context, r *computepb.InsertRegionNetworkEndpointGroupRequest) (*computepb.Operation, error) {
+	return x.s.negs.insert(r.GetProject(), r.GetRegion(), r.GetNetworkEndpointGroupResource())
+}
+func (x *regionNEGs) Get(_ context.Context, r *computepb.GetRegionNetworkEndpointGroupRequest) (*computepb.NetworkEndpointGroup, error) {
+	return x.s.negs.get(r.GetProject(), r.GetRegion(), r.GetNetworkEndpointGroup())
+}
+func (x *regionNEGs) List(_ context.Context, r *computepb.ListRegionNetworkEndpointGroupsRequest) (*computepb.NetworkEndpointGroupList, error) {
+	items, err := x.s.negs.list(r.GetProject(), r.GetRegion())
+	return &computepb.NetworkEndpointGroupList{Kind: proto.String("compute#networkEndpointGroupList"), Items: items}, err
+}
+func (x *regionNEGs) Delete(_ context.Context, r *computepb.DeleteRegionNetworkEndpointGroupRequest) (*computepb.Operation, error) {
+	return x.s.negs.delete(r.GetProject(), r.GetRegion(), r.GetNetworkEndpointGroup())
+}
+
+type sslCertificates struct {
+	computepb.UnimplementedSslCertificatesServer
+	s *Service
+}
+
+func (x *sslCertificates) Insert(_ context.Context, r *computepb.InsertSslCertificateRequest) (*computepb.Operation, error) {
+	return x.s.certs.insert(r.GetProject(), "", r.GetSslCertificateResource())
+}
+func (x *sslCertificates) Get(_ context.Context, r *computepb.GetSslCertificateRequest) (*computepb.SslCertificate, error) {
+	return x.s.certs.get(r.GetProject(), "", r.GetSslCertificate())
+}
+func (x *sslCertificates) List(_ context.Context, r *computepb.ListSslCertificatesRequest) (*computepb.SslCertificateList, error) {
+	items, err := x.s.certs.list(r.GetProject(), "")
+	return &computepb.SslCertificateList{Kind: proto.String("compute#sslCertificateList"), Items: items}, err
+}
+func (x *sslCertificates) Delete(_ context.Context, r *computepb.DeleteSslCertificateRequest) (*computepb.Operation, error) {
+	return x.s.certs.delete(r.GetProject(), "", r.GetSslCertificate())
+}
+
+type globalOperations struct {
+	computepb.UnimplementedGlobalOperationsServer
+	s *Service
+}
+
+func (x *globalOperations) Get(_ context.Context, r *computepb.GetGlobalOperationRequest) (*computepb.Operation, error) {
+	return x.s.getOp(r.GetProject(), "", r.GetOperation())
+}
+func (x *globalOperations) Wait(_ context.Context, r *computepb.WaitGlobalOperationRequest) (*computepb.Operation, error) {
+	return x.s.getOp(r.GetProject(), "", r.GetOperation()) // every operation is done
+}
+
+type regionOperations struct {
+	computepb.UnimplementedRegionOperationsServer
+	s *Service
+}
+
+func (x *regionOperations) Get(_ context.Context, r *computepb.GetRegionOperationRequest) (*computepb.Operation, error) {
+	return x.s.getOp(r.GetProject(), r.GetRegion(), r.GetOperation())
+}
+func (x *regionOperations) Wait(_ context.Context, r *computepb.WaitRegionOperationRequest) (*computepb.Operation, error) {
+	return x.s.getOp(r.GetProject(), r.GetRegion(), r.GetOperation())
+}

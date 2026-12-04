@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
 	"local-stack/pkg/firestore"
@@ -26,6 +27,10 @@ import (
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 )
+
+// lbPortOffset puts load balancers above the service ports: from
+// port_base + 100 upwards, one port per forwarding rule.
+const lbPortOffset = 100
 
 func newStartCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
@@ -136,6 +141,34 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	// Load balancers reach their backends in-process; a disabled service
+	// isn't a backend.
+	backends := compute.Backends{}
+	if cfg.Services["run"].Enabled {
+		backends.Run = runHandler
+	}
+	if cfg.Services["functions"].Enabled {
+		backends.Functions = fnsHandler
+	}
+	if cfg.Services["storage"].Enabled {
+		backends.Storage, backends.Website = store.Handler(), store.Website
+	}
+	lbPortBase := 0
+	if cfg.PortBase > 0 {
+		lbPortBase = cfg.PortBase + lbPortOffset
+	}
+	var computeHandler http.Handler
+	var lbs *compute.Service
+	if cfg.Services["compute"].Enabled {
+		lbs, err = compute.Open(cfg.StateDir, compute.Options{Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase})
+		if err != nil {
+			return fmt.Errorf("open load balancer state: %w", err)
+		}
+		defer lbs.Close()
+		if computeHandler, err = lbs.Handler(); err != nil {
+			return err
+		}
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	dash := &dashboard.Dashboard{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, StorageURL: cfg.Services["storage"].EndpointURL()}
@@ -159,6 +192,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		dash.Run = runSvc
 	}
 	dash.Firestore = fsSvc // nil when disabled
+	dash.Compute = lbs
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
@@ -167,6 +201,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"functions":     fnsHandler,
 		"run":           runHandler,
 		"firestore":     fsHandler,
+		"compute":       computeHandler,
 		"secretmanager": secretsHandler,
 	}
 

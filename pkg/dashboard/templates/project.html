@@ -55,6 +55,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Load balancers</h2>
+{{with .LBs}}{{if not .Running}}<p class="empty">The Compute API (load balancing) isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read load balancers: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No load balancers in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Forwarding rule</th><th>Local URL</th><th>Protocol</th><th>URL map</th><th>Hosts</th></tr>
+{{range .Rows}}<tr>
+  <td>{{.ForwardingRule}}</td>
+  <td><a href="{{.URL}}">{{.URL}}</a></td>
+  <td>{{.Protocol}}{{if eq .Protocol "HTTPS"}}<div class="muted">served as HTTP</div>{{end}}</td>
+  <td>{{.URLMap}}</td>
+  <td>{{range $i, $h := .Hosts}}{{if $i}}, {{end}}<code>{{$h}}</code>{{else}}<span class="muted">any</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Storage</h2>
 {{with .Buckets}}{{if not .Running}}<p class="empty">Cloud Storage isn't running.</p>
 {{else if .Err}}<p class="bad">Couldn't read buckets: {{.Err}}</p>

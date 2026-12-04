@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,69 @@ var examples = []example{
 		listKey:    "services",
 		afterApply: checkRun,
 	},
+	{
+		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
+		imports: []importCheck{
+			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
+			{"google_compute_region_network_endpoint_group.api", "projects/my-project/regions/europe-west1/networkEndpointGroups/api", []string{`"SERVERLESS"`, `"api"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/urlMaps", base+8)
+		},
+		listKey:    "items",
+		afterApply: checkLoadBalancer,
+	},
+}
+
+// checkLoadBalancer calls the HTTPS load balancer for the website, its 404
+// page and the Cloud Run API, and the HTTP one for its redirect.
+func checkLoadBalancer(t *testing.T, base int, _ func(string) string) {
+	res, err := http.Get(fmt.Sprintf("http://localhost:%d/_local-stack/load-balancers?project=my-project", base+8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		LoadBalancers []struct{ ForwardingRule, URL string }
+	}
+	json.NewDecoder(res.Body).Decode(&list)
+	res.Body.Close()
+	lbs := map[string]string{}
+	for _, lb := range list.LoadBalancers {
+		lbs[lb.ForwardingRule] = lb.URL
+	}
+	// Load balancers take ports from base+100.
+	for _, u := range lbs {
+		port, _ := strconv.Atoi(u[strings.LastIndex(u, ":")+1:])
+		if port < base+100 || port >= base+200 {
+			t.Errorf("load balancer port: %s", u)
+		}
+	}
+	if len(lbs) != 2 {
+		t.Fatalf("load balancers: %v", list)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, c := range []struct {
+		lb, path   string
+		code       int
+		body, goes string
+	}{
+		{"web-https", "/", 200, "<h1>Shop</h1>", ""},
+		{"web-https", "/nope", 404, "<h1>Not here</h1>", ""},
+		{"web-https", "/api/", 200, "Congratulations", ""},
+		{"web-http", "/x?q=1", 301, "", "https://shop.example.com/x?q=1"},
+	} {
+		req, _ := http.NewRequest("GET", lbs[c.lb]+c.path, nil)
+		req.Host = "shop.example.com"
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != c.code || !strings.Contains(string(body), c.body) || res.Header.Get("Location") != c.goes {
+			t.Errorf("%s %s: %d %s %.200s", c.lb, c.path, res.StatusCode, res.Header.Get("Location"), body)
+		}
+	}
 }
 
 // checkFirestore creates an order: the trigger runs the function, which

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/compute"
 	"local-stack/pkg/localstack"
 )
 
@@ -38,6 +40,13 @@ when it isn't running, so scripts can wait for it:
 					fmt.Fprintf(out, "  %-14s %-28s %s\n", s.Name, s.URL, state)
 				}
 				fmt.Fprintln(out)
+				if lbs := loadBalancers(rs.URL("compute")); len(lbs) > 0 {
+					fmt.Fprintln(out, "Load balancers:")
+					for _, lb := range lbs {
+						fmt.Fprintf(out, "  %-28s %s\n", lb.Project+"/"+lb.ForwardingRule, lb.URL)
+					}
+					fmt.Fprintln(out)
+				}
 			} else {
 				fmt.Fprint(out, "local-stack isn't running. Start it with `local-stack start`.\n\n")
 			}
@@ -50,6 +59,21 @@ when it isn't running, so scripts can wait for it:
 			return nil
 		},
 	}
+}
+
+// loadBalancers lists the running load balancers, from the compute port.
+func loadBalancers(computeURL string) []compute.LoadBalancer {
+	if computeURL == "" {
+		return nil
+	}
+	res, err := healthClient.Get(computeURL + "/_local-stack/load-balancers")
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var list struct{ LoadBalancers []compute.LoadBalancer }
+	json.NewDecoder(res.Body).Decode(&list)
+	return list.LoadBalancers
 }
 
 // statusNotRunning is status's exit code when local-stack isn't running (the
