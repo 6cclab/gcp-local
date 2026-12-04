@@ -95,6 +95,11 @@ func checkSQL(t *testing.T, base int, output func(string) string) {
 	}
 	sqlQuery(t, "pgx", app, "DROP TABLE orders")
 
+	// A Cloud Run job connects through the instance's socket.
+	if succeeded := runJob(t, base, "orders-check"); succeeded != 1 {
+		t.Errorf("orders-check: %d of 1 tasks succeeded", succeeded)
+	}
+
 	my := sqlAddress(t, base, "reports-db")
 	reports := fmt.Sprintf("reports-app:reports-app-password-1@tcp(%s)/reports", my)
 	sqlQuery(t, "mysql", reports, "CREATE TABLE sales (id int PRIMARY KEY, item varchar(20))", "INSERT INTO sales VALUES (1, 'book')")

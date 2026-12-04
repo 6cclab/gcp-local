@@ -84,8 +84,8 @@ func validateJob(j *runpb.Job) error {
 	if len(t.Containers) > 1 {
 		return status.Error(codes.Unimplemented, "local-stack runs one container per task; sidecars aren't emulated.")
 	}
-	if len(t.Volumes) > 0 || len(t.Containers[0].VolumeMounts) > 0 {
-		return status.Error(codes.Unimplemented, "local-stack doesn't mount volumes into Cloud Run jobs.")
+	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
+		return err
 	}
 	c := t.Containers[0]
 	if c.Image == "" {

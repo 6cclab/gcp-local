@@ -68,6 +68,48 @@ func parseServiceName(name string) (serviceName, error) {
 
 // validateService checks what local-stack can run: one container from an
 // image, configured with environment variables, a port, and a command.
+// connectionName is a Cloud SQL instance's PROJECT:REGION:INSTANCE.
+var connectionName = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]:[a-z]+-[a-z]+[0-9]+:[a-z][a-z0-9-]*$`)
+
+// checkVolumes accepts Cloud SQL volumes, the one kind local-stack mounts:
+// each Cloud SQL instance's socket, at the path the container mounts it.
+func checkVolumes(vols []*runpb.Volume, mounts []*runpb.VolumeMount) error {
+	cloudSQL := map[string]bool{}
+	for _, v := range vols {
+		sql := v.GetCloudSqlInstance()
+		if sql == nil {
+			return status.Errorf(codes.Unimplemented, "local-stack mounts Cloud SQL volumes only; volume %q is another kind.", v.Name)
+		}
+		for _, inst := range sql.Instances {
+			if !connectionName.MatchString(inst) {
+				return status.Errorf(codes.InvalidArgument, "Invalid Cloud SQL instance %q in volume %q: use PROJECT:REGION:INSTANCE.", inst, v.Name)
+			}
+		}
+		cloudSQL[v.Name] = true
+	}
+	for i, m := range mounts {
+		if !cloudSQL[m.Name] {
+			return status.Errorf(codes.InvalidArgument, "Volume mount %q doesn't match any volume in the template.", m.Name)
+		}
+		if !strings.HasPrefix(m.MountPath, "/") {
+			return status.Errorf(codes.InvalidArgument, "Volume mount %q needs an absolute mount_path.", m.Name)
+		}
+		if i > 0 {
+			return status.Error(codes.Unimplemented, "local-stack mounts Cloud SQL sockets at one path per container.")
+		}
+	}
+	return nil
+}
+
+// cloudSQLMounts are the container mounts for a template's Cloud SQL
+// volumes: the socket volume, at the path the container mounts it.
+func cloudSQLMounts(stateKey string, mounts []*runpb.VolumeMount) map[string]string {
+	if len(mounts) == 0 {
+		return nil
+	}
+	return map[string]string{containers.CloudSQLVolume(stateKey): mounts[0].MountPath}
+}
+
 func validateService(s *runpb.Service) error {
 	if s.GetBuildConfig() != nil && s.GetBuildConfig().GetSourceLocation() != "" {
 		return status.Error(codes.Unimplemented, "local-stack doesn't build Cloud Run services from source. Build the image and deploy that.")
@@ -79,8 +121,8 @@ func validateService(s *runpb.Service) error {
 	if len(t.Containers) > 1 {
 		return status.Error(codes.Unimplemented, "local-stack runs one container per service; sidecars aren't emulated.")
 	}
-	if len(t.Volumes) > 0 || len(t.Containers[0].VolumeMounts) > 0 {
-		return status.Error(codes.Unimplemented, "local-stack doesn't mount volumes into Cloud Run services.")
+	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
+		return err
 	}
 	c := t.Containers[0]
 	if c.Image == "" {

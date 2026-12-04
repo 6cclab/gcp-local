@@ -31,6 +31,23 @@ func TestValidateService(t *testing.T) {
 			s.Template.Containers = append(s.Template.Containers, &runpb.Container{Image: "proxy"})
 		}, codes.Unimplemented},
 		"volume": {func(s *runpb.Service) { s.Template.Volumes = []*runpb.Volume{{Name: "v"}} }, codes.Unimplemented},
+		"secret volume": {func(s *runpb.Service) {
+			s.Template.Volumes = []*runpb.Volume{{Name: "v", VolumeType: &runpb.Volume_Secret{Secret: &runpb.SecretVolumeSource{Secret: "s"}}}}
+		}, codes.Unimplemented},
+		"bad connection name": {func(s *runpb.Service) {
+			s.Template.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "orders-db")}
+		}, codes.InvalidArgument},
+		"mount of no volume": {func(s *runpb.Service) {
+			s.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "nope", MountPath: "/cloudsql"}}
+		}, codes.InvalidArgument},
+		"relative mount path": {func(s *runpb.Service) {
+			s.Template.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "my-project:europe-west1:orders-db")}
+			s.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "cloudsql", MountPath: "cloudsql"}}
+		}, codes.InvalidArgument},
+		"two mount paths": {func(s *runpb.Service) {
+			s.Template.Volumes = []*runpb.Volume{sqlVolume("a", "my-project:europe-west1:orders-db"), sqlVolume("b", "my-project:europe-west1:reports-db")}
+			s.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "a", MountPath: "/a"}, {Name: "b", MountPath: "/b"}}
+		}, codes.Unimplemented},
 		"split traffic": {func(s *runpb.Service) {
 			s.Traffic = []*runpb.TrafficTarget{
 				{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST, Percent: 50},
@@ -49,8 +66,15 @@ func TestValidateService(t *testing.T) {
 			t.Errorf("%s: want %v, got %v", name, c.code, err)
 		}
 	}
-	// A tag on a revision with no traffic is fine.
+	// Cloud SQL volumes are mounted, and one may be declared without a mount.
 	s := webService("img")
+	s.Template.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "my-project:europe-west1:orders-db", "other-project:us-central1:reports"), sqlVolume("spare")}
+	s.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "cloudsql", MountPath: "/cloudsql"}}
+	if err := validateService(s); err != nil {
+		t.Errorf("Cloud SQL volume: %v", err)
+	}
+	// A tag on a revision with no traffic is fine.
+	s = webService("img")
 	s.Traffic = []*runpb.TrafficTarget{
 		{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST, Percent: 100},
 		{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION, Revision: "old", Tag: "canary"},
@@ -94,4 +118,8 @@ func TestFillDefaults(t *testing.T) {
 	if id := revisionID(n, 12); !regexp.MustCompile(`^web-00012-[a-z]{3}$`).MatchString(id) {
 		t.Errorf("revision ID: %s", id)
 	}
+}
+
+func sqlVolume(name string, instances ...string) *runpb.Volume {
+	return &runpb.Volume{Name: name, VolumeType: &runpb.Volume_CloudSqlInstance{CloudSqlInstance: &runpb.CloudSqlInstance{Instances: instances}}}
 }

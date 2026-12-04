@@ -53,7 +53,9 @@ func TestRealServer(t *testing.T) {
 	defer func() { stop() }()
 
 	op, err := client.CreateInstance(ctx, &redispb.CreateInstanceRequest{Parent: loc, InstanceId: "cache", Instance: &redispb.Instance{
-		MemorySizeGb: 1, AuthEnabled: true, RedisVersion: "REDIS_7_0", RedisConfigs: map[string]string{"maxmemory-policy": "allkeys-lru"}}})
+		MemorySizeGb: 1, AuthEnabled: true, RedisVersion: "REDIS_7_0", RedisConfigs: map[string]string{"maxmemory-policy": "allkeys-lru"},
+		// With RDB snapshots, as on Memorystore, the data survives a restart.
+		PersistenceConfig: &redispb.PersistenceConfig{PersistenceMode: redispb.PersistenceConfig_RDB, RdbSnapshotPeriod: redispb.PersistenceConfig_ONE_HOUR}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func TestRealServer(t *testing.T) {
 		t.Errorf("maxmemory after update: %q", out)
 	}
 
-	// Stopping local-stack stops the server; starting it again brings the data back.
+	// Stopping local-stack saves and stops the server; starting it again brings the data back.
 	stop()
 	if _, err := do(auth.AuthString, "PING"); err == nil {
 		t.Error("the server kept running after Close")

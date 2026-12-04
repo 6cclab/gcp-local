@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -421,5 +422,38 @@ func TestJobImageMissing(t *testing.T) {
 	}
 	if _, err := e.jobs.RunJob(context.Background(), &runpb.RunJobRequest{Name: parent + "/jobs/broken"}); err == nil || !strings.Contains(err.Error(), "isn't ready") {
 		t.Errorf("run a broken job: %v", err)
+	}
+}
+
+// A service's container and a job's tasks get the Cloud SQL socket volume at
+// the path they mount it; containers without a mount get none.
+func TestCloudSQLVolume(t *testing.T) {
+	e := newEnv(t)
+	want := map[string]string{containers.CloudSQLVolume(e.svc.stateKey): "/sockets"}
+	mount := func(t *runpb.RevisionTemplate) {
+		t.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "my-project:europe-west1:orders-db")}
+		t.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "cloudsql", MountPath: "/sockets"}}
+	}
+	s := webService("example.com/web:1")
+	mount(s.Template)
+	e.create("web", s)
+	e.create("plain", webService("example.com/web:1"))
+	e.call("GET", "", "/my-project/europe-west1/web/") // services start on their first request
+	e.call("GET", "", "/my-project/europe-west1/plain/")
+
+	j := jobOf("example.com/worker:1")
+	j.Template.Template.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "my-project:europe-west1:orders-db")}
+	j.Template.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "cloudsql", MountPath: "/sockets"}}
+	job := e.createJob("migrate", j)
+	op, _ := e.runJob(job.Name, nil)
+	e.wait(op)
+
+	e.rt.Mu.Lock()
+	defer e.rt.Mu.Unlock()
+	if len(e.rt.Started) != 2 || !maps.Equal(e.rt.Started[0].Mounts, want) || len(e.rt.Started[1].Mounts) != 0 {
+		t.Errorf("services' mounts: %v", e.rt.Started)
+	}
+	if len(e.rt.Ran) != 1 || !maps.Equal(e.rt.Ran[0].Mounts, want) {
+		t.Errorf("task's mounts: %v", e.rt.Ran)
 	}
 }

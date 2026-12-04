@@ -158,3 +158,39 @@ func TestQuoting(t *testing.T) {
 		t.Errorf("collation: %s", got)
 	}
 }
+
+func TestSocketCommand(t *testing.T) {
+	for _, c := range []struct {
+		e    engine
+		want string // the server's own command, after the setup
+	}{
+		{pgEngine, `exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$LOCAL_STACK_CLOUDSQL_SOCKET"`},
+		{mysqlEngine, `exec docker-entrypoint.sh mysqld "--socket=$LOCAL_STACK_CLOUDSQL_SOCKET"`},
+	} {
+		cmd, env, ok := socketCommand(c.e, "my-project:europe-west1:orders-db")
+		if !ok || len(cmd) != 3 || cmd[0] != "sh" || cmd[1] != "-c" || !strings.HasSuffix(cmd[2], c.want) ||
+			env["LOCAL_STACK_CLOUDSQL_SOCKET"] != "/cloudsql/my-project:europe-west1:orders-db" {
+			t.Errorf("%s: %q %v %v", c.e.name, cmd, env, ok)
+		}
+		// The script names the socket only through its variable, so a
+		// connection name is never read as shell text.
+		if rest := strings.ReplaceAll(cmd[2], "$LOCAL_STACK_CLOUDSQL_SOCKET", ""); strings.Contains(rest, "$") || strings.Contains(cmd[2], "orders-db") {
+			t.Errorf("%s: script uses another variable or the name itself: %s", c.e.name, cmd[2])
+		}
+	}
+	// Linux caps a socket path at 107 bytes: PostgreSQL's path adds
+	// /.s.PGSQL.5432 to the directory, MySQL's is the path itself.
+	fits := "p:r:" + strings.Repeat("i", 107-len("/cloudsql/p:r:"))
+	if _, _, ok := socketCommand(mysqlEngine, fits); !ok {
+		t.Error("mysql: a 107-byte path was refused")
+	}
+	if _, _, ok := socketCommand(mysqlEngine, fits+"i"); ok {
+		t.Error("mysql: a 108-byte path was accepted")
+	}
+	if _, _, ok := socketCommand(pgEngine, fits[:len(fits)-len("/.s.PGSQL.5432")]); !ok {
+		t.Error("postgres: a path that fits was refused")
+	}
+	if _, _, ok := socketCommand(pgEngine, fits); ok {
+		t.Error("postgres: a path too long with its socket file was accepted")
+	}
+}

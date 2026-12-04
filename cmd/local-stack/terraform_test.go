@@ -230,7 +230,7 @@ var examples = []example{
 		afterApply: checkLogging,
 	},
 	{
-		dir: "sql", files: []string{"main.tf"}, resources: 6, docker: true,
+		dir: "sql", files: []string{"main.tf"}, resources: 7, docker: true,
 		imports: []importCheck{
 			{"google_sql_database_instance.orders", "my-project/orders-db", []string{`"POSTGRES_16"`, `"db-f1-micro"`}},
 			{"google_sql_database.orders", "my-project/orders-db/orders", []string{`"orders"`}},
@@ -523,8 +523,20 @@ func checkDNS(t *testing.T, base int, output func(string) string) {
 // checkRunJob runs the job and waits for its execution: both tasks run in
 // Docker and read the secret.
 func checkRunJob(t *testing.T, base int, _ func(string) string) {
+	if succeeded := runJob(t, base, "nightly-report"); succeeded != 2 {
+		t.Errorf("%d of 2 tasks succeeded", succeeded)
+	}
+	// What each task printed is in Cloud Logging, labelled with its task.
+	waitForEntry(t, base, `log_id("run.googleapis.com/stdout") resource.type="cloud_run_job" resource.labels.job_name="nightly-report" `+
+		`labels."run.googleapis.com/task_index"="1" textPayload:"task 1 of 2"`)
+}
+
+// runJob runs a Cloud Run job in europe-west1, waits for the execution, and
+// returns how many of its tasks succeeded.
+func runJob(t *testing.T, base int, job string) int {
+	t.Helper()
 	api := fmt.Sprintf("http://localhost:%d/v2/", base+6)
-	res, err := http.Post(api+"projects/my-project/locations/europe-west1/jobs/nightly-report:run", "application/json", strings.NewReader("{}"))
+	res, err := http.Post(api+"projects/my-project/locations/europe-west1/jobs/"+job+":run", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,12 +555,10 @@ func checkRunJob(t *testing.T, base int, _ func(string) string) {
 	}
 	json.NewDecoder(res.Body).Decode(&done)
 	res.Body.Close()
-	if !done.Done || done.Error != nil || done.Response.SucceededCount != 2 {
-		t.Errorf("execution: %+v", done)
+	if !done.Done || done.Error != nil {
+		t.Errorf("execution of %s: %+v", job, done)
 	}
-	// What each task printed is in Cloud Logging, labelled with its task.
-	waitForEntry(t, base, `log_id("run.googleapis.com/stdout") resource.type="cloud_run_job" resource.labels.job_name="nightly-report" `+
-		`labels."run.googleapis.com/task_index"="1" textPayload:"task 1 of 2"`)
+	return done.Response.SucceededCount
 }
 
 // checkArtifactRegistry pushes an image to the Docker repository Terraform

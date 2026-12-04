@@ -84,6 +84,15 @@ func closeOutput(c Container) {
 	}
 }
 
+// CloudSQLVolume is the Docker volume that holds the Cloud SQL sockets of the
+// local-stack home with this state key. Each database server makes its
+// socket there under its connection name, as /cloudsql/PROJECT:REGION:INSTANCE
+// (a directory for PostgreSQL, the socket itself for MySQL), and a Cloud Run
+// container that mounts a Cloud SQL volume gets it at the mount's path. A
+// named volume lives where the containers run, so the sockets never cross a
+// file share between the host and Docker's VM.
+func CloudSQLVolume(stateKey string) string { return "local-stack-cloudsql-" + stateKey }
+
 // Labels on every container local-stack starts.
 const (
 	// LabelState is the short hash of the local-stack home that started the
@@ -356,6 +365,11 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 		return nil
 	}
 	return d.run(ctx, nil, append([]string{"rm", "-f"}, ids...)...)
+}
+
+// RemoveVolume deletes a named volume, if it exists.
+func (d *Docker) RemoveVolume(ctx context.Context, name string) error {
+	return d.run(ctx, nil, "volume", "rm", "-f", name)
 }
 
 func (d *Docker) RemoveImages(ctx context.Context, prefix string) (int, error) {

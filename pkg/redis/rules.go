@@ -83,6 +83,10 @@ func versionNames() string {
 	return strings.Join(names, ", ")
 }
 
+// DefaultImage is the image of the version an instance gets without
+// redis_version.
+var DefaultImage = imageFor(defaultVersion)
+
 // imageFor is the Docker image for a Redis version.
 func imageFor(version string) string {
 	if i := versionIndex(version); i >= 0 {

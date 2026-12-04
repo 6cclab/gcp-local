@@ -40,6 +40,32 @@ func TestCLILifecycle(t *testing.T) {
 		t.Fatalf("create bucket: %d", res.StatusCode)
 	}
 
+	// env points client libraries and gcloud at the stack. gcloud lists the
+	// bucket, sending a placeholder token rather than anyone's credentials.
+	env := s.run("env")
+	for _, want := range []string{
+		"export STORAGE_EMULATOR_HOST='http://localhost:" + strconv.Itoa(s.base+1) + "'",
+		"export CLOUDSDK_CORE_PROJECT='test-project'",
+		"export CLOUDSDK_AUTH_ACCESS_TOKEN_FILE='" + filepath.Join(s.home, "gcloud-token") + "'",
+		"export CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE='http://localhost:" + strconv.Itoa(s.base+1) + "/storage/v1/'",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env lacks %s:\n%s", want, env)
+		}
+	}
+	if _, err := exec.LookPath("gcloud"); err == nil {
+		gcloud := exec.Command("sh", "-c", `eval "$1" && gcloud storage ls`, "sh", env)
+		gcloud.Env = append(os.Environ(), "CLOUDSDK_CONFIG="+t.TempDir(), "CLOUDSDK_CORE_DISABLE_PROMPTS=1")
+		if out, err := gcloud.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "gs://cli-bucket/" {
+			t.Errorf("gcloud storage ls: %v\n%s", err, out)
+		}
+	} else {
+		t.Log("gcloud isn't installed; env's output wasn't tried with it")
+	}
+	if out := s.run("env", "--unset"); !strings.Contains(out, "unset STORAGE_EMULATOR_HOST\n") || !strings.Contains(out, "unset CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE\n") {
+		t.Errorf("env --unset:\n%s", out)
+	}
+
 	if out, err := s.runErr("start"); err == nil || !strings.Contains(out, "already running") {
 		t.Errorf("second start: %v %s", err, out)
 	}
@@ -55,6 +81,9 @@ func TestCLILifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.home, "local-stack.pid")); !os.IsNotExist(err) {
 		t.Errorf("run state file left behind: %v", err)
+	}
+	if out, err := s.runErr("env"); !errors.As(err, &exit) || exit.ExitCode() != statusNotRunning || !strings.Contains(out, "isn't running") {
+		t.Errorf("env when stopped: %v %s", err, out)
 	}
 	if out := s.run("stop"); !strings.Contains(out, "isn't running") {
 		t.Errorf("stop when stopped: %s", out)

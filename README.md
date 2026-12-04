@@ -95,9 +95,9 @@ Monitoring, Redis instances with their addresses, and load balancers with their 
 
 ## Use it from code
 
-The Cloud Storage and Pub/Sub libraries look for an emulator variable: export the two lines `start`
-prints. The other services have no such variable, so point the client at the port, without
-credentials:
+The Cloud Storage, Pub/Sub, Firestore, Spanner, Bigtable and Datastore libraries look for an emulator
+variable. `eval "$(local-stack env)"` sets them all (`start` prints them too). The other services
+have no such variable, so point the client at the port, without credentials:
 
 ```go
 sm, err := secretmanager.NewRESTClient(ctx,
@@ -117,6 +117,16 @@ fns, _ := functions.NewFunctionRESTClient(ctx, ep.REST("functions")...)
 
 The module path is `local-stack`, so another module needs a `replace` directive pointing at a clone
 of this repo to import it.
+
+### gcloud
+
+`eval "$(local-stack env)"` also points gcloud at local-stack: an endpoint for each API it serves,
+the default project, and a placeholder access token, so gcloud never sends your own credentials.
+Checked with gcloud 594, a create or list command or two in each group: `gcloud storage`, `pubsub`,
+`secrets`, `iam`, `kms`, `tasks`, `scheduler`, `logging`, `monitoring`, `dns`, `redis`, `sql`,
+`spanner`, `bigtable`, `firestore`, `artifacts`, `eventarc`, `compute`, `projects` and `services`. Cloud Run functions need `--v2` (`gcloud functions list --v2`).
+`gcloud run` doesn't work: it uses Cloud Run's older v1 API, and local-stack serves v2.
+`eval "$(local-stack env --unset)"` puts gcloud back.
 
 ## Terraform and OpenTofu
 
@@ -393,6 +403,28 @@ Auth Proxy don't work: connect to the host and port directly.
 psql "host=127.0.0.1 port=5432 user=app dbname=orders"
 ```
 
+Cloud Run services and jobs connect as they do in Google Cloud: declare a `cloud_sql_instance`
+volume, mount it (usually at `/cloudsql`), and connect to the instance's socket under it,
+`/cloudsql/PROJECT:REGION:INSTANCE` (a directory holding `.s.PGSQL.5432` for PostgreSQL, the socket
+itself for MySQL). Unlike Cloud Run, the mount holds the sockets of every instance in the stack, not
+only the ones the volume names. A container mounts the sockets at one path.
+
+```hcl
+volumes {
+  name = "cloudsql"
+  cloud_sql_instance {
+    instances = [google_sql_database_instance.orders.connection_name]
+  }
+}
+containers {
+  image = "…"
+  volume_mounts {
+    name       = "cloudsql"
+    mount_path = "/cloudsql"
+  }
+}
+```
+
 Tiers, disk size, flags, backups, maintenance windows and the like are stored and returned, so a
 re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
 applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
@@ -474,6 +506,8 @@ and App Engine's) exist without being created.
 local-stack start                 # run every service, in the foreground
 local-stack stop                  # stop a running local-stack
 local-stack status                # whether it's running (exit 3 if not), and its settings
+local-stack env [--unset]         # variables for client libraries and gcloud: eval "$(local-stack env)"
+local-stack pull [SERVICE...]     # fetch the Docker images services run, before first use
 local-stack config my-project     # set the default project
 local-stack reset [--project P]   # delete stored state, function images and leftover containers
 local-stack terraform …           # run Terraform against local-stack

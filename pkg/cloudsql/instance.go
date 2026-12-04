@@ -148,7 +148,7 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 	delete(s, "rootPassword")
 	s["settings"] = settings
 	s["kind"], s["name"], s["project"], s["region"], s["databaseVersion"] = "sql#instance", name, project, region, version
-	s["connectionName"] = project + ":" + region + ":" + name
+	s["connectionName"] = connectionName(project, region, name)
 	s["backendType"], s["instanceType"] = "SECOND_GEN", "CLOUD_SQL_INSTANCE"
 	s["gceZone"] = region + "-b"
 	s["serviceAccountEmailAddress"] = serviceAccount(project, name)

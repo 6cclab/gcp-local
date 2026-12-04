@@ -1,5 +1,6 @@
 # An ordinary GCP config for Cloud SQL: a PostgreSQL instance for the orders
-# service and a MySQL instance for reports, each with a database and a login.
+# service and a MySQL instance for reports, each with a database and a login,
+# and a Cloud Run job that connects to orders through its socket.
 # Nothing in it knows about local-stack, which runs the servers in Docker.
 
 terraform {
@@ -64,6 +65,43 @@ resource "google_sql_user" "reports_app" {
   name     = "reports-app"
   instance = google_sql_database_instance.reports.name
   password = "reports-app-password-1"
+}
+
+# A Cloud Run job that reaches the orders database as Cloud Run apps do:
+# through the instance's Unix socket under /cloudsql.
+resource "google_cloud_run_v2_job" "orders_check" {
+  name                = "orders-check"
+  location            = "europe-west1"
+  deletion_protection = false
+
+  template {
+    template {
+      max_retries = 0
+
+      volumes {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.orders.connection_name]
+        }
+      }
+
+      containers {
+        image   = "postgres:16"
+        command = ["psql"]
+        args    = ["host=/cloudsql/${google_sql_database_instance.orders.connection_name} user=${google_sql_user.orders_app.name} dbname=${google_sql_database.orders.name}", "-c", "SELECT 1"]
+
+        env {
+          name  = "PGPASSWORD"
+          value = google_sql_user.orders_app.password
+        }
+
+        volume_mounts {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+      }
+    }
+  }
 }
 
 output "orders_connection_name" {

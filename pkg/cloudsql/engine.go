@@ -46,6 +46,54 @@ var versions = map[string]struct {
 	"MYSQL_8_0":   {mysqlEngine, "mysql:8.0"},
 }
 
+// connectionName is how Cloud Run and the Cloud SQL connectors name an
+// instance: PROJECT:REGION:INSTANCE.
+func connectionName(project, region, name string) string {
+	return project + ":" + region + ":" + name
+}
+
+// socketDir is where the Cloud SQL socket volume is mounted in a database
+// server's container.
+const socketDir = "/cloudsql"
+
+// maxSocketPath is the longest path a Unix socket can have on Linux (108
+// bytes with the terminating NUL).
+const maxSocketPath = 107
+
+// socketCommand starts a database server so it also listens on a Unix socket
+// in the socket volume, where Cloud Run puts it: a directory named for the
+// instance holding .s.PGSQL.5432 for PostgreSQL, the socket itself for MySQL.
+// The volume is shared by every server (they run as different users in
+// different images), so its top directory is open to all, like /tmp. Both
+// servers replace a socket a killed server left (checked by hand: Docker's
+// rm -f, then a start). The connection name reaches the script through the
+// environment, never as shell text. ok
+// is false when the socket's path would be too long for Linux to create.
+func socketCommand(e engine, conn string) (command []string, env map[string]string, ok bool) {
+	path := socketDir + "/" + conn
+	var script string
+	switch e.name {
+	case "postgres":
+		if len(path+"/.s.PGSQL."+e.port) > maxSocketPath {
+			return nil, nil, false
+		}
+		script = `chmod 1777 /cloudsql && mkdir -p "$LOCAL_STACK_CLOUDSQL_SOCKET" && chown postgres:postgres "$LOCAL_STACK_CLOUDSQL_SOCKET" && ` +
+			`exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$LOCAL_STACK_CLOUDSQL_SOCKET"`
+	case "mysql":
+		if len(path) > maxSocketPath {
+			return nil, nil, false
+		}
+		script = `chmod 1777 /cloudsql && exec docker-entrypoint.sh mysqld "--socket=$LOCAL_STACK_CLOUDSQL_SOCKET"`
+	default:
+		return nil, nil, false
+	}
+	return []string{"sh", "-c", script}, map[string]string{"LOCAL_STACK_CLOUDSQL_SOCKET": path}, true
+}
+
+// PullImages are the images `local-stack pull` fetches ahead of time: the
+// newest PostgreSQL and MySQL local-stack runs.
+var PullImages = []string{versions["POSTGRES_16"].image, versions["MYSQL_8_0"].image}
+
 // supportedVersions is the list for error messages.
 const supportedVersions = "POSTGRES_14, POSTGRES_15, POSTGRES_16 and MYSQL_8_0"
 

@@ -331,6 +331,11 @@ func TestInstanceLifecycle(t *testing.T) {
 			dataHost = host
 		}
 	}
+	// Its socket goes in the volume Cloud Run containers mount.
+	if c.Mounts[containers.CloudSQLVolume(e.svc.stateKey)] != "/cloudsql" || len(c.Command) != 3 ||
+		c.Env["LOCAL_STACK_CLOUDSQL_SOCKET"] != "/cloudsql/"+project+":europe-west1:main" {
+		t.Errorf("socket: %v %q %v", c.Mounts, c.Command, c.Env)
+	}
 	if dataHost != filepath.Join(e.svc.dataDir(project, "main"), "data") {
 		t.Errorf("data mounted from %q", dataHost)
 	}

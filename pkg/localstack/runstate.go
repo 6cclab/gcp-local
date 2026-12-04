@@ -82,6 +82,49 @@ var emulatorHostEnv = map[string]string{
 	"datastore": "DATASTORE_EMULATOR_HOST",
 }
 
+// gcloudAPIs maps gcloud's api_endpoint_overrides properties to the service
+// that serves the API and the path gcloud expects under the service's URL
+// (the API's base URL in gcloud's generated clients: the host for most, a
+// versioned path for storage, compute and dns). Each was checked with real
+// gcloud commands. Cloud Run isn't here: gcloud uses Cloud Run's v1 API, on
+// a regional host, and local-stack serves v2.
+var gcloudAPIs = []struct{ property, service, path string }{
+	{"storage", "storage", "/storage/v1/"},
+	{"pubsub", "pubsub", "/"},
+	{"cloudfunctions", "functions", "/"},
+	{"iam", "iam", "/"},
+	{"secretmanager", "secretmanager", "/"},
+	{"firestore", "firestore", "/"},
+	{"compute", "compute", "/compute/v1/"},
+	{"cloudtasks", "tasks", "/"},
+	{"cloudscheduler", "scheduler", "/"},
+	{"cloudkms", "kms", "/"},
+	{"artifactregistry", "artifactregistry", "/"},
+	{"eventarc", "eventarc", "/"},
+	{"logging", "logging", "/"},
+	{"monitoring", "monitoring", "/"},
+	{"dns", "dns", "/dns/v1/"},
+	{"redis", "redis", "/"},
+	{"sql", "sql", "/"},
+	{"spanner", "spanner", "/"},
+	{"bigtableadmin", "bigtable", "/"},
+	{"cloudresourcemanager", "gateway", "/resource_manager/"},
+	{"serviceusage", "gateway", "/service_usage/"},
+}
+
+// GcloudOverrides are the variables that send gcloud's calls to the running
+// services (CLOUDSDK_API_ENDPOINT_OVERRIDES_<API>), as variable and value
+// pairs.
+func (rs *RunState) GcloudOverrides() [][2]string {
+	var out [][2]string
+	for _, a := range gcloudAPIs {
+		if u := rs.URL(a.service); u != "" {
+			out = append(out, [2]string{"CLOUDSDK_API_ENDPOINT_OVERRIDES_" + strings.ToUpper(a.property), strings.TrimSuffix(u, "/") + a.path})
+		}
+	}
+	return out
+}
+
 // EmulatorHost is the variable and value that point client libraries at a
 // service running at baseURL (http://host:port). Cloud Storage's takes the
 // URL: the Node.js client reads a bare host:port as https. Pub/Sub's,

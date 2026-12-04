@@ -307,7 +307,7 @@ Built:
 - **IaC**: `examples/terraform/run`: a service with a service account, a plain and a secret
   environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
 
-Not emulated: more than one container per service (sidecars), volumes, traffic splits and tags that
+Not emulated: more than one container per service (sidecars), volumes other than Cloud SQL's, traffic splits and tags that
 take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappings, scaling (one
 container serves every request; instance counts and concurrency are stored only), probes, VPC
 access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
@@ -536,7 +536,8 @@ Built:
 - **Restarts**: executions stopped by local-stack, cleanly or not, are marked failed.
 - **IaC**: `examples/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
-Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes,
+Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
+other than Cloud SQL's,
 sidecars, GPUs, and delayed executions.
 
 ### Phase 15: Eventarc triggers
@@ -725,9 +726,16 @@ Built:
 - **Ports**: a new server asks for its engine's usual port, falls back to any free one, and keeps
   the port (`containers.Container.HostPort`). The port is `localStackPort` in the instance JSON, a
   field Cloud SQL doesn't have, and on the dashboard.
+- **Sockets for Cloud Run**: each server also listens on a Unix socket at
+  `/cloudsql/PROJECT:REGION:INSTANCE` in a Docker volume per local-stack home
+  (`containers.CloudSQLVolume`; `reset` removes it). Cloud Run services and jobs with a
+  `cloud_sql_instance` volume get that volume at their mount path. A named volume rather than a host
+  directory, so the sockets never cross a file share between the host and Docker's VM.
+  Instances whose socket path would pass Linux's 107-byte limit get no socket (logged).
 - **Dashboard**: instances with version, state, address and databases.
 - **IaC**: `examples/terraform/sql`: a PostgreSQL and a MySQL instance, each with a database and a
-  user; the e2e logs in as each user, and creates and reads a table.
+  user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
+  creates and reads a table, and runs the job.
 
 Not emulated: Cloud SQL connectors, the Auth Proxy and `connectSettings` / `generateEphemeralCert`
 (port 3307, TLS), SSL certificates, read replicas, failover, clone, backups and restores, import and
@@ -847,9 +855,6 @@ emulator's but isn't saved), and index requirements.
 - **Vertex AI**: `generateContent` (and streaming), `countTokens` and embeddings, answered by a local
   model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
-- **Cloud SQL from Cloud Run**: the `/cloudsql/PROJECT:REGION:INSTANCE` socket that Cloud Run mounts
-  for a service's Cloud SQL instances (`cloud_sql_instance` volumes), so containers connect the way
-  they do in Google Cloud. Cloud SQL reports `127.0.0.1`, because `ipAddress` must be an IP.
 - Compute Engine (minimal VM/instance management)
 - Dashboard: function logs, message contents, editing state
 - Web UI for manual testing endpoints

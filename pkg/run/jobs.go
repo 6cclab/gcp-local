@@ -647,7 +647,7 @@ func (s *Service) attemptTask(ctx context.Context, n jobName, execution string, 
 		}
 	}()
 	ctr := containers.Container{
-		Image: s.localImage(c.Image), Command: c.Command, Args: c.Args, Env: env,
+		Image: s.localImage(c.Image), Command: c.Command, Args: c.Args, Env: env, Mounts: cloudSQLMounts(s.stateKey, c.VolumeMounts),
 		Name:   "local-stack-job-" + s.stateKey + "-" + n.Project + "-" + execID + "-" + strconv.Itoa(int(t.Index)),
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.execution": execution},
 	}

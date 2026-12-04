@@ -297,7 +297,7 @@ func (s *Service) launch(project string, r *row, rootPassword string, done func(
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
-		addr, server, err := s.up(ctx, project, name, str(spec, "databaseVersion"), port, admin, rootPassword)
+		addr, server, err := s.up(ctx, project, name, str(spec, "region"), str(spec, "databaseVersion"), port, admin, rootPassword)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("sql: %s: %v", key(project, name), err)
 		}
@@ -336,7 +336,7 @@ func standardPort(e engine) int {
 }
 
 // up pulls the image, starts the server and waits until it accepts logins.
-func (s *Service) up(ctx context.Context, project, name, version string, port int, adminPassword, rootPassword string) (string, Server, error) {
+func (s *Service) up(ctx context.Context, project, name, region, version string, port int, adminPassword, rootPassword string) (string, Server, error) {
 	rt := s.opts.Runtime
 	if rt == nil {
 		return "", nil, errors.New("no container runtime is set up")
@@ -365,6 +365,15 @@ func (s *Service) up(ctx context.Context, project, name, version string, port in
 		// gives it its password.
 		c.Env["MYSQL_ALLOW_EMPTY_PASSWORD"] = "yes"
 		c.Mounts[data] = "/var/lib/mysql"
+	}
+	if cmd, env, ok := socketCommand(v.engine, connectionName(project, region, name)); ok {
+		c.Command = cmd
+		for k, v := range env {
+			c.Env[k] = v
+		}
+		c.Mounts[containers.CloudSQLVolume(s.stateKey)] = socketDir
+	} else {
+		log.Printf("sql: %s: the instance's name is too long for a Unix socket, so Cloud Run can't reach it through /cloudsql", key(project, name))
 	}
 	if entries, _ := os.ReadDir(data); len(entries) == 0 {
 		// A new server runs the setup script once.

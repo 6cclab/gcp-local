@@ -1,6 +1,7 @@
 package cloudsql
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -73,6 +74,22 @@ func waitDone(t *testing.T, api *sqladmin.Service, op *sqladmin.Operation, err e
 	}
 }
 
+// viaSocket runs a client in its own container, as Cloud Run runs an app: the
+// socket volume mounted at /cloudsql and a user that isn't root. It returns
+// what the client printed.
+func viaSocket(t *testing.T, svc *Service, image string, command ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	code, err := (&containers.Docker{}).Run(context.Background(), containers.Container{
+		Image: image, Name: "local-stack-test-sql-socket-" + svc.stateKey, User: "65534:65534", Command: command,
+		Mounts: map[string]string{containers.CloudSQLVolume(svc.stateKey): "/cloudsql"},
+	}, &out)
+	if err != nil || code != 0 {
+		t.Fatalf("client through the socket: exit %d, %v\n%s", code, err, out.String())
+	}
+	return strings.TrimSpace(out.String())
+}
+
 func TestDockerPostgres(t *testing.T) {
 	dockerTest(t)
 	dir := t.TempDir()
@@ -141,6 +158,12 @@ func TestDockerPostgres(t *testing.T) {
 		t.Errorf("row after restart: %q %v", item, err)
 	}
 
+	// A Cloud Run container reaches the server through its socket, the
+	// server having replaced the one its stopped container left.
+	if got := viaSocket(t, svc, "postgres:16", "env", "PGPASSWORD=second", "psql", "host=/cloudsql/my-project:europe-west1:pg user=app dbname=shop", "-tAc", "SELECT item FROM orders"); got != "book" {
+		t.Errorf("row through the socket: %q", got)
+	}
+
 	// Dropping the table, so the user can go (as in Cloud SQL, a role that
 	// owns objects can't be dropped).
 	if _, err := open(t, "pgx", dsn("app", "second", "shop")).Exec("DROP TABLE orders"); err != nil {
@@ -192,6 +215,9 @@ func TestDockerMySQL(t *testing.T) {
 	var item string
 	if err := app.QueryRow("SELECT item FROM orders WHERE id = 1").Scan(&item); err != nil || item != "book" {
 		t.Errorf("row: %q %v", item, err)
+	}
+	if got := viaSocket(t, svc, "mysql:8.0", "mysql", "--socket=/cloudsql/my-project:europe-west1:my", "-uapp", "-ps3cret", "shop", "-NBe", "SELECT item FROM orders"); !strings.HasSuffix(got, "book") {
+		t.Errorf("row through the socket: %q", got)
 	}
 	// Terraform deletes root@%, as it does on Cloud SQL: the server stays
 	// manageable.
