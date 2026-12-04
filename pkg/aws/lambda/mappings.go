@@ -67,6 +67,9 @@ func (s *Service) mapping(db store, c protocol.Caller, op string, in doc) (doc, 
 		return current, nil
 	case "DeleteEventSourceMapping":
 		current["State"] = "Deleting"
+		if err := db.remove("tags", mappingTagsOwner(id), ""); err != nil {
+			return nil, err
+		}
 		return current, db.remove("mapping", owner, id)
 	}
 	target := in.str("FunctionName")
@@ -80,7 +83,7 @@ func (s *Service) mapping(db store, c protocol.Caller, op string, in doc) (doc, 
 	if _, err := ref.configuration(db); err != nil {
 		return nil, err
 	}
-	current.merge(in, "UUID", "FunctionName", "Enabled")
+	current.merge(in, "UUID", "FunctionName", "Enabled", "Tags")
 	current["FunctionArn"] = ref.arn()
 	source, err := awslocal.ParseARN(current.str("EventSourceArn"))
 	if err != nil {
@@ -125,8 +128,20 @@ func (s *Service) mapping(db store, c protocol.Caller, op string, in doc) (doc, 
 			ref.name, mustJSON(current), db.region, owner, id)
 		return current, err
 	}
-	return current, db.put("mapping", ref.name, id, current)
+	if err := db.put("mapping", ref.name, id, current); err != nil {
+		return nil, err
+	}
+	if tags := in.obj("Tags"); op == "CreateEventSourceMapping" && len(tags) > 0 {
+		if _, err := tagOperation(db, functionRef{name: mappingTagsOwner(id)}, "TagResource", doc{"Tags": map[string]any(tags)}); err != nil {
+			return nil, err
+		}
+	}
+	return current, nil
 }
+
+// mappingTagsOwner keys a mapping's tags. Function names can't hold a colon,
+// so it never matches a function's.
+func mappingTagsOwner(id string) string { return "event-source-mapping:" + id }
 
 // Tick processes each mapping once. Its caller controls the polling cadence.
 func (s *Service) Tick(ctx context.Context) {

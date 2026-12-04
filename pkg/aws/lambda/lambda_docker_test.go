@@ -105,8 +105,11 @@ def handler(event, context):
 	create("copy", "main.py", `import boto3, json
 from botocore.config import Config
 def handler(event, context):
-    key = json.loads(event["Records"][0]["body"])["Records"][0]["s3"]["object"]["key"]
-    boto3.client("s3", config=Config(s3={"addressing_style": "path"})).put_object(Bucket="lambda-output", Key=key, Body=b"delivered")
+    s3 = boto3.client("s3", config=Config(s3={"addressing_style": "path"}))
+    for record in event["Records"]:
+        # S3 sends an s3:TestEvent, with no Records, when notifications are set up.
+        for upload in json.loads(record["body"]).get("Records", []):
+            s3.put_object(Bucket="lambda-output", Key=upload["s3"]["object"]["key"], Body=b"delivered")
 `, "main.handler", types.RuntimePython313)
 	must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, &sdk.CreateEventSourceMappingInput{FunctionName: aws.String("copy"), EventSourceArn: aws.String(arn)}))
 	must[*s3sdk.PutObjectOutput](t)(s3c.PutObject(ctx, &s3sdk.PutObjectInput{Bucket: aws.String("lambda-input"), Key: aws.String("hello"), Body: strings.NewReader("upload")}))

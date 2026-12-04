@@ -3,6 +3,7 @@ package logs
 import (
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -91,6 +92,29 @@ func TestQueryErrors(t *testing.T) {
 		_, err := ParseQuery(query)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("ParseQuery(%q) error = %v, want one containing %q", query, err, want)
+		}
+	}
+}
+
+// bin names each bucket by its start, and keeps periods longer than one
+// unit (90m is 90 minutes, not an hour).
+func TestBinTruncates(t *testing.T) {
+	recs := []Record{{Timestamp: 59_000, Message: "a"}, {Timestamp: 100 * 60_000, Message: "b"}}
+	for query, want := range map[string][]string{
+		"stats count(*) by bin(1m)":  {"1970-01-01 00:00:00.000", "1970-01-01 01:40:00.000"},
+		"stats count(*) by bin(90m)": {"1970-01-01 00:00:00.000", "1970-01-01 01:30:00.000"},
+	} {
+		q, err := ParseQuery(query + " | sort count(*) desc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, row := range q.Run(recs) {
+			got = append(got, row[0].Value)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", query, got, want)
 		}
 	}
 }

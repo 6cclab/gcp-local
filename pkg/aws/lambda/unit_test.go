@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"hash/crc32"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,30 @@ func TestFunctionReference(t *testing.T) {
 	}
 	if _, err := resolve(c, "worker:live", "other"); err == nil {
 		t.Error("accepted conflicting qualifiers")
+	}
+}
+
+// The size cap is checked against entries' headers. archive/zip refuses to
+// read past an entry's declared size, so a lying header can't write more.
+func TestExtractZipStopsAtDeclaredSize(t *testing.T) {
+	data := bytes.Repeat([]byte("x"), 1<<20)
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	file, err := z.CreateRaw(&zip.FileHeader{Name: "big", Method: zip.Store,
+		CompressedSize64: uint64(len(data)), UncompressedSize64: 10, CRC32: crc32.ChecksumIEEE(data)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Write(data)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := extractZip(dir, buf.Bytes()); err == nil {
+		t.Fatal("accepted an entry larger than its header")
+	}
+	if info, err := os.Stat(filepath.Join(dir, "big")); err == nil && info.Size() > 11 {
+		t.Errorf("wrote %d bytes of an entry declared as 10", info.Size())
 	}
 }
 

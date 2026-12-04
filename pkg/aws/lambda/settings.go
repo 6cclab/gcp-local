@@ -49,6 +49,11 @@ func aliasOperation(db store, ref functionRef, op string, in doc) (doc, error) {
 		return nil, db.remove("alias", ref.name, name)
 	}
 	current.merge(in, "FunctionName", "Qualifier", "RevisionId")
+	// An alias with no weighted versions has no RoutingConfig in AWS's
+	// answers, even when the request sent an empty one.
+	if len(current.obj("RoutingConfig").obj("AdditionalVersionWeights")) == 0 {
+		delete(current, "RoutingConfig")
+	}
 	version := current.str("FunctionVersion")
 	if _, err := strconv.Atoi(version); err != nil {
 		return nil, invalid("Alias must refer to a published version.")

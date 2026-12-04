@@ -118,19 +118,11 @@ func parseStatsGroup(s string) (statsGroup, error) {
 	if err != nil || n < 1 {
 		return group, fmt.Errorf("bin needs a positive period, found %q", call[2])
 	}
-	switch period[2] {
-	case "s":
-		group.period = min(n, 60) * 1000
-	case "m":
-		group.period = min(n, 60) * 60_000
-	case "h":
-		group.period = min(n, 24) * 3_600_000
-	case "d":
-		if n > math.MaxInt64/86_400_000 {
-			return group, fmt.Errorf("bin period %q is too large", call[2])
-		}
-		group.period = n * 86_400_000
+	unit := map[string]int64{"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}[period[2]]
+	if n > math.MaxInt64/unit {
+		return group, fmt.Errorf("bin period %q is too large", call[2])
 	}
+	group.period = n * unit
 	return group, nil
 }
 
@@ -141,13 +133,11 @@ func (g statsGroup) value(row queryRow) (string, bool) {
 	if row.event == nil {
 		return "", false
 	}
+	// A bin is named by its start: Insights truncates @timestamp to the period.
 	ts := row.event.Timestamp
 	remainder := ts % g.period
 	if remainder < 0 {
 		remainder += g.period
-	}
-	if remainder >= g.period-remainder {
-		return formatTimestamp(ts + (g.period - remainder)), true
 	}
 	return formatTimestamp(ts - remainder), true
 }

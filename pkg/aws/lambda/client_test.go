@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,6 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/edge"
 	"gcp-local/pkg/aws/lambda"
 	"gcp-local/pkg/aws/s3"
 	"gcp-local/pkg/aws/sqs"
@@ -83,34 +81,10 @@ func setup(t *testing.T, opts lambda.Options) (*awstest.Stack, *lambda.Service, 
 	return edge, svc, sdk.NewFromConfig(edge.Config())
 }
 
-// A recorder is sufficient for control-plane tests because SDK serialization
-// and edge routing still run, and no container has to listen.
-type edgeTransport struct{ handler http.Handler }
-
-func (c edgeTransport) Do(r *http.Request) (*http.Response, error) {
-	if r.Body != nil {
-		defer r.Body.Close()
-	}
-	request := r.Clone(r.Context())
-	request.Host = r.URL.Host
-	if request.Body == nil {
-		request.Body = http.NoBody
-	}
-	request.URL.Scheme, request.URL.Host = "", ""
-	recorder := httptest.NewRecorder()
-	c.handler.ServeHTTP(recorder, request)
-	return recorder.Result(), nil
-}
-
 func controlPlaneEdge(t *testing.T) (*awstest.Stack, aws.Config) {
 	t.Helper()
-	dir := t.TempDir()
-	creds := must[*awslocal.Credentials](t)(awslocal.OpenCredentials(dir))
-	t.Cleanup(func() { creds.Close() })
-	edge := &awstest.Stack{URL: "http://aws-local.test", StateDir: dir, Creds: creds, Edge: edge.New(creds, awslocal.DefaultRegion)}
-	cfg := edge.Config()
-	cfg.HTTPClient = edgeTransport{edge.Edge}
-	return edge, cfg
+	edge := awstest.New(t)
+	return edge, edge.Config()
 }
 
 func TestClientFunctions(t *testing.T) {
@@ -157,7 +131,12 @@ func TestClientFunctions(t *testing.T) {
 		t.Fatalf("update = %+v", configured)
 	}
 	version := must[*sdk.PublishVersionOutput](t)(c.PublishVersion(ctx, &sdk.PublishVersionInput{FunctionName: aws.String("alpha")}))
-	alias := must[*sdk.CreateAliasOutput](t)(c.CreateAlias(ctx, &sdk.CreateAliasInput{FunctionName: aws.String("alpha"), FunctionVersion: version.Version, Name: aws.String("live")}))
+	// The AWS provider sends an empty routing config; AWS answers with none.
+	alias := must[*sdk.CreateAliasOutput](t)(c.CreateAlias(ctx, &sdk.CreateAliasInput{FunctionName: aws.String("alpha"), FunctionVersion: version.Version, Name: aws.String("live"),
+		RoutingConfig: &types.AliasRoutingConfiguration{AdditionalVersionWeights: map[string]float64{}}}))
+	if alias.RoutingConfig != nil {
+		t.Errorf("alias with no weighted versions has routing config %+v", alias.RoutingConfig)
+	}
 	for _, name := range []string{"alpha:live", "000000000000:function:alpha:live", aws.ToString(alias.AliasArn)} {
 		out := must[*sdk.GetFunctionOutput](t)(c.GetFunction(ctx, &sdk.GetFunctionInput{FunctionName: aws.String(name)}))
 		if aws.ToString(out.Configuration.Version) != "1" || out.Configuration.Environment.Variables["STAGE"] != "local" {
@@ -382,6 +361,7 @@ func TestClientMappingConfiguration(t *testing.T) {
 	source := aws.String("arn:aws:dynamodb:" + cfg.Region + ":000000000000:table/orders/stream/2026-12-04T12:00:00.000")
 	created := must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, &sdk.CreateEventSourceMappingInput{
 		EventSourceArn: source, FunctionName: qualified, StartingPosition: types.EventSourcePositionTrimHorizon,
+		Tags: map[string]string{"team": "orders"},
 	}))
 	if aws.ToString(created.State) != "Enabled" || aws.ToInt32(created.BatchSize) != 100 || !strings.HasSuffix(aws.ToString(created.FunctionArn), ":worker:live") {
 		t.Fatalf("created = %+v", created)
@@ -399,7 +379,16 @@ func TestClientMappingConfiguration(t *testing.T) {
 	if aws.ToString(updated.State) != "Disabled" || aws.ToInt32(updated.BatchSize) != 3 || updated.StartingPosition != types.EventSourcePositionTrimHorizon {
 		t.Fatalf("updated = %+v", updated)
 	}
+	// Mappings take tags, by their ARN, like functions.
+	mappingArn := created.EventSourceMappingArn
+	must[*sdk.TagResourceOutput](t)(c.TagResource(ctx, &sdk.TagResourceInput{Resource: mappingArn, Tags: map[string]string{"env": "dev"}}))
+	tags := must[*sdk.ListTagsOutput](t)(c.ListTags(ctx, &sdk.ListTagsInput{Resource: mappingArn}))
+	if len(tags.Tags) != 2 || tags.Tags["team"] != "orders" || tags.Tags["env"] != "dev" {
+		t.Fatalf("mapping tags = %v", tags.Tags)
+	}
 	must[*sdk.DeleteEventSourceMappingOutput](t)(c.DeleteEventSourceMapping(ctx, &sdk.DeleteEventSourceMappingInput{UUID: created.UUID}))
 	_, err := c.GetEventSourceMapping(ctx, &sdk.GetEventSourceMappingInput{UUID: created.UUID})
+	checkError(t, err, "ResourceNotFoundException")
+	_, err = c.ListTags(ctx, &sdk.ListTagsInput{Resource: mappingArn})
 	checkError(t, err, "ResourceNotFoundException")
 }

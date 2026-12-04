@@ -129,6 +129,14 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 			"AccountUsage": doc{"TotalCodeSize": total, "FunctionCount": len(latest)}}, nil
 	case "CreateEventSourceMapping", "ListEventSourceMappings", "GetEventSourceMapping", "UpdateEventSourceMapping", "DeleteEventSourceMapping":
 		return s.mapping(db, c, op, in)
+	case "TagResource", "UntagResource", "ListTags":
+		// Event source mappings take tags too; the AWS provider reads them.
+		if id, ok := strings.CutPrefix(in.str("Resource"), awslocal.MakeARN("lambda", c.Region, c.Account, "event-source-mapping:")); ok {
+			if _, err := s.mapping(db, c, "GetEventSourceMapping", doc{"UUID": id}); err != nil {
+				return nil, err
+			}
+			return tagOperation(db, functionRef{name: mappingTagsOwner(id)}, op, in)
+		}
 	}
 	name := in.str("FunctionName")
 	if in.str("Resource") != "" {
