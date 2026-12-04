@@ -15,9 +15,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/bigtable"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
+	"local-stack/pkg/datastore"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
@@ -131,6 +133,33 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return err
 		}
 		fsTriggers, fsSvc = fs, fs
+	}
+	// Bigtable and Datastore run Google's emulators in Docker, like Firestore.
+	var btSvc *bigtable.Service
+	var btHandler http.Handler
+	if cfg.Services["bigtable"].Enabled {
+		bt, err := bigtable.Open(cfg.StateDir, bigtable.Options{Runtime: docker, Image: os.Getenv(envBigtableImage)})
+		if err != nil {
+			return fmt.Errorf("open Bigtable state: %w", err)
+		}
+		defer bt.Close()
+		if btHandler, err = bt.Handler(); err != nil {
+			return err
+		}
+		btSvc = bt
+	}
+	var dsSvc *datastore.Service
+	var dsHandler http.Handler
+	if cfg.Services["datastore"].Enabled {
+		ds, err := datastore.Open(cfg.StateDir, datastore.Options{Runtime: docker, Image: os.Getenv(envDatastoreImage)})
+		if err != nil {
+			return fmt.Errorf("open Datastore state: %w", err)
+		}
+		defer ds.Close()
+		if dsHandler, err = ds.Handler(); err != nil {
+			return err
+		}
+		dsSvc = ds
 	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
@@ -291,6 +320,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		dash.Run = runSvc
 	}
 	dash.Firestore = fsSvc // nil when disabled
+	dash.Bigtable, dash.Datastore = btSvc, dsSvc
 	dash.Compute = lbs
 	if cfg.Services["tasks"].Enabled {
 		dash.Tasks = queues
@@ -318,6 +348,8 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"functions":        fnsHandler,
 		"run":              runHandler,
 		"firestore":        fsHandler,
+		"bigtable":         btHandler,
+		"datastore":        dsHandler,
 		"compute":          computeHandler,
 		"tasks":            tasksHandler,
 		"scheduler":        schedulerHandler,
@@ -399,6 +431,13 @@ const envFunctionsBuilder = "LOCAL_STACK_FUNCTIONS_BUILDER"
 
 // envFirestoreImage replaces the Firestore emulator image.
 const envFirestoreImage = "LOCAL_STACK_FIRESTORE_IMAGE"
+
+// envBigtableImage and envDatastoreImage replace the Bigtable and Datastore
+// emulator images.
+const (
+	envBigtableImage  = "LOCAL_STACK_BIGTABLE_IMAGE"
+	envDatastoreImage = "LOCAL_STACK_DATASTORE_IMAGE"
+)
 
 // containerEnv tells function containers where local-stack's services are:
 // the same variables as on the host, through host.docker.internal.

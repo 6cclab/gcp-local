@@ -28,6 +28,8 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/bigtable"
+	"local-stack/pkg/datastore"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
@@ -76,6 +78,8 @@ type Dashboard struct {
 	Functions *functions.Service
 	Run       *run.Service
 	Firestore *firestore.Service
+	Bigtable  *bigtable.Service
+	Datastore *datastore.Service
 	Compute   *compute.Service
 	Tasks     *tasks.Service
 	Scheduler *scheduler.Service
@@ -142,6 +146,8 @@ type projectPage struct {
 	Services  section[serviceRow]
 	RunJobs   section[run.JobSummary]
 	Firestore firestoreSection
+	Bigtable  bigtableSection
+	Datastore datastoreSection
 	LBs       section[compute.Summary]
 	Queues    section[tasks.QueueSummary]
 	Jobs      section[scheduler.JobSummary]
@@ -161,6 +167,20 @@ type serviceRow struct {
 type firestoreSection struct {
 	section[firestore.DatabaseSummary]
 	State, Error string
+}
+
+// bigtableSection is the emulator's state and the project's instances.
+type bigtableSection struct {
+	section[bigtable.InstanceSummary]
+	State, Error string
+}
+
+// datastoreSection is the emulator's state and the project's kinds.
+type datastoreSection struct {
+	Running      bool
+	Err          string
+	State, Error string
+	Kinds        []string
 }
 
 type section[T any] struct {
@@ -295,6 +315,22 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		cancel()
 		p.Firestore.Err = errText(err)
 		p.Firestore.State, p.Firestore.Error, p.Firestore.Rows = sum.State, sum.Error, sum.Databases
+	}
+	if d.Bigtable != nil {
+		p.Bigtable.Running = true
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sum, err := d.Bigtable.Summary(ctx, project)
+		cancel()
+		p.Bigtable.Err = errText(err)
+		p.Bigtable.State, p.Bigtable.Error, p.Bigtable.Rows = sum.State, sum.Error, sum.Instances
+	}
+	if d.Datastore != nil {
+		p.Datastore.Running = true
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sum, err := d.Datastore.Summary(ctx, project)
+		cancel()
+		p.Datastore.Err = errText(err)
+		p.Datastore.State, p.Datastore.Error, p.Datastore.Kinds = sum.State, sum.Error, sum.Kinds
 	}
 	if d.Run != nil {
 		p.RunJobs.Running = true

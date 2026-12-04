@@ -40,6 +40,32 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}{{end}}
 
+<h2>Bigtable</h2>
+{{with .Bigtable}}{{if not .Running}}<p class="empty">Bigtable isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read Bigtable: {{.Err}}</p>
+{{else}}{{if eq .State "failed"}}<p class="bad">{{.Error}}</p>
+{{else if eq .State "not started"}}<p class="muted">The emulator starts with the first request for data or tables.</p>
+{{else if eq .State "starting"}}<p class="warn">The emulator is starting.</p>{{end}}
+{{if not .Rows}}<p class="empty">No instances in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Instance</th><th>Type</th><th>Clusters</th><th>Tables</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Type}}</td>
+  <td>{{range $i, $c := .Clusters}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</td>
+  <td>{{range $i, $t := .Tables}}{{if $i}}, {{end}}<code>{{$t}}</code>{{else}}<span class="muted">none</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}{{end}}
+
+<h2>Datastore</h2>
+{{with .Datastore}}{{if not .Running}}<p class="empty">Datastore isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read Datastore: {{.Err}}</p>
+{{else if eq .State "failed"}}<p class="bad">{{.Error}}</p>
+{{else if eq .State "not started"}}<p class="muted">The emulator starts with the first request.</p>
+{{else if eq .State "starting"}}<p class="warn">The emulator is starting.</p>
+{{else if not .Kinds}}<p class="empty">No entities in {{$.Project}}.</p>
+{{else}}<p>Kinds: {{range $i, $k := .Kinds}}{{if $i}}, {{end}}<code>{{$k}}</code>{{end}}</p>{{end}}{{end}}
+
 <h2>Cloud Run services</h2>
 {{with .Services}}{{if not .Running}}<p class="empty">Cloud Run isn't running.</p>
 {{else if .Err}}<p class="bad">Couldn't read services: {{.Err}}</p>
