@@ -114,7 +114,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 // enabledServices lists what the edge serves, in the order Services lists them.
 func enabledServices(cfg *awslocal.Config) []string {
 	var out []string
-	for _, s := range awslocal.Services {
+	for _, s := range stack.Services() {
 		if cfg.Enabled(s) {
 			out = append(out, s)
 		}

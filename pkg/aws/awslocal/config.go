@@ -41,10 +41,6 @@ const (
 	EnvRegion = "AWS_LOCAL_DEFAULT_REGION"
 )
 
-// Services lists the services aws-local emulates, by SigV4 signing name.
-// Anything else answers as not emulated.
-var Services = []string{"sts", "iam"}
-
 // Config is aws-local's configuration.
 type Config struct {
 	Listen        string `json:"listen"`
@@ -121,11 +117,6 @@ func (c *Config) Validate() error {
 	}
 	if !ValidRegion(c.DefaultRegion) {
 		return fmt.Errorf("default_region %q isn't a region name, like us-east-1", c.DefaultRegion)
-	}
-	for _, s := range c.Disabled {
-		if !slices.Contains(Services, s) {
-			return fmt.Errorf("disabled_services: aws-local has no service %q", s)
-		}
 	}
 	return nil
 }

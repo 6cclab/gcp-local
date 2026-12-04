@@ -1,6 +1,11 @@
 // Package stack opens every aws-local service and puts them behind one edge.
 // The aws-local binary, its console and the end-to-end tests all build the
 // stack here, so they run the same wiring.
+//
+// Each service wires itself in from its own file in this package (iam.go,
+// sqs.go, ...), registering an opener in init. The order number sets the
+// order they open in and are listed in: a service that sends to another
+// opens after it.
 package stack
 
 import (
@@ -8,13 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"sort"
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/edge"
-	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/sts"
 )
 
 // Stack is the running services.
@@ -28,8 +33,11 @@ type Stack struct {
 	// to Lambda); each service registers as the receiver for its ARNs.
 	Targets *awslocal.Targets
 
-	closers []func() error
-	tickers []Ticker
+	cfg     *awslocal.Config
+	opts    Options
+	closers  []func() error
+	tickers  []Ticker
+	services map[string]any
 }
 
 // Options are what tests replace.
@@ -38,12 +46,40 @@ type Options struct {
 	Now func() time.Time
 }
 
+type opener struct {
+	name  string
+	order int
+	open  func(s *Stack) error
+}
+
+var openers []opener
+
+// register adds a service. Called from init in each service's file.
+func register(name string, order int, open func(s *Stack) error) {
+	openers = append(openers, opener{name, order, open})
+	sort.SliceStable(openers, func(i, j int) bool { return openers[i].order < openers[j].order })
+}
+
+// Services lists the services this build emulates, by SigV4 signing name.
+func Services() []string {
+	names := make([]string, len(openers))
+	for i, o := range openers {
+		names[i] = o.name
+	}
+	return names
+}
+
 // Open opens the state under cfg.StateDir and registers every service.
 func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
+	for _, d := range cfg.Disabled {
+		if !slices.Contains(Services(), d) {
+			return nil, fmt.Errorf("disabled_services: aws-local has no service %q", d)
+		}
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	s := &Stack{Tables: map[string]*protocol.Table{}, Targets: awslocal.NewTargets()}
+	s := &Stack{Tables: map[string]*protocol.Table{}, Targets: awslocal.NewTargets(), cfg: cfg, opts: opts, services: map[string]any{}}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -57,21 +93,48 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 	for _, name := range cfg.Disabled {
 		s.Edge.Disable(name)
 	}
-
-	idm := iam.Open(cfg.StateDir, s.Creds, opts.Now)
-	s.closers = append(s.closers, idm.Close)
-	s.add("iam", idm.Table(), idm.Handler())
-
-	tokens := sts.New(s.Creds, idm.RoleID, opts.Now)
-	s.add("sts", tokens.Table(), tokens.Handler())
-	s.Edge.UnsignedActions("sts", sts.UnsignedActions...)
+	for _, o := range openers {
+		if err := o.open(s); err != nil {
+			return nil, fmt.Errorf("open %s: %w", o.name, err)
+		}
+	}
 	return s, nil
 }
 
-func (s *Stack) add(service string, t *protocol.Table, h http.Handler, targetPrefixes ...string) {
+// StateDir is where services keep their state.
+func (s *Stack) StateDir() string { return s.cfg.StateDir }
+
+// Now is the services' clock.
+func (s *Stack) Now() time.Time { return s.opts.Now() }
+
+// Clock is the services' clock as a function.
+func (s *Stack) Clock() func() time.Time { return s.opts.Now }
+
+// Add serves a service on the edge and lists its operations for the console.
+// A JSON protocol service also gives its X-Amz-Target prefixes.
+func (s *Stack) Add(service string, t *protocol.Table, h http.Handler, targetPrefixes ...string) {
 	s.Tables[service] = t
 	s.Edge.Handle(service, h, targetPrefixes...)
 }
+
+// Provide records an opened service, for services that open after it.
+func (s *Stack) Provide(name string, svc any) { s.services[name] = svc }
+
+// Get returns a service an earlier opener provided. It panics when there is
+// none: openers run in a fixed order, so that's a wiring mistake.
+func Get[T any](s *Stack, name string) T {
+	svc, ok := s.services[name].(T)
+	if !ok {
+		panic(fmt.Sprintf("stack: %s isn't open yet, or isn't a %T", name, svc))
+	}
+	return svc
+}
+
+// OnClose closes something when the stack closes, last added first.
+func (s *Stack) OnClose(f func() error) { s.closers = append(s.closers, f) }
+
+// OnTick runs t's timed work on the stack's ticks.
+func (s *Stack) OnTick(t Ticker) { s.tickers = append(s.tickers, t) }
 
 // Ticker is a service with timed work: SQS delays and visibility timeouts,
 // scheduled rules, Firehose buffers. Tick does whatever is due on the
