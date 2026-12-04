@@ -18,6 +18,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	pubsubpb.RegisterPublisherServer(g, s)
 	pubsubpb.RegisterSubscriberServer(g, s)
+	pubsubpb.RegisterSchemaServiceServer(g, s)
 	iampb.RegisterIAMPolicyServer(g, s)
 
 	r := &rest.Handler{}
@@ -26,6 +27,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	if err := r.Register(services.ByName("Subscriber"), s); err != nil {
+		return nil, err
+	}
+	if err := r.Register(pubsubpb.File_google_pubsub_v1_schema_proto.Services().ByName("SchemaService"), s); err != nil {
 		return nil, err
 	}
 	iamPolicy := iampb.File_google_iam_v1_iam_policy_proto.Services().ByName("IAMPolicy")
@@ -38,6 +42,8 @@ func (s *Service) Handler() (http.Handler, error) {
 		Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/topics/*}:getIamPolicy"},
 		AdditionalBindings: []*annotations.HttpRule{
 			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/subscriptions/*}:getIamPolicy"}},
+			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/schemas/*}:getIamPolicy"}},
+			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/snapshots/*}:getIamPolicy"}},
 		},
 	}
 	if err := r.AddRule(iamPolicy.Methods().ByName("GetIamPolicy"), getRule, s); err != nil {

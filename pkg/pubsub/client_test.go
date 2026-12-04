@@ -558,8 +558,17 @@ func TestREST(t *testing.T) {
 	if code, out := do("GET", "/v1/projects/my-project/topics/missing", ""); code != 404 || out["error"].(map[string]any)["status"] != "NOT_FOUND" {
 		t.Errorf("missing topic: %d %v", code, out)
 	}
-	if code, _ := do("POST", "/v1/projects/my-project/subscriptions/rest-sub:seek", `{}`); code != 501 {
-		t.Errorf("seek should be unimplemented: %d", code)
+	if code, _ := do("POST", "/v1/projects/my-project/subscriptions/rest-sub:seek", `{}`); code != 400 {
+		t.Errorf("seek without a target should be a bad request: %d", code)
+	}
+	if code, out := do("PUT", "/v1/projects/my-project/snapshots/rest-snap", `{"subscription":"`+subName("rest-sub")+`"}`); code != 200 || out["topic"] != topicName("rest-topic") {
+		t.Errorf("create snapshot: %d %v", code, out)
+	}
+	if code, _ := do("POST", "/v1/projects/my-project/subscriptions/rest-sub:seek", `{"snapshot":"projects/my-project/snapshots/rest-snap"}`); code != 200 {
+		t.Errorf("seek to snapshot: %d", code)
+	}
+	if code, out := do("POST", "/v1/projects/my-project/schemas?schemaId=rest-schema", `{"type":"AVRO","definition":"\"string\""}`); code != 200 || out["revisionId"] == "" {
+		t.Errorf("create schema: %d %v", code, out)
 	}
 }
 
