@@ -43,8 +43,8 @@ func (c *stepClock) Now() time.Time {
 	return c.t
 }
 
-// delivery is one request a task made.
-type delivery struct {
+// received is one request a task made.
+type received struct {
 	path   string
 	header http.Header
 	body   string
@@ -63,11 +63,11 @@ type env struct {
 	target     *httptest.Server
 	mu         sync.Mutex
 	codes      []int
-	deliveries chan delivery
+	deliveries chan received
 }
 
 func newEnv(t *testing.T) *env {
-	e := &env{t: t, ctx: context.Background(), dir: t.TempDir(), deliveries: make(chan delivery, 100),
+	e := &env{t: t, ctx: context.Background(), dir: t.TempDir(), deliveries: make(chan received, 100),
 		clock: &stepClock{t: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}}
 	e.target = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -78,7 +78,7 @@ func newEnv(t *testing.T) *env {
 		}
 		e.mu.Unlock()
 		w.WriteHeader(code)
-		e.deliveries <- delivery{r.URL.RequestURI(), r.Header.Clone(), string(body)}
+		e.deliveries <- received{r.URL.RequestURI(), r.Header.Clone(), string(body)}
 	}))
 	t.Cleanup(e.target.Close)
 	e.open()
@@ -133,14 +133,14 @@ func (e *env) respond(codes ...int) {
 
 // next waits for the next delivery. The deadline is a backstop for a hang;
 // with the clock stepped, deliveries happen as soon as they're due.
-func (e *env) next() delivery {
+func (e *env) next() received {
 	e.t.Helper()
 	select {
 	case d := <-e.deliveries:
 		return d
 	case <-time.After(30 * time.Second):
 		e.t.Fatal("no delivery")
-		return delivery{}
+		return received{}
 	}
 }
 

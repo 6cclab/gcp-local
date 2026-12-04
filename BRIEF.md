@@ -451,6 +451,28 @@ Not emulated: App Engine tasks and routing, the seven-day wait before a deleted 
 reused (it's free at once), signed OIDC tokens, `BatchCreateTasks` and `BatchDeleteTasks`, CMEK, and
 task logging.
 
+### Phase 11: Cloud Scheduler
+- **Cron jobs** — HTTP and Pub/Sub targets on a schedule
+
+Built:
+- **Cloud Scheduler API v1** (gRPC and REST on port 9010): jobs (create, get, list, update with or
+  without a mask, delete, pause, resume, run). A job without a retry policy is returned without one
+  (Terraform reads a returned default as a change) and runs with the defaults (no retries, 5s to 1h,
+  5 doublings).
+- **Scheduling**: unix-cron (five fields, names, ranges, lists, steps; day of month and day of week
+  match either, as in cron) through `robfig/cron`, in the job's IANA time zone (`time/tzdata` is
+  embedded). One loop runs due jobs on an injected clock; a paused job skips its runs; `RunJob` runs
+  any job now. Runs missed while local-stack is stopped are skipped.
+- **Targets**: Pub/Sub, published in-process to local-stack's Pub/Sub; HTTP, with
+  `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
+  `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
+  (shared with Cloud Tasks in `pkg/delivery`) and never run into the next scheduled run.
+- **IaC**: `examples/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
+  token and retries, and a paused job.
+
+Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
+catching up on runs missed while local-stack was stopped.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

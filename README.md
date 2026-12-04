@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore, Cloud Tasks,
-external Application Load Balancers and VPC networks. Each service
+Cloud Scheduler, external Application Load Balancers and VPC networks. Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -37,6 +37,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   firestore      http://localhost:9007    export FIRESTORE_EMULATOR_HOST=localhost:9007
   compute        http://localhost:9008
   tasks          http://localhost:9009
+  scheduler      http://localhost:9010
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -55,12 +56,13 @@ State: /Users/you/.local-stack
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
 | 9008 | Compute API: load balancers and VPC networking | endpoint option |
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
+| 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
-tasks, and load balancers with their local URLs.
+tasks, Cloud Scheduler jobs with their next and last runs, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -104,8 +106,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
-[load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network) and a
-[Cloud Tasks queue](examples/terraform/tasks).
+[load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
+[Cloud Tasks queue](examples/terraform/tasks) and [Cloud Scheduler jobs](examples/terraform/scheduler).
 
 ## Functions
 
@@ -170,6 +172,15 @@ your local service. Waiting tasks survive a restart.
 Point the client at `localhost:9009`, over gRPC without TLS (Go:
 `option.WithEndpoint("localhost:9009")`, `option.WithoutAuthentication()` and insecure transport
 credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emulated.
+
+## Cloud Scheduler
+
+Jobs run on their unix-cron schedule in their time zone, while local-stack runs. A Pub/Sub job
+publishes to the topic in local-stack; an HTTP job calls its URL from your machine, with Cloud
+Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as with Cloud Tasks).
+Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
+while local-stack was stopped are skipped. To run a job now, use `RunJob`
+(`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
 
 ## Load balancers
 

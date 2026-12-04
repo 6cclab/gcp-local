@@ -6,22 +6,15 @@ package tasks
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/binary"
-	"encoding/json"
-	"fmt"
 	"io"
+	"local-stack/pkg/delivery"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
-	"google.golang.org/genproto/googleapis/rpc/code"
-	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 )
 
 func (s *Service) dispatchLoop() {
@@ -145,9 +138,9 @@ func (s *Service) buildRequest(qs *queueState, ts *taskState, now time.Time) att
 		if aud == "" {
 			aud = req.url
 		}
-		req.header.Set("Authorization", "Bearer "+idToken(oidc.GetServiceAccountEmail(), aud, now))
+		req.header.Set("Authorization", "Bearer "+delivery.IDToken(oidc.GetServiceAccountEmail(), aud, now))
 	case oauth != nil:
-		req.header.Set("Authorization", "Bearer local-stack-oauth-token")
+		req.header.Set("Authorization", "Bearer "+delivery.AccessToken)
 	}
 	_, id, _ := parseTaskName(t.Name)
 	retries := t.GetDispatchCount()
@@ -196,20 +189,6 @@ func overrideURL(raw string, o *cloudtaskspb.UriOverride) string {
 	return u.String()
 }
 
-// idToken is a Google-style OIDC ID token for a service account. It isn't
-// signed by Google, so apps that verify tokens should skip that check
-// locally; its claims are what Google's would carry.
-func idToken(email, audience string, now time.Time) string {
-	enc := base64.RawURLEncoding
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "local-stack"})
-	sum := sha256.Sum256([]byte(email))
-	claims, _ := json.Marshal(map[string]any{
-		"iss": "https://accounts.google.com", "aud": audience, "azp": email, "email": email, "email_verified": true,
-		"sub": fmt.Sprintf("1%020d", binary.BigEndian.Uint64(sum[:8])), "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
-	})
-	return enc.EncodeToString(header) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("local-stack"))
-}
-
 // attempt sends one request and records the outcome.
 func (s *Service) attempt(qs *queueState, ts *taskState, req attemptRequest, started time.Time) {
 	defer s.wg.Done()
@@ -242,10 +221,10 @@ func (s *Service) attempt(qs *queueState, ts *taskState, req attemptRequest, sta
 	att := &cloudtaskspb.Attempt{ScheduleTime: t.ScheduleTime, DispatchTime: timestamp(started)}
 	if gotResponse {
 		att.ResponseTime = timestamp(now)
-		att.ResponseStatus = httpStatus(respCode)
+		att.ResponseStatus = delivery.HTTPStatus(respCode)
 		t.ResponseCount++
 	} else {
-		att.ResponseStatus = &statuspb.Status{Code: int32(code.Code_UNAVAILABLE), Message: "The request didn't get a response before the dispatch deadline, or couldn't connect."}
+		att.ResponseStatus = delivery.NoAnswer()
 	}
 	t.DispatchCount++
 	if t.FirstAttempt == nil {
@@ -266,34 +245,4 @@ func (s *Service) attempt(qs *queueState, ts *taskState, req attemptRequest, sta
 	}
 	t.ScheduleTime = timestamp(now.Add(backoff(int(t.DispatchCount), rc)))
 	s.saveTaskLocked(qs, t)
-}
-
-// httpStatus maps an HTTP response code to the status an attempt records.
-func httpStatus(httpCode int) *statuspb.Status {
-	c := code.Code_UNKNOWN
-	switch {
-	case httpCode >= 200 && httpCode < 300:
-		c = code.Code_OK
-	case httpCode == 400:
-		c = code.Code_INVALID_ARGUMENT
-	case httpCode == 401:
-		c = code.Code_UNAUTHENTICATED
-	case httpCode == 403:
-		c = code.Code_PERMISSION_DENIED
-	case httpCode == 404:
-		c = code.Code_NOT_FOUND
-	case httpCode == 409:
-		c = code.Code_ABORTED
-	case httpCode == 429:
-		c = code.Code_RESOURCE_EXHAUSTED
-	case httpCode == 501:
-		c = code.Code_UNIMPLEMENTED
-	case httpCode == 503:
-		c = code.Code_UNAVAILABLE
-	case httpCode == 504:
-		c = code.Code_DEADLINE_EXCEEDED
-	case httpCode >= 500:
-		c = code.Code_INTERNAL
-	}
-	return &statuspb.Status{Code: int32(c), Message: strings.TrimSpace(fmt.Sprintf("HTTP %d %s", httpCode, http.StatusText(httpCode)))}
 }

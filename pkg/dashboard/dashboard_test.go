@@ -23,11 +23,13 @@ import (
 	"local-stack/pkg/iam"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
+	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
 
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
+	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
@@ -146,8 +148,20 @@ func TestDashboard(t *testing.T) {
 			Task: &cloudtaskspb.Task{MessageType: &cloudtaskspb.Task_HttpRequest{HttpRequest: &cloudtaskspb.HttpRequest{Url: "http://localhost:1/x"}}}})
 	}
 
+	sc, err := scheduler.Open(dir, scheduler.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	if _, err := sc.CreateJob(ctx, &schedulerpb.CreateJobRequest{Parent: "projects/my-project/locations/europe-west1", Job: &schedulerpb.Job{
+		Name: "projects/my-project/locations/europe-west1/jobs/nightly-report", Schedule: "0 3 * * *", TimeZone: "Europe/Lisbon",
+		Target: &schedulerpb.Job_PubsubTarget{PubsubTarget: &schedulerpb.PubsubTarget{TopicName: "projects/my-project/topics/orders", Data: []byte("x")}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -165,6 +179,7 @@ func TestDashboard(t *testing.T) {
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
+		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {

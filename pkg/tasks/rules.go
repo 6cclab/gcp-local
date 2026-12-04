@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"local-stack/pkg/delivery"
 	"local-stack/pkg/localstack"
 )
 
@@ -161,18 +162,7 @@ func burstSize(rate float64) int32 {
 // that last step each time, never above max_backoff. With 10s, 300s and 3
 // doublings: 10s, 20s, 40s, 80s, 160s, 240s, 300s, 300s, …
 func backoff(n int, rc *cloudtaskspb.RetryConfig) time.Duration {
-	minB, maxB := rc.GetMinBackoff().AsDuration(), rc.GetMaxBackoff().AsDuration()
-	d := int(rc.GetMaxDoublings())
-	var wait float64
-	if n-1 <= d {
-		wait = float64(minB) * math.Pow(2, float64(n-1))
-	} else {
-		wait = float64(minB) * math.Pow(2, float64(d)) * float64(n-d)
-	}
-	if wait > float64(maxB) || math.IsInf(wait, 0) {
-		return maxB
-	}
-	return time.Duration(wait)
+	return delivery.Backoff(n, rc.GetMinBackoff().AsDuration(), rc.GetMaxBackoff().AsDuration(), int(rc.GetMaxDoublings()))
 }
 
 // shouldRetry reports whether a task that has failed attempts times, the

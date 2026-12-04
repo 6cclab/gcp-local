@@ -155,6 +155,16 @@ var examples = []example{
 		afterApply: checkTasks,
 	},
 	{
+		dir: "scheduler", files: []string{"main.tf"}, resources: 7,
+		imports: []importCheck{{"google_cloud_scheduler_job.hourly_report", "projects/my-project/locations/europe-west1/jobs/hourly-report",
+			[]string{`"0 * * * *"`, "retry_count          = 3", `"320s"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/jobs", base+10)
+		},
+		listKey:    "jobs",
+		afterApply: checkScheduler,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -166,6 +176,41 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkScheduler runs both jobs now: the nightly one's message reaches the
+// subscription, and the hourly one posts to Cloud Storage.
+func checkScheduler(t *testing.T, base int, _ func(string) string) {
+	jobs := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/jobs", base+10)
+	for _, j := range []string{"nightly-maintenance", "hourly-report"} {
+		res, err := http.Post(jobs+"/"+j+":run", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("run %s: %d", j, res.StatusCode)
+		}
+	}
+	if got := waitForObject(t, fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-reports/o/hourly.json?alt=media", base+1)); got != `{"report":"hourly"}` {
+		t.Errorf("report: %s", got)
+	}
+	pull := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/subscriptions/maintenance-worker:pull", base+2)
+	res, err := http.Post(pull, "application/json", strings.NewReader(`{"maxMessages":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ReceivedMessages []struct{ Message struct{ Data string } }
+	}
+	json.NewDecoder(res.Body).Decode(&got)
+	res.Body.Close()
+	if len(got.ReceivedMessages) != 1 {
+		t.Fatalf("pull: %+v", got)
+	}
+	if data, _ := base64.StdEncoding.DecodeString(got.ReceivedMessages[0].Message.Data); string(data) != `{"task":"vacuum"}` {
+		t.Errorf("message: %s", data)
+	}
 }
 
 // checkTasks adds a task to the queue Terraform made, aimed at local-stack's
@@ -370,7 +415,10 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	// each concurrent copy of the suite (one per TEST_PORT_OFFSET), gets its own.
 	pluginCache := filepath.Join(cache, "local-stack-tests", "plugins-"+tool+"-"+firstNonEmptyEnv("TEST_PORT_OFFSET", "0"))
 	os.MkdirAll(pluginCache, 0o755)
-	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1")
+	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1",
+		// Variables examples declare for local URLs; Terraform ignores the
+		// ones a config doesn't declare.
+		fmt.Sprintf("TF_VAR_report_url=http://localhost:%d/upload/storage/v1/b/my-project-reports/o?uploadType=media&name=hourly.json", s.base+1))
 
 	var active []example
 	for _, ex := range examples {

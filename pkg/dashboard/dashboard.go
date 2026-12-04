@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html/template"
 	"local-stack/pkg/compute"
+	"local-stack/pkg/scheduler"
 	"local-stack/pkg/tasks"
 	"net/http"
 	"net/url"
@@ -66,6 +67,7 @@ type Dashboard struct {
 	Firestore *firestore.Service
 	Compute   *compute.Service
 	Tasks     *tasks.Service
+	Scheduler *scheduler.Service
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -119,6 +121,7 @@ type projectPage struct {
 	Firestore firestoreSection
 	LBs       section[compute.Summary]
 	Queues    section[tasks.QueueSummary]
+	Jobs      section[scheduler.JobSummary]
 }
 
 type serviceRow struct {
@@ -292,6 +295,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.LBs.Running = true
 		rows, err := d.Compute.Summaries(project)
 		p.LBs.Rows, p.LBs.Err = rows, errText(err)
+	}
+	if d.Scheduler != nil {
+		p.Jobs.Running, p.Jobs.Rows = true, d.Scheduler.Summaries(project)
 	}
 	if d.Tasks != nil {
 		p.Queues.Running, p.Queues.Rows = true, d.Tasks.Summaries(project)

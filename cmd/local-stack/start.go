@@ -24,6 +24,7 @@ import (
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
+	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/serviceusage"
 	"local-stack/pkg/storage"
@@ -180,6 +181,19 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	schedOpts := scheduler.Options{}
+	if cfg.Services["pubsub"].Enabled {
+		schedOpts.PubSub = ps
+	}
+	cron, err := scheduler.Open(cfg.StateDir, schedOpts)
+	if err != nil {
+		return fmt.Errorf("open Cloud Scheduler state: %w", err)
+	}
+	defer cron.Close()
+	schedulerHandler, err := cron.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -214,6 +228,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["tasks"].Enabled {
 		dash.Tasks = queues
 	}
+	if cfg.Services["scheduler"].Enabled {
+		dash.Scheduler = cron
+	}
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
@@ -224,6 +241,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"firestore":     fsHandler,
 		"compute":       computeHandler,
 		"tasks":         tasksHandler,
+		"scheduler":     schedulerHandler,
 		"secretmanager": secretsHandler,
 	}
 
