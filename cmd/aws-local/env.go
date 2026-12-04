@@ -164,6 +164,6 @@ IAM issued. The config file is kept. This can't be undone. Stop aws-local first.
 		},
 	}
 	cmd.Flags().StringVar(&account, "account", "", "delete only this account's state")
-	cmd.Flags().BoolVar(&yes, "yes", false, "don't ask; delete")
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion")
 	return cmd
 }

@@ -11,6 +11,10 @@ Terraform work against it.
 It's a development tool: by default there's no authentication, and IAM policies are stored but not
 checked. [Enforcing IAM](#enforcing-iam) turns checking on for the services that hold data.
 
+The same repo builds **aws-local**, which does this for AWS: S3, SQS, SNS, DynamoDB, Lambda, Kinesis
+and more on one port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
+Both serve the same console, with a picker to switch between them.
+
 ## Install
 
 You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
