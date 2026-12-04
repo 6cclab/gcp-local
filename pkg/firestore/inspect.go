@@ -21,7 +21,7 @@ const (
 	StateFailed     = "failed"
 )
 
-// Summary is a project's Firestore as the dashboard shows it.
+// Summary is a project's Firestore as the console shows it.
 type Summary struct {
 	State     string // one of the State constants
 	Error     string // why it failed

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -365,6 +366,83 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 		return nil
 	}
 	return d.run(ctx, nil, append([]string{"rm", "-f"}, ids...)...)
+}
+
+// Stat is a running container and the memory it uses.
+type Stat struct {
+	Name     string            `json:"name"`
+	Kind     string            `json:"kind"`   // its LabelKind
+	Labels   map[string]string `json:"labels"` // its local-stack.* labels
+	MemoryMB float64           `json:"memoryMB"`
+}
+
+// Stats lists the running containers with all of these labels, and the
+// memory each uses (one `docker stats` sample).
+func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, error) {
+	if len(labels) == 0 {
+		return nil, errors.New("Stats needs a label: without one it would read every container")
+	}
+	args := []string{"ps", "--format", `{{.Names}}\t{{.Labels}}`}
+	for _, k := range SortedKeys(labels) {
+		args = append(args, "--filter", "label="+k+"="+labels[k])
+	}
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, args...); err != nil {
+		return nil, err
+	}
+	var stats []Stat
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		name, list, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		labels := map[string]string{}
+		for _, kv := range strings.Split(list, ",") {
+			if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "local-stack.") {
+				labels[k] = v
+			}
+		}
+		stats = append(stats, Stat{Name: name, Kind: labels[LabelKind], Labels: labels})
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return stats, nil
+	}
+	out.Reset()
+	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.MemUsage}}`}, names...)...); err != nil {
+		return nil, err
+	}
+	mem := map[string]float64{}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if name, usage, ok := strings.Cut(line, "\t"); ok {
+			used, _, _ := strings.Cut(usage, "/")
+			mem[name] = ParseMemory(strings.TrimSpace(used))
+		}
+	}
+	for i := range stats {
+		stats[i].MemoryMB = mem[stats[i].Name]
+	}
+	return stats, nil
+}
+
+// ParseMemory reads a size as docker stats prints it ("612.3MiB", "1.2GiB",
+// "512kB") in MiB, or 0 if it can't.
+func ParseMemory(s string) float64 {
+	units := []struct {
+		suffix string
+		mib    float64
+	}{{"GiB", 1024}, {"MiB", 1}, {"KiB", 1.0 / 1024}, {"GB", 1e9 / (1 << 20)}, {"MB", 1e6 / (1 << 20)}, {"kB", 1e3 / (1 << 20)}, {"B", 1.0 / (1 << 20)}}
+	for _, u := range units {
+		if num, ok := strings.CutSuffix(s, u.suffix); ok {
+			v, err := strconv.ParseFloat(num, 64)
+			if err != nil {
+				return 0
+			}
+			return v * u.mib
+		}
+	}
+	return 0
 }
 
 // RemoveVolume deletes a named volume, if it exists.

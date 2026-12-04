@@ -955,9 +955,9 @@ func (s *Service) RescheduleMaintenance(context.Context, *redispb.RescheduleMain
 	return nil, status.Error(codes.Unimplemented, "Maintenance isn't emulated: local-stack never schedules maintenance.")
 }
 
-// ---- Dashboard ----
+// ---- Console ----
 
-// InstanceSummary describes an instance for the dashboard.
+// InstanceSummary describes an instance for the console.
 type InstanceSummary struct {
 	ID, Location, Version, Tier, Address, State, Message string
 	MemoryGB                                             int32

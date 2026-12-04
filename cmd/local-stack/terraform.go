@@ -14,7 +14,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/console"
 	"local-stack/pkg/iac"
+	"local-stack/pkg/localstack"
 )
 
 // terraformDataDir keeps local-stack's `init` (backend, providers) apart from
@@ -67,6 +69,12 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 	}
 	if !rs.running() && !isInit {
 		return errors.New("local-stack isn't running. Start it with `local-stack start`, then run this again")
+	}
+
+	// The console reads this configuration's state to mark what Terraform
+	// manages.
+	if err := console.RecordTerraformDir(localstack.Home(), dir); err != nil {
+		return err
 	}
 
 	overridePath := filepath.Join(dir, iac.OverrideFile)

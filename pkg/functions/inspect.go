@@ -10,7 +10,7 @@ import (
 	"local-stack/pkg/localstack"
 )
 
-// Summary is a function as the dashboard shows it.
+// Summary is a function as the console shows it.
 type Summary struct {
 	Function *functionspb.Function
 	Running  bool   // a container is serving it

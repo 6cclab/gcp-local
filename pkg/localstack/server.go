@@ -32,6 +32,26 @@ type managedServer struct {
 	addr     string
 	server   *http.Server
 	listener net.Listener
+
+	// fresh are the connections that haven't started a request yet.
+	// Shutdown closes them at once: net/http counts one as idle only after
+	// 5 seconds, so a browser's preconnect would hold every stop that long.
+	fresh sync.Map // net.Conn -> struct{}
+}
+
+func (s *managedServer) connState(c net.Conn, state http.ConnState) {
+	if state == http.StateNew {
+		s.fresh.Store(c, struct{}{})
+	} else {
+		s.fresh.Delete(c)
+	}
+}
+
+func (s *managedServer) closeFresh() {
+	s.fresh.Range(func(c, _ any) bool {
+		c.(net.Conn).Close()
+		return true
+	})
 }
 
 // ServerManager coordinates the lifecycle of all per-service HTTP servers.
@@ -55,7 +75,7 @@ func (sm *ServerManager) Register(name, addr string, handler http.Handler) {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	sm.servers = append(sm.servers, &managedServer{
+	s := &managedServer{
 		name: name,
 		addr: addr,
 		server: &http.Server{
@@ -63,7 +83,9 @@ func (sm *ServerManager) Register(name, addr string, handler http.Handler) {
 			ReadHeaderTimeout: 10 * time.Second,
 			Protocols:         protocols,
 		},
-	})
+	}
+	s.server.ConnState = s.connState
+	sm.servers = append(sm.servers, s)
 }
 
 // OnShutdown registers f to run when the named service starts shutting down,
@@ -158,6 +180,7 @@ func (sm *ServerManager) Serve(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			s.server.RegisterOnShutdown(s.closeFresh)
 			if err := s.server.Shutdown(shutdownCtx); err != nil {
 				shutdownErrs[i] = fmt.Errorf("shutdown %s: %w", s.name, err)
 			}

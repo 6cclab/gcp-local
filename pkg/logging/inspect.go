@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// LogSummary describes a log for the dashboard.
+// LogSummary describes a log for the console.
 type LogSummary struct {
 	ID      string
 	Entries int
@@ -46,7 +46,7 @@ func (s *Service) Summaries(project string) []LogSummary {
 	return out
 }
 
-// EntryRow is a log entry for the dashboard.
+// EntryRow is a log entry for the console.
 type EntryRow struct {
 	Time           time.Time
 	Severity, Log  string

@@ -1,0 +1,104 @@
+# The collections the console manages: SERVICE DISCOVERY-KEY, one per line.
+# gencatalog keeps only these from the discovery documents. Each was checked
+# against a running local-stack: its list call is served (not 501). The
+# console test TestCatalogListsAreServed checks every entry still is.
+#
+# Left out on purpose: read-only lists (regions, zones, tiers, flags,
+# runtimes, descriptors, operations), and Firestore documents and Datastore
+# entities, which have their own views.
+
+storage buckets
+storage objects
+storage notifications
+storage bucketAccessControls
+storage defaultObjectAccessControls
+storage objectAccessControls
+
+pubsub projects.topics
+pubsub projects.subscriptions
+
+functions projects.locations.functions
+
+iam projects.serviceAccounts
+iam projects.serviceAccounts.keys
+
+secretmanager projects.secrets
+secretmanager projects.secrets.versions
+
+run projects.locations.services
+run projects.locations.services.revisions
+run projects.locations.jobs
+run projects.locations.jobs.executions
+run projects.locations.jobs.executions.tasks
+
+firestore projects.databases
+firestore projects.databases.collectionGroups.indexes
+
+compute networks
+compute subnetworks
+compute firewalls
+compute routes
+compute routers
+compute addresses
+compute globalAddresses
+compute globalForwardingRules
+compute backendServices
+compute backendBuckets
+compute urlMaps
+compute targetHttpProxies
+compute targetHttpsProxies
+compute sslCertificates
+compute regionNetworkEndpointGroups
+
+tasks projects.locations.queues
+tasks projects.locations.queues.tasks
+
+scheduler projects.locations.jobs
+
+kms projects.locations.keyRings
+kms projects.locations.keyRings.cryptoKeys
+kms projects.locations.keyRings.cryptoKeys.cryptoKeyVersions
+
+artifactregistry projects.locations.repositories
+artifactregistry projects.locations.repositories.dockerImages
+artifactregistry projects.locations.repositories.packages
+artifactregistry projects.locations.repositories.packages.versions
+artifactregistry projects.locations.repositories.packages.tags
+
+eventarc projects.locations.triggers
+
+logging projects.sinks
+logging projects.metrics
+logging projects.exclusions
+logging projects.locations.buckets
+logging projects.locations.buckets.views
+
+monitoring projects.alertPolicies
+monitoring projects.notificationChannels
+monitoring projects.groups
+monitoring projects.groups.members
+monitoring projects.uptimeCheckConfigs
+monitoring projects.snoozes
+monitoring projects.metricDescriptors
+monitoring services
+monitoring services.serviceLevelObjectives
+
+dns managedZones
+dns resourceRecordSets
+dns changes
+dns policies
+dns responsePolicies
+dns responsePolicyRules
+
+redis projects.locations.instances
+
+sql instances
+sql databases
+sql users
+
+spanner projects.instances
+spanner projects.instances.databases
+
+bigtable projects.instances
+bigtable projects.instances.clusters
+bigtable projects.instances.appProfiles

@@ -471,6 +471,9 @@ func TestEventRetryPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
+		if got := res.Header.Get(FunctionStatusHeader); got != "500" {
+			t.Errorf("%s: %q, want the function's 500", FunctionStatusHeader, got)
+		}
 		return res.StatusCode
 	}
 	if code := deliver(); code != http.StatusNoContent {

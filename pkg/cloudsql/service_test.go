@@ -718,7 +718,7 @@ func TestServerPorts(t *testing.T) {
 	}
 }
 
-func TestDashboardSummaries(t *testing.T) {
+func TestSummaries(t *testing.T) {
 	e := newEnv(t)
 	e.create("main", "POSTGRES_16")
 	e.done(e.api.Databases.Insert(project, "main", &sqladmin.Database{Name: "shop"}).Do())

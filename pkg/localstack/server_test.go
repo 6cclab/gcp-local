@@ -102,3 +102,36 @@ func TestOnShutdownEndsLongRequests(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 }
+
+// A connection that never sends a request (a browser's preconnect, an open
+// console tab) doesn't hold the shutdown: net/http would count it as idle
+// only after 5 seconds, so every stop with a browser around took that long.
+func TestShutdownClosesConnectionsWithoutRequests(t *testing.T) {
+	sm := NewServerManager()
+	sm.Register("gateway", "127.0.0.1:0", http.NotFoundHandler())
+	if err := sm.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sm.Serve(ctx) }()
+	conn, err := net.Dial("tcp", sm.Addr("gateway"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A request on another connection proves the server has accepted
+	// connections, this one included, before the shutdown starts.
+	res, err := http.Get("http://" + sm.Addr("gateway") + HealthPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Serve: %v", err) // a deadline error: it waited for the silent connection
+	}
+	if n, err := conn.Read(make([]byte, 1)); err == nil {
+		t.Errorf("the silent connection is still open (read %d bytes)", n)
+	}
+}

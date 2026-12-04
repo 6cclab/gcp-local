@@ -9,7 +9,7 @@ import (
 	"local-stack/pkg/localstack"
 )
 
-// Summary is a service as the dashboard shows it.
+// Summary is a service as the console shows it.
 type Summary struct {
 	Service *runpb.Service
 	Running bool // a container is serving it
@@ -37,7 +37,7 @@ func (s *Service) Summaries(project string) ([]Summary, error) {
 	return out, nil
 }
 
-// JobSummary describes a job and its latest execution for the dashboard.
+// JobSummary describes a job and its latest execution for the console.
 type JobSummary struct {
 	ID, Location, Image, State, Message string
 	Executions                          int32

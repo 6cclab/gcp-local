@@ -87,7 +87,7 @@ type Service struct {
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
 	// sent records each trigger's deliveries since start, by trigger name,
-	// so the dashboard can show whether a trigger fired.
+	// so the console can show whether a trigger fired.
 	sent map[string]sentRecord
 }
 
@@ -547,7 +547,7 @@ func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trig
 	return res.StatusCode
 }
 
-// TriggerSummary describes a trigger for the dashboard.
+// TriggerSummary describes a trigger for the console.
 type TriggerSummary struct {
 	ID, Location, Event, Source, Destination string
 	// LastEvent describes the last delivery since local-stack started, ""
@@ -555,7 +555,7 @@ type TriggerSummary struct {
 	LastEvent string
 }
 
-// lastEvent describes a trigger's deliveries for the dashboard.
+// lastEvent describes a trigger's deliveries for the console.
 func lastEvent(r sentRecord) string {
 	if r.Count == 0 {
 		return ""

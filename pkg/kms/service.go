@@ -1138,7 +1138,7 @@ func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissi
 	return iampolicy.Test(r.GetPermissions()), nil
 }
 
-// KeySummary describes a key for the dashboard.
+// KeySummary describes a key for the console.
 type KeySummary struct {
 	Ring, ID, Location, Purpose, Algorithm, Primary string
 	Versions                                        int

@@ -197,9 +197,9 @@ func deleteDoc(db execer, kind, parent, name string) error {
 	return err
 }
 
-// ---- Dashboard ----
+// ---- Console ----
 
-// ZoneSummary describes a managed zone for the dashboard.
+// ZoneSummary describes a managed zone for the console.
 type ZoneSummary struct {
 	Name, DNSName, Visibility string
 	RecordSets                int

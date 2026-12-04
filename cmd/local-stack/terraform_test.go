@@ -993,8 +993,8 @@ func checkLogging(t *testing.T, base int, output func(string) string) {
 }
 
 // checkEventarc publishes an order and uploads a file, then waits for the
-// dashboard to show that both triggers delivered to the service in Docker
-// and it answered 200.
+// console's summary to show that both triggers delivered to the service in
+// Docker and it answered 200.
 func checkEventarc(t *testing.T, base int, output func(string) string) {
 	if sub := output("orders_subscription"); !strings.HasPrefix(sub, "projects/my-project/subscriptions/eventarc-europe-west1-orders-") {
 		t.Errorf("subscription: %s", sub)
@@ -1010,17 +1010,17 @@ func checkEventarc(t *testing.T, base int, output func(string) string) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	page := fmt.Sprintf("http://localhost:%d/_local-stack/projects/my-project", base)
+	page := fmt.Sprintf("http://localhost:%d/_local-stack/api/v1/projects/my-project/summary", base)
 	backstop := time.Now().Add(5 * time.Minute) // the service's first start pulls its image
 	for {
 		if res, err := http.Get(page); err == nil {
 			body, _ := io.ReadAll(res.Body)
 			res.Body.Close()
-			if strings.Count(string(body), "1 event; last at") == 2 && strings.Count(string(body), ", answered 200") == 2 {
+			if strings.Count(string(body), `"LastEvent":"1 event; last at`) == 2 && strings.Count(string(body), `, answered 200"`) == 2 {
 				return
 			}
 			if time.Now().After(backstop) {
-				t.Fatalf("deliveries never showed on the dashboard:\n%s", body)
+				t.Fatalf("deliveries never showed in the summary:\n%s", body)
 			}
 		}
 		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it

@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import { fromFields, toFields } from "./firestore";
+import { duration, eventCall, httpPath, triggerKind } from "./invoke";
+import { clock, message, resourceFilter, source, topSource, withSince } from "./logs";
+import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
+import { href, parse, type Route } from "./routes";
+import { drift, hclDiff, managedBy, serviceOf, snake, type TFResource } from "./terraform";
+import { decodeText, encodeText, parsePairs } from "./text";
+
+describe("terraform", () => {
+  const tf = (type: string, attributes: TFResource["attributes"]): TFResource => ({ address: `${type}.x`, dir: "/cfg", type, attributes });
+  const rs = [
+    tf("google_pubsub_topic", { id: "projects/p/topics/orders", name: "orders" }),
+    tf("google_storage_bucket", { id: "p-uploads", name: "p-uploads", self_link: "https://www.googleapis.com/storage/v1/b/p-uploads" }),
+    tf("google_sql_database_instance", { id: "orders", name: "orders" }),
+    tf("google_dns_managed_zone", { id: "projects/p/managedZones/example-com", name: "example-com" }),
+    tf("google_compute_network", { id: "projects/p/global/networks/default", self_link: "https://www.googleapis.com/compute/v1/projects/p/global/networks/default" }),
+  ];
+  it("maps resource types to services", () => {
+    expect(serviceOf("google_cloud_run_v2_job")).toBe("run");
+    expect(serviceOf("google_project_service")).toBe("");
+  });
+  it("matches resources by id, self link, or a short id on the right type", () => {
+    expect(managedBy(rs, "pubsub", "topics", "/v1/projects/p/topics/orders", { name: "projects/p/topics/orders" })?.type).toBe("google_pubsub_topic");
+    expect(managedBy(rs, "pubsub", "topics", "/v1/projects/p/topics/other", { name: "projects/p/topics/other" })).toBeUndefined();
+    expect(managedBy(rs, "storage", "buckets", "/storage/v1/b/p-uploads", { name: "p-uploads" })?.type).toBe("google_storage_bucket");
+    expect(managedBy(rs, "dns", "managedZones", "/dns/v1/projects/p/managedZones/example-com", { name: "example-com" })).toBeDefined();
+    expect(managedBy(rs, "compute", "networks", "/compute/v1/projects/p/global/networks/default", { selfLink: "http://localhost:9008/compute/v1/projects/p/global/networks/default" })).toBeDefined();
+    expect(managedBy(rs, "sql", "instances", "/sql/v1beta4/projects/p/instances/orders", { name: "orders" })?.type).toBe("google_sql_database_instance");
+    // A database named like the instance isn't the instance.
+    expect(managedBy(rs, "sql", "databases", "/sql/v1beta4/projects/p/instances/orders/databases/orders", { name: "orders" })).toBeUndefined();
+  });
+  it("works out what the next apply puts back, as HCL", () => {
+    expect(snake("ackDeadlineSeconds")).toBe("ack_deadline_seconds");
+    const r = tf("google_cloud_scheduler_job", { schedule: "0 3 * * *", time_zone: "UTC", paused: false });
+    const d = drift(r, ["schedule", "paused", "httpTarget"], { schedule: "0 4 * * *", paused: true });
+    expect(d.unknown).toEqual(["httpTarget"]);
+    expect(hclDiff(d.drift)).toEqual({ removed: ['  schedule = "0 3 * * *"', "  paused   = false"], added: ['  schedule = "0 4 * * *"', "  paused   = true"] });
+  });
+});
+
+describe("logs", () => {
+  const e = { logName: "projects/p/logs/run.googleapis.com%2Fstdout", resource: { labels: { service_name: "record-order" } }, jsonPayload: { message: "order recorded", messageId: "15" }, timestamp: "2026-12-04T14:33:10Z" };
+  it("names the source and writes the message on one line", () => {
+    expect(source(e)).toBe("record-order");
+    expect(source({ logName: "projects/p/logs/my%2Flog" })).toBe("my/log");
+    expect(message(e)).toBe('order recorded {"messageId":"15"}');
+    expect(message({ textPayload: "hello\n" })).toBe("hello");
+    expect(message({ httpRequest: { requestMethod: "POST", requestUrl: "http://localhost:9003/p/eu/f/x?y=1", status: 204, latency: "0.012s" } })).toBe("POST 204 /p/eu/f/x?y=1 0.012s");
+    expect(clock("nope")).toBe("");
+  });
+  it("bounds a filter in time and finds the busiest source", () => {
+    const since = new Date("2026-12-04T14:00:00Z");
+    expect(withSince("", since)).toBe('timestamp>="2026-12-04T14:00:00.000Z"');
+    expect(withSince("severity>=ERROR OR x", since)).toBe('(severity>=ERROR OR x) AND timestamp>="2026-12-04T14:00:00.000Z"');
+    expect(topSource([e, e, { logName: "projects/p/logs/a" }])).toBe("record-order");
+  });
+  it("filters a resource's entries by the labels local-stack writes", () => {
+    expect(resourceFilter("functions", "functions", "hello")).toBe('resource.labels.service_name="hello"');
+    expect(resourceFilter("run", "jobs", "reindex")).toBe('resource.labels.job_name="reindex"');
+    expect(resourceFilter("pubsub", "topics", "t")).toBe("");
+  });
+});
+
+describe("overview", () => {
+  const now = new Date("2026-12-04T15:00:00Z");
+  it("draws steps from the lowest to the highest value", () => {
+    expect(spark([1, 3], 10, 20)).toEqual({ line: "0.0,17.0 5.0,17.0 5.0,7.0 10.0,7.0", area: "0,20 0.0,17.0 5.0,17.0 5.0,7.0 10.0,7.0 10,20" });
+    expect(spark([2, 2], 10, 20).line).toBe("0.0,17.0 5.0,17.0 5.0,17.0 10.0,17.0"); // flat stays flat
+  });
+  it("counts per minute, oldest first, and keeps samples in the window", () => {
+    expect(perMinute(["2026-12-04T14:59:30Z", "2026-12-04T14:58:10Z", "2026-12-04T14:58:50Z", "2026-12-04T13:00:00Z"], 3, now)).toEqual([0, 2, 1]);
+    const s = (at: string) => ({ at, containers: 0, memoryMB: 0, stateBytes: 0 });
+    expect(inWindow([s("2026-12-04T14:40:00Z"), s("2026-12-04T14:50:00Z")], "15m", now)).toHaveLength(1);
+    expect(inWindow([s("2026-12-04T10:00:00Z")], "start", now)).toHaveLength(1);
+  });
+  it("formats sizes and uptime", () => {
+    expect(size(412_300_000)).toEqual({ value: "412", unit: "MB" });
+    expect(sizeText(1_200_000_000)).toBe("1.2 GB");
+    expect(sizeText(512)).toBe("512 B");
+    expect(uptime(new Date("2026-12-04T12:46:00Z"), now)).toBe("2 h 14 min");
+    expect(uptime(new Date("2026-12-04T14:59:20Z"), now)).toBe("40 s");
+  });
+  it("lights at least one meter segment for anything above zero", () => {
+    expect(meter(1, 600).filter(Boolean)).toHaveLength(1);
+    expect(meter(600, 600).filter(Boolean)).toHaveLength(10);
+    expect(meter(0, 0).filter(Boolean)).toHaveLength(0);
+  });
+  it("counts resources per service from the summary", () => {
+    const c = resourceCounts({ Buckets: { Rows: [1, 2] }, Topics: { Rows: [1] }, Subs: { Rows: [1, 2] }, Datastore: { Kinds: ["a"] }, SQL: { Rows: null } });
+    expect(c).toMatchObject({ storage: 2, pubsub: 3, datastore: 1, sql: 0, redis: 0 });
+  });
+  it("names containers by what they run", () => {
+    expect(containerLabel({ name: "local-stack-fn-aeaa39ad-p-eu-f", kind: "function", labels: { "local-stack.function": "projects/p/locations/eu/functions/record-order" }, memoryMB: 1 })).toBe("record-order");
+    expect(containerLabel({ name: "local-stack-firestore-aeaa39ad", kind: "firestore", memoryMB: 1 })).toBe("firestore");
+    expect(containerLabel({ name: "local-stack-sql-aeaa39ad-p-orders-db", kind: "sql", memoryMB: 1 })).toBe("p-orders-db");
+  });
+});
+
+describe("routes", () => {
+  it("round-trips every page through its URL", () => {
+    const rs: Route[] = [
+      { page: "overview", project: "my-project" },
+      { page: "logs", project: "p", filter: 'severity>=ERROR resource.labels.service_name="a b"' },
+      { page: "terraform", project: "p" },
+      { page: "service", project: "p", service: "pubsub" },
+      { page: "list", project: "p", service: "storage", type: "objects", params: { bucket: "b", prefix: "a/b/" } },
+      { page: "new", project: "p", service: "pubsub", type: "projects.topics", params: {} },
+      { page: "resource", project: "p", service: "storage", type: "objects", id: "dir/file name.txt", params: { bucket: "b" }, tab: "json" },
+      { page: "resource", project: "p", service: "pubsub", type: "projects.topics", id: "new", params: {}, tab: "" },
+      { page: "documents", project: "p", database: "(default)", path: "orders/1" },
+    ];
+    for (const r of rs) {
+      const u = new URL(href(r), "http://x");
+      expect(parse(u.pathname, u.search)).toEqual(r);
+    }
+  });
+  it("sends anything else to home or not found", () => {
+    expect(parse("/_local-stack/", "")).toEqual({ page: "home" });
+    expect(parse("/_local-stack/nope", "")).toEqual({ page: "notfound" });
+  });
+});
+
+describe("firestore values", () => {
+  it("converts typed values to JSON and back", () => {
+    const fields = toFields({ n: 3, x: 1.5, s: "a", b: true, z: null, list: [1, "two"], m: { k: "v" } });
+    expect(fields.n).toEqual({ integerValue: "3" });
+    expect(fields.x).toEqual({ doubleValue: 1.5 });
+    expect(fromFields(fields)).toEqual({ n: 3, x: 1.5, s: "a", b: true, z: null, list: [1, "two"], m: { k: "v" } });
+    expect(fromFields({ t: { timestampValue: "2026-12-04T00:00:00Z" }, g: { geoPointValue: { latitude: 1, longitude: 2 } } })).toEqual({ t: "2026-12-04T00:00:00Z", g: { latitude: 1, longitude: 2 } });
+  });
+});
+
+describe("invoke", () => {
+  const now = new Date("2026-12-04T14:33:10Z");
+  const name = "projects/p/locations/eu/functions/record-order";
+  it("tells triggers apart", () => {
+    expect(triggerKind({})).toBe("http");
+    expect(triggerKind({ eventTrigger: { pubsubTopic: "projects/p/topics/orders", eventType: "google.cloud.pubsub.topic.v1.messagePublished" } })).toBe("pubsub");
+    expect(triggerKind({ eventTrigger: { eventType: "google.cloud.storage.object.v1.finalized" } })).toBe("storage");
+    expect(triggerKind({ eventTrigger: { eventType: "google.cloud.firestore.document.v1.written" } })).toBe("firestore");
+  });
+  it("sends a Pub/Sub event as the push the plumbing receives", () => {
+    const c = eventCall(name, { eventTrigger: { pubsubTopic: "projects/p/topics/orders" } }, '{"a":1}', "region=eu", "15", now);
+    expect(c.path).toBe(`/_eventarc/${name}`);
+    const body = JSON.parse(c.body);
+    expect(body.subscription).toBe("projects/p/subscriptions/local-stack-console");
+    expect(body.message).toEqual({ messageId: "15", publishTime: "2026-12-04T14:33:10.000Z", data: encodeText('{"a":1}'), attributes: { region: "eu" } });
+  });
+  it("sends a Cloud Storage event as a bucket notification", () => {
+    const c = eventCall(name, { eventTrigger: { eventType: "google.cloud.storage.object.v1.deleted", eventFilters: [{ attribute: "bucket", value: "up" }] } }, "in/a.txt", "", "1", now);
+    const m = JSON.parse(c.body).message;
+    expect(m.attributes).toMatchObject({ eventType: "OBJECT_DELETE", bucketId: "up", objectId: "in/a.txt" });
+    expect(JSON.parse(decodeText(m.data)!)).toMatchObject({ bucket: "up", name: "in/a.txt" });
+  });
+  it("builds HTTP paths and durations", () => {
+    expect(httpPath("http://localhost:9003/p/eu/hello", "")).toBe("/p/eu/hello/");
+    expect(httpPath("http://localhost:9003/p/eu/hello/", "print?x=1")).toBe("/p/eu/hello/print?x=1");
+    expect(duration(312.4)).toBe("312 ms");
+    expect(duration(2400)).toBe("2.4 s");
+  });
+});
+
+describe("text", () => {
+  it("round-trips UTF-8 through base64 and spots binary", () => {
+    expect(decodeText(encodeText("olá €"))).toBe("olá €");
+    expect(decodeText(btoa(String.fromCharCode(0xff, 0xfe)))).toBeNull();
+    expect(parsePairs("a=1, b = two ,c")).toEqual({ a: "1", b: "two", c: "" });
+  });
+});
+
+describe("terraform counts on the overview", () => {
+  it("counts the listed resources Terraform manages, not every Terraform resource", () => {
+    const summary = { Buckets: { Rows: [{ Name: "p-uploads" }, { Name: "scratch" }, { Name: "uploads" }] }, Topics: { Rows: [{ name: "projects/p/topics/orders" }] }, Subs: { Rows: [] }, Accounts: { Rows: [{ Email: "app@p.iam.gserviceaccount.com" }] } };
+    const tf = [
+      { type: "google_storage_bucket", attributes: { id: "p-uploads", name: "p-uploads" } },
+      { type: "google_storage_bucket_iam_member", attributes: { id: "b/p-uploads/roles/x" } },
+      { type: "google_storage_bucket_object", attributes: { id: "p-uploads-a.txt", name: "a.txt" } },
+      { type: "google_pubsub_topic", attributes: { id: "projects/p/topics/orders" } },
+      { type: "google_service_account", attributes: { id: "projects/p/serviceAccounts/app@p.iam.gserviceaccount.com", email: "app@p.iam.gserviceaccount.com" } },
+    ];
+    expect(managedCounts(summary, tf, serviceOf)).toMatchObject({ storage: 1, pubsub: 1, iam: 1, sql: 0 });
+  });
+});

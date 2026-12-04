@@ -956,9 +956,9 @@ func (s *Service) LocalImage(ref, registryHost string) string {
 	return registryHost + "/" + path
 }
 
-// ---- Dashboard ----
+// ---- Console ----
 
-// RepositorySummary describes a repository for the dashboard.
+// RepositorySummary describes a repository for the console.
 type RepositorySummary struct {
 	ID, Location, Format, URI, LocalURI string
 	Images                              int

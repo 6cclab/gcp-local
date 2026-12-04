@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,8 +19,8 @@ import (
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
+	"local-stack/pkg/console"
 	"local-stack/pkg/containers"
-	"local-stack/pkg/dashboard"
 	"local-stack/pkg/datastore"
 	"local-stack/pkg/dns"
 	"local-stack/pkg/eventarc"
@@ -352,8 +353,8 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
-	dash := &dashboard.Dashboard{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, StorageURL: cfg.Services["storage"].EndpointURL()}
-	// The dashboard shows a disabled service as not running.
+	dash := &console.Services{}
+	// The console shows a disabled service as not running.
 	if cfg.Services["storage"].Enabled {
 		dash.Storage = store
 	}
@@ -402,8 +403,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["artifactregistry"].Enabled {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
+	ui := &console.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: localstack.Home(), Services: dash}
 	handlers := map[string]http.Handler{
-		"gateway":          dash.Mount(gw),
+		"gateway":          ui.Mount(gw),
 		"storage":          store.Handler(),
 		"pubsub":           psHandler,
 		"iam":              iamHandler,
@@ -479,6 +481,10 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		_, port, _ := net.SplitHostPort(sm.Addr(name))
 		rs.Services = append(rs.Services, localstack.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
 	}
+	ui.URLs = map[string]string{}
+	for _, s := range rs.Services {
+		ui.URLs[s.Name] = s.URL
+	}
 	if err := writeRunState(rs); err != nil {
 		return fmt.Errorf("write %s: %w", runStatePath(), err)
 	}
@@ -493,7 +499,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		fmt.Fprintln(out, line)
 	}
 	if gw := rs.URL("gateway"); gw != "" {
-		fmt.Fprintf(out, "\nDashboard: %s%s\n", gw, dashboard.Prefix)
+		fmt.Fprintf(out, "\nConsole: %s%s\n", gw, console.Prefix)
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
@@ -502,6 +508,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The overview's containers and state size, sampled every 15 seconds,
+	// so a container that just started shows soon.
+	labels := map[string]string{containers.LabelState: localstack.StateKey(cfg.StateDir)}
+	ui.Metrics = console.NewMetrics(cfg.StateDir, func(ctx context.Context) ([]containers.Stat, error) {
+		return docker.Stats(ctx, labels)
+	}, time.Now)
+	tick := time.NewTicker(console.SampleEvery)
+	defer tick.Stop()
+	go ui.Metrics.Run(ctx, tick.C)
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}

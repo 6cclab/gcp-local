@@ -2,3 +2,6 @@
 *.test
 *.out
 coverage*
+
+# The console's build is committed, so go build needs no Node.
+!pkg/console/dist/

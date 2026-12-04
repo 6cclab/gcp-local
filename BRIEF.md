@@ -75,7 +75,7 @@ second `plan` reports no changes, `import` works for the resources the provider 
 ## Architecture
 Single binary with embedded per-service HTTP servers on dedicated ports:
 ```
-localhost:9000 → Gateway          (project lookups, "not emulated" answers, network guard, dashboard)
+localhost:9000 → Gateway          (project lookups, "not emulated" answers, network guard, console)
 localhost:9001 → Cloud Storage (REST API)
 localhost:9002 → Pub/Sub          (gRPC for client libraries and REST, on one port)
 localhost:9003 → Functions        (Cloud Functions v2 API, gRPC and REST; function URLs proxied to containers)
@@ -123,7 +123,9 @@ local-stack/
 │                          # (plus the CLI and IaC acceptance tests)
 ├── pkg/localstack/        # Shared: config, server lifecycle, SQLite helpers, run state
 ├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
-├── pkg/dashboard/         # Read-only dashboard on the gateway port
+├── pkg/console/           # Management console: its API, the proxy, the embedded app (dist/)
+│   └── gencatalog/        # Writes catalog.json from Google's discovery documents
+├── web/                   # The console's React app (Vite, Vitest, Playwright)
 ├── pkg/client/            # SetEndpoints: points google-cloud-go at a running local-stack
 ├── pkg/iac/               # Renders the Terraform override from the provider schema
 ├── pkg/rest/              # REST → gRPC transcoding from google.api.http annotations
@@ -239,7 +241,7 @@ Built:
 - **Dashboard** at `http://localhost:9000/_local-stack/`: per project, buckets and objects (with
   download links), topics and subscriptions with their backlogs and delivery attempts, secrets
   (never their values), service accounts, and functions with their state, container and build log.
-  Read-only; reload to refresh.
+  Read-only; reload to refresh. Replaced by the console (Phase 23).
 - **Docs**: README, and a README per Terraform example.
 
 Not emulated: event sources other than Pub/Sub and Cloud Storage (see Phase 5), event filters,
@@ -532,7 +534,7 @@ Built:
   and Artifact Registry images from the local registry. Parallelism caps concurrent tasks; non-zero
   exits and timeouts (on an injected clock) are retried up to `max_retries`. Executions and tasks
   report counts, conditions and attempt results as Cloud Run does; the job tracks its latest
-  execution. Output is kept per task (first 1 MiB) and shown on the dashboard.
+  execution. Output is kept per task (first 1 MiB) and shown in the console.
 - **Restarts**: executions stopped by local-stack, cleanly or not, are marked failed.
 - **IaC**: `examples/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
@@ -725,7 +727,7 @@ Built:
   one is refused with 412), `deletionProtectionEnabled` (blocks delete).
 - **Ports**: a new server asks for its engine's usual port, falls back to any free one, and keeps
   the port (`containers.Container.HostPort`). The port is `localStackPort` in the instance JSON, a
-  field Cloud SQL doesn't have, and on the dashboard.
+  field Cloud SQL doesn't have, and in the console.
 - **Sockets for Cloud Run**: each server also listens on a Unix socket at
   `/cloudsql/PROJECT:REGION:INSTANCE` in a Docker volume per local-stack home
   (`containers.CloudSQLVolume`; `reset` removes it). Cloud Run services and jobs with a
@@ -833,6 +835,38 @@ without nodes or autoscaling gets one) and `ignore_warnings`. For Datastore: the
 managed exports and imports), named databases other than the default one (their data is the
 emulator's but isn't saved), and index requirements.
 
+### Phase 23: Console
+A management UI in place of the read-only dashboard, at the same address. Spec:
+`docs/spec-console.md`; design: studio project `local-stack`, file `Console`.
+
+Built:
+- **A single-page app and its API on the gateway**: React and TypeScript in `web/`, built into
+  `pkg/console/dist` (committed, so `go build` needs no Node) and served at `/_local-stack/`. The API
+  at `/_local-stack/api/v1/` has the services and their health, the projects, the catalog, the
+  locations a project's resources are in, the per-project summary (every section the dashboard
+  had), what Terraform manages, metrics, and build and task logs.
+- **Resources through the services' own APIs**: `proxy/SERVICE/PATH` forwards to the service's
+  port, so the console creates, edits and deletes exactly as client libraries and Terraform do.
+- **Catalog**: 76 resource types from Google's discovery documents (`go run
+  ./pkg/console/gencatalog`), kept to the collections in `pkg/console/collections.txt`, each checked
+  against a running stack. Parents the documents don't nest (Cloud Storage, Cloud SQL, Cloud DNS)
+  come from the paths.
+- **Screens**: overview (errors in logs, containers and their memory, state size, services with
+  resource and Terraform counts, recent logs); resource lists and pages with fields edited in
+  place; the JSON editor with schema checks and field docs; the Terraform warning with the HCL that
+  keeps a change; invoke for functions (the Pub/Sub or Cloud Storage event Eventarc sends, through
+  the function's event endpoint) and Cloud Run services (HTTP); logs; Terraform's resources.
+  Actions: objects (browse, upload, download, delete), publish, pull and ack, secret versions, job
+  runs and task output, Firestore documents.
+- **Terraform**: `local-stack terraform` and `tofu` record each configuration directory; the
+  console reads its `local-stack.tfstate` (scalars only, sensitive attributes left out) and matches
+  resources by id, self link, or a short id on a type of the same name.
+- **Shutdown**: connections that never sent a request are closed when shutdown starts. net/http
+  counts one as idle only after 5 seconds, so an open browser held every stop that long.
+
+Not built: the console doesn't page lists past 20 pages of results, doesn't diff nested Terraform
+attributes (it says the next apply may change them), and has no sign-in, like every local-stack API.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -856,8 +890,6 @@ emulator's but isn't saved), and index requirements.
   model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
 - Compute Engine (minimal VM/instance management)
-- Dashboard: function logs, message contents, editing state
-- Web UI for manual testing endpoints
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability

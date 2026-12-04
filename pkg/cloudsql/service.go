@@ -751,9 +751,9 @@ func (s *Service) withServer(ctx context.Context, project, instance, opType stri
 	return s.newOpLocked(project, opType, instance, "DONE")
 }
 
-// ---- Dashboard ----
+// ---- Console ----
 
-// InstanceSummary is an instance on the dashboard.
+// InstanceSummary is an instance as the console shows it.
 type InstanceSummary struct {
 	ID, Region, Version, State string
 	// Address is where clients connect.

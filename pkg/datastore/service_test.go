@@ -111,7 +111,7 @@ func (f *fakeEmulator) handler(c containers.Container) http.Handler {
 			io.WriteString(w, "{}")
 		case strings.HasSuffix(path, ":lookup"):
 			io.WriteString(w, `{"missing":[{}]}`)
-		case strings.HasSuffix(path, ":runQuery"): // the dashboard's kinds
+		case strings.HasSuffix(path, ":runQuery"): // the console's kinds
 			io.WriteString(w, `{"batch":{"entityResults":[{"entity":{"key":{"path":[{"kind":"__kind__","name":"Task"}]}}},{"entity":{"key":{"path":[{"kind":"__kind__","name":"__Stat_Total__"}]}}}]}}`)
 		default:
 			http.Error(w, "not faked: "+r.Method+" "+path, http.StatusNotImplemented)

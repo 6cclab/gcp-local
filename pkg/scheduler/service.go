@@ -563,7 +563,7 @@ func (s *Service) publish(j *schedulerpb.Job) *statuspb.Status {
 	return &statuspb.Status{}
 }
 
-// JobSummary describes a job for the dashboard.
+// JobSummary describes a job for the console.
 type JobSummary struct {
 	ID, Location, Schedule, TimeZone, State, Target, LastStatus string
 	Next, Last                                                  time.Time

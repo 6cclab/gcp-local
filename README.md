@@ -52,14 +52,14 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   bigtable       http://localhost:9020    export BIGTABLE_EMULATOR_HOST=localhost:9020
   datastore      http://localhost:9021    export DATASTORE_EMULATOR_HOST=localhost:9021
 
-Dashboard: http://localhost:9000/_local-stack/
+Console: http://localhost:9000/_local-stack/
 
 State: /Users/you/.local-stack
 ```
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), the dashboard, and a 501 for every API local-stack doesn't emulate | Terraform override |
+| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), the console, and a 501 for every API local-stack doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -77,21 +77,40 @@ State: /Users/you/.local-stack
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
 | 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
-| 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown on the dashboard | endpoint option |
+| 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown in the console | endpoint option |
 | 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
 | 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
-The dashboard shows each project's buckets and objects, topics and subscriptions with their
-backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
-services, Firestore databases with their root collections, Bigtable instances with their clusters
-and tables, Datastore kinds, Cloud Tasks queues with their waiting
-tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
-their next and last runs, Cloud DNS zones with their record set counts, Cloud KMS keys, Artifact Registry
-repositories with their push addresses, Eventarc triggers with what each delivered, Cloud SQL instances with their address and databases, each log with a
-page of its newest entries (filtered with the Logging query language), the metrics written to Cloud
-Monitoring, Redis instances with their addresses, and load balancers with their local URLs.
+### The console
+
+`http://localhost:9000/_local-stack/` is a management UI for everything local-stack holds:
+
+- **Overview**: errors in the logs, the containers local-stack started with their memory, and the
+  state directory's size, over 15 minutes, an hour or since start; every service with its port,
+  status, resource count and how many of those Terraform manages; recent log entries.
+- **Resources**: every resource type local-stack serves, listed per project, opened, edited in
+  place or as JSON (checked against the API's schema, with each field's docs beside it), created and
+  deleted. Changes go through the services' own APIs, as Terraform's do.
+- **Terraform**: resources Terraform manages are marked `tf`. Saving a change to one first shows
+  what the next `terraform apply` puts back, and the HCL that would keep the change.
+  `local-stack terraform` and `tofu` record each configuration they run in
+  (`~/.local-stack/terraform-dirs.json`); the console reads their `local-stack.tfstate`.
+- **Actions**: upload, download and delete objects; publish to a topic; pull and ack a
+  subscription's messages; add a secret version and read one; run a Cloud Run job and read each
+  task's output; read a function's build log; edit Firestore documents.
+- **Invoke** a function or a Cloud Run service: an HTTP request, or the Pub/Sub or Cloud Storage
+  event Eventarc would deliver (nothing is published), with the call's log entries.
+- **Logs**: entries filtered with the Logging query language.
+
+Like every local-stack API, the console has no sign-in: anyone who can reach the gateway can change
+resources. Services listen on `localhost` unless the config sets another address.
+
+The console is a React app in `web/`, built into `pkg/console/dist` and embedded in the binary, so
+`go build` needs no Node. After changing it, run `npm run build` in `web/` and commit the result.
+`npm test` runs its unit tests and `npm run e2e` its browser tests against a real `local-stack
+start`.
 
 ## Use it from code
 
@@ -284,8 +303,8 @@ execution: each task runs the job's image in Docker until it exits, with `CLOUD_
 `CLOUD_RUN_TASK_COUNT` and the rest of Cloud Run's variables, the job's environment and secrets.
 Tasks run with the job's parallelism; a task that exits non-zero or outlives its timeout is retried
 up to `max_retries` times. The operation `RunJob` returns finishes when the execution does, so
-`--wait` works. Cancelling an execution stops its running containers. Each task's output is on the
-dashboard. An execution local-stack stops in the middle of is marked failed.
+`--wait` works. Cancelling an execution stops its running containers. Each task's output is in the
+console. An execution local-stack stops in the middle of is marked failed.
 
 ## Eventarc
 
@@ -294,13 +313,13 @@ service (at the trigger's path) or an HTTP endpoint, as the same CloudEvents Eve
 ID token for the trigger's service account (not signed by Google). As in Google Cloud, a Pub/Sub
 trigger without a topic gets one made for it, and events reach the trigger through a Pub/Sub
 subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
-the trigger's retry policy allows one attempt. The dashboard shows how many events each trigger has
+the trigger's retry policy allows one attempt. The console shows how many events each trigger has
 delivered since local-stack started, and what the last one got back.
 
 ## Cloud Logging
 
 Entries written with Google's logging libraries or `entries:write` are kept per project and read back
-with the Logging query language, through `ListLogEntries` or the dashboard. Cloud Run services,
+with the Logging query language, through `ListLogEntries` or the console. Cloud Run services,
 functions and job tasks log what they print as Cloud Run does: each line in
 `run.googleapis.com/stdout` or `stderr`, a JSON line as a structured entry (its `severity`,
 `message`, `logging.googleapis.com/labels`, `logging.googleapis.com/trace` and so on), and one entry per
@@ -395,7 +414,7 @@ the user's name and password, create tables. `root_password` is the password of 
 
 Connect to the instance's address, `127.0.0.1`, and its port. A new server takes its engine's usual
 port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
-on the dashboard and in the instance's `localStackPort` field (`GET
+in the console and in the instance's `localStackPort` field (`GET
 /sql/v1beta4/projects/PROJECT/instances/NAME`). There is no TLS, and the Cloud SQL connectors and the
 Auth Proxy don't work: connect to the host and port directly.
 
@@ -468,7 +487,7 @@ is erased when the key's `destroy_scheduled_duration` (30 days unless set) has p
 An external Application Load Balancer is a set of Compute resources: a forwarding rule, a target
 HTTP or HTTPS proxy, a URL map, and backend services and buckets. local-stack stores them, and each
 global forwarding rule gets a port of its own on localhost, from 9100 upwards, kept across restarts.
-`local-stack status` and the dashboard list them.
+`local-stack status` and the console list them.
 
 Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
 with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:

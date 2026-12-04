@@ -519,7 +519,7 @@ func (s *Service) recordDatabases(ctx context.Context, instance string, dbs map[
 	}
 }
 
-// ---- Summaries, for the dashboard ----
+// ---- Summaries, for the console ----
 
 // InstanceSummary is an instance and its databases.
 type InstanceSummary struct {

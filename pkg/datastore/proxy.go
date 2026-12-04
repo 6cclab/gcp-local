@@ -129,9 +129,9 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// ---- Dashboard ----
+// ---- Console ----
 
-// Emulator states, for the dashboard.
+// Emulator states, for the console.
 const (
 	StateNotStarted = "not started"
 	StateStarting   = "starting"
@@ -139,7 +139,7 @@ const (
 	StateFailed     = "failed"
 )
 
-// Summary is a project's Datastore as the dashboard shows it.
+// Summary is a project's Datastore as the console shows it.
 type Summary struct {
 	State string   // one of the State constants
 	Error string   // why it failed

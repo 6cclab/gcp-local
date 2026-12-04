@@ -103,7 +103,7 @@ func (s *Service) closeListener(link string) {
 	s.mu.Unlock()
 }
 
-// LoadBalancer is a running load balancer, as the dashboard lists it.
+// LoadBalancer is a running load balancer, as the console lists it.
 type LoadBalancer struct {
 	Project        string `json:"project"`
 	ForwardingRule string `json:"forwardingRule"`
@@ -411,7 +411,7 @@ type statusOverride struct{ http.ResponseWriter }
 
 func (statusOverride) WriteHeader(int) {}
 
-// Summary describes a running load balancer for the dashboard.
+// Summary describes a running load balancer for the console.
 type Summary struct {
 	LoadBalancer
 	Protocol string   // HTTP or HTTPS (served as plain HTTP locally)

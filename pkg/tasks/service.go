@@ -690,7 +690,7 @@ func (s *Service) RunTask(_ context.Context, r *cloudtaskspb.RunTaskRequest) (*c
 	return view(ts.t, r.GetResponseView()), nil
 }
 
-// QueueSummary describes a queue for the dashboard.
+// QueueSummary describes a queue for the console.
 type QueueSummary struct {
 	ID, Location, State string
 	Rate                float64

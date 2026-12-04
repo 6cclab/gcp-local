@@ -11,6 +11,7 @@ import (
 	"local-stack/pkg/logging"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,10 @@ import (
 // eventPath is where Pub/Sub pushes events for a function:
 // /_eventarc/projects/{p}/locations/{l}/functions/{f}.
 const eventPath = "/_eventarc/"
+
+// FunctionStatusHeader, on the answer to an event delivery, is the status
+// the function answered with.
+const FunctionStatusHeader = "X-Local-Stack-Function-Status"
 
 // maxRequestBytes caps a request body, as Cloud Run does (32 MiB).
 const maxRequestBytes = 32 << 20
@@ -154,6 +159,9 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	}
 	rec2 := &statusRecorder{header: http.Header{}}
 	s.forward(rec2, r, n, "/", h, body)
+	// The function's own status, for callers other than Pub/Sub (the
+	// console's Invoke), which the acknowledgement below would hide.
+	w.Header().Set(FunctionStatusHeader, strconv.Itoa(rec2.code))
 	if rec.fn.EventTrigger.RetryPolicy != functionspb.EventTrigger_RETRY_POLICY_RETRY || rec2.code < 300 {
 		w.WriteHeader(http.StatusNoContent)
 		return

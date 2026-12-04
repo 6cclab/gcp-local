@@ -311,7 +311,7 @@ func TestDeliveryStatus(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Errorf("unreachable destination: %d", rec.Code)
 	}
-	// The dashboard shows what each trigger delivered.
+	// The console shows what each trigger delivered.
 	got := map[string]string{}
 	for _, sum := range e.svc.Summaries("my-project") {
 		got[sum.ID] = sum.LastEvent

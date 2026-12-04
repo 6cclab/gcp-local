@@ -10,7 +10,7 @@ import (
 	"local-stack/pkg/localstack"
 )
 
-// Emulator states, for the dashboard.
+// Emulator states, for the console.
 const (
 	StateNotStarted = "not started"
 	StateStarting   = "starting"
@@ -18,7 +18,7 @@ const (
 	StateFailed     = "failed"
 )
 
-// Summary is a project's Bigtable as the dashboard shows it.
+// Summary is a project's Bigtable as the console shows it.
 type Summary struct {
 	State     string // one of the State constants
 	Error     string // why it failed

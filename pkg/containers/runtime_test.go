@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,11 @@ case "$1" in
 rm) touch "$dir/removed-$3"; exit 0 ;;
 port) echo "127.0.0.1:32768"; exit 0 ;;
 logs) echo "listening"; echo "warning: slow" >&2; exit 0 ;;
+ps) echo "$@" > "$dir/ps-args"
+  printf 'local-stack-fn-k1-p-eu-f\tlocal-stack.function=projects/p/locations/eu/functions/f,local-stack.kind=function,local-stack.state=k1,other=x\n'
+  printf 'local-stack-firestore-k1\tlocal-stack.kind=firestore,local-stack.state=k1\n'; exit 0 ;;
+stats) echo "$@" > "$dir/stats-args"
+  printf 'local-stack-fn-k1-p-eu-f\t72.5MiB / 3.894GiB\nlocal-stack-firestore-k1\t1.5GiB / 3.894GiB\n'; exit 0 ;;
 run)
   [ "$2" = "-d" ] && { echo "$*" > "$dir/run-args"; echo container-id; exit 0; }
   for last; do :; done
@@ -178,5 +184,37 @@ func TestDockerRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "removed-job")); err != nil {
 		t.Error("the container wasn't removed")
+	}
+}
+
+// Stats lists local-stack's containers by label, with their labels and the
+// memory docker stats reports.
+func TestDockerStats(t *testing.T) {
+	d, dir := fakeDocker(t)
+	stats, err := d.Stats(context.Background(), map[string]string{LabelState: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, _ := os.ReadFile(filepath.Join(dir, "ps-args"))
+	if !strings.Contains(string(ps), "--filter label="+LabelState+"=k1") {
+		t.Errorf("docker %s", ps)
+	}
+	want := []Stat{
+		{Name: "local-stack-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"local-stack.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5},
+		{Name: "local-stack-firestore-k1", Kind: "firestore", Labels: map[string]string{LabelKind: "firestore", LabelState: "k1"}, MemoryMB: 1536},
+	}
+	if !reflect.DeepEqual(stats, want) {
+		t.Errorf("stats:\n%+v\nwant\n%+v", stats, want)
+	}
+	if _, err := d.Stats(context.Background(), nil); err == nil {
+		t.Error("Stats without a label would read every container")
+	}
+}
+
+func TestParseMemory(t *testing.T) {
+	for in, want := range map[string]float64{"612MiB": 612, "1.5GiB": 1536, "512KiB": 0.5, "1GB": 1e9 / (1 << 20), "0B": 0, "--": 0, "x MiB": 0} {
+		if got := ParseMemory(in); got != want {
+			t.Errorf("ParseMemory(%q) = %v, want %v", in, got, want)
+		}
 	}
 }
