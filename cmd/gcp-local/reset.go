@@ -25,7 +25,11 @@ func newResetCmd(configPath *string) *cobra.Command {
 		Long: `Delete emulator state: every bucket, object and other resource gcp-local
 has stored, for one project (--project) or all projects, and the Docker images
 their functions were built into. Containers left running by a gcp-local that
-was killed are removed too. The config file is kept. This can't be undone.`,
+was killed are removed too. The config file is kept. This can't be undone.
+
+While gcp-local runs, reset stops every service for a moment, deletes the
+state, and starts them again on the same ports (as snapshot restore does).
+Clients see their connections drop.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
@@ -34,7 +38,7 @@ was killed are removed too. The config file is kept. This can't be undone.`,
 				return err
 			}
 			if rs, err := readRunState(); err == nil && rs.running() {
-				return fmt.Errorf("gcp-local is running (pid %d). Stop it with `gcp-local stop`, then reset", rs.PID)
+				return resetRunning(cmd, cfg, project, yes)
 			}
 
 			target, what := gcplocal.ProjectsDir(cfg.StateDir), "every project"
@@ -78,6 +82,33 @@ was killed are removed too. The config file is kept. This can't be undone.`,
 	cmd.Flags().StringVar(&project, "project", "", "delete only this project's state")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	return cmd
+}
+
+// resetRunning resets through the running stack's admin API, which stops the
+// services around the deletion. An empty project means every project.
+func resetRunning(cmd *cobra.Command, cfg *gcplocal.Config, project string, yes bool) error {
+	out := cmd.OutOrStdout()
+	req := opRequest{Kind: opReset, Project: project, All: project == ""}
+	what := "every project"
+	if project != "" {
+		if err := gcplocal.ValidateProjectID(project); err != nil {
+			return err
+		}
+		what = "project " + project
+	}
+	if !yes && isTerminal(os.Stdin) {
+		fmt.Fprintf(out, "Delete all state for %s? gcp-local restarts for a moment. This can't be undone. [y/N] ", what)
+		if !confirmed(cmd.InOrStdin()) {
+			fmt.Fprintln(out, "Nothing deleted.")
+			return nil
+		}
+	}
+	res, err := runStackOp(cmd.Context(), cfg, req)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, res.Note)
+	return nil
 }
 
 // isTerminal reports whether f is an interactive terminal. A mode check isn't
