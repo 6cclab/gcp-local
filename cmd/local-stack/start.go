@@ -68,6 +68,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if rs, err := readRunState(); err == nil && rs.running() {
 		return fmt.Errorf("local-stack is already running (pid %d). Stop it with `local-stack stop`", rs.PID)
 	}
+	// The run state file goes last, after every service and container has
+	// stopped: stop takes its removal to mean the stack has stopped. So this
+	// defer comes before the services' Close defers, which run first.
+	ownsRunState := false
+	defer func() {
+		if ownsRunState {
+			removeRunState()
+		}
+	}()
 
 	store, err := storage.Open(cfg.StateDir, nil)
 	if err != nil {
@@ -488,7 +497,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err := writeRunState(rs); err != nil {
 		return fmt.Errorf("write %s: %w", runStatePath(), err)
 	}
-	defer removeRunState()
+	ownsRunState = true
 
 	fmt.Fprintf(out, "local-stack is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	for _, s := range rs.Services {

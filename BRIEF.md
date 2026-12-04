@@ -862,7 +862,11 @@ Built:
   console reads its `local-stack.tfstate` (scalars only, sensitive attributes left out) and matches
   resources by id, self link, or a short id on a type of the same name.
 - **Shutdown**: connections that never sent a request are closed when shutdown starts. net/http
-  counts one as idle only after 5 seconds, so an open browser held every stop that long.
+  counts one as idle only after 5 seconds, so an open browser held every stop that long. And
+  `stop` no longer waits out its 10 seconds when nothing has reaped `start` yet (a script that
+  runs `stop` before waiting on its child): the exited process is a zombie, which still answers
+  `kill(pid, 0)`, so `start` now removes its run state file as its very last step and `stop`
+  takes that as stopped.
 
 Not built: the console doesn't page lists past 20 pages of results, doesn't diff nested Terraform
 attributes (it says the next apply may change them), and has no sign-in, like every local-stack API.

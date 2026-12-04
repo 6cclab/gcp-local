@@ -89,6 +89,16 @@ func TestCLILifecycle(t *testing.T) {
 		t.Errorf("stop when stopped: %s", out)
 	}
 
+	// A start its parent hasn't reaped is a zombie once it exits, and a
+	// zombie still answers kill(pid, 0). stop sees it stopped all the same.
+	server := s.startUnreaped()
+	if out, err := s.runErr("stop"); err != nil || !strings.Contains(out, "Stopped local-stack") {
+		t.Errorf("stop with start unreaped: %v %s", err, out)
+	}
+	if err := server.Wait(); err != nil {
+		t.Errorf("start exited with %v", err)
+	}
+
 	bucketDir := filepath.Join(s.home, "projects", "test-project", "storage", "cli-bucket")
 	if _, err := os.Stat(bucketDir); err != nil {
 		t.Fatalf("bucket state missing before reset: %v", err)

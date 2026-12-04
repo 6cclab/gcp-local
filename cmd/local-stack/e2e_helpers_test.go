@@ -121,16 +121,37 @@ func (s *stack) run(args ...string) string {
 // reports it running.
 func (s *stack) start() {
 	s.t.Helper()
+	server := s.launch()
+	s.exited = make(chan error, 1)
+	go func() { s.exited <- server.Wait() }()
+	s.waitRunning()
+}
+
+// startUnreaped is start for a parent that hasn't waited on its child, as a
+// script does that runs `stop` first: once start exits, it stays a zombie
+// until the caller's Wait.
+func (s *stack) startUnreaped() *exec.Cmd {
+	s.t.Helper()
+	server := s.launch()
+	s.exited = nil // nothing waits on it, so an early exit shows only as the deadline
+	s.waitRunning()
+	return server
+}
+
+func (s *stack) launch() *exec.Cmd {
+	s.t.Helper()
 	server := exec.Command(s.bin, "start")
 	server.Env = s.env
 	server.Stdout, server.Stderr = &s.out, &s.out
 	if err := server.Start(); err != nil {
 		s.t.Fatal(err)
 	}
-	s.exited = make(chan error, 1)
-	go func() { s.exited <- server.Wait() }()
 	s.t.Cleanup(func() { server.Process.Kill() })
+	return server
+}
 
+func (s *stack) waitRunning() {
+	s.t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for out, _ := s.runErr("status"); !strings.Contains(out, "is running"); out, _ = s.runErr("status") {
 		select {
