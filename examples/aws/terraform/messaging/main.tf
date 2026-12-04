@@ -1,0 +1,127 @@
+# Messaging as a team would set it up: an orders queue with a dead-letter
+# queue, a FIFO queue for ordered jobs, and an SNS topic that fans events out
+# to the orders queue through a filter policy. Run it with
+# `aws-local terraform apply`.
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "eu-west-1"
+}
+
+data "aws_caller_identity" "me" {}
+
+resource "aws_sqs_queue" "orders_dlq" {
+  name                      = "orders-dlq"
+  message_retention_seconds = 1209600
+  tags = {
+    team = "platform"
+  }
+}
+
+resource "aws_sqs_queue" "orders" {
+  name                       = "orders"
+  visibility_timeout_seconds = 60
+  delay_seconds              = 5
+  receive_wait_time_seconds  = 10
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.orders_dlq.arn
+    maxReceiveCount     = 5
+  })
+  tags = {
+    team = "platform"
+    env  = "dev"
+  }
+}
+
+# Only the orders queue may use the dead-letter queue.
+resource "aws_sqs_queue_redrive_allow_policy" "orders_dlq" {
+  queue_url = aws_sqs_queue.orders_dlq.id
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "byQueue"
+    sourceQueueArns   = [aws_sqs_queue.orders.arn]
+  })
+}
+
+resource "aws_sqs_queue" "jobs" {
+  name                        = "jobs.fifo"
+  fifo_queue                  = true
+  content_based_deduplication = true
+  tags = {
+    team = "platform"
+  }
+}
+
+resource "aws_sns_topic" "events" {
+  name         = "order-events"
+  display_name = "Order events"
+  tags = {
+    team = "platform"
+  }
+}
+
+data "aws_iam_policy_document" "topic" {
+  statement {
+    sid       = "AccountPublishes"
+    actions   = ["sns:Publish", "sns:Subscribe"]
+    resources = [aws_sns_topic.events.arn]
+    principals {
+      type        = "AWS"
+      identifiers = [data.aws_caller_identity.me.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "events" {
+  arn    = aws_sns_topic.events.arn
+  policy = data.aws_iam_policy_document.topic.json
+}
+
+data "aws_iam_policy_document" "orders_queue" {
+  statement {
+    sid       = "TopicDelivers"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.orders.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["sns.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_sns_topic.events.arn]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "orders" {
+  queue_url = aws_sqs_queue.orders.id
+  policy    = data.aws_iam_policy_document.orders_queue.json
+}
+
+resource "aws_sns_topic_subscription" "orders" {
+  topic_arn            = aws_sns_topic.events.arn
+  protocol             = "sqs"
+  endpoint             = aws_sqs_queue.orders.arn
+  raw_message_delivery = true
+  filter_policy = jsonencode({
+    kind = ["order_created", { prefix = "order_" }]
+    total = [{ numeric = [">", 0] }]
+  })
+  depends_on = [aws_sqs_queue_policy.orders]
+}
+
+output "orders_queue_url" {
+  value = aws_sqs_queue.orders.url
+}
+
+output "topic_arn" {
+  value = aws_sns_topic.events.arn
+}
