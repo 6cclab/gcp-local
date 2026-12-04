@@ -52,7 +52,7 @@ CREATE TABLE monitoring_config (
 	spec BLOB NOT NULL,
 	PRIMARY KEY (kind, name)
 );
-`}
+`, incidentMigration}
 
 // retention is how long points are kept.
 const retention = 6 * 7 * 24 * time.Hour
@@ -69,6 +69,18 @@ type Options struct {
 	Logs LogMetrics
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Entries is read by log match conditions; nil means they can't run.
+	Entries LogEntries
+	// LogWriter takes the log of incidents and notifications; nil means none.
+	LogWriter logging.Writer
+	// PubSub takes notifications for Pub/Sub channels; nil means none.
+	PubSub Publisher
+	// Client sends webhook notifications; nil means http.DefaultClient.
+	Client *http.Client
+	// EvalEvery is how often alert policies and uptime checks are run, by
+	// the clock of the machine; zero means 10 seconds, negative means never
+	// (tests call Tick).
+	EvalEvery time.Duration
 }
 
 // Service is the Cloud Monitoring API.
@@ -89,6 +101,15 @@ type Service struct {
 	mu     sync.Mutex
 	dbs    map[string]*sql.DB
 	purged map[string]time.Time
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	// tickMu serialises passes, and guards what only a pass uses.
+	tickMu  sync.Mutex
+	lastRun map[string]time.Time // uptime checks, when they last ran
+	logRead map[string]*logRead  // log match conditions, how far they've read
+	warned  map[string]bool
 }
 
 // Open opens the service.
@@ -96,11 +117,25 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Service{stateDir: stateDir, opts: opts, dbs: map[string]*sql.DB{}, purged: map[string]time.Time{}}, nil
+	if opts.EvalEvery == 0 {
+		opts.EvalEvery = 10 * time.Second
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Service{stateDir: stateDir, opts: opts, dbs: map[string]*sql.DB{}, purged: map[string]time.Time{},
+		ctx: ctx, cancel: cancel, lastRun: map[string]time.Time{}, logRead: map[string]*logRead{}, warned: map[string]bool{}}
+	if opts.EvalEvery > 0 {
+		s.wg.Add(1)
+		go s.loop()
+	}
+	return s, nil
 }
 
 // Close closes the databases.
 func (s *Service) Close() error {
+	s.cancel()
+	s.wg.Wait()
+	s.tickMu.Lock() // a pass in flight finishes first
+	s.tickMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var errs []error

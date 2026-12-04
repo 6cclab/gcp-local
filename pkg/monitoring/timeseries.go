@@ -251,6 +251,10 @@ func (s *Service) CreateTimeSeries(_ context.Context, r *monitoringpb.CreateTime
 			continue
 		}
 		seen[key] = true
+		if mt := ts.GetMetric().GetType(); !writable(mt) {
+			errs = append(errs, status.Errorf(codes.InvalidArgument, "Only custom metrics can be written (types starting with custom.googleapis.com/ and the like); %q isn't one.", mt))
+			continue
+		}
 		if err := s.writeLocked(project, db, key, ts); err != nil {
 			errs = append(errs, err)
 		}
@@ -263,9 +267,6 @@ func (s *Service) CreateTimeSeries(_ context.Context, r *monitoringpb.CreateTime
 
 func (s *Service) writeLocked(project string, db *sql.DB, key string, ts *monitoringpb.TimeSeries) error {
 	mt := ts.GetMetric().GetType()
-	if !writable(mt) {
-		return status.Errorf(codes.InvalidArgument, "Only custom metrics can be written (types starting with custom.googleapis.com/ and the like); %q isn't one.", mt)
-	}
 	if ts.GetResource().GetType() == "" {
 		return status.Errorf(codes.InvalidArgument, "%s needs a monitored resource, like global.", mt)
 	}
@@ -373,28 +374,12 @@ func (s *Service) ListTimeSeries(_ context.Context, r *monitoringpb.ListTimeSeri
 	if start.After(end) {
 		return nil, status.Error(codes.InvalidArgument, "interval.start_time is after interval.end_time.")
 	}
-	period, err := checkAggregation(r.Aggregation)
-	if err != nil {
+	if _, err := checkAggregation(r.Aggregation); err != nil {
 		return nil, err
 	}
-	series, err := s.storedSeries(project, f, start, end)
+	series, err := s.query(project, r.Filter, f, []*monitoringpb.Aggregation{r.Aggregation}, start, end)
 	if err != nil {
 		return nil, err
-	}
-	if strings.Contains(r.Filter, logMetricPrefix) {
-		logSeries, err := s.logSeries(project, r.Filter, f, start, end)
-		if err != nil {
-			return nil, err
-		}
-		series = append(series, logSeries...)
-	}
-	if a := r.Aggregation; a != nil && a.PerSeriesAligner != monitoringpb.Aggregation_ALIGN_NONE {
-		for i, ts := range series {
-			series[i] = align(ts, a.PerSeriesAligner, period, start, end)
-		}
-		if a.CrossSeriesReducer != monitoringpb.Aggregation_REDUCE_NONE {
-			series = reduce(series, a.CrossSeriesReducer, a.GroupByFields)
-		}
 	}
 	resp := &monitoringpb.ListTimeSeriesResponse{}
 	for _, ts := range series {
@@ -422,6 +407,35 @@ func (s *Service) ListTimeSeries(_ context.Context, r *monitoringpb.ListTimeSeri
 		resp.NextPageToken = strconv.Itoa(offset + size)
 	}
 	return resp, nil
+}
+
+// query reads the series a filter matches in [start, end], written or
+// computed from logs, then applies each aggregation in turn.
+func (s *Service) query(project, raw string, f logging.Filter, aggs []*monitoringpb.Aggregation, start, end time.Time) ([]*monitoringpb.TimeSeries, error) {
+	series, err := s.storedSeries(project, f, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(raw, logMetricPrefix) {
+		logSeries, err := s.logSeries(project, raw, f, start, end)
+		if err != nil {
+			return nil, err
+		}
+		series = append(series, logSeries...)
+	}
+	for _, a := range aggs {
+		if a == nil || a.PerSeriesAligner == monitoringpb.Aggregation_ALIGN_NONE {
+			continue
+		}
+		period := a.AlignmentPeriod.AsDuration()
+		for i, ts := range series {
+			series[i] = align(ts, a.PerSeriesAligner, period, start, end)
+		}
+		if a.CrossSeriesReducer != monitoringpb.Aggregation_REDUCE_NONE {
+			series = reduce(series, a.CrossSeriesReducer, a.GroupByFields)
+		}
+	}
+	return series, nil
 }
 
 // storedSeries reads the written series a filter matches, with their

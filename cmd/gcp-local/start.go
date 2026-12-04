@@ -132,7 +132,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if cfg.Services["logging"].Enabled {
 		logWriter = logs
 	}
-	metrics, err := monitoring.Open(cfg.StateDir, monitoring.Options{Logs: logs})
+	metrics, err := monitoring.Open(cfg.StateDir, monitoring.Options{Logs: logs, Entries: logs, LogWriter: logWriter, PubSub: ps})
 	if err != nil {
 		return fmt.Errorf("open Cloud Monitoring state: %w", err)
 	}
