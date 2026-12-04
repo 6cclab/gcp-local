@@ -538,12 +538,12 @@ func TestLogMatchOpensIncidentAndRateLimitsNotifications(t *testing.T) {
 		AlertStrategy: &monitoringpb.AlertPolicy_AlertStrategy{NotificationRateLimit: &monitoringpb.AlertPolicy_AlertStrategy_NotificationRateLimit{Period: durationpb.New(10 * time.Minute)},
 			AutoClose: durationpb.New(time.Hour)},
 		Conditions: []*monitoringpb.AlertPolicy_Condition{{DisplayName: "errors", Condition: &monitoringpb.AlertPolicy_Condition_ConditionMatchedLog{
-			ConditionMatchedLog: &monitoringpb.AlertPolicy_Condition_LogMatch{Filter: `severity>=ERROR AND textPayload:"payment"`}}}}})
+			ConditionMatchedLog: &monitoringpb.AlertPolicy_Condition_LogMatch{Filter: `textPayload:"payment" OR jsonPayload.event="incident_opened"`}}}}})
 	logLine := func(sev ltype.LogSeverity, text string) {
 		e.logs.Write(&loggingpb.LogEntry{LogName: "projects/" + project + "/logs/app", Severity: sev, Timestamp: timestamppb.New(e.clock.now()),
 			Resource: global(), Payload: &loggingpb.LogEntry_TextPayload{TextPayload: text}})
 	}
-	logLine(ltype.LogSeverity_INFO, "payment ok")
+	logLine(ltype.LogSeverity_INFO, "all fine")
 	logLine(ltype.LogSeverity_ERROR, "database down")
 	e.tick(time.Minute)
 	if len(e.incidents()) != 0 {
@@ -554,6 +554,11 @@ func TestLogMatchOpensIncidentAndRateLimitsNotifications(t *testing.T) {
 	got := e.incidents()
 	if len(got) != 1 || !strings.Contains(got[0].Summary, "1 log entries matched") || !strings.Contains(got[0].Summary, "card declined") || !same(h.states(), []string{"open"}) {
 		t.Fatalf("after a match: %+v %v", got, h.states())
+	}
+	// The incident's own log entry matches the filter, and mustn't count.
+	e.tick(time.Minute)
+	if got := e.incidents(); !strings.Contains(got[0].Summary, "card declined") {
+		t.Fatalf("the alert log fed back into the condition: %q", got[0].Summary)
 	}
 	// A second match within the period joins the incident without a new notification.
 	logLine(ltype.LogSeverity_ERROR, "payment failed again")
@@ -568,7 +573,6 @@ func TestLogMatchOpensIncidentAndRateLimitsNotifications(t *testing.T) {
 	if len(e.incidents()) != 1 || len(h.states()) != 2 {
 		t.Fatalf("after the period: %d incidents, %d notifications", len(e.incidents()), len(h.states()))
 	}
-	// Our own log entries never match the user's filter, even if it would.
 	e.tick(30 * time.Minute)
 	if len(e.incidents()) != 1 || e.incidents()[0].State != "open" {
 		t.Fatalf("closed before auto_close: %+v", e.incidents())
