@@ -172,11 +172,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var fsHandler http.Handler
 	var fsSvc *firestore.Service
 	if cfg.Services["firestore"].Enabled {
-		fsOpts := firestore.Options{Runtime: docker, Image: os.Getenv(envFirestoreImage)}
-		if fn := cfg.Services["functions"]; fn.Enabled {
-			// The emulator posts trigger events to the functions port.
-			fsOpts.FunctionsHost = "host.docker.internal:" + strconv.Itoa(fn.Port)
-		}
+		// The emulator posts trigger events to the Firestore port, which
+		// passes them to functions and Eventarc triggers.
+		fsOpts := firestore.Options{Runtime: docker, Image: os.Getenv(envFirestoreImage),
+			EventsHost: "host.docker.internal:" + strconv.Itoa(cfg.Services["firestore"].Port)}
 		fs, err := firestore.Open(cfg.StateDir, fsOpts)
 		if err != nil {
 			return fmt.Errorf("open Firestore state: %w", err)
@@ -332,10 +331,15 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
+	var eventarcFirestore eventarc.Firestore
+	if fsSvc != nil {
+		eventarcFirestore = fsSvc
+	}
 	triggers, err := eventarc.Open(cfg.StateDir, eventarc.Options{
-		BaseURL: cfg.Services["eventarc"].EndpointURL(),
-		Events:  events.Plumbing{PubSub: ps, Storage: store},
-		Run:     runSvc,
+		BaseURL:   cfg.Services["eventarc"].EndpointURL(),
+		Events:    events.Plumbing{PubSub: ps, Storage: store},
+		Firestore: eventarcFirestore,
+		Run:       runSvc,
 	})
 	if err != nil {
 		return fmt.Errorf("open Eventarc state: %w", err)

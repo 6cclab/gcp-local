@@ -78,6 +78,10 @@ func (s *Service) Handler() (http.Handler, error) {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if project, id, ok := ParseEventPath(req.URL.Path); ok && req.Method == http.MethodPost {
+			s.serveEvent(w, req, project, id)
+			return
+		}
 		if isGRPC(req) {
 			svc, _, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/"), "/")
 			if svc == "google.firestore.admin.v1.FirestoreAdmin" || svc == "google.longrunning.Operations" {

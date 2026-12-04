@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"local-stack/pkg/events"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/localstack"
 )
 
@@ -51,18 +52,20 @@ func parseTriggerName(name string) (triggerName, error) {
 	return triggerName{project, location, p[5]}, nil
 }
 
-// source is what a trigger listens to: its event type, and the bucket of a
-// Cloud Storage trigger.
-type source struct{ EventType, Bucket, Topic string }
+// source is what a trigger listens to: its event type, the bucket of a
+// Cloud Storage trigger, and a Firestore trigger's documents (with whether
+// failed events are retried, which the emulator's trigger records).
+type source struct {
+	EventType, Bucket, Topic string
+	Firestore                firestore.Trigger
+}
 
 // sourceOf reads and checks a trigger's event filters and transport.
 func sourceOf(t *eventarcpb.Trigger) (source, error) {
 	var src source
 	other := map[string]string{}
+	var rest []firestore.Filter // for a Firestore trigger
 	for _, f := range t.EventFilters {
-		if f.Operator != "" {
-			return src, status.Errorf(codes.Unimplemented, "local-stack matches event filters exactly; the %s operator isn't emulated.", f.Operator)
-		}
 		switch f.Attribute {
 		case "type":
 			src.EventType = f.Value
@@ -70,6 +73,19 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 			src.Bucket = f.Value
 		default:
 			other[f.Attribute] = f.Value
+			rest = append(rest, firestore.Filter{Attribute: f.Attribute, Value: f.Value, Operator: f.Operator})
+			continue
+		}
+		if f.Operator != "" {
+			return src, status.Errorf(codes.Unimplemented, "local-stack matches the %s event filter exactly; the %s operator isn't emulated.", f.Attribute, f.Operator)
+		}
+	}
+	isFirestore := firestore.EventType(src.EventType)
+	if !isFirestore {
+		for _, f := range rest {
+			if f.Operator != "" {
+				return src, status.Errorf(codes.Unimplemented, "local-stack matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
+			}
 		}
 	}
 	src.Topic = t.GetTransport().GetPubsub().GetTopic()
@@ -84,6 +100,16 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 		if src.Topic != "" && !topicPattern.MatchString(src.Topic) {
 			return src, status.Errorf(codes.InvalidArgument, "Invalid topic %q: use projects/PROJECT_ID/topics/TOPIC_ID.", src.Topic)
 		}
+	case isFirestore:
+		if src.Bucket != "" || src.Topic != "" {
+			return src, status.Error(codes.InvalidArgument, "A Firestore trigger filters on type, database, namespace and document; it takes no bucket or transport topic.")
+		}
+		ft, err := firestore.NewTrigger(src.EventType, rest)
+		if err != nil {
+			return src, err
+		}
+		ft.Retry = t.GetRetryPolicy().GetMaxAttempts() != 1
+		src.Firestore = ft
 	case isStorage:
 		if src.Bucket == "" || len(other) > 0 {
 			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger filters on type and bucket.")
@@ -92,7 +118,7 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger can't take a transport topic: Eventarc makes its own.")
 		}
 	default:
-		return src, status.Errorf(codes.Unimplemented, "local-stack routes Pub/Sub messages and Cloud Storage object events; %s triggers aren't emulated.", src.EventType)
+		return src, status.Errorf(codes.Unimplemented, "local-stack routes Pub/Sub messages, Cloud Storage object events and Firestore document events; %s triggers aren't emulated.", src.EventType)
 	}
 	return src, nil
 }
@@ -132,6 +158,15 @@ var providers = []*eventarcpb.Provider{
 		{Type: events.PubSubPublished, Description: "A message is published to the specified Pub/Sub topic.",
 			FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}}},
 	}},
+	{Name: "firestore.googleapis.com", DisplayName: "Cloud Firestore", EventTypes: func() []*eventarcpb.EventType {
+		var out []*eventarcpb.EventType
+		for _, t := range []string{"created", "updated", "deleted", "written"} {
+			out = append(out, &eventarcpb.EventType{Type: "google.cloud.firestore.document.v1." + t,
+				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "database", Required: true},
+					{Attribute: "document", Required: true, PathPatternSupported: true}}})
+		}
+		return out
+	}()},
 	{Name: "storage.googleapis.com", DisplayName: "Cloud Storage", EventTypes: func() []*eventarcpb.EventType {
 		var out []*eventarcpb.EventType
 		for _, t := range []string{"finalized", "deleted", "archived", "metadataUpdated"} {

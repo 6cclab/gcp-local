@@ -3,6 +3,7 @@ package firestore
 import (
 	"encoding/json"
 	"log"
+	"regexp"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -12,15 +13,77 @@ import (
 )
 
 // Trigger is an Eventarc trigger on Firestore documents, as a Cloud Run
-// function declares it. The emulator posts each matching change, as a
-// CloudEvent, to FunctionsHost at /functions/projects/{project}/triggers/{id}.
+// function or an Eventarc trigger declares it. The emulator posts each
+// matching change, as a CloudEvent, to the Firestore port at
+// /functions/projects/{project}/triggers/{id}, and local-stack passes it to
+// Target.
 type Trigger struct {
 	EventType string `json:"eventType"` // google.cloud.firestore.document.v1.written, …
 	Database  string `json:"database"`  // a database ID, such as (default)
 	Namespace string `json:"namespace"`
 	Document  string `json:"document"` // a document path, or a pattern: users/{userId}
 	Pattern   bool   `json:"pattern"`  // Document is a path pattern
+	Target    string `json:"target"`   // the URL events are posted to
+	Retry     bool   `json:"retry"`    // a failed delivery is tried again
 }
+
+// Filter is an event filter, as Eventarc and functions name them.
+type Filter struct{ Attribute, Value, Operator string }
+
+// EventType reports whether t is a Firestore document event type.
+func EventType(t string) bool {
+	rest, ok := strings.CutPrefix(t, "google.cloud.firestore.document.v1.")
+	rest = strings.TrimSuffix(rest, ".withAuthContext")
+	return ok && (rest == "created" || rest == "updated" || rest == "deleted" || rest == "written")
+}
+
+// NewTrigger reads a Firestore trigger's filters: database and document
+// (exact, or a pattern with the match-path-pattern operator), and optionally
+// namespace. The emulator does the matching.
+func NewTrigger(eventType string, filters []Filter) (Trigger, error) {
+	t := Trigger{EventType: eventType}
+	for _, f := range filters {
+		switch {
+		case f.Attribute == "database" && f.Operator == "":
+			t.Database = f.Value
+		case f.Attribute == "namespace" && f.Operator == "":
+			t.Namespace = f.Value
+		case f.Attribute == "document" && (f.Operator == "" || f.Operator == "match-path-pattern"):
+			t.Document, t.Pattern = f.Value, f.Operator != ""
+		default:
+			return t, status.Errorf(codes.InvalidArgument, "A Firestore trigger takes the event filters database, document (exact, or with the match-path-pattern operator) and namespace, not %s.", f.Attribute)
+		}
+	}
+	if t.Database == "" || t.Document == "" {
+		return t, status.Error(codes.InvalidArgument, "A Firestore trigger needs the event filters database and document.")
+	}
+	if err := checkDocumentPath(t.Document, t.Pattern); err != nil {
+		return t, err
+	}
+	return t, nil
+}
+
+// checkDocumentPath checks a document filter: segments between slashes,
+// where a pattern's segment may also be *, ** or a {name}, {name=*} or
+// {name=**} wildcard.
+func checkDocumentPath(path string, pattern bool) error {
+	bad := func(why string) error {
+		return status.Errorf(codes.InvalidArgument, "Invalid document filter %q: %s.", path, why)
+	}
+	for _, seg := range strings.Split(path, "/") {
+		switch {
+		case seg == "":
+			return bad("use a path like users/{userId}, without a leading, trailing or doubled slash")
+		case !pattern && strings.ContainsAny(seg, "{}*"):
+			return bad("wildcards need the match-path-pattern operator")
+		case strings.ContainsAny(seg, "{}") && !wildcard.MatchString(seg):
+			return bad("write a wildcard as {name}, {name=*} or {name=**}")
+		}
+	}
+	return nil
+}
+
+var wildcard = regexp.MustCompile(`^\{[A-Za-z_][A-Za-z0-9_]*(=\*\*?)?\}$`)
 
 // EventPathPrefix starts the paths the emulator posts trigger events to.
 const EventPathPrefix = "/functions/projects/"
@@ -34,8 +97,8 @@ func (s *Service) SetTrigger(project, id string, t Trigger) error {
 	if t.Namespace == "" {
 		t.Namespace = "(default)"
 	}
-	if s.opts.FunctionsHost == "" {
-		return status.Error(codes.Unavailable, "Cloud Run functions isn't running, so Firestore can't deliver events.")
+	if s.opts.EventsHost == "" {
+		return status.Error(codes.Unavailable, "Firestore isn't set up to take trigger events.")
 	}
 	spec, _ := json.Marshal(t)
 	s.mu.Lock()

@@ -2,7 +2,6 @@ package functions
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"local-stack/pkg/containers"
@@ -69,15 +68,10 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	s.forward(w, r, n, path, r.Header, body)
 }
 
-// serveEvent turns a Pub/Sub push into the CloudEvent Eventarc would send
-// (a Pub/Sub message, or a Cloud Storage change for storage triggers), and
-// calls the function with it. Without a retry policy, failures are
-// acknowledged anyway, as Eventarc does; with RETRY_POLICY_RETRY they're
-// returned to Pub/Sub, which redelivers with backoff.
-// serveFirestoreEvent passes a Firestore event from the emulator to the
-// function whose trigger it's for, as Eventarc delivers it: the emulator
-// sends the protobuf data base64-encoded, and a doubled "projects/" in
-// ce-source. The emulator doesn't retry, so neither does this.
+// serveFirestoreEvent passes a Firestore event to the function whose trigger
+// it's for, as Eventarc delivers it: Firestore has already fixed the event's
+// headers and decoded its protobuf data, and retries when this answers an
+// error and the function's retry policy asks for it.
 func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, project, id string) {
 	s.mu.Lock()
 	var rec *record
@@ -95,14 +89,10 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 	n, _ := parseFunctionName(rec.fn.Name)
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
 	if err != nil {
 		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
 		return
-	}
-	body, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		body = raw // already raw protobuf
 	}
 	h := http.Header{}
 	for k, v := range r.Header {
@@ -110,7 +100,6 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, pr
 			h[k] = v
 		}
 	}
-	h.Set("Ce-Source", strings.Replace(h.Get("Ce-Source"), "/projects/projects/", "/projects/", 1))
 	h.Set("Ce-Location", rec.fn.EventTrigger.GetTriggerRegion())
 	h.Set("Content-Type", "application/protobuf")
 	rec2 := &statusRecorder{header: http.Header{}}
@@ -122,6 +111,11 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, pr
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// serveEvent turns a Pub/Sub push into the CloudEvent Eventarc would send
+// (a Pub/Sub message, or a Cloud Storage change for storage triggers), and
+// calls the function with it. Without a retry policy, failures are
+// acknowledged anyway, as Eventarc does; with RETRY_POLICY_RETRY they're
+// returned to Pub/Sub, which redelivers with backoff.
 func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string) {
 	n, err := parseFunctionName(name)
 	if err != nil {

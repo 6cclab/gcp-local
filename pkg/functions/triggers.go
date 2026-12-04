@@ -11,13 +11,14 @@ import (
 	"google.golang.org/grpc/status"
 
 	"local-stack/pkg/events"
+	"local-stack/pkg/firestore"
 )
 
 // triggerState is what an event trigger set up, so it can be kept across
 // updates and removed with the function. Pub/Sub and Cloud Storage events
 // arrive through a push subscription; a Cloud Storage trigger adds a topic
 // and a bucket notification feeding it, as Eventarc does. Firestore events
-// come straight from the emulator, for the trigger registered with it.
+// come from the emulator, through Firestore, for the trigger registered with it.
 type triggerState struct {
 	Firestore string `json:"firestore,omitempty"` // the trigger's ID in the emulator
 	Project   string `json:"project,omitempty"`
@@ -28,9 +29,9 @@ type triggerState struct {
 // sourceOf names what a trigger listens to: two specs with the same source
 // can share a subscription. A Pub/Sub trigger without a topic has none yet.
 func sourceOf(et *functionspb.EventTrigger) string {
-	if firestoreEvents[et.EventType] {
+	if firestore.EventType(et.EventType) {
 		t, _ := firestoreTrigger(et)
-		return fmt.Sprintf("firestore:%s:%s:%s:%s:%v", t.EventType, t.Database, t.Namespace, t.Document, t.Pattern)
+		return fmt.Sprintf("firestore:%s:%s:%s:%s:%v:%v", t.EventType, t.Database, t.Namespace, t.Document, t.Pattern, t.Retry)
 	}
 	if bucket := triggerBucket(et); bucket != "" {
 		return "storage:" + et.EventType + ":" + bucket
@@ -70,7 +71,7 @@ func decodeTrigger(v string, f *functionspb.Function) triggerState {
 func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev triggerState) (triggerState, error) {
 	ctx := context.WithoutCancel(s.ctx)
 	et := f.GetEventTrigger()
-	if et != nil && firestoreEvents[et.EventType] {
+	if et != nil && firestore.EventType(et.EventType) {
 		return s.setFirestoreTrigger(n, et, prev)
 	}
 	if prev.Subscription != "" && et != nil && s.opts.PubSub != nil {
@@ -121,6 +122,7 @@ func (s *Service) setFirestoreTrigger(n functionName, et *functionspb.EventTrigg
 	}
 	suffix := randomHex(2)
 	t := triggerState{Firestore: n.Location + "-" + n.ID + "-" + suffix, Project: n.Project, Source: sourceOf(et)}
+	ft.Target = strings.TrimSuffix(s.opts.BaseURL, "/") + firestore.EventPathPrefix + n.Project + "/triggers/" + t.Firestore
 	if err := s.opts.Firestore.SetTrigger(n.Project, t.Firestore, ft); err != nil {
 		return triggerState{}, fmt.Errorf("Couldn't set up the Firestore trigger: %s", messageOf(err))
 	}

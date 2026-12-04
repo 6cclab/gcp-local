@@ -19,9 +19,11 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"local-stack/pkg/events"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/storage"
 )
@@ -79,8 +81,41 @@ func (f *fakeRun) next(t *testing.T) received {
 	}
 }
 
+// fakeFirestore records the triggers Eventarc sets up in Firestore.
+type fakeFirestore struct {
+	mu       sync.Mutex
+	triggers map[string]firestore.Trigger // by project/ID
+}
+
+func (f *fakeFirestore) SetTrigger(project, id string, t firestore.Trigger) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.triggers[project+"/"+id] = t
+	return nil
+}
+
+func (f *fakeFirestore) RemoveTrigger(project, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.triggers, project+"/"+id)
+	return nil
+}
+
+// all returns the registered triggers by ID.
+func (f *fakeFirestore) all() map[string]firestore.Trigger {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]firestore.Trigger{}
+	for k, v := range f.triggers {
+		out[strings.TrimPrefix(k, "my-project/")] = v
+	}
+	return out
+}
+
 type env struct {
 	t      *testing.T
+	fs     *fakeFirestore
+	base   string
 	ctx    context.Context
 	ps     *pubsub.Service
 	st     *storage.Service
@@ -92,7 +127,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	dir := t.TempDir()
-	e := &env{t: t, ctx: context.Background(), run: newFakeRun(t)}
+	e := &env{t: t, ctx: context.Background(), run: newFakeRun(t), fs: &fakeFirestore{triggers: map[string]firestore.Trigger{}}}
 	var err error
 	if e.st, err = storage.Open(dir, nil); err != nil {
 		t.Fatal(err)
@@ -103,7 +138,8 @@ func newEnv(t *testing.T) *env {
 	}
 	e.st.SetNotifier(e.ps, e.stSrv.URL)
 	srv := httptest.NewUnstartedServer(nil)
-	if e.svc, err = Open(dir, Options{BaseURL: "http://" + srv.Listener.Addr().String(), Events: events.Plumbing{PubSub: e.ps, Storage: e.st}, Run: e.run,
+	e.base = "http://" + srv.Listener.Addr().String()
+	if e.svc, err = Open(dir, Options{BaseURL: e.base, Events: events.Plumbing{PubSub: e.ps, Storage: e.st}, Run: e.run, Firestore: e.fs,
 		Now: func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,6 +357,122 @@ func TestDeliveryStatus(t *testing.T) {
 	}
 }
 
+func documentFilters(document string) []*eventarcpb.EventFilter {
+	return []*eventarcpb.EventFilter{typeFilter("google.cloud.firestore.document.v1.written"),
+		{Attribute: "database", Value: "(default)"}, {Attribute: "namespace", Value: "(default)"},
+		{Attribute: "document", Value: document, Operator: "match-path-pattern"}}
+}
+
+// A Firestore trigger is registered with Firestore, which posts its events
+// to the Eventarc port; they reach the destination as Eventarc sends them.
+func TestFirestoreTrigger(t *testing.T) {
+	e := newEnv(t)
+	h, _ := e.svc.Handler()
+	tr := e.create("on-user", &eventarcpb.Trigger{EventFilters: documentFilters("users/{userId}"), Destination: toRun("/hook")})
+	if tr.EventDataContentType != "application/protobuf" || tr.Transport != nil {
+		t.Errorf("trigger: %v", tr)
+	}
+	reg := e.fs.all()
+	if len(reg) != 1 {
+		t.Fatalf("registered: %v", reg)
+	}
+	var id string
+	for k, ft := range reg {
+		id = k
+		want := firestore.Trigger{EventType: "google.cloud.firestore.document.v1.written", Database: "(default)", Namespace: "(default)",
+			Document: "users/{userId}", Pattern: true, Target: e.base + firestorePath + tr.Name, Retry: true}
+		if !strings.HasPrefix(k, "eventarc-europe-west1-on-user-") || ft != want {
+			t.Errorf("registered %s: %+v, want %+v", k, ft, want)
+		}
+	}
+
+	// What Firestore posts: the event's headers and its protobuf data.
+	post := func(name string) int {
+		req := httptest.NewRequest(http.MethodPost, firestorePath+name, strings.NewReader("\x0a\x05alice"))
+		req.Header.Set("Ce-Type", "google.cloud.firestore.document.v1.written")
+		req.Header.Set("Ce-Document", "users/alice")
+		req.Header.Set("Ce-Subject", "documents/users/alice")
+		req.Header.Set("Ce-Source", "//firestore.googleapis.com/projects/my-project/databases/(default)")
+		req.Header.Set("Content-Type", "application/protobuf")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post(tr.Name); code != http.StatusNoContent {
+		t.Fatalf("event: %d", code)
+	}
+	got := e.run.next(t)
+	if got.path != "/my-project/europe-west1/processor/hook" || string(got.body) != "\x0a\x05alice" || got.header.Get("Content-Type") != "application/protobuf" ||
+		got.header.Get("Ce-Document") != "users/alice" || got.header.Get("Ce-Subject") != "documents/users/alice" || got.header.Get("Ce-Location") != "europe-west1" ||
+		got.header.Get("Ce-Type") != "google.cloud.firestore.document.v1.written" || !strings.HasPrefix(got.header.Get("Authorization"), "Bearer ") {
+		t.Errorf("delivered: %s %q %v", got.path, got.body, got.header)
+	}
+
+	// A failure is answered with an error, so Firestore retries; an event for
+	// a trigger that's gone is acknowledged.
+	e.run.mu.Lock()
+	e.run.codes = []int{500}
+	e.run.mu.Unlock()
+	if code := post(tr.Name); code != http.StatusBadGateway {
+		t.Errorf("failed delivery: %d, want 502", code)
+	}
+	e.run.next(t)
+	if code := post(loc + "/triggers/gone"); code != http.StatusNoContent {
+		t.Errorf("event for a missing trigger: %d", code)
+	}
+	for _, sum := range e.svc.Summaries("my-project") {
+		if sum.Source != "documents users/{userId}" || sum.LastEvent != "2 events; last at 12:00:00, answered 500" {
+			t.Errorf("summary: %+v", sum)
+		}
+	}
+
+	// Allowing one attempt replaces the registration with one that doesn't retry.
+	upd := proto.Clone(tr).(*eventarcpb.Trigger)
+	upd.RetryPolicy = &eventarcpb.Trigger_RetryPolicy{MaxAttempts: 1}
+	op, err := e.client.UpdateTrigger(e.ctx, &eventarcpb.UpdateTriggerRequest{Trigger: upd, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"retry_policy"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Wait(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	reg = e.fs.all()
+	if len(reg) != 1 {
+		t.Fatalf("after the update: %v", reg)
+	}
+	for k, ft := range reg {
+		if k == id || ft.Retry {
+			t.Errorf("after the update: %s %+v", k, ft)
+		}
+	}
+	// An update that changes nothing the emulator knows keeps the registration.
+	before := e.fs.all()
+	op, err = e.client.UpdateTrigger(e.ctx, &eventarcpb.UpdateTriggerRequest{Trigger: &eventarcpb.Trigger{Name: tr.Name, Destination: toRun("/other")},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"destination"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Wait(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for k := range e.fs.all() {
+		if _, ok := before[k]; !ok || len(e.fs.all()) != 1 {
+			t.Errorf("a destination change replaced the registration: %v -> %v", before, e.fs.all())
+		}
+	}
+
+	del, err := e.client.DeleteTrigger(e.ctx, &eventarcpb.DeleteTriggerRequest{Name: tr.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := del.Wait(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if left := e.fs.all(); len(left) != 0 {
+		t.Errorf("registrations left: %v", left)
+	}
+}
+
 func TestRejected(t *testing.T) {
 	e := newEnv(t)
 	for _, c := range []struct {
@@ -335,6 +487,13 @@ func TestRejected(t *testing.T) {
 			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_CloudRun{CloudRun: &eventarcpb.CloudRun{Service: "nope"}}}}, codes.InvalidArgument},
 		{"workflow", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter(events.PubSubPublished)},
 			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_Workflow{Workflow: "w"}}}, codes.Unimplemented},
+		{"firestore without a document", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.firestore.document.v1.created"),
+			{Attribute: "database", Value: "(default)"}}, Destination: toRun("")}, codes.InvalidArgument},
+		{"firestore wildcard without the operator", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.firestore.document.v1.created"),
+			{Attribute: "database", Value: "(default)"}, {Attribute: "document", Value: "users/{id}"}}, Destination: toRun("")}, codes.InvalidArgument},
+		{"firestore with a bucket", &eventarcpb.Trigger{EventFilters: append(documentFilters("users/{id}"), &eventarcpb.EventFilter{Attribute: "bucket", Value: "b"}), Destination: toRun("")}, codes.InvalidArgument},
+		{"firestore as JSON", &eventarcpb.Trigger{EventFilters: documentFilters("users/{id}"), EventDataContentType: "application/json", Destination: toRun("")}, codes.InvalidArgument},
+		{"operator on the type", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{{Attribute: "type", Value: events.PubSubPublished, Operator: "match-path-pattern"}}, Destination: toRun("")}, codes.Unimplemented},
 		{"operator", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter(events.PubSubPublished), {Attribute: "x", Value: "y*", Operator: "match-path-pattern"}}, Destination: toRun("")}, codes.Unimplemented},
 	} {
 		if _, err := e.client.CreateTrigger(e.ctx, &eventarcpb.CreateTriggerRequest{Parent: loc, TriggerId: "t", Trigger: c.tr}); status.Code(err) != c.code {
