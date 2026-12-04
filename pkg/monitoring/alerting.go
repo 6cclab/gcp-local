@@ -659,7 +659,7 @@ func (s *Service) warnOnce(project, key, message string) {
 // Incident is an alert, for the console.
 type Incident struct {
 	ID, Policy, Condition, State, Summary string
-	PolicyName                            string // projects/P/alertPolicies/ID
+	PolicyName                            string    // projects/P/alertPolicies/ID
 	Opened, Closed                        time.Time // Closed is zero while open
 }
 
