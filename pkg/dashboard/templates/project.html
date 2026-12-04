@@ -84,6 +84,22 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Memorystore for Redis</h2>
+{{with .Instances}}{{if not .Running}}<p class="empty">Memorystore for Redis isn't running.</p>
+{{else if not .Rows}}<p class="empty">No Redis instances in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Instance</th><th>Region</th><th>State</th><th>Version</th><th>Tier</th><th class="num">Memory</th><th>Address</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Location}}</td>
+  <td class="{{if eq .State "ready"}}ok{{else}}warn{{end}}">{{.State}}{{if .Message}}<div class="muted">{{.Message}}</div>{{end}}</td>
+  <td><code>{{.Version}}</code></td>
+  <td>{{.Tier}}</td>
+  <td class="num">{{.MemoryGB}} GB</td>
+  <td>{{if .Address}}<code>{{.Address}}</code>{{else}}<span class="muted">none yet</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Eventarc</h2>
 {{with .Triggers}}{{if not .Running}}<p class="empty">Eventarc isn't running.</p>
 {{else if not .Rows}}<p class="empty">No triggers in {{$.Project}}.</p>

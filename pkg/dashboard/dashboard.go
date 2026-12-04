@@ -36,6 +36,7 @@ import (
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/logging"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/redis"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
@@ -85,6 +86,7 @@ type Dashboard struct {
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
 	Logging          *logging.Service
+	Redis            *redis.Service
 	RegistryHost     func() string
 }
 
@@ -149,6 +151,7 @@ type projectPage struct {
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
 	Logs      section[logging.LogSummary]
+	Instances section[redis.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -333,6 +336,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
+	}
+	if d.Redis != nil {
+		p.Instances.Running, p.Instances.Rows = true, d.Redis.Summaries(project)
 	}
 	if d.ArtifactRegistry != nil {
 		host := ""

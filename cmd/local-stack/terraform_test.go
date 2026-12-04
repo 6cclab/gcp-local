@@ -9,6 +9,7 @@ package main
 // reuse it from a plugin cache in the user cache dir.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -17,10 +18,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,6 +34,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"local-stack/pkg/iac"
+	"local-stack/pkg/localstack"
+	"local-stack/pkg/redis"
 )
 
 func TestIaCAcceptance(t *testing.T) {
@@ -229,6 +234,19 @@ var examples = []example{
 		afterApply: checkEventarc,
 	},
 	{
+		dir: "redis", files: []string{"main.tf"}, resources: 2, docker: true,
+		imports: []importCheck{
+			{"google_redis_instance.sessions", "projects/my-project/locations/europe-west1/instances/sessions", []string{`"allkeys-lru"`, `"REDIS_7_0"`, "auth_enabled"}},
+			{"google_redis_instance.queue", "projects/my-project/locations/europe-west1/instances/queue", []string{`"TWELVE_HOURS"`, `"READ_REPLICAS_ENABLED"`, `"europe-west1-c"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/instances", base+slices.Index(localstack.ServiceNames, "redis"))
+		},
+		listKey:    "instances",
+		afterApply: checkRedis,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -240,6 +258,49 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkRedis talks to the servers Terraform made, at the host and port the
+// instances report: the session cache wants its AUTH string, and what's
+// written to the queue store is readable at its read endpoint.
+func checkRedis(t *testing.T, base int, output func(string) string) {
+	if output("sessions_host") != "127.0.0.1" {
+		t.Errorf("sessions_host: %s", output("sessions_host"))
+	}
+	sessions := net.JoinHostPort(output("sessions_host"), output("sessions_port"))
+	auth := output("sessions_auth_string")
+	do := func(addr, password string, args ...string) (string, error) {
+		return redis.RESP{}.Do(context.Background(), addr, password, args...)
+	}
+	if _, err := do(sessions, "", "GET", "user"); err == nil || !strings.Contains(err.Error(), "NOAUTH") {
+		t.Errorf("a command without the AUTH string: %v", err)
+	}
+	if _, err := do(sessions, "not-the-string", "GET", "user"); err == nil {
+		t.Error("a wrong AUTH string was accepted")
+	}
+	if out, err := do(sessions, auth, "SET", "user", "ann"); err != nil || out != "OK" {
+		t.Fatalf("SET: %q %v", out, err)
+	}
+	if out, err := do(sessions, auth, "GET", "user"); err != nil || out != "ann" {
+		t.Errorf("GET: %q %v", out, err)
+	}
+	if out, err := do(sessions, auth, "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.0") {
+		t.Errorf("sessions version: %q %v", out, err)
+	}
+	if out, err := do(sessions, auth, "CONFIG", "GET", "maxmemory-policy"); err != nil || out != "maxmemory-policy allkeys-lru" {
+		t.Errorf("redis_configs not applied: %q %v", out, err)
+	}
+
+	queue := net.JoinHostPort(output("queue_host"), output("queue_port"))
+	if out, err := do(queue, "", "RPUSH", "jobs", "a", "b"); err != nil || out != "2" {
+		t.Fatalf("RPUSH: %q %v", out, err)
+	}
+	if out, err := do(output("queue_read_endpoint"), "", "LRANGE", "jobs", "0", "-1"); err != nil || out != "a b" {
+		t.Errorf("LRANGE at the read endpoint: %q %v", out, err)
+	}
+	if out, err := do(queue, "", "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.2") {
+		t.Errorf("queue version: %q %v", out, err)
+	}
 }
 
 // checkRunJob runs the job and waits for its execution: both tasks run in

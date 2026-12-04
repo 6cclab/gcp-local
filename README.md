@@ -2,8 +2,8 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, external Application
-Load Balancers and VPC networks.
+Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Memorystore for Redis,
+external Application Load Balancers and VPC networks.
 Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
@@ -44,6 +44,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   artifactregistry http://localhost:9012
   eventarc       http://localhost:9013
   logging        http://localhost:9014
+  redis          http://localhost:9017
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -67,6 +68,7 @@ State: /Users/you/.local-stack
 | 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
+| 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -75,8 +77,8 @@ services, Firestore databases with their root collections, Cloud Tasks queues wi
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
 their next and last runs, Cloud KMS keys, Artifact Registry
 repositories with their push addresses, Eventarc triggers with what each delivered, each log with a
-page of its newest entries (filtered with the Logging query language), and load balancers with their
-local URLs.
+page of its newest entries (filtered with the Logging query language), Redis instances with their
+addresses, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -232,6 +234,38 @@ Cloud Storage buckets, as one file per log and hour. Exclusions, views, retentio
 work; `TailLogEntries` streams new entries. Log-based metrics are stored. BigQuery sinks are accepted
 but deliver nothing, since BigQuery isn't emulated yet. A deleted log bucket is gone at once, where
 Google Cloud keeps it for 7 days.
+
+## Memorystore for Redis
+
+Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
+down to `REDIS_3_2`; an instance without `redis_version` gets the latest). The instance's `host` and
+`port` are where it listens, `127.0.0.1` and a port Docker picks, so Terraform outputs and clients
+that read them just work:
+
+```
+resource "google_redis_instance" "sessions" {
+  name           = "sessions"
+  memory_size_gb = 1
+  auth_enabled   = true
+}
+# redis-cli -h 127.0.0.1 -p <google_redis_instance.sessions.port> -a <auth_string>
+```
+
+With `auth_enabled`, the server requires the AUTH string `GetInstanceAuthString` returns. `redis_configs`
+are applied to the running server with `CONFIG SET` (the settings Memorystore supports, and
+`maxmemory-gb`); `memory_size_gb` sets `maxmemory`. An update never restarts the server; an upgrade
+restarts it on the later version with the same data. Creating an instance pulls the image the first
+time, so the operation can take a while; it fails with the pull error if the image isn't available.
+
+Data is kept in an append-only file under the state directory, whatever `persistence_config` says, so
+it survives restarts. local-stack stops the servers when it stops and starts them when it starts: the
+instance is `REPAIRING` until its server answers. The port can change across a restart, so read it
+again from the instance. Deleting an instance removes its data.
+
+Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected), export and import,
+maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
+server; failover swaps the zones the instance reports. Containers, such as Cloud Run services, can't
+reach `127.0.0.1` on your machine: from a container, use `host.docker.internal` and the instance's port.
 
 ## Artifact Registry
 
