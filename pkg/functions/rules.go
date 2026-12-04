@@ -34,8 +34,16 @@ func (n functionName) parent() string {
 	return "projects/" + n.Project + "/locations/" + n.Location
 }
 
+// serviceID is the function's Cloud Run service name, as Google derives it:
+// lowercase, with underscores as hyphens (Function_1 runs as function-1).
+// Image, container, revision and trigger names use it, since they can't
+// hold capitals.
+func (n functionName) serviceID() string {
+	return strings.ToLower(strings.ReplaceAll(n.ID, "_", "-"))
+}
+
 var (
-	functionIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$`)
+	functionIDPattern = regexp.MustCompile(`^[A-Za-z]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?$`)
 	locationPattern   = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
 	runtimePattern    = regexp.MustCompile(`^(nodejs|python|go|java|ruby|dotnet|php)[0-9]+$`)
 )
@@ -66,7 +74,7 @@ func parseFunctionName(name string) (functionName, error) {
 	}
 	id := name[i+len("/functions/"):]
 	if !functionIDPattern.MatchString(id) {
-		return functionName{}, status.Errorf(codes.InvalidArgument, "Invalid function ID %q: use up to 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.", id)
+		return functionName{}, status.Errorf(codes.InvalidArgument, "Invalid function ID %q: use up to 63 letters, digits, hyphens and underscores, starting with a letter and ending with a letter or digit.", id)
 	}
 	return functionName{project, location, id}, nil
 }
@@ -194,9 +202,9 @@ func fillDefaults(f *functionspb.Function, n functionName, baseURL string, rev i
 		f.ServiceConfig = &functionspb.ServiceConfig{}
 	}
 	sc := f.ServiceConfig
-	sc.Service = n.parent() + "/services/" + n.ID
+	sc.Service = n.parent() + "/services/" + n.serviceID()
 	sc.Uri = functionURL(baseURL, n)
-	sc.Revision = fmt.Sprintf("%s-%05d-lcl", n.ID, rev)
+	sc.Revision = fmt.Sprintf("%s-%05d-lcl", n.serviceID(), rev)
 	if sc.TimeoutSeconds == 0 {
 		sc.TimeoutSeconds = 60
 	}
@@ -280,7 +288,7 @@ func sameMap(a, b map[string]string) bool {
 // Each part has its own path segment, so imagePrefix can pick out one
 // project's images (project IDs can't contain "/").
 func imageName(stateKey string, n functionName, build string) string {
-	return imagePrefix(stateKey, n.Project) + n.Location + "/" + n.ID + ":" + build
+	return imagePrefix(stateKey, n.Project) + n.Location + "/" + n.serviceID() + ":" + build
 }
 
 // imagePrefix starts the names of a project's function images, or of every
@@ -297,7 +305,7 @@ const imageRepo = "gcp-local-fn"
 
 // containerName is the running container of a function.
 func containerName(stateKey string, n functionName) string {
-	return "gcp-local-fn-" + stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
+	return "gcp-local-fn-" + stateKey + "-" + n.Project + "-" + n.Location + "-" + n.serviceID()
 }
 
 // ---- Source archives ----

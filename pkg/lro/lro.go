@@ -8,6 +8,7 @@ package lro
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,11 @@ import (
 
 	"gcp-local/pkg/gcplocal"
 )
+
+// executor is satisfied by a DB or the transaction that changed the resource.
+type executor interface {
+	Exec(string, ...any) (sql.Result, error)
+}
 
 // Schema creates an operations table; add it to the service's migrations.
 func Schema(table string) string {
@@ -41,7 +47,7 @@ type Store struct {
 }
 
 // SaveLocked inserts or replaces an operation.
-func (st *Store) SaveLocked(db *sql.DB, op *longrunningpb.Operation) error {
+func (st *Store) SaveLocked(db executor, op *longrunningpb.Operation) error {
 	data, err := protojson.Marshal(op)
 	if err != nil {
 		return err
@@ -52,7 +58,7 @@ func (st *Store) SaveLocked(db *sql.DB, op *longrunningpb.Operation) error {
 
 // FinishLocked completes an operation with a response, or with an error when
 // st is set, and wakes WaitOperation callers.
-func (st *Store) FinishLocked(db *sql.DB, op *longrunningpb.Operation, res proto.Message, s *status.Status) error {
+func (st *Store) FinishLocked(db executor, op *longrunningpb.Operation, res proto.Message, s *status.Status) error {
 	op.Done = true
 	if s != nil {
 		op.Result = &longrunningpb.Operation_Error{Error: s.Proto()}
@@ -87,7 +93,7 @@ func (st *Store) UnfinishedLocked(db *sql.DB) ([]*longrunningpb.Operation, error
 }
 
 func (st *Store) listLocked(db *sql.DB, prefix string) ([]*longrunningpb.Operation, error) {
-	rows, err := db.Query(`SELECT spec FROM `+st.Table+` WHERE name LIKE ? ORDER BY name`, prefix+"%")
+	rows, err := db.Query(`SELECT spec FROM `+st.Table+` WHERE substr(name, 1, length(?)) = ? ORDER BY name`, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +161,30 @@ func (st *Store) ListOperations(_ context.Context, r *longrunningpb.ListOperatio
 		return nil, err
 	}
 	ops, err := st.listLocked(db, r.GetName()+"/operations/")
-	return &longrunningpb.ListOperationsResponse{Operations: ops}, err
+	if err != nil {
+		return nil, err
+	}
+	// Operation filters are ignored. Page tokens are offsets into name order.
+	start := 0
+	if r.GetPageToken() != "" {
+		start, err = strconv.Atoi(r.GetPageToken())
+		if err != nil || start < 0 || start > len(ops) {
+			return nil, status.Error(codes.InvalidArgument, "Invalid page token.")
+		}
+	}
+	size := int(r.GetPageSize())
+	if size < 0 {
+		return nil, status.Error(codes.InvalidArgument, "Page size must be nonnegative.")
+	}
+	end := len(ops)
+	if size > 0 {
+		end = start + min(size, len(ops)-start)
+	}
+	out := &longrunningpb.ListOperationsResponse{Operations: ops[start:end]}
+	if end < len(ops) {
+		out.NextPageToken = strconv.Itoa(end)
+	}
+	return out, nil
 }
 
 // WaitOperation waits until the operation is done or the timeout (default

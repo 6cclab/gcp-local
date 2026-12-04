@@ -240,10 +240,10 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 func functionSource(n functionName, f *functionspb.Function) logging.Source {
 	revision := f.GetServiceConfig().GetRevision()
 	if revision == "" {
-		revision = n.ID
+		revision = n.serviceID()
 	}
 	return logging.Source{Project: n.Project, Resource: &monitoredres.MonitoredResource{Type: "cloud_run_revision", Labels: map[string]string{
-		"project_id": n.Project, "service_name": n.ID, "revision_name": revision, "location": n.Location, "configuration_name": n.ID,
+		"project_id": n.Project, "service_name": n.serviceID(), "revision_name": revision, "location": n.Location, "configuration_name": n.serviceID(),
 	}}}
 }
 
@@ -286,9 +286,9 @@ func (s *Service) containerEnv(ctx context.Context, n functionName, f *functions
 		env[sv.Key] = string(res.GetPayload().GetData())
 	}
 	env["PORT"] = containers.DefaultPort
-	env["K_SERVICE"] = n.ID
+	env["K_SERVICE"] = n.serviceID()
 	env["K_REVISION"] = sc.GetRevision()
-	env["K_CONFIGURATION"] = n.ID
+	env["K_CONFIGURATION"] = n.serviceID()
 	env["FUNCTION_TARGET"] = f.GetBuildConfig().GetEntryPoint()
 	env["FUNCTION_SIGNATURE_TYPE"] = signatureType(f)
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project

@@ -27,9 +27,19 @@ func TestParseFunctionName(t *testing.T) {
 	if err != nil || n.Project != "my-project" || n.Location != "europe-west1" || n.ID != "hello-world" {
 		t.Fatalf("%+v %v", n, err)
 	}
+	// Google allows capitals and underscores; the Cloud Run service is the
+	// name lowercased, with hyphens for underscores.
+	for id, service := range map[string]string{"onOrder": "onorder", "Function_1": "function-1", "a": "a"} {
+		n, err := parseFunctionName("projects/my-project/locations/europe-west1/functions/" + id)
+		if err != nil || n.serviceID() != service {
+			t.Errorf("%s: %q %v", id, n.serviceID(), err)
+		}
+	}
 	for _, bad := range []string{
-		"projects/my-project/locations/europe-west1/functions/Hello",
 		"projects/my-project/locations/europe-west1/functions/hello-",
+		"projects/my-project/locations/europe-west1/functions/hello_",
+		"projects/my-project/locations/europe-west1/functions/_hello",
+		"projects/my-project/locations/europe-west1/functions/1hello",
 		"projects/my-project/locations/nowhere/functions/hello",
 		"projects/my-project/functions/hello",
 	} {

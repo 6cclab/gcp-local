@@ -538,6 +538,10 @@ func TestBetaPathsAndUnknownRoutes(t *testing.T) {
 		"/dns/v1/projects/my-project/dnsKeys":                   http.StatusNotImplemented,
 		"/dns/v1/projects/my-project/managedZones/example/nope": http.StatusNotImplemented,
 		"/storage/v1/b": http.StatusNotFound,
+		// From the Terraform endpoint /v1/dns/: generated resources, and the
+		// provider's older client from 8.0 (before 8.0 it sends /dns/v1/).
+		"/v1/dns/projects/my-project/managedZones/example":    http.StatusOK,
+		"/v1/dns/v1/projects/my-project/managedZones/example": http.StatusOK,
 	} {
 		res, err := http.Get(e.url + path)
 		if err != nil {

@@ -105,6 +105,10 @@ func TestLoadErrors(t *testing.T) {
 		{"bad project", `{"default_project": "Bad_Project"}`, "", "isn't a valid project ID"},
 		{"bad env port", `{}`, "ninety", EnvPortBase},
 		{"env port too high", `{}`, "65531", EnvPortBase},
+		{"bad project key", `{"projects": {"Dev": {"number": "1"}}}`, "", "isn't a valid project ID"},
+		{"bad number", `{"projects": {"shop-dev": {"number": "0123"}}}`, "", "isn't a project number"},
+		{"number not digits", `{"projects": {"shop-dev": {"number": "12a"}}}`, "", "isn't a project number"},
+		{"same number", `{"projects": {"shop-dev": {"number": "371272199218"}, "shop-prod": {"number": "371272199218"}}}`, "", "shop-dev and shop-prod have the same number"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,4 +161,56 @@ func TestProjectNumberIsStable(t *testing.T) {
 	if a != b || len(a) != 12 || ProjectNumber("other-project") == a {
 		t.Fatalf("got %s %s", a, b)
 	}
+}
+
+// A config can set a project's real number; the others keep theirs.
+func TestProjectNumbersFromConfig(t *testing.T) {
+	t.Setenv(EnvHome, t.TempDir())
+	t.Setenv(EnvPortBase, "")
+	t.Setenv(EnvDefaultProject, "")
+	derived := ProjectNumber("shop-dev")
+	path := writeConfig(t, `{"projects": {"shop-dev": {"number": "371272199218"}, "shop-prod": {}}}`)
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ProjectNumber("shop-dev") != derived {
+		t.Error("loading the config changed the number before UseProjectNumbers")
+	}
+	cfg.UseProjectNumbers()
+	t.Cleanup(func() { (&Config{}).UseProjectNumbers() })
+
+	if got := ProjectNumber("shop-dev"); got != "371272199218" {
+		t.Errorf("shop-dev: %s", got)
+	}
+	if got := ProjectNumber("shop-prod"); got != projectNumberOf("shop-prod") {
+		t.Errorf("shop-prod (no number set): %s", got)
+	}
+	// The number resolves before the project has any state.
+	if p, ok := ResolveProject(t.TempDir(), "371272199218"); !ok || p != "shop-dev" {
+		t.Errorf("resolve: %q %v", p, ok)
+	}
+	if _, ok := ResolveProject(t.TempDir(), derived); ok {
+		t.Error("the derived number still resolves")
+	}
+
+	// Saving keeps it.
+	out := filepath.Join(t.TempDir(), "config.json")
+	if err := cfg.Save(out); err != nil {
+		t.Fatal(err)
+	}
+	again, err := LoadConfig(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Projects["shop-dev"].Number != "371272199218" {
+		t.Errorf("after save: %+v", again.Projects)
+	}
+}
+
+// projectNumberOf is the derived number, whatever the config sets.
+func projectNumberOf(project string) string {
+	saved := projectNumbers.Swap(nil)
+	defer projectNumbers.Store(saved)
+	return ProjectNumber(project)
 }

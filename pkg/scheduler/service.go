@@ -301,9 +301,11 @@ func (s *Service) UpdateJob(_ context.Context, r *schedulerpb.UpdateJobRequest) 
 		return nil, jobNotFound(in.GetName())
 	}
 	j := clone(js.j)
+	// "name" may be in the mask (firebase-tools sends it): the job is named
+	// by the request's own name, so copying it changes nothing.
 	if paths := r.GetUpdateMask().GetPaths(); len(paths) > 0 {
 		// Targets are a oneof: setting one clears the others.
-		if err := rest.ApplyMask(j, in, paths, "name", "state", "status", "schedule_time", "last_attempt_time", "user_update_time"); err != nil {
+		if err := rest.ApplyMask(j, in, paths, "state", "status", "schedule_time", "last_attempt_time", "user_update_time"); err != nil {
 			return nil, err
 		}
 	} else {

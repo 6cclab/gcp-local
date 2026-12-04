@@ -176,7 +176,7 @@ func (s *Service) prepareRegionalAddress(project, scope string, a *computepb.Add
 }
 
 // freeIPLocked picks the first IP in an address's subnetwork that no other
-// address in the region holds, after the gateway.
+// address or forwarding rule in the region holds, after the gateway.
 func (s *Service) freeIPLocked(project, scope string, a *computepb.Address) (string, error) {
 	sn, ok := parseRef(canonical(project, a.GetSubnetwork()))
 	if !ok {
@@ -205,6 +205,13 @@ func (s *Service) freeIPLocked(project, scope string, a *computepb.Address) (str
 	}
 	for _, o := range others {
 		used[o.GetAddress()] = true
+	}
+	rules, err := s.rules.listLocked(db, scope)
+	if err != nil {
+		return "", err
+	}
+	for _, rule := range rules {
+		used[rule.GetIPAddress()] = true
 	}
 	for ip := prefix.Addr().Next(); prefix.Contains(ip); ip = ip.Next() {
 		if !used[ip.String()] && prefix.Contains(ip.Next()) { // the last IP is the broadcast one

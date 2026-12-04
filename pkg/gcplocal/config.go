@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"sync/atomic"
 )
 
 // ServiceNames lists every service in port order: service i listens on
@@ -57,6 +58,16 @@ type Config struct {
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
 	IAM            IAMConfig                `json:"iam"`
+	// Projects holds per-project settings, by project ID.
+	Projects map[string]ProjectConfig `json:"projects,omitempty"`
+}
+
+// ProjectConfig holds one project's settings.
+type ProjectConfig struct {
+	// Number replaces the number gcp-local derives from the project ID, so a
+	// config that hardcodes the real one (in a default service account's
+	// email, say) applies unchanged.
+	Number string `json:"number,omitempty"`
 }
 
 // Home returns the gcp-local home directory: $GCP_LOCAL_HOME, or ~/.gcp-local.
@@ -102,6 +113,7 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	Projects map[string]ProjectConfig `json:"projects"`
 }
 
 type fileServiceConfig struct {
@@ -142,6 +154,7 @@ func LoadFile(path string) (*Config, error) {
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
+	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
 		sc, known := cfg.Services[name]
 		if !known {
@@ -207,7 +220,41 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("service %s: port %d is out of range", name, sc.Port)
 		}
 	}
+	owner := map[string]string{} // number → project
+	for id, pc := range c.Projects {
+		if err := ValidateProjectID(id); err != nil {
+			return fmt.Errorf("projects: %w", err)
+		}
+		if pc.Number == "" {
+			continue
+		}
+		if !projectNumberPattern.MatchString(pc.Number) {
+			return fmt.Errorf("projects: %s's number %q isn't a project number: use up to 18 digits, not starting with 0", id, pc.Number)
+		}
+		if other, taken := owner[pc.Number]; taken {
+			a, b := min(id, other), max(id, other)
+			return fmt.Errorf("projects: %s and %s have the same number, %s", a, b, pc.Number)
+		}
+		owner[pc.Number] = id
+	}
 	return nil
+}
+
+var projectNumberPattern = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
+
+// projectNumbers holds the numbers set in the config, by project ID.
+var projectNumbers atomic.Pointer[map[string]string]
+
+// UseProjectNumbers makes ProjectNumber and ResolveProject use the numbers
+// the config sets. gcp-local start calls it before serving.
+func (c *Config) UseProjectNumbers() {
+	m := map[string]string{}
+	for id, pc := range c.Projects {
+		if pc.Number != "" {
+			m[id] = pc.Number
+		}
+	}
+	projectNumbers.Store(&m)
 }
 
 // applyPortBase sets every service port from PortBase.
@@ -236,9 +283,16 @@ func (c *Config) Save(path string) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-// ProjectNumber derives a stable 12-digit project number from a project ID, so
-// every service (and Terraform's data "google_project") reports the same one.
+// ProjectNumber returns a project's number: the one the config sets (see
+// UseProjectNumbers), or a stable 12-digit number derived from the project
+// ID, so every service (and Terraform's data "google_project") reports the
+// same one.
 func ProjectNumber(project string) string {
+	if m := projectNumbers.Load(); m != nil {
+		if n, ok := (*m)[project]; ok {
+			return n
+		}
+	}
 	h := fnv.New64a()
 	h.Write([]byte(project))
 	return strconv.FormatUint(100000000000+h.Sum64()%900000000000, 10)
@@ -246,10 +300,18 @@ func ProjectNumber(project string) string {
 
 // ResolveProject maps a project ID or number to a project ID. Every valid
 // project ID exists: gcp-local creates project state on first use. A number
-// resolves only if a project with that number has state already.
+// resolves if the config sets it, or if a project with that number has state
+// already.
 func ResolveProject(stateDir, idOrNumber string) (string, bool) {
 	if ValidateProjectID(idOrNumber) == nil {
 		return idOrNumber, true
+	}
+	if m := projectNumbers.Load(); m != nil {
+		for id, n := range *m {
+			if n == idOrNumber {
+				return id, true
+			}
+		}
 	}
 	projects, _ := ListProjects(stateDir)
 	for _, p := range projects {

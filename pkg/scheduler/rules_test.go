@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -56,7 +58,7 @@ func TestCheckJob(t *testing.T) {
 		t.Errorf("partial policy: %v %v", j.RetryConfig, err)
 	}
 	bad := []*schedulerpb.Job{
-		{Schedule: "every 5 minutes", Target: http().Target},
+		{Schedule: "every 7 minutes", Target: http().Target}, // English-like, but cron can't say it
 		{Schedule: "* * * * *", TimeZone: "Mars/Olympus", Target: http().Target},
 		{Schedule: "@every 1m", Target: http().Target}, // descriptors aren't Cloud Scheduler's
 		{Schedule: "* * * * *"},
@@ -98,5 +100,39 @@ func TestRetryAt(t *testing.T) {
 	}
 	if got := retryAt(&schedulerpb.RetryConfig{}, 0, first, first, next); !got.IsZero() {
 		t.Errorf("retry_count 0: %s", got)
+	}
+}
+
+func TestEnglishSchedules(t *testing.T) {
+	for spec, want := range map[string]string{
+		"every 5 minutes":            "*/5 * * * *",
+		"every 1 mins":               "*/1 * * * *",
+		"every 2 hours synchronized": "0 */2 * * *",
+		"every day 02:00":            "0 2 * * *",
+		"Every Day  9:30":            "30 9 * * *",
+		"every monday 09:00":         "0 9 * * 1",
+		"every mon, friday 17:45":    "45 17 * * 1,5",
+	} {
+		if got, ok := groc(spec); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", spec, got, ok, want)
+		}
+	}
+	for _, spec := range []string{"every 7 minutes", "every 5 hours", "every 0 minutes", "every funday 09:00",
+		"every day 24:00", "2nd monday of month 09:00", "every 5 minutes from 10:00 to 14:00"} {
+		if got, ok := groc(spec); ok {
+			t.Errorf("%q: %q, want refused", spec, got)
+		}
+	}
+	// A job keeps its schedule as written and runs on the cron it means.
+	sched, loc, err := schedule("every day 02:00", "Europe/Lisbon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 4, 12, 0, 0, 0, loc)
+	if next := sched.Next(from); !next.Equal(time.Date(2026, 12, 5, 2, 0, 0, 0, loc)) {
+		t.Errorf("next: %v", next)
+	}
+	if _, _, err := schedule("every 7 minutes", ""); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("refused: %v", err)
 	}
 }

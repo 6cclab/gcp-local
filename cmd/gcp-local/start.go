@@ -19,6 +19,7 @@ import (
 	"gcp-local/pkg/artifactregistry"
 	"gcp-local/pkg/bigquery"
 	"gcp-local/pkg/bigtable"
+	"gcp-local/pkg/certmanager"
 	"gcp-local/pkg/cloudsql"
 	"gcp-local/pkg/compute"
 	"gcp-local/pkg/console"
@@ -37,6 +38,7 @@ import (
 	"gcp-local/pkg/kms"
 	"gcp-local/pkg/logging"
 	"gcp-local/pkg/monitoring"
+	"gcp-local/pkg/netconnectivity"
 	"gcp-local/pkg/pubsub"
 	"gcp-local/pkg/redis"
 	"gcp-local/pkg/run"
@@ -46,6 +48,7 @@ import (
 	"gcp-local/pkg/spanner"
 	"gcp-local/pkg/storage"
 	"gcp-local/pkg/tasks"
+	"gcp-local/pkg/vpcaccess"
 	"gcp-local/pkg/workflows"
 )
 
@@ -96,6 +99,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
+	cfg.UseProjectNumbers()
 	if rs, err := readRunState(); err == nil && rs.running() {
 		return fmt.Errorf("gcp-local is already running (pid %d). Stop it with `gcp-local stop`", rs.PID)
 	}
@@ -260,6 +264,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return "localhost:" + port
 	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
+		Functions:    fns,
 		Images:       func(image string) string { return registry.LocalImage(image, registryHost()) },
 		BaseURL:      cfg.Services["run"].EndpointURL(),
 		Runtime:      docker,
@@ -445,6 +450,31 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
+	certificates := certmanager.Open(cfg.StateDir, nil)
+	defer certificates.Close()
+	certificateHandler, err := certificates.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("certificate_manager", certificateHandler)
+	connectors := vpcaccess.Open(cfg.StateDir, nil)
+	defer connectors.Close()
+	connectorHandler, err := connectors.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("vpc_access", connectorHandler)
+	connectivity := netconnectivity.Open(cfg.StateDir, nil)
+	defer connectivity.Close()
+	connectivityHandler, err := connectivity.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("network_connectivity", connectivityHandler)
+	gw.Mount("network_connectivityv1", connectivityHandler)
+	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
+	gw.Mount("firebase", gw.FirebaseHandler())
+	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
 	enforce.mount(gw)
 	dash := &gcpconsole.Services{}
 	// The console shows a disabled service as not running.
@@ -538,6 +568,16 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if !ok {
 			notBuilt = append(notBuilt, name)
 			continue
+		}
+		// The Google provider's DCL resources retry a 501 for 20 minutes,
+		// and before 8.0 its older clients repeat some paths' version.
+		h = gcplocal.NotEmulatedFinal(h)
+		switch name {
+		case "gateway":
+			h = gcplocal.OneVersionAfterAPI(h)
+		case "storage": // its XML paths are /BUCKET/OBJECT
+		default:
+			h = gcplocal.OneVersion(h)
 		}
 		sm.Register(name, sc.Addr(), h)
 		started = append(started, name)

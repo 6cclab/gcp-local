@@ -67,7 +67,7 @@ State: /Users/you/.gcp-local
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
+| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), Certificate Manager, Serverless VPC Access, Network Connectivity, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -179,7 +179,8 @@ gcp-local terraform init
 gcp-local terraform apply
 ```
 
-`gcp-local tofu …` does the same with OpenTofu. For each command, gcp-local adds an override
+`gcp-local tofu …` does the same with OpenTofu. The Google provider works from 6.x (the
+[6.x example](examples/terraform/provider-6) pins it). For each command, gcp-local adds an override
 file that points every Google API at gcp-local and keeps state in `gcp-local.tfstate`, and
 removes the file afterwards. Calls to other hosts are blocked, except during `init`.
 
@@ -187,7 +188,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
-[load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
+[load balancer](examples/terraform/loadbalancer), an [internal load balancer](examples/terraform/internal-lb),
+a [VPC network](examples/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/terraform/network-apis), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
@@ -205,6 +207,19 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Cloud Storage data protection](examples/terraform/storage-protect),
 [workflows, one waiting on a callback](examples/terraform/workflows) and
 [an AlloyDB cluster](examples/terraform/alloydb).
+
+## Firebase
+
+Deploy your Firebase functions with the Firebase CLI, unchanged:
+
+```sh
+gcp-local firebase deploy --only functions
+```
+
+`gcp-local firebase …` runs your `firebase` (`npm install -g firebase-tools`) with every Google API
+it calls pointed at gcp-local. It doesn't use your Firebase login, and calls to other hosts are
+blocked. 2nd gen HTTP, Pub/Sub, scheduled, Cloud Storage and Firestore functions deploy; the
+[Firebase example](examples/firebase) shows each and what's different from Google Cloud.
 
 ## Cloud Storage data protection
 
@@ -325,7 +340,9 @@ Storage and Firestore triggers work: each message, each change to an object in t
 matching document change reaches the function as a CloudEvent, as Eventarc delivers it. Inside the
 container, the emulator variables point at gcp-local.
 
-Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The
+Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. Names follow Google's rule
+(letters, digits, hyphens and underscores, so `onOrder` works), and a function's Cloud Run service is
+its name lowercased, with hyphens for underscores. The
 [functions example](examples/terraform/functions) covers build times and what's different from
 Google Cloud.
 
@@ -513,7 +530,9 @@ credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emu
 
 ## Cloud Scheduler
 
-Jobs run on their unix-cron schedule in their time zone, while gcp-local runs. A Pub/Sub job
+Jobs run on their schedule in their time zone, while gcp-local runs. Schedules are unix-cron, or
+the English-like forms Firebase's `onSchedule` uses: `every 5 minutes`, `every 2 hours`,
+`every day 02:00` and `every monday,friday 09:00` (intervals run on the clock). A Pub/Sub job
 publishes to the topic in gcp-local; an HTTP job calls its URL from your machine, with Cloud
 Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as with Cloud Tasks).
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
@@ -853,10 +872,12 @@ is erased when the key's `destroy_scheduled_duration` (30 days unless set) has p
 
 ## Load balancers
 
-An external Application Load Balancer is a set of Compute resources: a forwarding rule, a target
-HTTP or HTTPS proxy, a URL map, and backend services and buckets. gcp-local stores them, and each
-global forwarding rule gets a port of its own on localhost, from 9100 upwards, kept across restarts.
-`gcp-local status` and the console list them.
+An Application Load Balancer is a set of Compute resources: a forwarding rule, a target HTTP or
+HTTPS proxy, a URL map, and backend services and buckets. They're global for an external one, and
+regional for an internal one (`INTERNAL_MANAGED`) or a regional external one (`EXTERNAL_MANAGED`).
+gcp-local stores them, along with SSL certificates, SSL policies and health checks, and each
+forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
+restarts. `gcp-local status` and the console list them.
 
 Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
 with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
@@ -866,17 +887,26 @@ with header and query matches, weighted splits, redirects, URL rewrites and head
 - A backend bucket serves the bucket's objects, with its website settings: the main page for a path
   ending in `/`, and the 404 page for a missing object.
 
+Google's rules apply where a config can get them wrong: a regional proxy, URL map, certificate,
+SSL policy or backend must be in the same region; an internal forwarding rule needs an active
+proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) in its region and network, and gets the
+next free IP in its subnetwork; a backend service with serverless backends can't have health checks;
+and a resource another one uses can't be deleted. An SSL policy's `enabledFeatures` are its
+profile's cipher suites, from Google's table.
+
 Some things work differently on your machine:
 
-- Every address and forwarding rule has the IP `127.0.0.1`.
+- An external address or forwarding rule has the IP `127.0.0.1`. An internal rule keeps its
+  subnetwork IP, but you reach it on its localhost port.
 - Host rules match the `Host` header. A host rule for `shop.example.com` also matches
   `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
   without editing `/etc/hosts`.
 - HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
   there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
 - Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
-  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, and health checks
-  aren't run.
+  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, health checks aren't
+  run, and SSL policies don't change anything, since there's no TLS.
+- Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
 
 ## Networks
 
@@ -887,6 +917,27 @@ and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. 
 gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
 Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
 and App Engine's) exist without being created.
+
+### Certificates, VPC Access connectors and service connection policies
+
+The gateway serves three more networking APIs, with what's set on them stored and returned so
+Terraform sees no drift:
+
+- **Certificate Manager**: DNS authorizations, certificates, certificate maps and map entries. A DNS
+  authorization's `dnsResourceRecord` is the CNAME Google would ask for (`_acme-challenge.DOMAIN.`).
+  A Google-managed certificate is `ACTIVE` at once, as long as its DNS authorizations cover its
+  domains; a self-managed one needs a private key that matches the certificate, and the key is never
+  returned. Something in use (an authorization a certificate names, a certificate a map entry names,
+  a map with entries) can't be deleted. Trust configs and issuance configs answer 501.
+- **Serverless VPC Access**: connectors, with Google's rules for the name, a `/28` range or a
+  subnetwork, machine types and scaling (instances 2 to 10, or the matching throughput), and two
+  connectors can't share a range. They're `READY` at once and carry no traffic.
+- **Network Connectivity**: service connection policies, one per network, service class and region.
+  Other Network Connectivity resources answer 501.
+
+`gcp-local terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
+and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
+balancers: a target HTTPS proxy still serves plain HTTP.
 
 ## Enforcing IAM
 
@@ -905,7 +956,8 @@ project's for everything). Other services aren't checked.
 Callers say who they are with a bearer token:
 
 - `gcp-local:user:ana@example.com` or `gcp-local:serviceAccount:ci@my-project.iam.gserviceaccount.com`:
-  that principal, with no sign-in. `gcp-local:admin` passes every check.
+  that principal, with no sign-in. `gcp-local:admin` passes every check, and so does `owner`, the
+  Firebase emulators' token, which the Firebase CLI and Admin SDK send to local addresses.
 - A token from IAM Credentials `generateAccessToken` for a service account, if the caller has the
   Token Creator role on it (served by the gateway; `gcp-local terraform` sets
   `iam_credentials_custom_endpoint`).
@@ -927,12 +979,15 @@ otherwise it's `401 UNAUTHENTICATED`, as is a token gcp-local doesn't know or th
 without the permission gets `403 PERMISSION_DENIED` in the service's own wording ("Permission
 'secretmanager.versions.access' denied for resource ..."). Pub/Sub across projects is checked as
 Google checks it: a subscription on another project's topic needs `pubsub.topics.attachSubscription`
-on that topic.
+on that topic. A bucket notification needs the bucket project's Cloud Storage service agent to hold
+`pubsub.topics.publish` on its topic: without it, creating the notification fails with 403, and once
+the grant is removed its notifications are dropped.
 
 A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
 runs as `gcp-local:admin`; to run it as a deployer account, set
 `GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
-Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
+`gcp-local firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
+local addresses. Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
 Scheduler call as Google does: a task or job with an `oauth_token` calls as that service account (so it
 needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
 by gcp-local's APIs, which, like Google's, take only access tokens.
@@ -961,6 +1016,7 @@ gcp-local reset [--project P]   # delete stored state, function images and lefto
                                 # (while running: services restart for a moment; asks first)
 gcp-local terraform …           # run Terraform against gcp-local
 gcp-local tofu …                # run OpenTofu against gcp-local
+gcp-local firebase …            # run the Firebase CLI against gcp-local (deploy functions)
 gcp-local snapshot save|restore|list|delete   # save a project's state, put it back
 gcp-local mcp                   # serve gcp-local to coding agents (stdio)
 ```
@@ -1015,9 +1071,16 @@ run `gcp-local start` first. Its tools:
   "default_project": "my-project",
   "port_base": 9000,
   "state_dir": "/Users/you/.gcp-local",
-  "services": { "functions": { "enabled": false } }
+  "services": { "functions": { "enabled": false } },
+  "projects": { "my-project": { "number": "371272199218" } }
 }
 ```
+
+gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
+hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
+a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+already has the old number in it, such as a default account gcp-local created, keeps it until
+`gcp-local reset --project my-project`.
 
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `GCP_LOCAL_HOME` (where the config and state live),
@@ -1029,7 +1092,9 @@ Spanner emulator image, and `GCP_LOCAL_BIGTABLE_IMAGE`, `GCP_LOCAL_DATASTORE_IMA
 ## What's emulated
 
 [BRIEF.md](BRIEF.md) lists, per service, what's built and what isn't. Anything not emulated answers
-501 with the method and path, so a call never silently reaches real Google Cloud.
+501 with the method and path, so a call never silently reaches real Google Cloud. The Google
+provider's resources built on its DCL library (`google_firebaserules_ruleset`, `google_apikeys_key`
+and others) get the same answer as a 400, because they retry a 501 until their 20-minute timeout.
 
 ## Development
 

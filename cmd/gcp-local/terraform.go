@@ -136,6 +136,15 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 		env = append(env, proxyEnv(rs)...)
 	}
 
+	return runChild(cmd, bin, args, env)
+}
+
+// runChild runs a tool to completion with env, wired to the terminal, and
+// returns its exit status as an exitCode. iac.Run handles the signals:
+// Ctrl+C reaches the child directly (same process group), so the caller
+// stays alive to clean up once it exits; a SIGTERM sent to gcp-local alone
+// is passed on.
+func runChild(cmd *cobra.Command, bin string, args, env []string) error {
 	child := exec.Command(bin, args...)
 	child.Stdin, child.Stdout, child.Stderr, child.Env = os.Stdin, cmd.OutOrStdout(), cmd.ErrOrStderr(), env
 	status, err := iac.Run(child)

@@ -53,7 +53,8 @@ func TestProjectLookup(t *testing.T) {
 		t.Errorf("by number: %d %v", code, byNumber)
 	}
 	code, billing := get(t, h, "GET", "/cloud_billing/v1/projects/my-project/billingInfo")
-	if code != 200 || billing["projectId"] != "my-project" || billing["billingEnabled"] != false {
+	// No billing account, but billing on: firebase-tools needs it to deploy.
+	if code != 200 || billing["projectId"] != "my-project" || billing["billingEnabled"] != true || billing["billingAccountName"] != nil {
 		t.Errorf("billing: %d %v", code, billing)
 	}
 	if code, _ := get(t, h, "GET", "/resource_manager/v1/projects/123456789012"); code != 403 {

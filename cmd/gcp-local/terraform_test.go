@@ -211,6 +211,47 @@ var examples = []example{
 		afterApply: checkNetwork,
 	},
 	{
+		// The regional chain of an internal Application Load Balancer, with
+		// health checks and SSL policies (examples/terraform/internal-lb).
+		dir: "internal-lb", files: []string{"main.tf"}, resources: 16,
+		imports: []importCheck{
+			{"google_compute_region_backend_service.api", "projects/my-project/regions/europe-west1/backendServices/internal-api", []string{`"INTERNAL_MANAGED"`}},
+			{"google_compute_region_ssl_policy.modern", "projects/my-project/regions/europe-west1/sslPolicies/internal-modern", []string{`"MODERN"`, `"TLS_1_2"`}},
+			{"google_compute_health_check.http", "projects/my-project/global/healthChecks/http-basic", []string{`"/healthz"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/regions/europe-west1/forwardingRules", base+8)
+		},
+		listKey: "items",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if ip := output("internal_ip"); !strings.HasPrefix(ip, "10.20.0.") {
+				t.Errorf("internal_ip: %s, want one in the apps subnet", ip)
+			}
+		},
+	},
+	{
+		// Certificate Manager, Serverless VPC Access and Network Connectivity,
+		// served by the gateway (examples/terraform/network-apis).
+		dir: "network-apis", files: []string{"main.tf"}, resources: 8,
+		imports: []importCheck{
+			{"google_certificate_manager_certificate.wildcard", "projects/my-project/locations/global/certificates/shop-wildcard", []string{`"*.shop.example.com"`}},
+			{"google_vpc_access_connector.apps", "projects/my-project/locations/europe-west1/connectors/apps", []string{`"10.8.0.0/28"`}},
+			{"google_network_connectivity_service_connection_policy.redis", "projects/my-project/locations/europe-west1/serviceConnectionPolicies/redis", []string{`"gcp-memorystore-redis"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/certificate_manager/v1/projects/my-project/locations/global/certificates", base)
+		},
+		listKey: "certificates",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if got := output("acme_record"); got != "_acme-challenge.shop.example.com." {
+				t.Errorf("acme_record: %s", got)
+			}
+			if got := output("connector_state"); got != "READY" {
+				t.Errorf("connector_state: %s", got)
+			}
+		},
+	},
+	{
 		dir: "tasks", files: []string{"main.tf"}, resources: 4,
 		imports: []importCheck{{"google_cloud_tasks_queue.emails", "projects/my-project/locations/europe-west1/queues/emails",
 			[]string{"max_dispatches_per_second = 5", `max_backoff        = "60s"`}}},
@@ -320,6 +361,22 @@ var examples = []example{
 		},
 		listKey:    "triggers",
 		afterApply: checkEventarc,
+	},
+	{
+		// The provider pinned to 6.x: paths with the version twice, and the
+		// DNS record set that crashed it (examples/terraform/provider-6).
+		dir: "provider-6", files: []string{"main.tf", "README.md"}, resources: 9,
+		imports: []importCheck{{"google_service_account.legacy", "projects/my-project/serviceAccounts/legacy-worker@my-project.iam.gserviceaccount.com",
+			[]string{`"legacy-worker"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/dns/v1/projects/my-project/managedZones", dnsPort(base))
+		},
+		listKey: "managedZones",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if got := output("project_number"); got != gcplocal.ProjectNumber("my-project") {
+				t.Errorf("project_number: %s", got)
+			}
+		},
 	},
 	{
 		dir: "dns", files: []string{"main.tf"}, resources: 15,

@@ -118,7 +118,10 @@ func (tm *timers) fire() {
 	tm.pending = nil
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, nil) }
+
+// newEnvWith is newEnv with more options set by with.
+func newEnvWith(t *testing.T, with func(*Options)) *env {
 	t.Helper()
 	dir := t.TempDir()
 	clock := func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
@@ -130,7 +133,7 @@ func newEnv(t *testing.T) *env {
 	tm := &timers{added: make(chan time.Duration, 100)}
 	logs := &logCollector{added: make(chan struct{}, 1)}
 	srv := httptest.NewUnstartedServer(nil)
-	svc, err := Open(dir, Options{
+	opts := Options{
 		After: tm.after, Logs: logs,
 		BaseURL: "http://" + srv.Listener.Addr().String(), Runtime: rt, Secrets: sm,
 		ContainerEnv: map[string]string{"PUBSUB_EMULATOR_HOST": "host.docker.internal:9002"},
@@ -138,7 +141,11 @@ func newEnv(t *testing.T) *env {
 		Images: func(image string) string {
 			return strings.Replace(image, "europe-west1-docker.pkg.dev/", "localhost:9012/", 1)
 		},
-	})
+	}
+	if with != nil {
+		with(&opts)
+	}
+	svc, err := Open(dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,24 +156,24 @@ func newEnv(t *testing.T) *env {
 	srv.Config.Handler = h
 	srv.Start()
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(srv.URL), option.WithoutAuthentication()}
-	services, err := run.NewServicesRESTClient(ctx, opts...)
+	copts := []option.ClientOption{option.WithEndpoint(srv.URL), option.WithoutAuthentication()}
+	services, err := run.NewServicesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revs, err := run.NewRevisionsRESTClient(ctx, opts...)
+	revs, err := run.NewRevisionsRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobs, err := run.NewJobsRESTClient(ctx, opts...)
+	jobs, err := run.NewJobsRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	execs, err := run.NewExecutionsRESTClient(ctx, opts...)
+	execs, err := run.NewExecutionsRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := run.NewTasksRESTClient(ctx, opts...)
+	tasks, err := run.NewTasksRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
 	}

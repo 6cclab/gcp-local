@@ -119,7 +119,7 @@ gcp-local terraform|tofu ... # Run IaC against gcp-local
 Tests sit next to the code they test (`*_test.go`), so unit tests can reach unexported rules.
 ```
 gcp-local/
-├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu wrappers
+├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu/firebase wrappers
 │                          # (plus the CLI and IaC acceptance tests)
 ├── pkg/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
 ├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
@@ -1199,6 +1199,97 @@ cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,clou
 kept to those services' permissions. The hand-written table it replaced had 20 roles wrong (comparison
 2026-12-04: e.g. taskRunner listing tasks, serviceAccountAdmin with actAs, cloudkms.viewer without
 getIamPolicy). Basic roles are built in `roleHas` (no reference page exists for them).
+
+### Phase 32: Firebase CLI deploys
+
+Built: `gcp-local firebase …` (`cmd/gcp-local/firebase.go`) runs the user's `firebase` (firebase-tools,
+tried with 15.38.1) with each API origin it reads from the environment (`src/api.ts`:
+`FIREBASE_FUNCTIONS_V2_URL`, `CLOUD_RUN_URL`, `FIREBASE_SERVICE_USAGE_URL`, …) pointed at a running
+service or a gateway path, the gateway as the proxy for everything else, and `XDG_CONFIG_HOME` at
+`~/.gcp-local/firebase`. The command writes that configstore file on every run: a signed-in account
+(the CLI insists on one), the message of the day marked as just fetched, and the APIs it would enable
+by name marked as enabled in its cache, so it skips a 10-second wait after each (Runtime Config is
+removed from that cache: it isn't emulated, and the CLI only reads it when it's on).
+
+What firebase-tools needed, found by deploying `examples/firebase` with `--debug` and fixing each
+failing call:
+
+- The gateway: the Firebase Management API (`/firebase/`: a project, `adminSdkConfig`), an empty
+  Extensions instance list (`/firebase_extensions/`), the refresh-token grant (`/oauth_refresh/`), and
+  `billingEnabled: true` (no billing account), since it won't deploy functions without the Blaze plan.
+- Service Usage: the CLI names an API by its endpoint's host, so `localhost` counts as enabled;
+  v1beta1 `generateServiceIdentity` answers with the agent's email.
+- Functions: IDs follow Google's rule (`onOrder`, `fn_1`). The Cloud Run service, image, container,
+  revision, trigger and `K_SERVICE` use the derived service name (lowercase, `_` → `-`), and two
+  functions can't share one. `environment="GEN_2"`/`"GEN_1"` list filters work. The v1 API lists no
+  functions. `name` may be in an update mask, and the Direct VPC mask paths (not in the Go protos yet)
+  are ignored.
+- Cloud Run: service IAM at the v1 paths. A service Run doesn't hold goes to `Options.Functions`,
+  which keeps a function's invoker policy with the function.
+- Cloud Scheduler: the English-like schedules `onSchedule` uses (`every 5 minutes`, `every day
+  02:00`, `every monday,friday 09:00`), turned into cron (`groc`); `name` may be in an update mask.
+- IAM: firebase-tools sends `Bearer owner` to every `http://` origin (its emulator convention), never
+  its sign-in, so the guard takes `owner` as `gcp-local:admin`, and Firebase deploys run as admin.
+
+Tests: each of the above at its package's level; `TestFirebaseDeploy` (`GCP_LOCAL_DOCKER_TESTS=1`,
+with `firebase` and `npm` installed) deploys the example's HTTP, Pub/Sub, scheduled and Firestore
+functions, sets each off, finds its log entry, and redeploys a change.
+
+Not emulated: 1st gen functions, Firebase Extensions, Runtime Config, Hosting, and deploys of
+anything but functions (`firestore:rules`, `storage`, `database` were not tried).
+
+### Phase 33: fixes from a real config (BUGS.md, 2026-12-04)
+
+A user applied a 553-resource config with the Google provider pinned to `~> 6.0` and reported four
+bugs and some gaps. Fixed:
+
+1. **The version twice.** Before 8.0 the provider's older clients (`google.golang.org/api`) drop
+   an endpoint's version only for `https://` (`RemoveBasePathVersion` matches `http[s]://`), so
+   provider 6.x and 7.x sent `/v1/v1/projects/P/serviceAccounts`, `/resource_manager/v1/v1/…`. Every
+   port but Cloud Storage serves a repeated leading version as one (`gcplocal.OneVersion`; the
+   gateway's after the API name, `OneVersionAfterAPI`).
+2. **Storage notifications.** With IAM enforced, creating one needs the bucket project's Storage
+   agent to hold `pubsub.topics.publish` on the topic (403 otherwise; Google's wording isn't
+   documented), and each delivery checks it again (`Storage.SetPublishCheck`, `Guard.Allowed`).
+3. **DNS record sets crashed provider 6.x.** Its DNS client also does
+   `strings.ReplaceAll(base, "/dns/", "")`, so `…/dns/v1/` became `http://localhost:PORTv1/`. The
+   endpoint is now `/v1/dns/`, and the DNS port serves `/v1/dns/projects/…` and
+   `/v1/dns/v1/projects/…` as `/dns/v1/projects/…`.
+4. **DCL resources hung.** `google_firebaserules_ruleset` and `google_apikeys_key` go through DCL,
+   which retries every status but 400, 403, 404 and 409 ("Unexpected HTTP error, assuming
+   retryable"). Requests with `DeclarativeClientLib/` in the User-Agent get "not emulated" as 400, in
+   the status and the body (`gcplocal.NotEmulatedFinal`).
+
+Tests: unit tests of each wrapper; `examples/terraform/provider-6` (pinned `~> 6.0`, 9 resources)
+in the IaC acceptance test with Terraform and OpenTofu; `TestBucketNotificationAcrossProjects`.
+Checked by hand: providers 6.50.0, 7.12.0 and 8.12.0 apply, plan with no changes and destroy the
+repro config; the DCL resources fail in under a second on 6.50.0 and 8.12.0.
+
+The report's missing APIs, built afterwards (implemented by codex from briefs, reviewed and
+checked here):
+
+- **Compute**: the regional Application Load Balancer chain (regional backend services, URL maps,
+  target HTTP(S) proxies, SSL certificates, forwarding rules for `INTERNAL_MANAGED` and
+  `EXTERNAL_MANAGED`), global and regional health checks and SSL policies. Regional rules get a
+  listener and route like global ones (`serveLB` follows each ref at its own scope). Rules from
+  Google: refs stay in their region, an internal rule needs an active proxy-only subnetwork and
+  takes its IP from its subnetwork, serverless backend services take no health checks, SSL policy
+  profile and minimum TLS combinations, and `enabledFeatures` from Google's cipher table.
+- **Certificate Manager** (`pkg/certmanager`), **Serverless VPC Access** (`pkg/vpcaccess`) and
+  **Network Connectivity** service connection policies (`pkg/netconnectivity`): proto services on
+  `rest.Handler` with `lro.Store` operations, mounted on the gateway (`network_connectivity` and
+  `network_connectivityv1`, the provider's two settings). The vpcaccess Go module (v1.16.1, the
+  latest) has no `UpdateConnector`, so `pkg/vpcaccess/patch.go` adds that method's descriptor.
+
+Tests: unit and client tests per package; `examples/terraform/internal-lb` (16 resources) and
+`examples/terraform/network-apis` (8) in the acceptance test with Terraform and OpenTofu, and by hand
+with provider 6.x (apply, no-change plan, destroy) and an in-place connector update on 8.x.
+
+Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID": {"number": "…"}}`,
+`Config.UseProjectNumbers`, read by `ProjectNumber` and `ResolveProject`). The report's missing
+**default service account** (a 404 on `371272199218-compute@developer.gserviceaccount.com`) came
+from the number: default accounts were already created on first use (`pkg/iam` `defaultAccount`),
+but only for gcp-local's derived number.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

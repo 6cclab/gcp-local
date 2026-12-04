@@ -41,6 +41,8 @@ func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.
 	}
 	// Key files made from now on send their signed JWT to the gateway.
 	accounts.SetTokenURL(cfg.Services["gateway"].EndpointURL() + "/oauth2/token")
+	// Bucket notifications publish as the bucket project's Storage agent.
+	store.SetPublishCheck(func(member, topic string) bool { return e.guard.Allowed(member, "pubsub.topics.publish", topic) })
 	return e
 }
 
