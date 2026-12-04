@@ -279,3 +279,15 @@ func TestDeliveryAccessTokenIsTheServiceAccount(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 }
+
+// firebase-tools and the Firebase Admin SDK send the emulators' "owner"
+// token to local addresses; it's gcp-local:admin.
+func TestOwnerTokenIsAdmin(t *testing.T) {
+	p, err := NewTokens(nil, nil).Resolve(OwnerToken)
+	if err != nil || !p.Admin {
+		t.Errorf("%+v %v", p, err)
+	}
+	if _, err := NewTokens(nil, nil).Resolve("Owner"); err == nil {
+		t.Error("only the exact token is admin")
+	}
+}

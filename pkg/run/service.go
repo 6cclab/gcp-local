@@ -95,6 +95,11 @@ type Options struct {
 	// Logs receives what containers print and a request log per request;
 	// nil drops them.
 	Logs logging.Writer
+	// Functions is Cloud Functions' IAM. A 2nd-gen function runs as a Cloud
+	// Run service of the same name, and tools set its invoker there
+	// (firebase-tools does); gcp-local keeps that policy with the function.
+	// Nil leaves such services not found.
+	Functions iampb.IAMPolicyServer
 }
 
 // Service is the Cloud Run emulator.
@@ -255,24 +260,30 @@ func (s *Service) Handler() (http.Handler, error) {
 		}
 	}
 	// Cloud Run's service config routes operations under /v2/; the shared
-	// protos annotate other paths.
+	// protos annotate other paths. A service's IAM is also served at the v1
+	// API's paths, which firebase-tools uses; the resource names match.
 	ops := longrunningpb.File_google_longrunning_operations_proto.Services().ByName("Operations")
+	svcs := runpb.File_google_cloud_run_v2_service_proto.Services().ByName("Services")
 	for _, x := range []struct {
+		sd     protoreflect.ServiceDescriptor
 		method string
 		rule   *annotations.HttpRule
 	}{
-		{"GetOperation", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/locations/*/operations/*}"}}},
-		{"ListOperations", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/locations/*}/operations"}}},
-		{"WaitOperation", &annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v2/{name=projects/*/locations/*/operations/*}:wait"}, Body: "*"}},
+		{ops, "GetOperation", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/locations/*/operations/*}"}}},
+		{ops, "ListOperations", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/locations/*}/operations"}}},
+		{ops, "WaitOperation", &annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v2/{name=projects/*/locations/*/operations/*}:wait"}, Body: "*"}},
+		{svcs, "GetIamPolicy", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/locations/*/services/*}:getIamPolicy"}}},
+		{svcs, "SetIamPolicy", &annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/{resource=projects/*/locations/*/services/*}:setIamPolicy"}, Body: "*"}},
+		{svcs, "TestIamPermissions", &annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/{resource=projects/*/locations/*/services/*}:testIamPermissions"}, Body: "*"}},
 	} {
-		if err := r.AddRule(ops.Methods().ByName(protoreflect.Name(x.method)), x.rule, s); err != nil {
+		if err := r.AddRule(x.sd.Methods().ByName(protoreflect.Name(x.method)), x.rule, s); err != nil {
 			return nil, err
 		}
 	}
 	api := rest.Mux(g, r)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if _, ok := parseHost(req.Host); !ok &&
-			(strings.HasPrefix(req.URL.Path, "/v2/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc")) {
+			(strings.HasPrefix(req.URL.Path, "/v2/") || strings.HasPrefix(req.URL.Path, "/v1/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc")) {
 			api.ServeHTTP(w, req)
 			return
 		}
@@ -693,30 +704,58 @@ func (s *Service) policyDB(resource string) (*sql.DB, error) {
 	return db, err
 }
 
-func (s *Service) GetIamPolicy(_ context.Context, r *iampb.GetIamPolicyRequest) (*iampb.Policy, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	db, err := s.policyDB(r.GetResource())
-	if err != nil {
-		return nil, err
+// functionFor returns Options.Functions for a service Run doesn't hold,
+// which a 2nd-gen function may run as, and the resource to ask it about
+// (the service's own name); nil when err isn't NotFound or there's no
+// such fallback.
+func (s *Service) functionFor(resource string, err error) (iampb.IAMPolicyServer, string) {
+	if s.opts.Functions == nil || status.Code(err) != codes.NotFound || !strings.Contains(resource, "/services/") {
+		return nil, ""
 	}
-	return iampolicy.Get(db, r.GetResource(), nil)
+	return s.opts.Functions, resource
 }
 
-func (s *Service) SetIamPolicy(_ context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
+func (s *Service) GetIamPolicy(ctx context.Context, r *iampb.GetIamPolicyRequest) (*iampb.Policy, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	db, err := s.policyDB(r.GetResource())
-	if err != nil {
-		return nil, err
+	if err == nil {
+		defer s.mu.Unlock()
+		return iampolicy.Get(db, r.GetResource(), nil)
 	}
-	return iampolicy.Set(db, r.GetResource(), r.GetPolicy(), r.GetUpdateMask(), nil)
+	s.mu.Unlock()
+	if fn, name := s.functionFor(r.GetResource(), err); fn != nil {
+		if p, ferr := fn.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name, Options: r.GetOptions()}); status.Code(ferr) != codes.NotFound {
+			return p, ferr
+		}
+	}
+	return nil, err
+}
+
+func (s *Service) SetIamPolicy(ctx context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
+	s.mu.Lock()
+	db, err := s.policyDB(r.GetResource())
+	if err == nil {
+		defer s.mu.Unlock()
+		return iampolicy.Set(db, r.GetResource(), r.GetPolicy(), r.GetUpdateMask(), nil)
+	}
+	s.mu.Unlock()
+	if fn, name := s.functionFor(r.GetResource(), err); fn != nil {
+		if p, ferr := fn.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: name, Policy: r.GetPolicy(), UpdateMask: r.GetUpdateMask()}); status.Code(ferr) != codes.NotFound {
+			return p, ferr
+		}
+	}
+	return nil, err
 }
 
 func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {
 	s.mu.Lock()
 	_, err := s.policyDB(r.GetResource())
 	s.mu.Unlock()
+	if fn, name := s.functionFor(r.GetResource(), err); fn != nil {
+		if _, ferr := fn.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name}); ferr == nil {
+			err = nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

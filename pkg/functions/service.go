@@ -12,12 +12,15 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -292,6 +295,10 @@ func (s *Service) Handler() (http.Handler, error) {
 			api.ServeHTTP(w, req)
 			return
 		}
+		if strings.HasPrefix(req.URL.Path, "/v1/") {
+			serveV1(w, req)
+			return
+		}
 		s.serveInvoke(w, req)
 	}), nil
 }
@@ -436,8 +443,15 @@ func (s *Service) ListFunctions(_ context.Context, r *functionspb.ListFunctionsR
 	if err != nil {
 		return nil, err
 	}
-	if r.GetFilter() != "" {
-		return nil, status.Error(codes.Unimplemented, "gcp-local doesn't emulate filters on ListFunctions.")
+	// Every function here is 2nd gen, so the one filter tools send
+	// (firebase-tools: environment="GEN_2") matches all or none.
+	none := false
+	switch strings.ReplaceAll(r.GetFilter(), " ", "") {
+	case "", `environment="GEN_2"`, "environment=GEN_2":
+	case `environment="GEN_1"`, "environment=GEN_1":
+		none = true
+	default:
+		return nil, status.Error(codes.Unimplemented, `gcp-local only filters ListFunctions by environment="GEN_2" or "GEN_1".`)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -450,6 +464,9 @@ func (s *Service) ListFunctions(_ context.Context, r *functionspb.ListFunctionsR
 		return nil, err
 	}
 	res := &functionspb.ListFunctionsResponse{}
+	if none {
+		recs = nil
+	}
 	for _, rec := range recs {
 		if rec.fn.Name > r.GetPageToken() {
 			res.Functions = append(res.Functions, rec.fn)
@@ -483,6 +500,16 @@ func (s *Service) CreateFunction(_ context.Context, r *functionspb.CreateFunctio
 	if db == nil {
 		return nil, err
 	}
+	// Functions share a region's Cloud Run service names, which ignore case.
+	others, err := s.listLocked(db, n.parent()+"/functions/")
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range others {
+		if on, _ := parseFunctionName(o.fn.Name); on.serviceID() == n.serviceID() {
+			return nil, status.Errorf(codes.AlreadyExists, "Function %s would run as Cloud Run service %s, which function %s already uses.", n.ID, n.serviceID(), on.ID)
+		}
+	}
 	f.CreateTime = nil
 	f.State = functionspb.Function_DEPLOYING
 	f.StateMessages = nil
@@ -498,6 +525,14 @@ func (s *Service) CreateFunction(_ context.Context, r *functionspb.CreateFunctio
 	res := proto.Clone(op).(*longrunningpb.Operation) // the deploy goroutine updates op
 	s.startDeploy(n, op, true)
 	return res, nil
+}
+
+// ignoredMaskPaths are fields of Google's API that the protos gcp-local is
+// built on don't have yet, for features it doesn't emulate (Direct VPC
+// egress). firebase-tools names them in its update masks.
+var ignoredMaskPaths = map[string]bool{
+	"service_config.direct_vpc_network_interface": true,
+	"service_config.direct_vpc_egress":            true,
 }
 
 func (s *Service) UpdateFunction(_ context.Context, r *functionspb.UpdateFunctionRequest) (*longrunningpb.Operation, error) {
@@ -516,8 +551,11 @@ func (s *Service) UpdateFunction(_ context.Context, r *functionspb.UpdateFunctio
 	}
 	next := proto.Clone(rec.fn).(*functionspb.Function)
 	in := r.GetFunction()
-	immutable := []string{"name", "environment", "state", "update_time", "create_time", "url", "state_messages"}
-	if paths := r.GetUpdateMask().GetPaths(); len(paths) > 0 {
+	// "name" may be in the mask (firebase-tools sends it): the function is
+	// named by the request's own name, so copying it changes nothing.
+	immutable := []string{"environment", "state", "update_time", "create_time", "url", "state_messages"}
+	paths := slices.DeleteFunc(slices.Clone(r.GetUpdateMask().GetPaths()), func(p string) bool { return ignoredMaskPaths[p] })
+	if len(paths) > 0 {
 		if err := rest.ApplyMask(next, in, paths, immutable...); err != nil {
 			return nil, err
 		}
@@ -746,7 +784,30 @@ func (s *Service) build(n functionName, f *functionspb.Function, image string, l
 
 // ---- IAM ----
 
+// policyDB returns where a function's policy is kept and the function's
+// name. The resource is the function, or the Cloud Run service it runs as
+// (projects/P/locations/L/services/S), which Cloud Run's IAM hands over.
 func (s *Service) policyDB(resource string) (*sql.DB, string, error) {
+	if parent, _, ok := strings.Cut(resource, "/services/"); ok {
+		project, _, err := parseParent(parent)
+		if err != nil {
+			return nil, "", err
+		}
+		db, err := s.db(project)
+		if err != nil {
+			return nil, "", err
+		}
+		recs, err := s.listLocked(db, parent+"/functions/")
+		if err != nil {
+			return nil, "", err
+		}
+		for _, rec := range recs {
+			if rec.fn.GetServiceConfig().GetService() == resource {
+				return db, rec.fn.Name, nil
+			}
+		}
+		return nil, "", status.Errorf(codes.NotFound, "No function runs as service %s.", resource)
+	}
 	n, err := parseFunctionName(resource)
 	if err != nil {
 		return nil, "", err
@@ -791,4 +852,22 @@ func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermis
 // containerLabels select the function containers of this gcp-local home.
 func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction}
+}
+
+// v1List is the 1st-gen API's list of a project's functions.
+var v1List = regexp.MustCompile(`^/v1/projects/[^/]+/locations/[^/]+/functions$`)
+
+// serveV1 answers the 1st-gen (v1) API, which gcp-local doesn't emulate:
+// listing finds no functions, so tools that check both generations (as
+// firebase-tools does before a deploy) carry on; anything else is refused.
+// No project ID can be "v1", so this never hides a function's URL.
+func serveV1(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	if r.Method == http.MethodGet && v1List.MatchString(r.URL.Path) {
+		w.Write([]byte("{}\n"))
+		return
+	}
+	w.WriteHeader(http.StatusNotImplemented)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": http.StatusNotImplemented, "status": "UNIMPLEMENTED",
+		"message": "gcp-local emulates Cloud Functions 2nd gen only (the v2 API): " + r.Method + " " + r.URL.Path + " isn't emulated."}})
 }

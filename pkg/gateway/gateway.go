@@ -316,7 +316,9 @@ func billingInfoPath(rest string) (string, bool) {
 }
 
 // serveBillingInfo answers a project's billing lookup (data "google_project"
-// reads it): local projects have no billing account.
+// reads it). Local projects have no billing account, but billing counts as
+// enabled: nothing is charged, and every API works, as on a paid project.
+// firebase-tools refuses to deploy functions to a project without it.
 func serveBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
 	id, ok := gcplocal.ResolveProject(stateDir, idOrNumber)
 	if !ok {
@@ -327,7 +329,7 @@ func serveBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name":           "projects/" + id + "/billingInfo",
 		"projectId":      id,
-		"billingEnabled": false,
+		"billingEnabled": true,
 	})
 }
 

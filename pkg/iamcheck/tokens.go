@@ -15,6 +15,8 @@ import (
 // Bearer tokens gcp-local accepts in enforce mode:
 //
 //	gcp-local:admin                        gcp-local itself; passes every check
+//	owner                                  the Firebase emulators' admin token;
+//	                                       the same as gcp-local:admin
 //	gcp-local:user:EMAIL                   a user, with no sign-in
 //	gcp-local:serviceAccount:EMAIL         a service account, with no sign-in
 //	gcp-local-token-...                    issued by generateAccessToken, or by
@@ -27,6 +29,12 @@ import (
 // AdminToken is the bearer token of gcp-local's own calls and of Terraform
 // runs started by `gcp-local terraform`.
 const AdminToken = "gcp-local:admin"
+
+// OwnerToken is the Firebase emulators' admin token: firebase-tools sends
+// it to every http:// endpoint (so to gcp-local, from `gcp-local firebase`),
+// as the Firebase Admin SDK does to an emulator. It passes every check, as
+// AdminToken does.
+const OwnerToken = "owner"
 
 const (
 	shortcutPrefix = "gcp-local:"
@@ -87,7 +95,7 @@ func (t *Tokens) Resolve(token string) (Principal, error) {
 	switch {
 	case token == "":
 		return Principal{}, nil
-	case token == AdminToken:
+	case token == AdminToken || token == OwnerToken:
 		return Principal{Admin: true}, nil
 	case strings.HasPrefix(token, issuedPrefix):
 		t.mu.Lock()

@@ -202,6 +202,19 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [workflows, one waiting on a callback](examples/terraform/workflows) and
 [an AlloyDB cluster](examples/terraform/alloydb).
 
+## Firebase
+
+Deploy your Firebase functions with the Firebase CLI, unchanged:
+
+```sh
+gcp-local firebase deploy --only functions
+```
+
+`gcp-local firebase …` runs your `firebase` (`npm install -g firebase-tools`) with every Google API
+it calls pointed at gcp-local. It doesn't use your Firebase login, and calls to other hosts are
+blocked. 2nd gen HTTP, Pub/Sub, scheduled, Cloud Storage and Firestore functions deploy; the
+[Firebase example](examples/firebase) shows each and what's different from Google Cloud.
+
 ## Cloud Storage data protection
 
 Buckets and objects can be protected as they are in Cloud Storage. Point Google's client or Terraform
@@ -321,7 +334,9 @@ Storage and Firestore triggers work: each message, each change to an object in t
 matching document change reaches the function as a CloudEvent, as Eventarc delivers it. Inside the
 container, the emulator variables point at gcp-local.
 
-Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. The
+Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. Names follow Google's rule
+(letters, digits, hyphens and underscores, so `onOrder` works), and a function's Cloud Run service is
+its name lowercased, with hyphens for underscores. The
 [functions example](examples/terraform/functions) covers build times and what's different from
 Google Cloud.
 
@@ -509,7 +524,9 @@ credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emu
 
 ## Cloud Scheduler
 
-Jobs run on their unix-cron schedule in their time zone, while gcp-local runs. A Pub/Sub job
+Jobs run on their schedule in their time zone, while gcp-local runs. Schedules are unix-cron, or
+the English-like forms Firebase's `onSchedule` uses: `every 5 minutes`, `every 2 hours`,
+`every day 02:00` and `every monday,friday 09:00` (intervals run on the clock). A Pub/Sub job
 publishes to the topic in gcp-local; an HTTP job calls its URL from your machine, with Cloud
 Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as with Cloud Tasks).
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
@@ -901,7 +918,8 @@ project's for everything). Other services aren't checked.
 Callers say who they are with a bearer token:
 
 - `gcp-local:user:ana@example.com` or `gcp-local:serviceAccount:ci@my-project.iam.gserviceaccount.com`:
-  that principal, with no sign-in. `gcp-local:admin` passes every check.
+  that principal, with no sign-in. `gcp-local:admin` passes every check, and so does `owner`, the
+  Firebase emulators' token, which the Firebase CLI and Admin SDK send to local addresses.
 - A token from IAM Credentials `generateAccessToken` for a service account, if the caller has the
   Token Creator role on it (served by the gateway; `gcp-local terraform` sets
   `iam_credentials_custom_endpoint`).
@@ -928,7 +946,8 @@ on that topic.
 A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
 runs as `gcp-local:admin`; to run it as a deployer account, set
 `GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
-Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
+`gcp-local firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
+local addresses. Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
 Scheduler call as Google does: a task or job with an `oauth_token` calls as that service account (so it
 needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
 by gcp-local's APIs, which, like Google's, take only access tokens.
@@ -957,6 +976,7 @@ gcp-local reset [--project P]   # delete stored state, function images and lefto
                                 # (while running: services restart for a moment; asks first)
 gcp-local terraform …           # run Terraform against gcp-local
 gcp-local tofu …                # run OpenTofu against gcp-local
+gcp-local firebase …            # run the Firebase CLI against gcp-local (deploy functions)
 gcp-local snapshot save|restore|list|delete   # save a project's state, put it back
 gcp-local mcp                   # serve gcp-local to coding agents (stdio)
 ```

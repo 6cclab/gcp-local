@@ -346,3 +346,23 @@ func TestOAuthTokenIsTheServiceAccounts(t *testing.T) {
 		t.Errorf("Authorization: %q", got)
 	}
 }
+
+// Firebase's onSchedule creates a job with an English-like schedule and
+// updates it with a mask that names the job.
+func TestFirebaseScheduledJob(t *testing.T) {
+	e := newEnv(t)
+	j, err := e.client.CreateJob(e.ctx, &schedulerpb.CreateJobRequest{Parent: parent, Job: &schedulerpb.Job{
+		Name: parent + "/jobs/firebase-schedule-nightly-europe-west1", Schedule: "every day 02:00",
+		Target: &schedulerpb.Job_HttpTarget{HttpTarget: &schedulerpb.HttpTarget{Uri: e.target.URL + "/nightly"}},
+	}})
+	if err != nil || j.Schedule != "every day 02:00" || !j.ScheduleTime.AsTime().Equal(time.Date(2026, 12, 4, 2, 0, 0, 0, time.UTC)) {
+		t.Fatalf("created: %v %v", j, err)
+	}
+	upd, err := e.client.UpdateJob(e.ctx, &schedulerpb.UpdateJobRequest{
+		Job:        &schedulerpb.Job{Name: j.Name, Schedule: "every 2 hours"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"name", "schedule"}},
+	})
+	if err != nil || upd.Schedule != "every 2 hours" || !upd.ScheduleTime.AsTime().Equal(time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC)) {
+		t.Errorf("updated: %v %v", upd, err)
+	}
+}

@@ -119,7 +119,7 @@ gcp-local terraform|tofu ... # Run IaC against gcp-local
 Tests sit next to the code they test (`*_test.go`), so unit tests can reach unexported rules.
 ```
 gcp-local/
-├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu wrappers
+├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu/firebase wrappers
 │                          # (plus the CLI and IaC acceptance tests)
 ├── pkg/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
 ├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
@@ -1199,6 +1199,44 @@ cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,clou
 kept to those services' permissions. The hand-written table it replaced had 20 roles wrong (comparison
 2026-12-04: e.g. taskRunner listing tasks, serviceAccountAdmin with actAs, cloudkms.viewer without
 getIamPolicy). Basic roles are built in `roleHas` (no reference page exists for them).
+
+### Phase 32: Firebase CLI deploys
+
+Built: `gcp-local firebase …` (`cmd/gcp-local/firebase.go`) runs the user's `firebase` (firebase-tools,
+tried with 15.38.1) with each API origin it reads from the environment (`src/api.ts`:
+`FIREBASE_FUNCTIONS_V2_URL`, `CLOUD_RUN_URL`, `FIREBASE_SERVICE_USAGE_URL`, …) pointed at a running
+service or a gateway path, the gateway as the proxy for everything else, and `XDG_CONFIG_HOME` at
+`~/.gcp-local/firebase`. The command writes that configstore file on every run: a signed-in account
+(the CLI insists on one), the message of the day marked as just fetched, and the APIs it would enable
+by name marked as enabled in its cache, so it skips a 10-second wait after each (Runtime Config is
+removed from that cache: it isn't emulated, and the CLI only reads it when it's on).
+
+What firebase-tools needed, found by deploying `examples/firebase` with `--debug` and fixing each
+failing call:
+
+- The gateway: the Firebase Management API (`/firebase/`: a project, `adminSdkConfig`), an empty
+  Extensions instance list (`/firebase_extensions/`), the refresh-token grant (`/oauth_refresh/`), and
+  `billingEnabled: true` (no billing account), since it won't deploy functions without the Blaze plan.
+- Service Usage: the CLI names an API by its endpoint's host, so `localhost` counts as enabled;
+  v1beta1 `generateServiceIdentity` answers with the agent's email.
+- Functions: IDs follow Google's rule (`onOrder`, `fn_1`). The Cloud Run service, image, container,
+  revision, trigger and `K_SERVICE` use the derived service name (lowercase, `_` → `-`), and two
+  functions can't share one. `environment="GEN_2"`/`"GEN_1"` list filters work. The v1 API lists no
+  functions. `name` may be in an update mask, and the Direct VPC mask paths (not in the Go protos yet)
+  are ignored.
+- Cloud Run: service IAM at the v1 paths. A service Run doesn't hold goes to `Options.Functions`,
+  which keeps a function's invoker policy with the function.
+- Cloud Scheduler: the English-like schedules `onSchedule` uses (`every 5 minutes`, `every day
+  02:00`, `every monday,friday 09:00`), turned into cron (`groc`); `name` may be in an update mask.
+- IAM: firebase-tools sends `Bearer owner` to every `http://` origin (its emulator convention), never
+  its sign-in, so the guard takes `owner` as `gcp-local:admin`, and Firebase deploys run as admin.
+
+Tests: each of the above at its package's level; `TestFirebaseDeploy` (`GCP_LOCAL_DOCKER_TESTS=1`,
+with `firebase` and `npm` installed) deploys the example's HTTP, Pub/Sub, scheduled and Firestore
+functions, sets each off, finds its log entry, and redeploys a change.
+
+Not emulated: 1st gen functions, Firebase Extensions, Runtime Config, Hosting, and deploys of
+anything but functions (`firestore:rules`, `storage`, `database` were not tried).
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

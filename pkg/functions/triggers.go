@@ -88,7 +88,7 @@ func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev trigg
 		return triggerState{}, nil
 	}
 	suffix := randomHex(2)
-	name := "eventarc-" + n.Location + "-" + n.ID + "-" + suffix
+	name := "eventarc-" + n.Location + "-" + n.serviceID() + "-" + suffix
 	src := events.Source{Project: n.Project, EventType: et.EventType, Topic: et.PubsubTopic, Bucket: triggerBucket(et), Name: name,
 		Endpoint: strings.TrimSuffix(s.opts.BaseURL, "/") + eventPath + n.String()}
 	if src.Bucket != "" {
@@ -121,7 +121,7 @@ func (s *Service) setFirestoreTrigger(n functionName, et *functionspb.EventTrigg
 		return triggerState{}, err
 	}
 	suffix := randomHex(2)
-	t := triggerState{Firestore: n.Location + "-" + n.ID + "-" + suffix, Project: n.Project, Source: sourceOf(et)}
+	t := triggerState{Firestore: n.Location + "-" + n.serviceID() + "-" + suffix, Project: n.Project, Source: sourceOf(et)}
 	ft.Target = strings.TrimSuffix(s.opts.BaseURL, "/") + firestore.EventPathPrefix + n.Project + "/triggers/" + t.Firestore
 	if err := s.opts.Firestore.SetTrigger(n.Project, t.Firestore, ft); err != nil {
 		return triggerState{}, fmt.Errorf("Couldn't set up the Firestore trigger: %s", messageOf(err))
@@ -162,7 +162,7 @@ func (s *Service) fillTrigger(n functionName, et *functionspb.EventTrigger, suff
 		et.ServiceAccountEmail = computeServiceAccount(n.Project)
 	}
 	if et.Trigger == "" {
-		et.Trigger = n.parent() + "/triggers/" + n.ID + "-" + suffix
+		et.Trigger = n.parent() + "/triggers/" + n.serviceID() + "-" + suffix
 	}
 }
 

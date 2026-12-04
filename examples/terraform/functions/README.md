@@ -51,8 +51,8 @@ If a build fails, `apply` shows the end of the build output, and the dashboard
 ## What's different from Google Cloud
 
 - Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`, not `https://…run.app`.
-- Pub/Sub and Cloud Storage are the only event sources. Functions triggered by other events, and
-  builds from source repositories, fail with 501. A Cloud Storage trigger takes exactly one event
+- Pub/Sub, Cloud Storage and Firestore are the event sources. Functions triggered by other events,
+  and builds from source repositories, fail with 501. A Cloud Storage trigger takes exactly one event
   filter, `bucket`.
 - Each function runs in one container. Memory, CPU, instance and concurrency settings are stored
   and returned but have no effect, and nothing checks the invoker role.

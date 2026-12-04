@@ -259,6 +259,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return "localhost:" + port
 	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
+		Functions:    fns,
 		Images:       func(image string) string { return registry.LocalImage(image, registryHost()) },
 		BaseURL:      cfg.Services["run"].EndpointURL(),
 		Runtime:      docker,
@@ -444,6 +445,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
+	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
+	gw.Mount("firebase", gw.FirebaseHandler())
+	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
 	enforce.mount(gw)
 	dash := &console.Services{}
 	// The console shows a disabled service as not running.

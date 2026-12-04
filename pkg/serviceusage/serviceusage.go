@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -78,7 +79,38 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := r.AddRule(get, &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/{name=operations/*}"}}, s); err != nil {
 		return nil, err
 	}
-	return r, nil
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if m := identityPath.FindStringSubmatch(req.URL.Path); m != nil && req.Method == http.MethodPost {
+			s.serveIdentity(w, m[1], m[2])
+			return
+		}
+		r.ServeHTTP(w, req)
+	}), nil
+}
+
+// identityPath is v1beta1's generateServiceIdentity, which firebase-tools
+// calls for the Pub/Sub and Eventarc service agents before a deploy.
+var identityPath = regexp.MustCompile(`^/v1beta1/projects/([^/]+)/services/([^/:]+):generateServiceIdentity$`)
+
+// serveIdentity answers with a finished operation naming the service's
+// agent, service-PROJECT_NUMBER@gcp-sa-SERVICE.iam.gserviceaccount.com as
+// Google names it. gcp-local keeps no agent accounts, so nothing is created.
+func (s *Service) serveIdentity(w http.ResponseWriter, projectRef, name string) {
+	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	project, err := s.parent("projects/" + projectRef)
+	if err == nil && !servicePattern.MatchString(name) {
+		err = status.Errorf(codes.PermissionDenied, "Not found or permission denied for service(s): %s.", name)
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": http.StatusForbidden, "status": "PERMISSION_DENIED", "message": status.Convert(err).Message()}})
+		return
+	}
+	short, _, _ := strings.Cut(name, ".")
+	json.NewEncoder(w).Encode(map[string]any{"name": "operations/finished.DONE_OPERATION", "done": true, "response": map[string]any{
+		"@type": "type.googleapis.com/google.api.serviceusage.v1beta1.ServiceIdentity",
+		"email": "service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-" + short + ".iam.gserviceaccount.com",
+	}})
 }
 
 func (s *Service) db(project string) (*sql.DB, error) {
@@ -122,7 +154,7 @@ func (s *Service) splitName(name string) (project, service string, err error) {
 	if project, err = s.parent(parts[0] + "/" + parts[1]); err != nil {
 		return "", "", err
 	}
-	if !servicePattern.MatchString(parts[3]) {
+	if !servicePattern.MatchString(parts[3]) && !gcplocal.IsLocalHost(parts[3]) {
 		return "", "", status.Errorf(codes.PermissionDenied, "Not found or permission denied for service(s): %s.", parts[3])
 	}
 	return project, parts[3], nil
@@ -143,6 +175,11 @@ func service(project, name string, enabled bool) *serviceusagepb.Service {
 }
 
 func (s *Service) stateLocked(project, name string) (bool, error) {
+	// Tools that name an API by its endpoint's host (firebase-tools) ask
+	// about gcp-local's own host when pointed at it: always on.
+	if gcplocal.IsLocalHost(name) {
+		return true, nil
+	}
 	db, err := s.db(project)
 	if err != nil {
 		return false, err
