@@ -2,6 +2,7 @@ package iamcheck
 
 import (
 	"bytes"
+	"gcp-local/pkg/delivery"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -267,5 +268,14 @@ func TestBasicRoles(t *testing.T) {
 	if !roleHas("roles/editor", "resourcemanager.projects.get") || !roleHas("roles/editor", "secretmanager.versions.access") ||
 		roleHas("roles/editor", "secretmanager.secrets.setIamPolicy") || roleHas("roles/editor", "resourcemanager.projects.setIamPolicy") {
 		t.Error("editor")
+	}
+}
+
+// Cloud Tasks and Cloud Scheduler send delivery.AccessToken for a task's
+// OAuth service account; the guard takes it as that account.
+func TestDeliveryAccessTokenIsTheServiceAccount(t *testing.T) {
+	p, err := NewTokens(nil, nil).Resolve(delivery.AccessToken("cron@my-project.iam.gserviceaccount.com"))
+	if err != nil || p.Member != "serviceAccount:cron@my-project.iam.gserviceaccount.com" || p.Admin {
+		t.Errorf("%+v %v", p, err)
 	}
 }

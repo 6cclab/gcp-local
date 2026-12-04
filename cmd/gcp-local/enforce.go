@@ -67,16 +67,15 @@ func (e *enforcement) storage(h http.Handler) http.Handler {
 }
 
 // client returns the HTTP client a service uses to call other services, or
-// nil (the service's own default) when enforcement is off. noRedirect
-// returns redirects to the caller, as Cloud Tasks and Cloud Scheduler do.
-func (e *enforcement) client(noRedirect bool, timeout ...time.Duration) *http.Client {
+// nil (the service's own default) when enforcement is off. It calls
+// gcp-local's own APIs as gcp-local:admin. Cloud Tasks and Cloud Scheduler
+// don't use it: their targets see the task's or job's own token, as in
+// Google Cloud.
+func (e *enforcement) client(timeout ...time.Duration) *http.Client {
 	if !e.on {
 		return nil
 	}
 	c := &http.Client{}
-	if noRedirect {
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	}
 	if len(timeout) > 0 {
 		c.Timeout = timeout[0]
 	}

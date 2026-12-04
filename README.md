@@ -927,9 +927,11 @@ on that topic.
 
 A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
 runs as `gcp-local:admin`; to run it as a deployer account, set
-`GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`. Calls
-between gcp-local's own services (Cloud Tasks, Cloud Scheduler, Workflows, BigQuery) run as
-`gcp-local:admin`.
+`GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
+Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
+Scheduler call as Google does: a task or job with an `oauth_token` calls as that service account (so it
+needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
+by gcp-local's APIs, which, like Google's, take only access tokens.
 
 Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
 organization and folder policies, and `actAs`. Predefined roles are generated from Google's role
@@ -940,8 +942,7 @@ plus reading the project, and `roles/editor` everything except setting IAM polic
 project. `testIamPermissions` answers with the permissions the caller holds, as the checks
 see them (with enforcement off, it answers that everything is allowed). Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
-checked. Cloud Tasks and Scheduler call their targets as `gcp-local:admin`, not as the queue's or job's
-service account.
+checked.
 
 ## Commands
 

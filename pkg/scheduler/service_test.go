@@ -326,3 +326,23 @@ func TestPubSubTargetAndAdmin(t *testing.T) {
 		t.Errorf("REST: %v %v", res, err)
 	}
 }
+
+// A job with an OAuth token calls as its service account: the access token
+// gcp-local's APIs accept as that account when IAM is enforced.
+func TestOAuthTokenIsTheServiceAccounts(t *testing.T) {
+	e := newEnv(t)
+	j, err := e.client.CreateJob(e.ctx, &schedulerpb.CreateJobRequest{Parent: parent, Job: &schedulerpb.Job{
+		Name: parent + "/jobs/publish", Schedule: "0 * * * *",
+		Target: &schedulerpb.Job_HttpTarget{HttpTarget: &schedulerpb.HttpTarget{Uri: e.target.URL + "/publish",
+			AuthorizationHeader: &schedulerpb.HttpTarget_OauthToken{OauthToken: &schedulerpb.OAuthToken{ServiceAccountEmail: "cron@my-project.iam.gserviceaccount.com"}}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.client.RunJob(e.ctx, &schedulerpb.RunJobRequest{Name: j.Name}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.next().header.Get("Authorization"); got != "Bearer gcp-local:serviceAccount:cron@my-project.iam.gserviceaccount.com" {
+		t.Errorf("Authorization: %q", got)
+	}
+}

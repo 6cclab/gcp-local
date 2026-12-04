@@ -535,7 +535,7 @@ func (s *Service) sendHTTP(j *schedulerpb.Job, scheduledFor, now time.Time) *sta
 		}
 		req.Header.Set("Authorization", "Bearer "+delivery.IDToken(ht.GetOidcToken().GetServiceAccountEmail(), aud, now))
 	case ht.GetOauthToken() != nil:
-		req.Header.Set("Authorization", "Bearer "+delivery.AccessToken)
+		req.Header.Set("Authorization", "Bearer "+delivery.AccessToken(ht.GetOauthToken().GetServiceAccountEmail()))
 	}
 	res, err := s.opts.Client.Do(req)
 	if err != nil {

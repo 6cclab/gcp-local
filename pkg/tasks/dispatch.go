@@ -140,7 +140,7 @@ func (s *Service) buildRequest(qs *queueState, ts *taskState, now time.Time) att
 		}
 		req.header.Set("Authorization", "Bearer "+delivery.IDToken(oidc.GetServiceAccountEmail(), aud, now))
 	case oauth != nil:
-		req.header.Set("Authorization", "Bearer "+delivery.AccessToken)
+		req.header.Set("Authorization", "Bearer "+delivery.AccessToken(oauth.GetServiceAccountEmail()))
 	}
 	_, id, _ := parseTaskName(t.Name)
 	retries := t.GetDispatchCount()

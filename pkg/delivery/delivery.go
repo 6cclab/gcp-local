@@ -32,8 +32,11 @@ func IDToken(email, audience string, now time.Time) string {
 	return enc.EncodeToString(header) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("gcp-local"))
 }
 
-// AccessToken is what a request with an OAuth token carries.
-const AccessToken = "gcp-local-oauth-token"
+// AccessToken is the OAuth access token a request made as a service account
+// carries. OAuth tokens are for calling Google APIs; gcp-local's accept
+// this one as that account when IAM is enforced (pkg/iamcheck), and an app
+// sees an opaque token, as with Google's.
+func AccessToken(email string) string { return "gcp-local:serviceAccount:" + email }
 
 // Backoff is how long to wait before retry number n (1 for the first retry),
 // as Cloud Tasks and Cloud Scheduler document it: minB doubled doublings

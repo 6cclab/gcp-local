@@ -387,6 +387,20 @@ func TestAuthAndOverrides(t *testing.T) {
 	if claims["email"] != "tasks@my-project.iam.gserviceaccount.com" || claims["aud"] != "http://127.0.0.1:"+portOf(e.target)+"/routed" || claims["iss"] != "https://accounts.google.com" {
 		t.Errorf("claims: %v", claims)
 	}
+
+	// An OAuth token is the service account's access token, which
+	// gcp-local's APIs accept as that account when IAM is enforced.
+	if _, err := e.client.CreateTask(e.ctx, &cloudtaskspb.CreateTaskRequest{Parent: q, Task: &cloudtaskspb.Task{
+		MessageType: &cloudtaskspb.Task_HttpRequest{HttpRequest: &cloudtaskspb.HttpRequest{
+			Url: "https://pubsub.googleapis.com/v1/projects/p/topics/t:publish",
+			AuthorizationHeader: &cloudtaskspb.HttpRequest_OauthToken{OauthToken: &cloudtaskspb.OAuthToken{
+				ServiceAccountEmail: "publisher@my-project.iam.gserviceaccount.com"}},
+		}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.next().header.Get("Authorization"); got != "Bearer gcp-local:serviceAccount:publisher@my-project.iam.gserviceaccount.com" {
+		t.Errorf("OAuth token: %q", got)
+	}
 }
 
 func TestPersistenceAndAdmin(t *testing.T) {
