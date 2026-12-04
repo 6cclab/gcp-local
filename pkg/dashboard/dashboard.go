@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/tasks"
@@ -85,6 +86,7 @@ type Dashboard struct {
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
 	Logging          *logging.Service
+	CloudSQL         *cloudsql.Service
 	RegistryHost     func() string
 }
 
@@ -149,6 +151,7 @@ type projectPage struct {
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
 	Logs      section[logging.LogSummary]
+	SQL       section[cloudsql.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -330,6 +333,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Logging != nil {
 		p.Logs.Running, p.Logs.Rows = true, d.Logging.Summaries(project)
+	}
+	if d.CloudSQL != nil {
+		p.SQL.Running, p.SQL.Rows = true, d.CloudSQL.Summaries(project)
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)

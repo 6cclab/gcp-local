@@ -229,6 +229,20 @@ var examples = []example{
 		afterApply: checkEventarc,
 	},
 	{
+		dir: "sql", files: []string{"main.tf"}, resources: 6, docker: true,
+		imports: []importCheck{
+			{"google_sql_database_instance.orders", "my-project/orders-db", []string{`"POSTGRES_16"`, `"db-f1-micro"`}},
+			{"google_sql_database.orders", "my-project/orders-db/orders", []string{`"orders"`}},
+			{"google_sql_user.orders_app", "my-project/orders-db/orders-app", []string{`"orders-app"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/sql/v1beta4/projects/my-project/instances", sqlBase(base))
+		},
+		listKey:    "items",
+		afterApply: checkSQL,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},

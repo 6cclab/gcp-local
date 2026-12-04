@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
@@ -261,6 +262,18 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	var sqlHandler http.Handler
+	var sqlSvc *cloudsql.Service
+	if cfg.Services["sql"].Enabled {
+		sqlSvc, err = cloudsql.Open(cfg.StateDir, cloudsql.Options{Runtime: docker})
+		if err != nil {
+			return fmt.Errorf("open Cloud SQL state: %w", err)
+		}
+		defer sqlSvc.Close()
+		if sqlHandler, err = sqlSvc.Handler(); err != nil {
+			return err
+		}
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -291,6 +304,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		dash.Run = runSvc
 	}
 	dash.Firestore = fsSvc // nil when disabled
+	dash.CloudSQL = sqlSvc // nil when disabled
 	dash.Compute = lbs
 	if cfg.Services["tasks"].Enabled {
 		dash.Tasks = queues
@@ -325,6 +339,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"artifactregistry": registryHandler,
 		"eventarc":         eventarcHandler,
 		"logging":          loggingHandler,
+		"sql":              sqlHandler,
 		"secretmanager":    secretsHandler,
 	}
 

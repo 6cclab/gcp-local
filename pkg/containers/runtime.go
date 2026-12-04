@@ -53,6 +53,8 @@ type Container struct {
 	// Port is the container port the app listens on (PORT in its
 	// environment); DefaultPort if empty.
 	Port string
+	// HostPort is the host port to publish Port on; empty means any free one.
+	HostPort string
 	// Command and Args replace the image's entrypoint and arguments when set.
 	Command, Args []string
 	// Platform forces an image platform ("linux/amd64"); empty means the
@@ -177,7 +179,7 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := append([]string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1::" + port}, containerArgs(c)...)
+	args := append([]string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1:" + c.HostPort + ":" + port}, containerArgs(c)...)
 	if err := d.run(ctx, nil, args...); err != nil {
 		return "", err
 	}
