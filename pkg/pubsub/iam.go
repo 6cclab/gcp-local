@@ -31,6 +31,17 @@ func (s *Service) policyDB(resource string) (*sql.DB, error) {
 		if _, ok := s.subs[resource]; !ok {
 			return nil, subscriptionNotFound(resource)
 		}
+	case "schemas":
+		if _, ok := s.schemas[resource]; !ok {
+			return nil, schemaNotFound(resource)
+		}
+	case "snapshots":
+		if err := s.expireSnapshotsLocked(); err != nil {
+			return nil, err
+		}
+		if _, ok := s.snaps[resource]; !ok {
+			return nil, snapshotNotFound(resource)
+		}
 	default:
 		return nil, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate IAM policies on %s.", parts[2])
 	}

@@ -98,7 +98,7 @@ func (s *Service) removeSnapshotLocked(name string) error {
 		}
 	}
 	delete(s.snaps, name)
-	return nil
+	return s.deletePolicy(name)
 }
 
 func (s *Service) snapshotLocked(name string) (*snapshotMeta, error) {

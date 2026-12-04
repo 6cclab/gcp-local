@@ -42,6 +42,8 @@ func (s *Service) Handler() (http.Handler, error) {
 		Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/topics/*}:getIamPolicy"},
 		AdditionalBindings: []*annotations.HttpRule{
 			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/subscriptions/*}:getIamPolicy"}},
+			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/schemas/*}:getIamPolicy"}},
+			{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/snapshots/*}:getIamPolicy"}},
 		},
 	}
 	if err := r.AddRule(iamPolicy.Methods().ByName("GetIamPolicy"), getRule, s); err != nil {

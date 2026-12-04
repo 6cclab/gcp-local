@@ -307,6 +307,9 @@ func (s *Service) DeleteSchema(_ context.Context, r *pubsubpb.DeleteSchemaReques
 		delete(s.validators, base+"@"+rev.RevisionId)
 	}
 	delete(s.schemas, base)
+	if err := s.deletePolicy(base); err != nil {
+		return nil, err
+	}
 	return &emptypb.Empty{}, nil
 }
 

@@ -746,6 +746,15 @@ func (s *Service) UpdateSubscription(_ context.Context, r *pubsubpb.UpdateSubscr
 	if err := s.saveSpec("pubsub_subscriptions", next.Name, next); err != nil {
 		return nil, err
 	}
+	if cur.RetainAckedMessages && !next.RetainAckedMessages {
+		db, err := s.db(strings.Split(next.Name, "/")[1])
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(`DELETE FROM pubsub_deliveries WHERE subscription = ? AND acked_at > 0`, next.Name); err != nil {
+			return nil, err
+		}
+	}
 	s.subs[next.Name], s.filters[next.Name] = next, filter
 	s.notifyLocked() // push config or deadlines may have changed
 	return proto.Clone(next).(*pubsubpb.Subscription), nil
