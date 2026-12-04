@@ -129,7 +129,8 @@ isn't running and how to start it. The account and region pickers set the scope.
   resource.
 - **Actions**: upload, download and delete S3 objects; send, receive and delete SQS messages;
   publish to SNS; save and read secrets and parameters; scan, add and delete DynamoDB items; send
-  Firehose records.
+  Firehose records; send and read Kinesis records; invoke a Lambda function with your own event or
+  an S3, SQS or EventBridge sample, and see its result and log lines.
 
 ## Services
 

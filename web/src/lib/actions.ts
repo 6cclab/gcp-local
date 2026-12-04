@@ -35,10 +35,17 @@ export function sampleEvent(kind: SampleKind, account: string, region: string, n
   return JSON.stringify(events[kind], null, 2);
 }
 
-/** What Invoke takes: the event as the payload, and the last of the function's
- *  log as the answer's LogResult. */
+/** What Invoke takes through the console: the event as the JSON it is (the
+ *  call table doesn't want it as base64), and the last of the function's log
+ *  as the answer's LogResult. */
 export function invokeInput(functionName: string, event: string): Obj {
-  return { FunctionName: functionName, Payload: encodeText(event), LogType: "Tail" };
+  let payload: unknown;
+  try {
+    payload = JSON.parse(event);
+  } catch {
+    throw new Error("The event has to be JSON.");
+  }
+  return { FunctionName: functionName, Payload: payload, LogType: "Tail" };
 }
 
 export interface Invoked {
@@ -48,14 +55,15 @@ export interface Invoked {
   logs: string[];
 }
 
-/** An Invoke answer as text: the payload, and the log lines the function wrote. */
+/** An Invoke answer as text: the payload (JSON, as the function returned it)
+ *  and the log lines the function wrote (LogResult is base64). */
 export function invokeResult(out: Obj): Invoked {
-  const text = (v: unknown) => (typeof v === "string" && v !== "" ? decodeText(v) ?? "(binary)" : "");
+  const log = typeof out.LogResult === "string" && out.LogResult !== "" ? decodeText(out.LogResult) ?? "" : "";
   return {
     status: typeof out.StatusCode === "number" ? out.StatusCode : 0,
     error: typeof out.FunctionError === "string" ? out.FunctionError : "",
-    payload: text(out.Payload),
-    logs: text(out.LogResult).split("\n").filter((l) => l !== ""),
+    payload: out.Payload === undefined ? "" : JSON.stringify(out.Payload, null, 2),
+    logs: log.split("\n").filter((l) => l !== ""),
   };
 }
 
@@ -107,4 +115,31 @@ export function itemColumns(keySchema: { AttributeName: string }[] | undefined, 
     for (const k of Object.keys(it)) if (!out.includes(k)) out.push(k);
   }
   return out.slice(0, max);
+}
+
+/** The call that puts one record on a Kinesis stream. */
+export function putRecordInput(stream: string, partitionKey: string, data: string): Obj {
+  return { StreamName: stream, PartitionKey: partitionKey, Data: encodeText(data) };
+}
+
+/** The call that opens a reader on one shard at the oldest record kept. (A
+ *  LATEST reader opened and read at once never sees anything, so the console
+ *  doesn't offer one.) */
+export function shardIteratorInput(stream: string, shardId: string): Obj {
+  return { StreamName: stream, ShardId: shardId, ShardIteratorType: "TRIM_HORIZON" };
+}
+
+export interface StreamRecord {
+  shard: string;
+  sequence: string;
+  key: string;
+  data: string;
+}
+
+/** The records in a GetRecords answer, newest first, with their data as text. */
+export function streamRecords(shard: string, out: Obj | undefined): StreamRecord[] {
+  const raw = (out?.Records as Obj[] | undefined) ?? [];
+  return raw
+    .map((r) => ({ shard, sequence: String(r.SequenceNumber ?? ""), key: String(r.PartitionKey ?? ""), data: typeof r.Data === "string" ? decodeText(r.Data) ?? "(binary)" : "" }))
+    .reverse();
 }

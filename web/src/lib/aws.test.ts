@@ -151,6 +151,7 @@ describe("terraform for AWS", () => {
     expect(awsTypeOf("aws_sns_topic_subscription")).toEqual({ service: "sns", type: "subscriptions" });
     expect(awsTypeOf("aws_vpc")).toBeUndefined();
     expect(serviceOf("aws_lambda_function")).toBe("lambda");
+    expect(serviceOf("aws_kinesis_stream")).toBe("kinesis");
     expect(serviceOf("aws_vpc")).toBe("");
     expect(serviceOf("google_pubsub_topic")).toBe("pubsub");
   });

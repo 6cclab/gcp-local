@@ -7,7 +7,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { awsCall, useFetch } from "../api";
 import { useApp } from "../App";
-import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, sampleEvent, toBase64, type Invoked, type SampleKind } from "../lib/actions";
+import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64, type Invoked, type SampleKind, type StreamRecord } from "../lib/actions";
 import type { Params, Type } from "../lib/catalog";
 import type { Obj } from "../lib/edit";
 import { clock } from "../lib/logs";
@@ -15,7 +15,7 @@ import { encodeText } from "../lib/text";
 import { Icon, Link, Loading, Seg, useToast } from "../ui";
 
 /** The types that have an action panel. */
-const withActions = new Set(["s3/buckets", "s3/objects", "sqs/queues", "sns/topics", "secretsmanager/secrets", "ssm/parameters", "dynamodb/tables", "lambda/functions", "firehose/streams"]);
+const withActions = new Set(["s3/buckets", "s3/objects", "sqs/queues", "sns/topics", "secretsmanager/secrets", "ssm/parameters", "dynamodb/tables", "lambda/functions", "firehose/streams", "kinesis/streams"]);
 
 export function hasActions(service: string, typeKey: string): boolean {
   return withActions.has(`${service}/${typeKey}`);
@@ -73,6 +73,13 @@ export function Actions({ service, type: t, params, item }: { service: string; t
       return <InvokeFunction name={params.FunctionName} />;
     case "firehose/streams":
       return <PutRecord stream={params.DeliveryStreamName} />;
+    case "kinesis/streams":
+      return (
+        <>
+          <PutStreamRecord stream={params.StreamName} />
+          <StreamRecords stream={params.StreamName} />
+        </>
+      );
   }
   return null;
 }
@@ -443,7 +450,7 @@ const samples: [SampleKind | "own", string][] = [["own", "Your event"], ["s3", "
 
 /** Invoke a function with an event, and show what it returned and logged. */
 function InvokeFunction({ name }: { name: string }) {
-  const { scope, attempt } = useAws();
+  const { scope, attempt, toast } = useAws();
   const [kind, setKind] = useState<SampleKind | "own">("own");
   const [event, setEvent] = useState("{}");
   const [busy, setBusy] = useState(false);
@@ -453,8 +460,15 @@ function InvokeFunction({ name }: { name: string }) {
     if (k !== "own" && scope.cloud === "aws") setEvent(sampleEvent(k, scope.account, scope.region, new Date()));
   };
   const invoke = async () => {
+    let input: Obj;
+    try {
+      input = invokeInput(name, event);
+    } catch (e) {
+      toast((e as Error).message, true);
+      return;
+    }
     setBusy(true);
-    const out = await attempt<Obj>("lambda", "Invoke", invokeInput(name, event));
+    const out = await attempt<Obj>("lambda", "Invoke", input);
     setBusy(false);
     if (out) setResult(invokeResult(out));
   };
@@ -508,6 +522,81 @@ function PutRecord({ stream }: { stream: string }) {
           Send record
           <Icon name="send" />
         </button>
+      </div>
+    </Panel>
+  );
+}
+
+/** Put one record on a Kinesis stream. */
+function PutStreamRecord({ stream }: { stream: string }) {
+  const { attempt, toast } = useAws();
+  const [key, setKey] = useState("");
+  const [data, setData] = useState('{"hello":"world"}');
+  const [busy, setBusy] = useState(false);
+  const put = async () => {
+    setBusy(true);
+    const out = await attempt<{ ShardId: string }>("kinesis", "PutRecord", putRecordInput(stream, key, data));
+    setBusy(false);
+    if (out) toast(`Sent record to ${out.ShardId}.`);
+  };
+  return (
+    <Panel title="Send a record">
+      <div className="form scroll">
+        <Text label="partition key" value={key} onChange={setKey} placeholder="orders-42" />
+        <Area label="data" value={data} onChange={setData} />
+        <button className="btn primary block" disabled={busy || key === ""} onClick={put}>
+          Send record
+          <Icon name="send" />
+        </button>
+      </div>
+    </Panel>
+  );
+}
+
+/** Read the records a stream holds, shard by shard (the first ten), from the
+ *  oldest one kept. */
+function StreamRecords({ stream }: { stream: string }) {
+  const { run, toast } = useAws();
+  const [rows, setRows] = useState<StreamRecord[] | null>(null);
+  const read = async () => {
+    try {
+      const shards = await run<{ Shards?: { ShardId: string }[] }>("kinesis", "ListShards", { StreamName: stream });
+      const all: StreamRecord[] = [];
+      for (const { ShardId } of (shards.Shards ?? []).slice(0, 10)) {
+        const it = await run<{ ShardIterator: string }>("kinesis", "GetShardIterator", shardIteratorInput(stream, ShardId));
+        const out = await run<Obj>("kinesis", "GetRecords", { ShardIterator: it.ShardIterator, Limit: 25 });
+        all.push(...streamRecords(ShardId, out));
+      }
+      setRows(all);
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+  return (
+    <Panel
+      title="Records"
+      tools={
+        <button className="btn" onClick={read}>
+          Read
+          <Icon name="download" />
+        </button>
+      }
+    >
+      <div className="scroll">
+        {rows === null && <div className="empty">Read to see the records in this stream.</div>}
+        {rows?.length === 0 && <div className="empty">This stream has no records.</div>}
+        {rows?.map((r) => (
+          <div key={r.shard + r.sequence} className="msg">
+            <div style={{ minWidth: 0 }}>
+              <div className="top2">
+                <span>{r.key}</span>
+                <span className="spacer"></span>
+                <span>{r.shard}</span>
+              </div>
+              <pre>{r.data}</pre>
+            </div>
+          </div>
+        ))}
       </div>
     </Panel>
   );

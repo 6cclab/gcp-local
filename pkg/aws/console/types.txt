@@ -51,4 +51,6 @@ events rules list=ListRules items=Rules id=Name get=DescribeRule create=PutRule 
 
 firehose streams list=ListDeliveryStreams items=DeliveryStreamNames id=DeliveryStreamName get=DescribeDeliveryStream unwrap=DeliveryStreamDescription create=CreateDeliveryStream delete=DeleteDeliveryStream
 
+kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=DescribeStreamSummary unwrap=StreamDescriptionSummary create=CreateStream delete=DeleteStream
+
 lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction

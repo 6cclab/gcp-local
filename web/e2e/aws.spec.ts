@@ -1,6 +1,10 @@
 // The AWS console's core flows against a real aws-local, one test each. They
 // check the parts are wired together; the rules are in the unit tests and the
 // Go tests of the console API. Every wait is for something to appear.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const scope = "/accounts/000000000000/regions/us-east-1";
@@ -45,6 +49,28 @@ test("edits a bucket setting in place", async ({ page }) => {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Saved.");
   expect(await call(page, "s3", "GetBucketVersioning", { Bucket: bucket })).toMatchObject({ Status: "Enabled" });
+});
+
+test("invokes a function and reads its log line", async ({ page }) => {
+  const name = `e2e-hello-${suffix()}`;
+  const line = `hello from ${name}`;
+  const dir = mkdtempSync(join(tmpdir(), "e2e-fn-"));
+  writeFileSync(join(dir, "main.py"), `def handler(event, context):\n    print("${line}")\n    return {"echo": event}\n`);
+  execFileSync("zip", ["-q", "fn.zip", "main.py"], { cwd: dir });
+  await call(page, "lambda", "CreateFunction", {
+    FunctionName: name,
+    Runtime: "python3.13",
+    Handler: "main.handler",
+    Role: "arn:aws:iam::000000000000:role/e2e",
+    Timeout: 30,
+    Code: { ZipFile: readFileSync(join(dir, "fn.zip")).toString("base64") },
+  });
+  await page.goto(url(`/lambda/functions/${name}`));
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await page.getByLabel("event", { exact: true }).fill('{"order":42}');
+  await page.getByRole("button", { name: "Invoke" }).click();
+  await expect(page.getByLabel("Function result")).toContainText('"order": 42', { timeout: 60_000 });
+  await expect(page.getByLabel("Function log")).toContainText(line);
 });
 
 test("reads a log group's events with a filter pattern", async ({ page }) => {

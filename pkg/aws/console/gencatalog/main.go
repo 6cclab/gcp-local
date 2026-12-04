@@ -42,6 +42,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"logs", "CloudWatch Logs", "cloudwatch-logs", "2014-03-28"},
 	{"events", "EventBridge", "eventbridge", "2015-10-07"},
 	{"firehose", "Firehose", "firehose", "2015-08-04"},
+	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 }
 

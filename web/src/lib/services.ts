@@ -46,6 +46,7 @@ const awsMeta: ServiceMeta[] = [
   { name: "sns", title: "SNS", api: "sns", icon: "radio-tower", group: "messaging" },
   { name: "events", title: "EventBridge", api: "events", icon: "zap", group: "messaging" },
   { name: "firehose", title: "Firehose", api: "firehose", icon: "send", group: "messaging" },
+  { name: "kinesis", title: "Kinesis", api: "kinesis", icon: "activity", group: "messaging" },
   { name: "lambda", title: "Lambda", api: "lambda", icon: "square-function", group: "compute" },
   { name: "iam", title: "IAM", api: "iam", icon: "key-round", group: "security" },
   { name: "kms", title: "KMS", api: "kms", icon: "shield", group: "security" },

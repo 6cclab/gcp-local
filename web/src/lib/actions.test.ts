@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, sampleEvent, toBase64 } from "./actions";
+import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64 } from "./actions";
 import { decodeText, encodeText } from "./text";
 
 describe("invoking a function", () => {
   const now = new Date("2026-12-04T14:33:10Z");
-  it("sends the event as the payload and asks for the log's tail", () => {
-    expect(invokeInput("hello", '{"a":1}')).toEqual({ FunctionName: "hello", Payload: encodeText('{"a":1}'), LogType: "Tail" });
+  it("sends the event as JSON and asks for the log's tail", () => {
+    expect(invokeInput("hello", '{"a":1}')).toEqual({ FunctionName: "hello", Payload: { a: 1 }, LogType: "Tail" });
+    expect(() => invokeInput("hello", "{nope")).toThrow("The event has to be JSON.");
   });
   it("reads the payload and the log lines back, and the function's own error", () => {
-    const out = invokeResult({ StatusCode: 200, Payload: encodeText('{"ok":true}'), LogResult: encodeText("START RequestId: 1\nhello from the function\n\nEND RequestId: 1\n") });
-    expect(out).toEqual({ status: 200, error: "", payload: '{"ok":true}', logs: ["START RequestId: 1", "hello from the function", "END RequestId: 1"] });
-    expect(invokeResult({ StatusCode: 200, FunctionError: "Unhandled", Payload: encodeText('{"errorMessage":"boom"}') })).toMatchObject({ error: "Unhandled", logs: [] });
+    const out = invokeResult({ StatusCode: 200, Payload: { ok: true }, LogResult: encodeText("START RequestId: 1\nhello from the function\n\nEND RequestId: 1\n") });
+    expect(out).toEqual({ status: 200, error: "", payload: '{\n  "ok": true\n}', logs: ["START RequestId: 1", "hello from the function", "END RequestId: 1"] });
+    expect(invokeResult({ StatusCode: 200, FunctionError: "Unhandled", Payload: { errorMessage: "boom" } })).toMatchObject({ error: "Unhandled", logs: [] });
     expect(invokeResult({})).toEqual({ status: 0, error: "", payload: "", logs: [] });
   });
   it("builds a sample event in the shape each trigger sends", () => {
@@ -57,5 +58,19 @@ describe("typed JSON", () => {
     expect(parseObject('{"a":1}')).toEqual({ value: { a: 1 } });
     expect(parseObject("[1]").error).toMatch(/JSON object/);
     expect(parseObject("{").error).toBeTruthy();
+  });
+});
+
+describe("a Kinesis stream", () => {
+  it("puts a record with its partition key and the data as base64", () => {
+    expect(putRecordInput("orders", "k1", "hello")).toEqual({ StreamName: "orders", PartitionKey: "k1", Data: encodeText("hello") });
+  });
+  it("opens a reader at the oldest record, since a latest one read at once shows nothing", () => {
+    expect(shardIteratorInput("orders", "shardId-000000000000")).toEqual({ StreamName: "orders", ShardId: "shardId-000000000000", ShardIteratorType: "TRIM_HORIZON" });
+  });
+  it("reads records back as text, newest first", () => {
+    const out = { Records: [{ SequenceNumber: "1", PartitionKey: "a", Data: encodeText("one") }, { SequenceNumber: "2", PartitionKey: "b", Data: encodeText("two") }] };
+    expect(streamRecords("s0", out).map((r) => [r.sequence, r.key, r.data])).toEqual([["2", "b", "two"], ["1", "a", "one"]]);
+    expect(streamRecords("s0", undefined)).toEqual([]);
   });
 });

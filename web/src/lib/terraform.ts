@@ -60,6 +60,7 @@ const awsTypes: [string, string, string][] = [
   ["aws_cloudwatch_event_bus", "events", "buses"],
   ["aws_cloudwatch_event_rule", "events", "rules"],
   ["aws_kinesis_firehose_delivery_stream", "firehose", "streams"],
+  ["aws_kinesis_stream", "kinesis", "streams"],
   ["aws_lambda_function", "lambda", "functions"],
 ];
 
@@ -78,7 +79,7 @@ export function serviceOf(tfType: string): string {
  *  what the console names it by (a queue's URL, a role's name); item is the
  *  resource as the service returns it. */
 export function managedByAws(rs: TFResource[], service: string, typeKey: string, id: string, item: Obj): TFResource | undefined {
-  const arns = [item.Arn, item.ARN, item.QueueArn, item.TopicArn, item.SubscriptionArn, item.FunctionArn, item.KeyArn, item.DeliveryStreamARN].filter((v): v is string => typeof v === "string");
+  const arns = [item.Arn, item.ARN, item.QueueArn, item.TopicArn, item.SubscriptionArn, item.FunctionArn, item.KeyArn, item.DeliveryStreamARN, item.StreamARN].filter((v): v is string => typeof v === "string");
   const attrs = typeof item.Attributes === "object" && item.Attributes !== null ? (item.Attributes as Obj) : {};
   for (const k of ["QueueArn", "TopicArn", "SubscriptionArn"]) if (typeof attrs[k] === "string") arns.push(attrs[k] as string);
   const mine = new Set([id, id.split("/").pop() ?? id, ...arns]);
