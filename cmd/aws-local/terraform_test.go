@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	awsiac "gcp-local/pkg/aws/iac"
@@ -68,6 +69,25 @@ func pluginCache(t *testing.T, tool string) string {
 	return dir
 }
 
+// lockCache holds an exclusive lock on a tool's plugin cache while init
+// fills it: two inits writing the same provider at once corrupt it, and test
+// runs in other processes share the cache.
+func lockCache(t *testing.T, tool string) (unlock func()) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(pluginCache(t, tool), ".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	return func() {
+		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		f.Close()
+	}
+}
+
 func copyDir(t *testing.T, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
@@ -105,7 +125,9 @@ func acceptance(t *testing.T, tool string, ex awsExample) {
 		return out
 	}
 
+	unlock := lockCache(t, tool)
 	tf("init", "-no-color", "-input=false")
+	unlock()
 	out := tf("apply", "-auto-approve", "-no-color", "-input=false")
 	if !strings.Contains(out, "Apply complete!") {
 		t.Fatalf("apply:\n%s", out)
@@ -195,10 +217,13 @@ data "aws_caller_identity" "real" {
 	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := inst.run(t, dir, tool, "init", "-no-color", "-input=false"); err != nil {
+	unlock := lockCache(t, tool)
+	out, err := inst.run(t, dir, tool, "init", "-no-color", "-input=false")
+	unlock()
+	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
-	out, err := inst.run(t, dir, tool, "plan", "-no-color", "-input=false")
+	out, err = inst.run(t, dir, tool, "plan", "-no-color", "-input=false")
 	if err == nil || !strings.Contains(out, "aws-local blocked a call to sts.amazonaws.com") {
 		t.Errorf("plan with a provider aimed at AWS (%v):\n%s", err, out)
 	}

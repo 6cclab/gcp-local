@@ -201,6 +201,12 @@ func (t *Time) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// MarshalText is the restXml form, which encoding/xml uses.
+func (t Time) MarshalText() ([]byte, error) { return []byte(t.ISO()), nil }
+
+// UnmarshalText reads any form ParseText does.
+func (t *Time) UnmarshalText(b []byte) error { return t.ParseText(string(b)) }
+
 // ISO is the awsQuery and restXml form.
 func (t Time) ISO() string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 

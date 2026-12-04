@@ -33,8 +33,8 @@ type Stack struct {
 	// to Lambda); each service registers as the receiver for its ARNs.
 	Targets *awslocal.Targets
 
-	cfg     *awslocal.Config
-	opts    Options
+	cfg      *awslocal.Config
+	opts     Options
 	closers  []func() error
 	tickers  []Ticker
 	services map[string]any
