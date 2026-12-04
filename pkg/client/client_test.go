@@ -177,3 +177,29 @@ func TestSetEndpointsNotRunning(t *testing.T) {
 		t.Error("an invalid project ID was accepted")
 	}
 }
+
+// A run state that puts a service anywhere but this machine is refused, and
+// no variable is set, so a client can't reach Google Cloud through it.
+func TestSetEndpointsRefusesAServiceThatIsNotLocal(t *testing.T) {
+	t.Setenv("LOCAL_STACK_HOME", t.TempDir())
+	for _, v := range []string{"STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT"} {
+		t.Setenv(v, "")
+	}
+	up := serve(t, http.NotFoundHandler())
+	for name, bad := range map[string]string{"Google": "https://pubsub.googleapis.com", "missing": ""} {
+		rs := localstack.RunState{PID: os.Getpid(), Services: []localstack.RunningService{
+			{Name: "storage", URL: up},
+			{Name: "pubsub", URL: bad},
+		}}
+		if err := localstack.WriteRunState(rs); err != nil {
+			t.Fatal(err)
+		}
+		ep, err := SetEndpoints("my-project")
+		if err == nil || ep != nil || !strings.Contains(err.Error(), "Refusing to set up clients") {
+			t.Errorf("%s: ep = %v, err = %v", name, ep, err)
+		}
+		if os.Getenv("STORAGE_EMULATOR_HOST") != "" || os.Getenv("GOOGLE_CLOUD_PROJECT") != "" {
+			t.Errorf("%s: variables were set despite the refusal", name)
+		}
+	}
+}

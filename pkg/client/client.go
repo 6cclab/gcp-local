@@ -51,6 +51,10 @@ func SetEndpoints(project string) (*Endpoints, error) {
 	if rs == nil || !answers(rs) {
 		return nil, errNotRunning
 	}
+	// Never set a variable that sends a client anywhere but this machine.
+	if err := rs.CheckLocal(); err != nil {
+		return nil, err
+	}
 	ep := &Endpoints{Project: project, urls: map[string]string{}}
 	for _, s := range rs.Services {
 		ep.urls[s.Name] = s.URL
