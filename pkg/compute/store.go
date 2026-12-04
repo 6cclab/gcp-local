@@ -340,7 +340,7 @@ func (c collection[T]) update(project, region, name string, in T, patch bool) (*
 		if !patch {
 			proto.Reset(res)
 		}
-		proto.Merge(res, in)
+		mergePatch(res.ProtoReflect(), in.ProtoReflect())
 		for f, v := range keep {
 			if v != "" {
 				setStr(res, f, v)
@@ -348,6 +348,20 @@ func (c collection[T]) update(project, region, name string, in T, patch bool) (*
 		}
 		setUint(res, "id", id)
 		return nil
+	})
+}
+
+// mergePatch applies a JSON merge patch, as Compute's PATCH does: fields set
+// in patch replace those in dst, except messages, which merge field by field.
+// A list replaces the whole list (proto.Merge would append to it).
+func mergePatch(dst, patch protoreflect.Message) {
+	patch.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Kind() == protoreflect.MessageKind && !fd.IsList() && !fd.IsMap() && dst.Has(fd) {
+			mergePatch(dst.Mutable(fd).Message(), v.Message())
+			return true
+		}
+		dst.Set(fd, v)
+		return true
 	})
 }
 
@@ -389,6 +403,7 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 var refFields = map[string]bool{
 	"target": true, "default_service": true, "service": true, "backend_service": true, "group": true,
 	"url_map": true, "ssl_certificates": true, "health_checks": true,
+	"network": true, "subnetwork": true,
 }
 
 // canonicalize turns every reference in a resource into a self link.
@@ -425,6 +440,7 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 var managed = map[string]bool{
 	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
 	"urlMaps": true, "backendServices": true, "backendBuckets": true, "networkEndpointGroups": true, "sslCertificates": true,
+	"networks": true, "subnetworks": true, "firewalls": true, "routers": true, "routes": true,
 }
 
 // checkRefsLocked makes sure a resource's references to other resources
@@ -502,6 +518,16 @@ func newOf(coll string) (proto.Message, bool) {
 		return &computepb.NetworkEndpointGroup{}, true
 	case "sslCertificates":
 		return &computepb.SslCertificate{}, true
+	case "networks":
+		return &computepb.Network{}, true
+	case "subnetworks":
+		return &computepb.Subnetwork{}, true
+	case "firewalls":
+		return &computepb.Firewall{}, true
+	case "routers":
+		return &computepb.Router{}, true
+	case "routes":
+		return &computepb.Route{}, true
 	}
 	return nil, false
 }

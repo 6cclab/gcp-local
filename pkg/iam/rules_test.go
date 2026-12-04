@@ -46,3 +46,19 @@ func TestParseKeyName(t *testing.T) {
 		t.Errorf("empty key ID: %v", err)
 	}
 }
+
+func TestDefaultAccount(t *testing.T) {
+	resolve := func(n string) (string, bool) { return "my-project", n == "123" }
+	for email, want := range map[string]string{
+		"123-compute@developer.gserviceaccount.com": "my-project",
+		"456-compute@developer.gserviceaccount.com": "",
+		"my-project@appspot.gserviceaccount.com":    "my-project",
+		"app@my-project.iam.gserviceaccount.com":    "",
+		"x-compute@developer.gserviceaccount.com":   "",
+	} {
+		project, _, ok := defaultAccount(email, resolve)
+		if project != want || ok != (want != "") {
+			t.Errorf("%s: %q %v", email, project, ok)
+		}
+	}
+}

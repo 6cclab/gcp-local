@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"local-stack/pkg/localstack"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -231,5 +232,33 @@ func TestCustomRolesNotEmulated(t *testing.T) {
 	e := startEmulator(t, t.TempDir())
 	if code, _ := e.rest(t, "POST", "/v1/projects/my-project/roles", `{"roleId":"custom"}`); code != 501 {
 		t.Errorf("create role: %d", code)
+	}
+}
+
+// Google's default service accounts exist without being created, and keep
+// their unique ID once read.
+func TestDefaultAccounts(t *testing.T) {
+	ctx := context.Background()
+	e := startEmulator(t, t.TempDir())
+	number := localstack.ProjectNumber("my-project")
+	// The project has state, so its number resolves.
+	if _, err := e.client.CreateServiceAccount(ctx, &adminpb.CreateServiceAccountRequest{Name: project, AccountId: "app-runner"}); err != nil {
+		t.Fatal(err)
+	}
+	compute := number + "-compute@developer.gserviceaccount.com"
+	sa, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: "projects/-/serviceAccounts/" + compute})
+	if err != nil || sa.ProjectId != "my-project" || sa.DisplayName != "Compute Engine default service account" {
+		t.Fatalf("compute default: %v %v", sa, err)
+	}
+	again, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: "projects/my-project/serviceAccounts/" + compute})
+	if err != nil || again.UniqueId != sa.UniqueId {
+		t.Errorf("read again: %v %v", again, err)
+	}
+	ae, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: "projects/-/serviceAccounts/my-project@appspot.gserviceaccount.com"})
+	if err != nil || ae.ProjectId != "my-project" {
+		t.Errorf("App Engine default: %v %v", ae, err)
+	}
+	if _, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: "projects/-/serviceAccounts/999-compute@developer.gserviceaccount.com"}); status.Code(err) != codes.NotFound {
+		t.Errorf("an unknown project number: %v", err)
 	}
 }

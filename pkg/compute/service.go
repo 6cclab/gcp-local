@@ -95,6 +95,13 @@ type Service struct {
 	buckets     collection[*computepb.BackendBucket]
 	negs        collection[*computepb.NetworkEndpointGroup]
 	certs       collection[*computepb.SslCertificate]
+
+	networks    collection[*computepb.Network]
+	subnets     collection[*computepb.Subnetwork]
+	firewalls   collection[*computepb.Firewall]
+	routers     collection[*computepb.Router]
+	routes      collection[*computepb.Route]
+	regionAddrs collection[*computepb.Address]
 }
 
 // Open opens the service and starts the load balancers stored in stateDir.
@@ -115,6 +122,13 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s.buckets = collection[*computepb.BackendBucket]{s, "backendBuckets", "compute#backendBucket", "backend bucket", func() *computepb.BackendBucket { return &computepb.BackendBucket{} }, prepareBackendBucket}
 	s.negs = collection[*computepb.NetworkEndpointGroup]{s, "networkEndpointGroups", "compute#networkEndpointGroup", "network endpoint group", func() *computepb.NetworkEndpointGroup { return &computepb.NetworkEndpointGroup{} }, prepareNEG}
 	s.certs = collection[*computepb.SslCertificate]{s, "sslCertificates", "compute#sslCertificate", "SSL certificate", func() *computepb.SslCertificate { return &computepb.SslCertificate{} }, prepareCert}
+
+	s.networks = collection[*computepb.Network]{s, "networks", "compute#network", "network", func() *computepb.Network { return &computepb.Network{} }, prepareNetwork}
+	s.subnets = collection[*computepb.Subnetwork]{s, "subnetworks", "compute#subnetwork", "subnetwork", func() *computepb.Subnetwork { return &computepb.Subnetwork{} }, prepareSubnetwork}
+	s.firewalls = collection[*computepb.Firewall]{s, "firewalls", "compute#firewall", "firewall", func() *computepb.Firewall { return &computepb.Firewall{} }, prepareFirewall}
+	s.routers = collection[*computepb.Router]{s, "routers", "compute#router", "router", func() *computepb.Router { return &computepb.Router{} }, prepareRouter}
+	s.routes = collection[*computepb.Route]{s, "routes", "compute#route", "route", func() *computepb.Route { return &computepb.Route{} }, prepareRoute}
+	s.regionAddrs = collection[*computepb.Address]{s, "addresses", "compute#address", "address", func() *computepb.Address { return &computepb.Address{} }, s.prepareRegionalAddress}
 
 	projects, err := localstack.ListProjects(stateDir)
 	if err != nil {
@@ -182,6 +196,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		"UrlMaps": &urlMaps{s: s}, "BackendServices": &backendServices{s: s}, "BackendBuckets": &backendBuckets{s: s},
 		"RegionNetworkEndpointGroups": &regionNEGs{s: s}, "SslCertificates": &sslCertificates{s: s},
 		"GlobalOperations": &globalOperations{s: s}, "RegionOperations": &regionOperations{s: s},
+		"Networks": &networks{s: s}, "Subnetworks": &subnetworks{s: s}, "Firewalls": &firewalls{s: s},
+		"Routers": &routers{s: s}, "Routes": &routes{s: s}, "Addresses": &addresses{s: s},
+		"Regions": regions{}, "Zones": zones{}, "Projects": projects{s: s},
 	} {
 		if err := r.Register(sds.ByName(protoreflect.Name(name)), impl); err != nil {
 			return nil, err
@@ -201,7 +218,13 @@ func (s *Service) Handler() (http.Handler, error) {
 // localIP is every address's IP: load balancers listen on this machine.
 const localIP = "127.0.0.1"
 
-func prepareAddress(_, _ string, a *computepb.Address) error {
+func prepareAddress(project, _ string, a *computepb.Address) error {
+	if a.GetPurpose() == "VPC_PEERING" || a.GetPurpose() == "PRIVATE_SERVICE_CONNECT" {
+		def(&a.AddressType, "INTERNAL")
+		if a.Address == nil {
+			a.Address = proto.String(peeringRange(project, a.GetName(), a.GetPrefixLength()))
+		}
+	}
 	if a.Address == nil {
 		a.Address = proto.String(localIP)
 	}

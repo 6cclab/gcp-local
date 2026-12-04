@@ -165,7 +165,38 @@ func (s *Service) findAccount(name string) (*sql.DB, *adminpb.ServiceAccount, er
 		}
 		return db, &sa, nil
 	}
+	if ref.Email != "" {
+		// Google's default accounts exist in every project: made on first use.
+		if project, display, ok := defaultAccount(ref.Email, func(n string) (string, bool) { return localstack.ResolveProject(s.stateDir, n) }); ok {
+			return s.createDefaultLocked(project, ref.Email, display)
+		}
+	}
 	return nil, nil, accountNotFound(name)
+}
+
+// createDefaultLocked stores one of Google's default service accounts.
+func (s *Service) createDefaultLocked(project, email, displayName string) (*sql.DB, *adminpb.ServiceAccount, error) {
+	db, err := s.db(project)
+	if err != nil {
+		return nil, nil, err
+	}
+	id, err := uniqueID()
+	if err != nil {
+		return nil, nil, err
+	}
+	sa := &adminpb.ServiceAccount{
+		Name: "projects/" + project + "/serviceAccounts/" + email, ProjectId: project, UniqueId: id,
+		Email: email, DisplayName: displayName, Oauth2ClientId: id,
+	}
+	sa.Etag = etag(sa)
+	data, err := protojson.Marshal(sa)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := db.Exec(`INSERT INTO iam_service_accounts (email, unique_id, spec) VALUES (?, ?, ?)`, email, id, string(data)); err != nil {
+		return nil, nil, err
+	}
+	return db, sa, nil
 }
 
 func saveAccount(db *sql.DB, sa *adminpb.ServiceAccount) error {

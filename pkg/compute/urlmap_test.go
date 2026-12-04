@@ -183,3 +183,21 @@ func TestLongestPathAnyOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestMergePatch(t *testing.T) {
+	dst := &computepb.Router{
+		Name:        proto.String("r"),
+		Description: proto.String("old"),
+		Bgp:         &computepb.RouterBgp{Asn: proto.Uint32(64514), AdvertiseMode: proto.String("DEFAULT")},
+		Nats:        []*computepb.RouterNat{{Name: proto.String("a")}, {Name: proto.String("b")}},
+	}
+	patch := &computepb.Router{
+		Bgp:  &computepb.RouterBgp{Asn: proto.Uint32(65000)},
+		Nats: []*computepb.RouterNat{{Name: proto.String("b")}},
+	}
+	mergePatch(dst.ProtoReflect(), patch.ProtoReflect())
+	// Lists are replaced, messages merged, untouched fields kept.
+	if len(dst.Nats) != 1 || dst.Nats[0].GetName() != "b" || dst.Bgp.GetAsn() != 65000 || dst.Bgp.GetAdvertiseMode() != "DEFAULT" || dst.GetDescription() != "old" {
+		t.Errorf("after the patch: %v", dst)
+	}
+}

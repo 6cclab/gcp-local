@@ -52,7 +52,7 @@ State: /Users/you/.local-stack
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
-| 9008 | Compute API, for load balancers | endpoint option |
+| 9008 | Compute API: load balancers and VPC networking | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -100,8 +100,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [`examples/terraform`](examples/terraform) has configs for each service:
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
-[Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore) and a
-[load balancer](examples/terraform/loadbalancer).
+[Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
+[load balancer](examples/terraform/loadbalancer) and a [VPC network](examples/terraform/network).
 
 ## Functions
 
@@ -178,6 +178,16 @@ Some things work differently on your machine:
 - Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
   groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, and health checks
   aren't run.
+
+## Networks
+
+VPC networks, subnetworks, firewall rules, routers with Cloud NAT, routes, peerings and reserved
+addresses are stored, so a config that builds a network applies and destroys as it does in Google
+Cloud, with the same rules: a network can't be deleted while a subnetwork, rule or address uses it,
+and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. An internal address
+gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
+Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
+and App Engine's) exist without being created.
 
 ## Commands
 

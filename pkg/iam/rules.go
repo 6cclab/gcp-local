@@ -82,3 +82,24 @@ func parseKeyName(name string) (accountRef, string, error) {
 	}
 	return ref, id, nil
 }
+
+var (
+	computeDefaultEmail = regexp.MustCompile(`^([0-9]+)-compute@developer\.gserviceaccount\.com$`)
+	appEngineEmail      = regexp.MustCompile(`^([a-z][a-z0-9-]{4,28}[a-z0-9])@appspot\.gserviceaccount\.com$`)
+)
+
+// defaultAccount recognises the service accounts Google creates in every
+// project: Compute Engine's default (PROJECT_NUMBER-compute@developer...)
+// and App Engine's (PROJECT_ID@appspot...). resolve maps a project number to
+// its ID. It returns the account's project and display name.
+func defaultAccount(email string, resolve func(number string) (string, bool)) (project, displayName string, ok bool) {
+	if m := computeDefaultEmail.FindStringSubmatch(email); m != nil {
+		if project, ok = resolve(m[1]); ok {
+			return project, "Compute Engine default service account", true
+		}
+	}
+	if m := appEngineEmail.FindStringSubmatch(email); m != nil {
+		return m[1], "App Engine default service account", true
+	}
+	return "", "", false
+}

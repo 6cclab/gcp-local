@@ -133,6 +133,18 @@ var examples = []example{
 		afterApply: checkRun,
 	},
 	{
+		dir: "network", files: []string{"main.tf"}, resources: 13,
+		imports: []importCheck{
+			{"google_compute_subnetwork.workloads", "projects/my-project/regions/europe-west1/subnetworks/workloads", []string{`"10.10.0.0/20"`, `"pods"`}},
+			{"google_compute_router_nat.main", "my-project/europe-west1/main/main", []string{`"AUTO_ONLY"`, `"ERRORS_ONLY"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8)
+		},
+		listKey:    "items",
+		afterApply: checkNetwork,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -144,6 +156,34 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkNetwork reads what Terraform built: the peering is active on both
+// sides, and the internal address came from the subnetwork.
+func checkNetwork(t *testing.T, base int, output func(string) string) {
+	if ip := output("db_proxy_ip"); ip != "10.10.0.2" {
+		t.Errorf("db_proxy_ip: %s", ip)
+	}
+	res, err := http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Items []struct {
+			Name     string
+			Peerings []struct{ Name, State string }
+		}
+	}
+	json.NewDecoder(res.Body).Decode(&list)
+	res.Body.Close()
+	for _, n := range list.Items {
+		if len(n.Peerings) != 1 || n.Peerings[0].State != "ACTIVE" {
+			t.Errorf("network %s peerings: %v", n.Name, n.Peerings)
+		}
+	}
+	if len(list.Items) != 2 {
+		t.Errorf("networks: %v", list.Items)
+	}
 }
 
 // checkLoadBalancer calls the HTTPS load balancer for the website, its 404

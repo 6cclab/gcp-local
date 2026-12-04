@@ -397,8 +397,27 @@ Built:
 - **System parameters**: REST handlers now ignore `fields`, `quotaUser` and the other parameters
   every Google API takes (the provider sends `fields` when it lists services).
 - **IaC**: `examples/terraform/iam` enables two APIs, one with `disable_on_destroy`.
+- **VPC networking**, stored in the Compute API's generic store: networks (with peering, which is
+  `ACTIVE` once both networks peer, `INACTIVE` otherwise), subnetworks (CIDR checked, gateway
+  address, secondary ranges, private Google access, range expansion), firewalls, routers (Cloud
+  NAT and BGP), routes and regional addresses (an internal one takes the next free IP of its
+  subnetwork; a global `VPC_PEERING` range gets a `10.x` range). Defaults come back as Compute
+  writes them (MTU 1460, regional routing, ingress `0.0.0.0/0`, NAT timeouts), so plans after apply
+  show nothing. PATCH is a JSON merge patch (a list replaces the list).
+- **Lookups**: regions and zones (Google Cloud's list, filtered by region for
+  `data "google_compute_zones"`), and the project's Compute settings with its default service
+  account. IAM answers for Google's default service accounts (Compute Engine's
+  `NUMBER-compute@developer.gserviceaccount.com`, App Engine's `PROJECT@appspot.gserviceaccount.com`)
+  without their being created.
+- **IaC**: `examples/terraform/network`: a custom-mode network, a subnetwork with secondary ranges,
+  three firewall rules, a router with NAT, an internal address, a private services range, a route,
+  and a two-way peering.
 
-Not emulated: service dependencies (disabling never cascades, `disable_dependent_services` changes
+Not emulated for networking: traffic (nothing is routed or filtered), auto-mode subnetworks (an
+auto-mode network gets none), legacy networks, overlap checks between subnetworks, firewall policies,
+VPN, Interconnect, Shared VPC, Private Service Connect, and clearing a list by patching it to empty.
+
+Not emulated for Service Usage: service dependencies (disabling never cascades, `disable_dependent_services` changes
 nothing), usage checks, the list of every available service (a list shows the ones a project has
 enabled or disabled), and consumer quotas.
 
