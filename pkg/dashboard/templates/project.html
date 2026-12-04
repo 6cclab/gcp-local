@@ -84,6 +84,19 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud Monitoring</h2>
+{{with .Metrics}}{{if not .Running}}<p class="empty">Cloud Monitoring isn't running.</p>
+{{else}}{{with $.Alerting}}<p>{{.Policies}} alert {{if eq .Policies 1}}policy{{else}}policies{{end}} · {{.Channels}} notification {{if eq .Channels 1}}channel{{else}}channels{{end}} · {{.Uptime}} uptime {{if eq .Uptime 1}}check{{else}}checks{{end}} · {{.Dashboards}} {{if eq .Dashboards 1}}dashboard{{else}}dashboards{{end}}</p>{{end}}
+{{if not .Rows}}<p class="empty">No metrics written to {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Metric</th><th class="num">Time series</th><th>Latest point</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.Type}}</code></td>
+  <td class="num">{{.Series}}</td>
+  <td>{{when .Latest}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}{{end}}
+
 <h2>Eventarc</h2>
 {{with .Triggers}}{{if not .Running}}<p class="empty">Eventarc isn't running.</p>
 {{else if not .Rows}}<p class="empty">No triggers in {{$.Project}}.</p>

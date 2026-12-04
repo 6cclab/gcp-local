@@ -44,6 +44,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   artifactregistry http://localhost:9012
   eventarc       http://localhost:9013
   logging        http://localhost:9014
+  monitoring     http://localhost:9015
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -67,6 +68,7 @@ State: /Users/you/.local-stack
 | 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
+| 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -75,8 +77,8 @@ services, Firestore databases with their root collections, Cloud Tasks queues wi
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
 their next and last runs, Cloud KMS keys, Artifact Registry
 repositories with their push addresses, Eventarc triggers with what each delivered, each log with a
-page of its newest entries (filtered with the Logging query language), and load balancers with their
-local URLs.
+page of its newest entries (filtered with the Logging query language), the metrics written to Cloud
+Monitoring, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -123,8 +125,9 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
-a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc) and
-[Cloud Logging sinks, buckets and metrics](examples/terraform/logging).
+a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
+[Cloud Logging sinks, buckets and metrics](examples/terraform/logging) and
+[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring).
 
 ## Functions
 
@@ -229,9 +232,25 @@ functions and job tasks log what they print as Cloud Run does: each line in
 request in `run.googleapis.com/requests`. Sinks route them
 as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
 Cloud Storage buckets, as one file per log and hour. Exclusions, views, retention and locked buckets
-work; `TailLogEntries` streams new entries. Log-based metrics are stored. BigQuery sinks are accepted
+work; `TailLogEntries` streams new entries. Log-based metrics count in Cloud Monitoring. BigQuery sinks are accepted
 but deliver nothing, since BigQuery isn't emulated yet. A deleted log bucket is gone at once, where
 Google Cloud keeps it for 7 days.
+
+## Cloud Monitoring
+
+Custom metrics (`custom.googleapis.com/`, `workload.googleapis.com/` and the like) written with
+`CreateTimeSeries` are kept for six weeks and read back with `ListTimeSeries`: filtered on metric and
+resource labels, aligned (`ALIGN_RATE`, `ALIGN_DELTA`, `ALIGN_MEAN` and the other common aligners) and
+reduced across series with `group_by_fields`. The first write of a metric creates its descriptor, as
+in Google Cloud. Log-based metrics from Cloud Logging read as `logging.googleapis.com/user/NAME`, one
+point per minute, with their label and value extractors applied.
+
+Alert policies, notification channels, groups, uptime checks, services and SLOs, snoozes and
+dashboards are stored, validated and returned as Cloud Monitoring returns them, so Terraform manages
+them without drift. Nothing evaluates them: alerts don't fire, uptime checks don't run, and SLOs
+aren't computed. Channels can't be reached either, so `GetNotificationChannelVerificationCode`
+returns local-stack's code, `G-000000`, for `VerifyNotificationChannel`. Google's metrics for its own
+services (`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
 
 ## Artifact Registry
 

@@ -589,8 +589,41 @@ Built:
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
 
 Not emulated: folders, organizations and billing accounts, BigQuery delivery, sinks to another
-project, CMEK, log analytics links, `CopyLogEntries`, the 7-day soft delete of log buckets, and log
-metric values (Cloud Monitoring).
+project, CMEK, log analytics links, `CopyLogEntries` and the 7-day soft delete of log buckets. Log
+metric values are read through Cloud Monitoring (Phase 17).
+
+### Phase 17: Cloud Monitoring
+- **Metrics and alerting config** for what clients write and Terraform manages
+
+Built:
+- **Monitoring API v3 and Dashboards API v1** (gRPC and REST on port 9015).
+- **Time series**: `CreateTimeSeries` for writable metric types (custom, workload, external,
+  prometheus): one point per series per request, GAUGE and CUMULATIVE, points in order and at least
+  5 seconds apart, partial success. The first write creates the descriptor, with its labels; a
+  declared descriptor fixes them. Points are kept six weeks on the injected clock.
+- **Reading** (`pkg/monitoring/rules.go`): `ListTimeSeries` filters with the Logging query language
+  plus Cloud Monitoring's value functions (`starts_with`, `one_of`, `monitoring.regex.full_match` and
+  so on); aligners DELTA, RATE, MIN, MAX, MEAN, COUNT, SUM and NEXT_OLDER, with cumulative resets;
+  reducers SUM, MEAN, MIN, MAX and COUNT with `group_by_fields`; distributions merged bucket by
+  bucket; the HEADERS view and paging.
+- **Log-based metrics**: `logging.googleapis.com/user/NAME` descriptors and DELTA series, a point per
+  minute per resource and extracted labels, counted (or a distribution of the extracted value) from
+  Cloud Logging's entries when read.
+- **Config**: metric and monitored resource descriptors; alert policies (conditions named,
+  channels checked, update masks); notification channels (types and their labels, verification with
+  a fixed code, deletion refused while a policy uses the channel unless forced); groups (parents,
+  recursive delete, members from written series); uptime checks (defaults, periods, IDs from the
+  display name); services and SLOs; snoozes; dashboards (etags).
+- **Dashboard**: metrics with series counts and latest points, and counts of policies, channels,
+  uptime checks and dashboards.
+- **IaC**: `examples/terraform/monitoring`: a custom metric with an alert, an alert on a log-based
+  metric, email and webhook channels, an uptime check, a group, a service with an SLO, and a
+  dashboard.
+
+Not emulated: evaluating anything (alerts don't fire or notify, uptime checks don't run, SLOs aren't
+computed), Google's own service metrics (`run.googleapis.com/request_count` and the like), MQL
+(`QueryTimeSeries`) and PromQL, metrics scopes (`google_monitoring_monitored_project`), DELTA and
+MONEY custom metrics, and synthetic monitors.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
@@ -611,7 +644,6 @@ metric values (Cloud Monitoring).
 - Cloud SQL / Spanner emulation
 - Compute Engine (minimal VM/instance management)
 - Vertex AI model serving proxy
-- Logging/Monitoring aggregation
 - Dashboard: function logs, message contents, editing state
 - Web UI for manual testing endpoints
 

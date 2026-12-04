@@ -35,6 +35,7 @@ import (
 	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/logging"
+	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
@@ -85,6 +86,7 @@ type Dashboard struct {
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
 	Logging          *logging.Service
+	Monitoring       *monitoring.Service
 	RegistryHost     func() string
 }
 
@@ -149,6 +151,8 @@ type projectPage struct {
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
 	Logs      section[logging.LogSummary]
+	Metrics   section[monitoring.MetricSummary]
+	Alerting  monitoring.ConfigCounts
 }
 
 type serviceRow struct {
@@ -330,6 +334,10 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Logging != nil {
 		p.Logs.Running, p.Logs.Rows = true, d.Logging.Summaries(project)
+	}
+	if d.Monitoring != nil {
+		p.Metrics.Running = true
+		p.Metrics.Rows, p.Alerting = d.Monitoring.Summaries(project)
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)

@@ -27,6 +27,7 @@ import (
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
 	"local-stack/pkg/logging"
+	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
@@ -39,8 +40,12 @@ import (
 	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"cloud.google.com/go/logging/apiv2/loggingpb"
+	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
+	"google.golang.org/genproto/googleapis/api/metric"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
 	ltype "google.golang.org/genproto/googleapis/logging/type"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
@@ -223,6 +228,21 @@ func TestDashboard(t *testing.T) {
 		Payload: &loggingpb.LogEntry_TextPayload{TextPayload: "panic: card <declined>"}},
 		&loggingpb.LogEntry{LogName: "projects/my-project/logs/app", Payload: &loggingpb.LogEntry_TextPayload{TextPayload: "started"}})
 
+	mon, err := monitoring.Open(dir, monitoring.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mon.Close()
+	if _, err := mon.CreateTimeSeries(ctx, &monitoringpb.CreateTimeSeriesRequest{Name: "projects/my-project", TimeSeries: []*monitoringpb.TimeSeries{
+		{Metric: &metric.Metric{Type: "custom.googleapis.com/queue_depth"}, Resource: &monitoredres.MonitoredResource{Type: "global"},
+			Points: []*monitoringpb.Point{{Interval: &monitoringpb.TimeInterval{EndTime: timestamppb.Now()}, Value: &monitoringpb.TypedValue{Value: &monitoringpb.TypedValue_Int64Value{Int64Value: 3}}}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mon.CreateNotificationChannel(ctx, &monitoringpb.CreateNotificationChannelRequest{Name: "projects/my-project", NotificationChannel: &monitoringpb.NotificationChannel{
+		Type: "email", Labels: map[string]string{"email_address": "oncall@example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+
 	km, err := kms.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +258,7 @@ func TestDashboard(t *testing.T) {
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -264,6 +284,7 @@ func TestDashboard(t *testing.T) {
 		`<td>npm</td>`, `local-stack serves Docker repositories only`,
 		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
+		`0 alert policies · 1 notification channel · 0 uptime checks · 0 dashboards`, `<code>custom.googleapis.com/queue_depth</code></td>` + "\n  <td class=\"num\">1</td>",
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {
@@ -281,7 +302,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	// An empty project still renders, with each section saying it's empty.
-	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") {
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") || !strings.Contains(page, "No metrics written to other-project.") {
 		t.Errorf("empty project: %d", code)
 	}
 	// The logs page, filtered; text in entries is escaped.

@@ -27,6 +27,7 @@ import (
 	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/logging"
+	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
@@ -85,6 +86,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	var logWriter logging.Writer
 	if cfg.Services["logging"].Enabled {
 		logWriter = logs
+	}
+	metrics, err := monitoring.Open(cfg.StateDir, monitoring.Options{Logs: logs})
+	if err != nil {
+		return fmt.Errorf("open Cloud Monitoring state: %w", err)
+	}
+	defer metrics.Close()
+	monitoringHandler, err := metrics.Handler()
+	if err != nil {
+		return err
 	}
 	psHandler, err := ps.Handler()
 	if err != nil {
@@ -304,6 +314,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["logging"].Enabled {
 		dash.Logging = logs
 	}
+	if cfg.Services["monitoring"].Enabled {
+		dash.Monitoring = metrics
+	}
 	if cfg.Services["eventarc"].Enabled {
 		dash.Eventarc = triggers
 	}
@@ -325,6 +338,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"artifactregistry": registryHandler,
 		"eventarc":         eventarcHandler,
 		"logging":          loggingHandler,
+		"monitoring":       monitoringHandler,
 		"secretmanager":    secretsHandler,
 	}
 

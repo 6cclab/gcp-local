@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -216,6 +217,18 @@ var examples = []example{
 		},
 		listKey:    "metrics",
 		afterApply: checkLogging,
+	},
+	{
+		dir: "monitoring", files: []string{"main.tf"}, resources: 11,
+		imports: []importCheck{
+			{"google_monitoring_slo.checkout_availability", "projects/my-project/services/checkout/serviceLevelObjectives/availability", []string{`"99% of checkouts succeed"`, `rolling_period_days = 28`}},
+			{"google_monitoring_metric_descriptor.queue_depth", "projects/my-project/metricDescriptors/custom.googleapis.com/orders/queue_depth", []string{`"GAUGE"`, `"queue"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v3/projects/my-project/alertPolicies", base+15)
+		},
+		listKey:    "alertPolicies",
+		afterApply: checkMonitoring,
 	},
 	{
 		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
@@ -580,6 +593,65 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 // where the config routes it: errors in Pub/Sub, payments entries (not the
 // debug one) in their bucket's view, audit entries in the archive bucket,
 // and health checks nowhere.
+// checkMonitoring writes a point to the custom metric and an error to the
+// checkout log, and reads both back as time series.
+func checkMonitoring(t *testing.T, base int, output func(string) string) {
+	if a := output("queue_alert"); !strings.HasPrefix(a, "projects/my-project/alertPolicies/") {
+		t.Errorf("alert policy name: %s", a)
+	}
+	if id := output("uptime_check_id"); !strings.HasPrefix(id, "shop-home-page-") {
+		t.Errorf("uptime check ID: %s", id)
+	}
+	api := fmt.Sprintf("http://localhost:%d/v3/projects/my-project/", base+15)
+	call := func(method, u, body string) []byte {
+		req, _ := http.NewRequest(method, u, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("%s %s: %d %s", method, u, res.StatusCode, b)
+		}
+		return b
+	}
+	now := time.Now().UTC()
+	call("POST", api+"timeSeries", fmt.Sprintf(`{"timeSeries":[{"metric":{"type":"custom.googleapis.com/orders/queue_depth","labels":{"queue":"eu"}},
+		"resource":{"type":"global","labels":{"project_id":"my-project"}},"points":[{"interval":{"endTime":%q},"value":{"int64Value":"42"}}]}]}`, now.Format(time.RFC3339Nano)))
+	call("POST", fmt.Sprintf("http://localhost:%d/v2/entries:write", base+14), `{"logName":"projects/my-project/logs/checkout","resource":{"type":"global"},
+		"entries":[{"severity":"ERROR","textPayload":"card declined"},{"severity":"INFO","textPayload":"paid"}]}`)
+
+	// sum adds up the int64 points a filter matches over the last ten minutes.
+	sum := func(filter string) (total int64, series int) {
+		q := url.Values{"filter": {filter}, "interval.startTime": {now.Add(-10 * time.Minute).Format(time.RFC3339)},
+			"interval.endTime": {time.Now().UTC().Add(time.Minute).Format(time.RFC3339)}}
+		var got struct {
+			TimeSeries []struct {
+				Metric struct{ Labels map[string]string }
+				Points []struct{ Value struct{ Int64Value string } }
+			}
+		}
+		if err := json.Unmarshal(call("GET", api+"timeSeries?"+q.Encode(), ""), &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, ts := range got.TimeSeries {
+			for _, p := range ts.Points {
+				n, _ := strconv.ParseInt(p.Value.Int64Value, 10, 64)
+				total += n
+			}
+		}
+		return total, len(got.TimeSeries)
+	}
+	if total, n := sum(`metric.type="custom.googleapis.com/orders/queue_depth" AND metric.labels.queue="eu"`); total != 42 || n != 1 {
+		t.Errorf("queue depth: %d in %d series, want 42 in 1", total, n)
+	}
+	if total, _ := sum(`metric.type="logging.googleapis.com/user/checkout-errors"`); total != 1 {
+		t.Errorf("checkout errors counted: %d, want 1", total)
+	}
+}
+
 func checkLogging(t *testing.T, base int, output func(string) string) {
 	if w := output("errors_writer"); !strings.HasPrefix(w, "serviceAccount:service-") || !strings.HasSuffix(w, "@gcp-sa-logging.iam.gserviceaccount.com") {
 		t.Errorf("writer identity: %s", w)

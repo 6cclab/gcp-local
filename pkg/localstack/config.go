@@ -16,7 +16,7 @@ import (
 // ServiceNames lists every service in port order: service i listens on
 // PortBase+i unless the config file gives it an explicit port. The gateway, on
 // PortBase itself, answers APIs local-stack doesn't emulate (see pkg/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging"}
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring"}
 
 // Environment variables that override the config file.
 const (

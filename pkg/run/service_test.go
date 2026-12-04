@@ -332,7 +332,9 @@ func TestServiceLogs(t *testing.T) {
 	}
 	e.logs.waitFor(t, "stderr", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == big })
 	// The echo's response holds the body, so it's written in several parts.
-	stderrCall := e.logs.waitFor(t, "requests", func(x *loggingpb.LogEntry) bool { return strings.HasSuffix(x.HttpRequest.GetRequestUrl(), "/print-stderr") })
+	stderrCall := e.logs.waitFor(t, "requests", func(x *loggingpb.LogEntry) bool {
+		return strings.HasSuffix(x.HttpRequest.GetRequestUrl(), "/print-stderr")
+	})
 	if stderrCall.HttpRequest.ResponseSize < 100<<10 {
 		t.Errorf("response size: %d", stderrCall.HttpRequest.ResponseSize)
 	}
