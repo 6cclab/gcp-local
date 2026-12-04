@@ -736,6 +736,36 @@ IAM and Cloud IAM group users, `PRIVATE` networking (a private-only instance sti
 returned, not applied), changing a database's charset or collation, and CMEK. Instance names can be
 reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
 
+### Phase 17: Cloud Spanner
+- **Spanner** through Google's emulator (`gcr.io/cloud-spanner-emulator/emulator`), with what Terraform
+  and the clients need added
+
+Built:
+- **Emulator in Docker** (`pkg/spanner`), pinned image, started with the first request and stopped
+  with local-stack. One port (9019) serves gRPC (h2c, proxied to the emulator's 9010) and REST
+  (proxied to its 9020): data, queries and transactions, and the instance and database admin APIs,
+  are the emulator's. `containers.Container.ExtraPorts` and `Runtime.HostPort` publish and find the
+  second port.
+- **Instances and databases that last**: after every admin write (REST or gRPC, recognized by method
+  and path) local-stack lists the project's instances, databases and DDL from the emulator and saves
+  them in the project database, before the client gets its answer. When the emulator starts it
+  creates them again (instance, database, then DDL). If that fails, Spanner says why and doesn't
+  start, so the record isn't overwritten with less.
+- **Instance admin**: GetInstance, ListInstances, UpdateInstance (gRPC and REST) and the operations
+  UpdateInstance returns, from the recorded instances, because the emulator can't update an instance
+  and Terraform does for any label, display name or node count change. Nodes and processing units
+  are kept consistent as the emulator reports them.
+- **IAM** on instances and databases (REST): policies with etags and conditions through `iampolicy`,
+  for an instance or database that exists, dropped when it's deleted.
+- **Dashboard**: instances (config, capacity) with their databases (dialect, tables).
+- **IaC**: `examples/terraform/spanner`: an instance with labels, a database with DDL and an index,
+  IAM members on both; the e2e writes and reads rows (through the index) with Google's Go client.
+
+Not emulated: rows after a restart (the emulator keeps them in memory), IAM over gRPC (the emulator
+answers unimplemented), instance configs (the emulator knows only `emulator-config`; an instance can
+name any), moving an instance to another config, autoscaling, `filter` on ListInstances, instance
+partitions, backups and restores (the emulator's), CMEK, and any enforcement of IAM.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

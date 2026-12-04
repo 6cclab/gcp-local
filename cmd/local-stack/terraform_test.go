@@ -300,6 +300,22 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+	{
+		dir: "spanner", files: []string{"main.tf"}, resources: 4, docker: true,
+		// Only the instance is imported: the provider doesn't read a database's
+		// DDL on import, so applying again would run it a second time (in
+		// Google Cloud too). The apply after the import puts the instance's
+		// labels back, which the import can't read: that is an UpdateInstance.
+		imports: []importCheck{
+			{"google_spanner_instance.main", "my-project/main", []string{`"Main"`, `"projects/my-project/instanceConfigs/regional-europe-west1"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/instances", spannerPort(base))
+		},
+		listKey:    "instances",
+		afterApply: checkSpanner,
+	},
 }
 
 // checkRedis talks to the servers Terraform made, at the host and port the

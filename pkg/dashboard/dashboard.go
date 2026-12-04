@@ -42,6 +42,7 @@ import (
 	"local-stack/pkg/redis"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 )
 
@@ -93,6 +94,7 @@ type Dashboard struct {
 	DNS              *dns.Service
 	Redis            *redis.Service
 	CloudSQL         *cloudsql.Service
+	Spanner          *spanner.Service
 	RegistryHost     func() string
 }
 
@@ -162,6 +164,7 @@ type projectPage struct {
 	Zones     section[dns.ZoneSummary]
 	Instances section[redis.InstanceSummary]
 	SQL       section[cloudsql.InstanceSummary]
+	Spanner   section[spanner.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -361,6 +364,10 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Redis != nil {
 		p.Instances.Running, p.Instances.Rows = true, d.Redis.Summaries(project)
+	}
+	if d.Spanner != nil {
+		rows, err := d.Spanner.Summaries(project)
+		p.Spanner.Running, p.Spanner.Rows, p.Spanner.Err = true, rows, errText(err)
 	}
 	if d.ArtifactRegistry != nil {
 		host := ""

@@ -48,6 +48,7 @@ var emulated = map[string]struct{ service, path string }{
 	"dns_custom_endpoint":               {"dns", "/dns/v1/"},
 	"redis_custom_endpoint":             {"redis", "/v1/"},
 	"sql_custom_endpoint":               {"sql", "/sql/v1beta4/"},
+	"spanner_custom_endpoint":           {"spanner", "/v1/"},
 	"service_usage_custom_endpoint":     {"gateway", "/service_usage/v1/"}, // mounted on the gateway
 }
 

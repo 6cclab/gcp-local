@@ -30,6 +30,9 @@ type Runtime interface {
 	// Start runs a container and returns the host address ("127.0.0.1:port")
 	// its port is reachable at.
 	Start(ctx context.Context, c Container) (string, error)
+	// HostPort returns the host address a running container's published
+	// port is reachable at: its Port, or one of its ExtraPorts.
+	HostPort(ctx context.Context, name, port string) (string, error)
 	// Run runs a container until it exits, writing its output to log, and
 	// returns its exit code. When ctx ends first, the container is removed
 	// and Run returns ctx's error.
@@ -55,6 +58,9 @@ type Container struct {
 	Port string
 	// HostPort is the host port to publish Port on; empty means any free one.
 	HostPort string
+	// ExtraPorts are more container ports to publish, for a container that
+	// serves more than one (HostPort finds each).
+	ExtraPorts []string
 	// Command and Args replace the image's entrypoint and arguments when set.
 	Command, Args []string
 	// Platform forces an image platform ("linux/amd64"); empty means the
@@ -179,18 +185,16 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := append([]string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1:" + c.HostPort + ":" + port}, containerArgs(c)...)
-	if err := d.run(ctx, nil, args...); err != nil {
+	args := []string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1:" + c.HostPort + ":" + port}
+	for _, extra := range c.ExtraPorts {
+		args = append(args, "-p", "127.0.0.1::"+extra)
+	}
+	if err := d.run(ctx, nil, append(args, containerArgs(c)...)...); err != nil {
 		return "", err
 	}
-	var out bytes.Buffer
-	if err := d.run(ctx, &out, "port", c.Name, port+"/tcp"); err != nil {
+	addr, err := d.HostPort(ctx, c.Name, port)
+	if err != nil {
 		return "", err
-	}
-	// "127.0.0.1:32768", possibly followed by an IPv6 line.
-	addr := strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0])
-	if addr == "" {
-		return "", fmt.Errorf("Docker didn't publish a port for container %s", c.Name)
 	}
 	if c.Stdout != nil || c.Stderr != nil {
 		// docker logs follows the container until it's removed, with its
@@ -212,6 +216,20 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 // containers it runs: the host resolves every *.localhost name to
 // loopback, and each container maps it to the host.
 const HostName = "local-stack.localhost"
+
+// HostPort asks Docker where a container's published port is.
+func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error) {
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "port", name, port+"/tcp"); err != nil {
+		return "", err
+	}
+	// "127.0.0.1:32768", possibly followed by an IPv6 line.
+	addr := strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0])
+	if addr == "" {
+		return "", fmt.Errorf("Docker didn't publish port %s for container %s", port, name)
+	}
+	return addr, nil
+}
 
 // containerArgs are docker run's options and arguments for c, after the
 // name and ports.

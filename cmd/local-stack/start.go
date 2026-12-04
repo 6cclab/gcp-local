@@ -36,6 +36,7 @@ import (
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/serviceusage"
+	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
 )
@@ -302,6 +303,17 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return err
 		}
 	}
+	var spannerSvc *spanner.Service
+	var spannerHandler http.Handler
+	if cfg.Services["spanner"].Enabled {
+		if spannerSvc, err = spanner.Open(cfg.StateDir, spanner.Options{Runtime: docker, Image: os.Getenv(envSpannerImage)}); err != nil {
+			return fmt.Errorf("open Spanner state: %w", err)
+		}
+		defer spannerSvc.Close()
+		if spannerHandler, err = spannerSvc.Handler(); err != nil {
+			return err
+		}
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -352,6 +364,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["eventarc"].Enabled {
 		dash.Eventarc = triggers
 	}
+	dash.Spanner = spannerSvc // nil when disabled
 	if cfg.Services["dns"].Enabled {
 		dash.DNS = zones
 	}
@@ -379,6 +392,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"secretmanager":    secretsHandler,
 		"redis":            redisHandler,
 		"sql":              sqlHandler,
+		"spanner":          spannerHandler,
 	}
 
 	var started, notBuilt []string
@@ -469,6 +483,9 @@ const envFunctionsBuilder = "LOCAL_STACK_FUNCTIONS_BUILDER"
 
 // envFirestoreImage replaces the Firestore emulator image.
 const envFirestoreImage = "LOCAL_STACK_FIRESTORE_IMAGE"
+
+// envSpannerImage replaces the Spanner emulator image.
+const envSpannerImage = "LOCAL_STACK_SPANNER_IMAGE"
 
 // containerEnv tells function containers where local-stack's services are:
 // the same variables as on the host, through host.docker.internal.

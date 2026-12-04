@@ -29,6 +29,7 @@ import (
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
+	"local-stack/pkg/localstack"
 	"local-stack/pkg/logging"
 	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
@@ -36,6 +37,7 @@ import (
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
 
@@ -334,9 +336,33 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 
+	// Spanner: an instance and a database as the service records them (the
+	// first read creates the tables).
+	sp, err := spanner.Open(dir, spanner.Options{Runtime: containerstest.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sp.Close()
+	if _, err := sp.Summaries("my-project"); err != nil {
+		t.Fatal(err)
+	}
+	spdb, err := localstack.OpenProjectDB(dir, "my-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spdb.Close()
+	for _, q := range []string{
+		`INSERT INTO spanner_instances (name, spec) VALUES ('projects/my-project/instances/main', '{"config":"projects/my-project/instanceConfigs/regional-europe-west1","nodeCount":2}')`,
+		`INSERT INTO spanner_databases (name, spec) VALUES ('projects/my-project/instances/main/databases/shop', '{"dialect":"GOOGLE_STANDARD_SQL","ddl":["CREATE TABLE orders (id INT64) PRIMARY KEY (id)","CREATE INDEX o ON orders (id)","CREATE TABLE items (id INT64) PRIMARY KEY (id)"]}')`,
+	} {
+		if _, err := spdb.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001", CloudSQL: sqlSvc,
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, Spanner: sp, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -369,6 +395,7 @@ func TestDashboard(t *testing.T) {
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`0 alert policies · 1 notification channel · 0 uptime checks · 0 dashboards`, `<code>custom.googleapis.com/queue_depth</code></td>` + "\n  <td class=\"num\">1</td>",
 		`<code>example-com</code>`, `<code>example.com.</code>`, "<td>public</td>\n  <td class=\"num\">3</td>", // NS, SOA and the A record
+		`<code>main</code></td>`, `<td>regional-europe-west1</td>`, `<td>2 nodes</td>`, `<code>shop</code> <span class="muted">(GoogleSQL, 2 tables)</span>`,
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {
