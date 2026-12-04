@@ -59,7 +59,9 @@ func WithAuthorizer(ctx context.Context, a Authorizer) context.Context {
 
 // Handler routes REST requests to gRPC service implementations.
 type Handler struct {
-	routes []*route
+	// MarshalOptions lets APIs with meaningful proto3 defaults emit them in REST responses.
+	MarshalOptions protojson.MarshalOptions
+	routes         []*route
 }
 
 type route struct {
@@ -260,7 +262,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-		data, err := protojson.Marshal(out)
+		data, err := h.MarshalOptions.Marshal(out)
 		if err != nil {
 			writeError(w, err)
 			return

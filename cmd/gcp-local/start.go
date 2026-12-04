@@ -19,6 +19,7 @@ import (
 	"gcp-local/pkg/artifactregistry"
 	"gcp-local/pkg/bigquery"
 	"gcp-local/pkg/bigtable"
+	"gcp-local/pkg/certmanager"
 	"gcp-local/pkg/cloudsql"
 	"gcp-local/pkg/compute"
 	"gcp-local/pkg/console"
@@ -36,6 +37,7 @@ import (
 	"gcp-local/pkg/kms"
 	"gcp-local/pkg/logging"
 	"gcp-local/pkg/monitoring"
+	"gcp-local/pkg/netconnectivity"
 	"gcp-local/pkg/pubsub"
 	"gcp-local/pkg/redis"
 	"gcp-local/pkg/run"
@@ -45,6 +47,7 @@ import (
 	"gcp-local/pkg/spanner"
 	"gcp-local/pkg/storage"
 	"gcp-local/pkg/tasks"
+	"gcp-local/pkg/vpcaccess"
 	"gcp-local/pkg/workflows"
 )
 
@@ -446,6 +449,28 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
+	certificates := certmanager.Open(cfg.StateDir, nil)
+	defer certificates.Close()
+	certificateHandler, err := certificates.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("certificate_manager", certificateHandler)
+	connectors := vpcaccess.Open(cfg.StateDir, nil)
+	defer connectors.Close()
+	connectorHandler, err := connectors.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("vpc_access", connectorHandler)
+	connectivity := netconnectivity.Open(cfg.StateDir, nil)
+	defer connectivity.Close()
+	connectivityHandler, err := connectivity.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("network_connectivity", connectivityHandler)
+	gw.Mount("network_connectivityv1", connectivityHandler)
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
 	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
