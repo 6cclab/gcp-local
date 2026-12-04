@@ -176,3 +176,26 @@ func TestEnvelopes(t *testing.T) {
 		t.Error("contentDedup")
 	}
 }
+
+func TestEditPermissionPreservesCustomPolicy(t *testing.T) {
+	const raw = `{"Version":"2012-10-17","Id":"custom","Statement":{"Sid":"existing","Effect":"Deny","Condition":{"Bool":{"aws:SecureTransport":false}}}}`
+	rawWithGrant, err := editPermission(raw, "grant", map[string]any{"Sid": "grant", "Effect": "Allow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := editPermission(rawWithGrant, "grant", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version, Id string
+		Statement   []json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(restored), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Version != "2012-10-17" || doc.Id != "custom" || len(doc.Statement) != 1 ||
+		string(doc.Statement[0]) != `{"Sid":"existing","Effect":"Deny","Condition":{"Bool":{"aws:SecureTransport":false}}}` {
+		t.Fatalf("restored policy = %s", restored)
+	}
+}

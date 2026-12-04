@@ -432,23 +432,9 @@ func (s *Service) listDeadLetterSourceQueues(ctx context.Context, in *listDLQIn)
 	}
 	var sources []string
 	err = s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error {
-		rows, err := tx.QueryContext(ctx, `SELECT name, attrs FROM sqs_queues WHERE region = ? ORDER BY name`, ref.region)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var name, raw string
-			if err := rows.Scan(&name, &raw); err != nil {
-				return err
-			}
-			var attrs map[string]string
-			json.Unmarshal([]byte(raw), &attrs)
-			if target, _, err := ParseRedrivePolicy(attrs["RedrivePolicy"]); err == nil && target == ref.arn() {
-				sources = append(sources, name)
-			}
-		}
-		return rows.Err()
+		var err error
+		sources, err = deadLetterSources(ctx, tx, ref)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -462,6 +448,27 @@ func (s *Service) listDeadLetterSourceQueues(ctx context.Context, in *listDLQIn)
 		out.QueueUrls = append(out.QueueUrls, queueURL(ctx, queueRef{ref.account, ref.region, n}))
 	}
 	return out, nil
+}
+
+func deadLetterSources(ctx context.Context, tx *sql.Tx, ref queueRef) ([]string, error) {
+	var sources []string
+	rows, err := tx.QueryContext(ctx, `SELECT name, attrs FROM sqs_queues WHERE region = ? ORDER BY name`, ref.region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, raw string
+		if err := rows.Scan(&name, &raw); err != nil {
+			return nil, err
+		}
+		var attrs map[string]string
+		json.Unmarshal([]byte(raw), &attrs)
+		if target, _, err := ParseRedrivePolicy(attrs["RedrivePolicy"]); err == nil && target == ref.arn() {
+			sources = append(sources, name)
+		}
+	}
+	return sources, rows.Err()
 }
 
 type policyDoc struct {

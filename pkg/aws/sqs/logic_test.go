@@ -241,3 +241,26 @@ func TestValidBody(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		now                    int64
+		rate                   int
+		remaining, limit, next int64
+	}{
+		{"clock moved backwards", 0, 500, 5000, 0, 1000},
+		{"partial second", 1999, 500, 5000, 0, 1000},
+		{"exact second", 2000, 1, 10, 1, 2000},
+		{"several seconds", 4300, 500, 5000, 1500, 4000},
+		{"limited by backlog", 4300, 500, 7, 7, 4000},
+		{"empty backlog", 4300, 500, 0, 0, 4000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit, next := moveBudget(1000, tc.now, tc.rate, tc.remaining)
+			if limit != tc.limit || next != tc.next {
+				t.Fatalf("moveBudget = (%d, %d), want (%d, %d)", limit, next, tc.limit, tc.next)
+			}
+		})
+	}
+}
