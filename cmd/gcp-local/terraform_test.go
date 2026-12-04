@@ -230,6 +230,28 @@ var examples = []example{
 		},
 	},
 	{
+		// Certificate Manager, Serverless VPC Access and Network Connectivity,
+		// served by the gateway (examples/terraform/network-apis).
+		dir: "network-apis", files: []string{"main.tf"}, resources: 8,
+		imports: []importCheck{
+			{"google_certificate_manager_certificate.wildcard", "projects/my-project/locations/global/certificates/shop-wildcard", []string{`"*.shop.example.com"`}},
+			{"google_vpc_access_connector.apps", "projects/my-project/locations/europe-west1/connectors/apps", []string{`"10.8.0.0/28"`}},
+			{"google_network_connectivity_service_connection_policy.redis", "projects/my-project/locations/europe-west1/serviceConnectionPolicies/redis", []string{`"gcp-memorystore-redis"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/certificate_manager/v1/projects/my-project/locations/global/certificates", base)
+		},
+		listKey: "certificates",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if got := output("acme_record"); got != "_acme-challenge.shop.example.com." {
+				t.Errorf("acme_record: %s", got)
+			}
+			if got := output("connector_state"); got != "READY" {
+				t.Errorf("connector_state: %s", got)
+			}
+		},
+	},
+	{
 		dir: "tasks", files: []string{"main.tf"}, resources: 4,
 		imports: []importCheck{{"google_cloud_tasks_queue.emails", "projects/my-project/locations/europe-west1/queues/emails",
 			[]string{"max_dispatches_per_second = 5", `max_backoff        = "60s"`}}},

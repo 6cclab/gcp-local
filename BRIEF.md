@@ -1265,9 +1265,25 @@ in the IaC acceptance test with Terraform and OpenTofu; `TestBucketNotificationA
 Checked by hand: providers 6.50.0, 7.12.0 and 8.12.0 apply, plan with no changes and destroy the
 repro config; the DCL resources fail in under a second on 6.50.0 and 8.12.0.
 
-Not done yet (the report's gaps): Compute regional backend services, health checks, SSL policies
-and regional SSL certificates, Certificate Manager, Serverless VPC Access, Network Connectivity
-service connection policies.
+The report's missing APIs, built afterwards (implemented by codex from briefs, reviewed and
+checked here):
+
+- **Compute**: the regional Application Load Balancer chain (regional backend services, URL maps,
+  target HTTP(S) proxies, SSL certificates, forwarding rules for `INTERNAL_MANAGED` and
+  `EXTERNAL_MANAGED`), global and regional health checks and SSL policies. Regional rules get a
+  listener and route like global ones (`serveLB` follows each ref at its own scope). Rules from
+  Google: refs stay in their region, an internal rule needs an active proxy-only subnetwork and
+  takes its IP from its subnetwork, serverless backend services take no health checks, SSL policy
+  profile and minimum TLS combinations, and `enabledFeatures` from Google's cipher table.
+- **Certificate Manager** (`pkg/certmanager`), **Serverless VPC Access** (`pkg/vpcaccess`) and
+  **Network Connectivity** service connection policies (`pkg/netconnectivity`): proto services on
+  `rest.Handler` with `lro.Store` operations, mounted on the gateway (`network_connectivity` and
+  `network_connectivityv1`, the provider's two settings). The vpcaccess Go module (v1.16.1, the
+  latest) has no `UpdateConnector`, so `pkg/vpcaccess/patch.go` adds that method's descriptor.
+
+Tests: unit and client tests per package; `examples/terraform/internal-lb` (16 resources) and
+`examples/terraform/network-apis` (8) in the acceptance test with Terraform and OpenTofu, and by hand
+with provider 6.x (apply, no-change plan, destroy) and an in-place connector update on 8.x.
 
 Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID": {"number": "…"}}`,
 `Config.UseProjectNumbers`, read by `ProjectNumber` and `ResolveProject`). The report's missing

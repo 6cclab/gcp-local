@@ -63,7 +63,7 @@ State: /Users/you/.gcp-local
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
+| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), Certificate Manager, Serverless VPC Access, Network Connectivity, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -185,7 +185,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
 [load balancer](examples/terraform/loadbalancer), an [internal load balancer](examples/terraform/internal-lb),
-a [VPC network](examples/terraform/network), a
+a [VPC network](examples/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/terraform/network-apis), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
@@ -913,6 +913,27 @@ and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. 
 gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
 Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
 and App Engine's) exist without being created.
+
+### Certificates, VPC Access connectors and service connection policies
+
+The gateway serves three more networking APIs, with what's set on them stored and returned so
+Terraform sees no drift:
+
+- **Certificate Manager**: DNS authorizations, certificates, certificate maps and map entries. A DNS
+  authorization's `dnsResourceRecord` is the CNAME Google would ask for (`_acme-challenge.DOMAIN.`).
+  A Google-managed certificate is `ACTIVE` at once, as long as its DNS authorizations cover its
+  domains; a self-managed one needs a private key that matches the certificate, and the key is never
+  returned. Something in use (an authorization a certificate names, a certificate a map entry names,
+  a map with entries) can't be deleted. Trust configs and issuance configs answer 501.
+- **Serverless VPC Access**: connectors, with Google's rules for the name, a `/28` range or a
+  subnetwork, machine types and scaling (instances 2 to 10, or the matching throughput), and two
+  connectors can't share a range. They're `READY` at once and carry no traffic.
+- **Network Connectivity**: service connection policies, one per network, service class and region.
+  Other Network Connectivity resources answer 501.
+
+`gcp-local terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
+and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
+balancers: a target HTTPS proxy still serves plain HTTP.
 
 ## Enforcing IAM
 
