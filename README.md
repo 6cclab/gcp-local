@@ -184,7 +184,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
-[load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
+[load balancer](examples/terraform/loadbalancer), an [internal load balancer](examples/terraform/internal-lb),
+a [VPC network](examples/terraform/network), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
@@ -867,10 +868,12 @@ is erased when the key's `destroy_scheduled_duration` (30 days unless set) has p
 
 ## Load balancers
 
-An external Application Load Balancer is a set of Compute resources: a forwarding rule, a target
-HTTP or HTTPS proxy, a URL map, and backend services and buckets. gcp-local stores them, and each
-global forwarding rule gets a port of its own on localhost, from 9100 upwards, kept across restarts.
-`gcp-local status` and the console list them.
+An Application Load Balancer is a set of Compute resources: a forwarding rule, a target HTTP or
+HTTPS proxy, a URL map, and backend services and buckets. They're global for an external one, and
+regional for an internal one (`INTERNAL_MANAGED`) or a regional external one (`EXTERNAL_MANAGED`).
+gcp-local stores them, along with SSL certificates, SSL policies and health checks, and each
+forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
+restarts. `gcp-local status` and the console list them.
 
 Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
 with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
@@ -880,17 +883,26 @@ with header and query matches, weighted splits, redirects, URL rewrites and head
 - A backend bucket serves the bucket's objects, with its website settings: the main page for a path
   ending in `/`, and the 404 page for a missing object.
 
+Google's rules apply where a config can get them wrong: a regional proxy, URL map, certificate,
+SSL policy or backend must be in the same region; an internal forwarding rule needs an active
+proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) in its region and network, and gets the
+next free IP in its subnetwork; a backend service with serverless backends can't have health checks;
+and a resource another one uses can't be deleted. An SSL policy's `enabledFeatures` are its
+profile's cipher suites, from Google's table.
+
 Some things work differently on your machine:
 
-- Every address and forwarding rule has the IP `127.0.0.1`.
+- An external address or forwarding rule has the IP `127.0.0.1`. An internal rule keeps its
+  subnetwork IP, but you reach it on its localhost port.
 - Host rules match the `Host` header. A host rule for `shop.example.com` also matches
   `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
   without editing `/etc/hosts`.
 - HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
   there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
 - Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
-  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, and health checks
-  aren't run.
+  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, health checks aren't
+  run, and SSL policies don't change anything, since there's no TLS.
+- Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
 
 ## Networks
 
