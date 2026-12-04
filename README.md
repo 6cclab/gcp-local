@@ -2,9 +2,9 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, Cloud SQL (PostgreSQL and MySQL), Memorystore for Redis, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Cloud Monitoring,
-Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
+Cloud Spanner, Cloud Bigtable, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Memorystore for Redis, Cloud
+Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
+Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
 state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -13,7 +13,7 @@ It's a development tool: there's no authentication, and IAM policies are stored 
 ## Install
 
 You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
-Spanner, Bigtable, Cloud SQL and Memorystore for Redis also need Docker.
+Spanner, Bigtable, Cloud SQL, AlloyDB and Memorystore for Redis also need Docker.
 
 ```sh
 git clone <this repo> && cd local-stack
@@ -52,6 +52,8 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   bigtable       http://localhost:9020    export BIGTABLE_EMULATOR_HOST=localhost:9020
   datastore      http://localhost:9021    export DATASTORE_EMULATOR_HOST=localhost:9021
   bigquery       http://localhost:9022    export BIGQUERY_EMULATOR_HOST=http://localhost:9022
+  workflows      http://localhost:9023
+  alloydb        http://localhost:9024
 
 Console: http://localhost:9000/_local-stack/
 
@@ -83,6 +85,8 @@ State: /Users/you/.local-stack
 | 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
 | 9022 | BigQuery (the open-source bigquery-emulator, with dataset access lists, IAM and Cloud Storage loads added) | `BIGQUERY_EMULATOR_HOST` (Python, Node.js); endpoint option (Go) |
+| 9023 | Cloud Workflows: the Workflows API and the Workflow Executions API (gRPC and REST) | endpoint option |
+| 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 ### The console
@@ -94,7 +98,9 @@ State: /Users/you/.local-stack
   status, resource count and how many of those Terraform manages; recent log entries.
 - **Resources**: every resource type local-stack serves, listed per project, opened, edited in
   place or as JSON (checked against the API's schema, with each field's docs beside it), created and
-  deleted. Changes go through the services' own APIs, as Terraform's do.
+  deleted. Changes go through the services' own APIs, as Terraform's do. That includes workflows
+  with their executions, AlloyDB clusters, instances, users and backups, and Pub/Sub snapshots and
+  schemas.
 - **Terraform**: resources Terraform manages are marked `tf`. Saving a change to one first shows
   what the next `terraform apply` puts back, and the HCL that would keep the change.
   `local-stack terraform` and `tofu` record each configuration they run in
@@ -140,13 +146,20 @@ bq, _ := bigquery.NewClient(ctx, "my-project", ep.REST("bigquery")...)
 The module path is `local-stack`, so another module needs a `replace` directive pointing at a clone
 of this repo to import it.
 
+`local-stack env` and `client.SetEndpoints` refuse to run when the run state puts a service anywhere
+but this machine: an empty URL, an `https` URL or a LAN address. A damaged run state or a `listen`
+setting can't point a client at Google Cloud that way. `local-stack env` also warns, on stderr, when
+your shell already sets an emulator variable (`STORAGE_EMULATOR_HOST` and the like) to something
+other than local-stack's address, such as a stale port from an earlier run.
+
 ### gcloud
 
 `eval "$(local-stack env)"` also points gcloud at local-stack: an endpoint for each API it serves,
 the default project, and a placeholder access token, so gcloud never sends your own credentials.
 Checked with gcloud 594, a create or list command or two in each group: `gcloud storage`, `pubsub`,
 `secrets`, `iam`, `kms`, `tasks`, `scheduler`, `logging`, `monitoring`, `dns`, `redis`, `sql`,
-`spanner`, `bigtable`, `firestore`, `artifacts`, `eventarc`, `compute`, `projects` and `services`. Cloud Run functions need `--v2` (`gcloud functions list --v2`).
+`spanner`, `bigtable`, `firestore`, `artifacts`, `eventarc`, `workflows`, `alloydb`, `compute`, `projects`
+and `services`. Cloud Run functions need `--v2` (`gcloud functions list --v2`).
 `gcloud run` doesn't work: it uses Cloud Run's older v1 API, and local-stack serves v2.
 `eval "$(local-stack env --unset)"` puts gcloud back.
 
@@ -177,7 +190,87 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Memorystore for Redis instances](examples/terraform/redis) and
 [Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users),
 [Spanner instances and databases](examples/terraform/spanner) and
-[Bigtable instances, tables and app profiles](examples/terraform/bigtable).
+[Bigtable instances, tables and app profiles](examples/terraform/bigtable),
+[Pub/Sub schemas](examples/terraform/pubsub-schema),
+[Cloud Storage data protection](examples/terraform/storage-protect),
+[a workflow](examples/terraform/workflows) and
+[an AlloyDB cluster](examples/terraform/alloydb).
+
+## Cloud Storage data protection
+
+Buckets and objects can be protected as they are in Cloud Storage. Point Google's client or Terraform
+at the storage port as for any other bucket. Only encryption with a Cloud KMS key needs setup: the key
+must exist in local-stack's Cloud KMS.
+
+- **Retention policy.** `retentionPolicy.retentionPeriod` on a bucket. Objects can't be deleted or
+  overwritten until their `retentionExpirationTime`, which is the created time plus the period.
+  `lockRetentionPolicy` (the Go client's `LockRetentionPolicy`, Terraform's `is_locked`) makes the
+  policy permanent: it can be extended, not shortened or removed. The call needs
+  `ifMetagenerationMatch`.
+- **Holds.** `temporaryHold` and `eventBasedHold` on objects, `defaultEventBasedHold` on the bucket. A
+  held object can't be deleted or overwritten. Releasing an event-based hold starts the retention
+  period from that moment.
+- **Object retention.** Create the bucket with object retention on (`enable_object_retention` in
+  Terraform, `SetObjectRetention(true)` in Go), then give objects a `retention` with a mode and a
+  `retainUntilTime`. An unlocked retention can be removed, shortened or locked by an update with
+  `overrideUnlockedRetention=true`. A locked one can only be extended. Deleting a retained object
+  before its time fails, but in a versioned bucket you can still make it noncurrent.
+- **Soft delete.** On by default, for 7 days. A deleted or overwritten object stays hidden until its
+  hard delete time. List such objects with `softDeleted=true` and restore one with
+  `POST /b/BUCKET/o/OBJECT/restore?generation=N` (the Go client's `Restore`); the restored object is a
+  new generation. A bucket's `softDeletePolicy.retentionDurationSeconds` is 0 (off) or 7 to 90 days,
+  and a change only affects objects deleted afterwards. Expiry follows local-stack's clock, and an
+  expired object is removed the next time its bucket is used. Until then it stays on disk. Cloud
+  Logging's file writes to a bucket keep no soft-deleted copies.
+- **Cloud KMS keys.** `encryption.defaultKmsKeyName` on a bucket, `kmsKeyName` on an upload. The
+  project's Cloud Storage service agent (`google_storage_project_service_account` gives its address)
+  needs `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key. Objects record the key version.
+  Reading or writing with a disabled or destroyed version fails with 400.
+- **Customer-supplied keys.** The `x-goog-encryption-*` headers. The object records the key's SHA-256,
+  and reads need the same key (400 otherwise).
+
+Neither kind of key encrypts the bytes on disk. A bucket in `US` can use a key from any location. Not
+emulated: Autoclass, Storage Insights, hierarchical namespace, anywhere caches, soft-deleted buckets
+and bulk restore.
+
+## Pub/Sub
+
+Publishers and subscribers use gRPC (`PUBSUB_EMULATOR_HOST`) or REST on one port. Pull, streaming pull
+and push work, with ack deadlines, retry backoff, dead-letter topics, subscription filters and
+ordering keys. Three things are added to that:
+
+- **Snapshots and seek.** `CreateSnapshot`, `GetSnapshot`, `ListSnapshots`, `UpdateSnapshot` (labels and
+  expire time), `DeleteSnapshot`, `ListTopicSnapshots` and `Seek`. A snapshot keeps the messages the
+  subscription hadn't acknowledged when you took it, and every message published after. It expires 7
+  days after you take it, less the age of its oldest unacknowledged message, on local-stack's clock.
+  Seeking to a snapshot or a time puts the backlog back as it was: messages published at or after the
+  time (or kept by the snapshot) are unacknowledged again, and earlier ones are acknowledged. Seeking
+  drops every lease, so messages out for delivery come back at once. To seek back to messages that
+  were already acknowledged, set `retain_acked_messages` on the subscription (they're kept for its
+  `message_retention_duration`), or `message_retention_duration` on the topic, which also lets a
+  subscription seek to before it existed.
+- **Schemas.** The Schema service: create, get, list, delete, validate a schema or a message, and
+  revisions (commit, rollback, list, delete a revision). A schema is Avro or Protocol Buffers
+  (`definition` as `.proto` text without imports, or a compiled `FileDescriptorSet`), with JSON or
+  binary encoding. A topic with `schema_settings` checks each message when it's published, and answers
+  `INVALID_ARGUMENT` ("Invalid data in message: Message failed schema validation: ...") for one that
+  doesn't fit, naming where. Delivered messages carry `googclient_schemaname`,
+  `googclient_schemaencoding` and `googclient_schemarevisionid`. `first_revision_id` and
+  `last_revision_id` limit the revisions a topic accepts. Deleting a schema sets its topics' schema to
+  `_deleted-schema_`, and their publishes aren't checked. Terraform: `google_pubsub_schema` and a
+  topic's `schema_settings`.
+- **Exactly-once delivery.** A subscription with `enable_exactly_once_delivery` hands out ack IDs that
+  work once, until their ack deadline. `Acknowledge` and `ModifyAckDeadline` answer
+  `FAILED_PRECONDITION` with an `ErrorInfo` detail naming each failed ack ID
+  (`PERMANENT_FAILURE_INVALID_ACK_ID`), which is how a client library's `AckWithResult` learns an ack
+  didn't count. It works with pull subscriptions only, as in Google Cloud: a push endpoint is refused.
+  Acks sent on the streaming-pull stream itself get no confirmation. The Go client acks with unary
+  calls, which do.
+
+BigQuery and Cloud Storage subscriptions answer 501. Guesses, not checked against Google: the
+`ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors after the prefix above,
+the 7-day cap on a snapshot's expire time, and that a topic whose schema was deleted isn't validated.
+[BRIEF.md](BRIEF.md) has the rest.
 
 ## Functions
 
@@ -220,13 +313,37 @@ start pulls a 1.5 GB image. local-stack adds what the emulator lacks:
 - The Firestore Admin API, for Terraform: databases, indexes and field settings (TTL included) are
   stored and returned, but not enforced. Queries run without indexes, any database ID works without
   being created, and TTL deletes nothing.
-- Triggers for functions (`google.cloud.firestore.document.v1.created`, `updated`, `deleted`,
-  `written`). The emulator doesn't retry a failed function.
+- Triggers for functions and Eventarc, as in Google Cloud. See below.
 
 Server client libraries, gcloud and Terraform get admin access. A request with a Firebase ID token
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
 them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
 `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+
+### Triggers
+
+A document change runs functions and Eventarc triggers. Every write is seen, whoever makes it (client
+libraries, REST, Terraform's `google_firestore_document`, a function), because the events come from
+the emulator.
+
+- **Functions**: `google_cloudfunctions2_function` with an `event_trigger` of type
+  `google.cloud.firestore.document.v1.created`, `updated`, `deleted` or `written` (or the same with
+  `.withAuthContext`). The filters are `database` and `document`, both required, and `namespace`.
+  `document` is an exact path, or a pattern with `operator = "match-path-pattern"`: `users/{userId}`,
+  `users/*/posts/**` or `users/{path=**}`. `retry_policy = "RETRY_POLICY_RETRY"` retries a failed
+  event.
+- **Eventarc**: `google_eventarc_trigger` with `matching_criteria` for `type`, `database`, `namespace`
+  and `document` (operator `match-path-pattern`), delivering to a Cloud Run service or an HTTP
+  endpoint. A failed event is retried unless `retry_policy.max_attempts` is 1.
+- The event is a CloudEvent whose data is a protobuf `google.events.cloud.firestore.v1.DocumentEventData`
+  (`value`, `oldValue`, `updateMask`), with `content-type: application/protobuf` and `ce-*` headers
+  such as `ce-document`, `ce-subject`, `ce-database`, `ce-namespace` and `ce-project`.
+- Retries wait 10 seconds, then longer each time up to 10 minutes, for up to 24 hours. They're kept in
+  memory, so a restart of local-stack drops events still waiting.
+
+Not emulated: Datastore mode triggers, and the auth context of `.withAuthContext` events (the emulator
+doesn't send one). A trigger removed from a running emulator stays registered there until it restarts,
+and its events are dropped. Databases other than `(default)` haven't been tried.
 
 ## Spanner
 
@@ -362,13 +479,57 @@ console. An execution local-stack stops in the middle of is marked failed.
 
 ## Eventarc
 
-A trigger delivers Pub/Sub messages, or Cloud Storage object events from a bucket, to a Cloud Run
-service (at the trigger's path) or an HTTP endpoint, as the same CloudEvents Eventarc sends, with an
+A trigger delivers Pub/Sub messages, Cloud Storage object events from a bucket, or
+[Firestore document changes](#triggers), to a Cloud Run service (at the trigger's path) or an HTTP endpoint, as the same CloudEvents Eventarc sends, with an
 ID token for the trigger's service account (not signed by Google). As in Google Cloud, a Pub/Sub
 trigger without a topic gets one made for it, and events reach the trigger through a Pub/Sub
 subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
 the trigger's retry policy allows one attempt. The console shows how many events each trigger has
 delivered since local-stack started, and what the last one got back.
+
+## Workflows
+
+Deploy a workflow, start an execution, read its result. One port serves the Workflows API and the
+Workflow Executions API, over gRPC and REST. Use Google's `cloud.google.com/go/workflows` clients
+with `ep.GRPC("workflows")` or `ep.REST("workflows")` from `pkg/client`, or Terraform:
+`workflows_custom_endpoint` is set for you by `local-stack terraform`, and
+[`examples/terraform/workflows`](examples/terraform/workflows) deploys a workflow that archives an
+order over HTTP and publishes it to Pub/Sub. `eval "$(local-stack env)"` sets gcloud's endpoints for
+both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executions describe` work
+(gcloud 594).
+
+- **Deploy.** YAML or JSON, checked when you deploy: syntax, step names, `next` targets and function
+  names. A bad source fails the operation with `INVALID_ARGUMENT` and says what's wrong. Each change
+  to a workflow except its labels makes a new revision (`000002-abc`). `listRevisions` and
+  `getWorkflow` with a `revisionId` work.
+- **Executions** run in the background, on local-stack's clock. `getExecution` shows `state`,
+  `result`, `error` (payload, context and stack trace), `status.currentSteps`, `workflowRevisionId`
+  and `duration`. `cancelExecution` stops one. An execution that was running when local-stack stopped
+  comes back `FAILED`. Lists are newest first, and `filter` and `orderBy` are ignored.
+- **The language**: `assign`, `call` (`args`, `result`), `switch`, `next`, `return`, `raise`, `try`
+  with `except` and `retry` (`${http.default_retry}`, `${http.default_retry_non_idempotent}`, your own
+  predicate subworkflow, backoff), `for` (`in`, `range`, `index`, `break`, `continue`), `parallel`
+  (`branches` or `for`, `shared`, `concurrency_limit`), subworkflows with `params` and defaults, and
+  nested `steps`. Expressions `${...}` take arithmetic, comparisons, `and`, `or`, `not`, `in`,
+  `default()`, list and map literals, and indexing.
+- **The standard library**: `sys.log`, `sys.sleep`, `sys.now`, `sys.get_env` (the `GOOGLE_CLOUD_*`
+  variables and the workflow's `userEnvVars`), `http.get`, `post`, `put`, `patch`, `delete` and
+  `request` (real HTTP; `auth` is accepted and ignored), `json.*`, `text.*`, `map.*`, `list.*`,
+  `base64.*`, `time.format`, `time.parse`, `math.abs`, `floor`, `max` and `min`, `uuid.generate`,
+  `len`, `keys`, `int`, `double`, `string`, `bool` and `get_type`.
+- **Connectors** to local-stack's own services: `googleapis.pubsub.v1...` (publish, topics,
+  subscriptions, pull, acknowledge), `googleapis.secretmanager.v1...` (secrets, `addVersion`,
+  `versions.access`), `googleapis.storage.v1...` (buckets, and `objects.insert`, `get`, `list` and
+  `delete`), `googleapis.firestore.v1...documents` (get, list, `createDocument`, `patch`, `delete`,
+  `commit`, `batchGet`, `runQuery`), `googleapis.cloudtasks.v2...` (queues, tasks) and the Executions
+  API (`create`, `get`, `list`, `cancel`, `run`). Any other connector raises a `NotImplementedError`.
+- **Logs.** `sys.log` writes to Cloud Logging as `workflows.googleapis.com/executions`. With
+  `callLogLevel` set to `LOG_ALL_CALLS` or `LOG_ERRORS_ONLY`, calls go to
+  `workflows.googleapis.com/executions_system`.
+
+Not emulated: callbacks (`events.*`), `experimental.*`, the `retry_policy()` helper and keyword
+arguments in expressions, `sys.sleep_until`, customer-managed encryption keys (accepted, not used),
+execution history levels, and quotas.
 
 ## Cloud Logging
 
@@ -507,6 +668,51 @@ applies them: `settingsVersion` goes up with each change, and an update that nam
 Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
 directory (under `~/.local-stack/projects/PROJECT/sql/`) that only root can remove.
 
+## AlloyDB
+
+The AlloyDB Admin API (v1, gRPC and REST) runs on its own port. Each cluster's primary instance is a
+real PostgreSQL server in a Docker container: `postgres:14`, `15` or `16` for `POSTGRES_14` to
+`POSTGRES_16`, and `POSTGRES_16` for a cluster without a `database_version`. `local-stack pull alloydb`
+fetches the images. Data lives under the state directory and is there again when local-stack restarts.
+Deleting the primary instance keeps the cluster's data for the next primary, and deleting the cluster
+removes it.
+
+Terraform's `google_alloydb_cluster`, `google_alloydb_instance`, `google_alloydb_user` and
+`google_alloydb_backup` work through `local-stack terraform`, which sets `alloydb_custom_endpoint`; see
+[`examples/terraform/alloydb`](examples/terraform/alloydb). In Go, use
+`alloydb.NewAlloyDBAdminRESTClient(ctx, ep.REST("alloydb")...)`, or `NewAlloyDBAdminClient` with
+`ep.GRPC("alloydb")`. `eval "$(local-stack env)"` sets gcloud's `alloydb` endpoint too; `gcloud alloydb
+clusters create` and `list` and `instances create` work (gcloud 594).
+
+**Connecting.** The AlloyDB Auth Proxy and the language connectors aren't emulated. Read the address
+from `instances.getConnectionInfo` (or the instance's `ipAddress`) and connect with any PostgreSQL
+driver. The API has no field for a port, so `ipAddress` and `publicIpAddress` hold `host:port`, such as
+`127.0.0.1:5432`. A cluster asks for port 5432 first, takes another free port when that's taken (Cloud
+SQL's server may have it), and keeps its port across restarts. There is no TLS.
+
+```go
+info, _ := client.GetConnectionInfo(ctx, &alloydbpb.GetConnectionInfoRequest{Parent: instanceName})
+db, _ := sql.Open("pgx", "postgres://app:secret@"+info.IpAddress+"/postgres?sslmode=disable")
+```
+
+- **Clusters**: create, get, list, update, delete (with `force`) and restore from a backup. The
+  initial user (`postgres` unless set) is created in PostgreSQL with its password. Network config,
+  labels, `continuousBackupConfig` and `automatedBackupPolicy` are stored and returned.
+- **Instances**: a PRIMARY instance starts the cluster's server. READ_POOL instances answer with the
+  primary's address, since no second server replicates the data. `failover`, `restart` and
+  `injectFault` finish at once and change nothing.
+- **Users**: built-in users (`ALLOYDB_BUILT_IN`) are PostgreSQL logins with their passwords and
+  `databaseRoles` (the `alloydbsuperuser` role exists). An update changes the password and the roles.
+- **Backups**: an on-demand backup copies the cluster's data (`pg_dumpall` in a container of the same
+  image). Restoring a cluster from it loads that data, users included, into the new cluster's server.
+  The backup's `local-stack.dev/data` annotation says `copied`, or why not.
+
+Not emulated: the Auth Proxy and connectors, read replication, secondary clusters, cross-region
+replication, promote and switchover, IAM database users, continuous backups and restore to a point in
+time, scheduled backups (the policy is kept and no backup runs), export and import, upgrade,
+`executeSql`, database flags (kept, not applied), machine sizes (kept, the container isn't limited), and
+PostgreSQL 13, 17 and 18.
+
 ## Artifact Registry
 
 Docker repositories have a registry that `docker push` and `docker pull` work with, at
@@ -588,7 +794,50 @@ local-stack config my-project     # set the default project
 local-stack reset [--project P]   # delete stored state, function images and leftover containers
 local-stack terraform …           # run Terraform against local-stack
 local-stack tofu …                # run OpenTofu against local-stack
+local-stack snapshot save|restore|list|delete   # save a project's state, put it back
+local-stack mcp                   # serve local-stack to coding agents (stdio)
 ```
+
+### Snapshots
+
+```sh
+local-stack snapshot save after-seed       # the default project; --project P for another
+local-stack snapshot restore after-seed
+local-stack snapshot list
+local-stack snapshot delete after-seed
+```
+
+A snapshot is a copy of one project's state: its database, its Cloud Storage objects and the data of
+the emulators and database servers (Spanner, Bigtable, Firestore, Datastore, BigQuery, Cloud SQL,
+AlloyDB, Memorystore). It doesn't hold function images or the emulators' Docker images. Snapshots live
+in `$LOCAL_STACK_HOME/snapshots/NAME/`. A snapshot belongs to the project it was saved from, so
+`restore` always goes back into that project; `--project` only checks it. `restore` asks first when
+it runs in a terminal; `--yes` skips that.
+
+Both commands work while local-stack runs, so a test suite can run `snapshot restore` between tests.
+The running stack stops every service (each flushes its state and stops its containers), copies the
+files, and starts again on the same ports in the same process. Clients lose their connections for
+that moment, so call it between tests, not during one. With local-stack stopped, the commands only
+copy files.
+
+### Coding agents
+
+```sh
+claude mcp add local-stack -- local-stack mcp
+```
+
+`local-stack mcp` serves the Model Context Protocol on stdin and stdout. It doesn't start the stack:
+run `local-stack start` first. Its tools:
+
+| Tool | What it does |
+|------|--------------|
+| `status` | Whether the stack runs, the default project, and each service's URL and health |
+| `list_projects` | The projects with state, and the default |
+| `project_resources` | What a project holds, per service (the console's summary), or one `section` |
+| `read_logs` | Recent Cloud Logging entries, newest first, with a Cloud Logging `filter` and a `limit` |
+| `reset_project` | Delete a project's state (the running stack restarts for a moment) |
+| `snapshot_save`, `snapshot_restore`, `snapshot_list` | As the commands above |
+| `env` | What `local-stack env` prints |
 
 ## Configuration
 
