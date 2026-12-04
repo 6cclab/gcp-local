@@ -142,6 +142,12 @@ type Service struct {
 
 	stopPush context.CancelFunc
 	pushDone chan struct{}
+
+	// Export subscriptions (see export.go).
+	bq         BigQuery
+	store      ObjectStore
+	batches    map[string]*batch // Cloud Storage subscriptions' next objects
+	exportDone chan struct{}
 }
 
 // Open loads every project's Pub/Sub state under stateDir and starts push
@@ -165,6 +171,8 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		filters:    map[string]filterFunc{},
 		changed:    make(chan struct{}),
 		shutdown:   make(chan struct{}),
+		batches:    map[string]*batch{},
+		exportDone: make(chan struct{}),
 	}
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
@@ -179,6 +187,7 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stopPush, s.pushDone = cancel, make(chan struct{})
 	go s.pushLoop(ctx)
+	go s.exportLoop(ctx)
 	return s, nil
 }
 
@@ -314,6 +323,8 @@ func (s *Service) untilShutdown(parent context.Context) (context.Context, contex
 func (s *Service) Close() error {
 	s.stopPush()
 	<-s.pushDone
+	<-s.exportDone
+	s.flushBatches()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeDBs()
@@ -657,6 +668,9 @@ func (s *Service) CreateSubscription(_ context.Context, in *pubsubpb.Subscriptio
 			return nil, topicNotFound(dl)
 		}
 	}
+	if err := s.checkExportTopicLocked(sub); err != nil {
+		return nil, err
+	}
 	sub.State = pubsubpb.Subscription_ACTIVE
 	if err := s.saveSpec("pubsub_subscriptions", sub.Name, sub); err != nil {
 		return nil, err
@@ -678,6 +692,12 @@ func fillSubscriptionDefaults(sub *pubsubpb.Subscription) {
 	}
 	if dl := sub.DeadLetterPolicy; dl != nil && dl.MaxDeliveryAttempts == 0 {
 		dl.MaxDeliveryAttempts = defaultMaxAttempts
+	}
+	if c := sub.BigqueryConfig; c != nil && c.State == pubsubpb.BigQueryConfig_STATE_UNSPECIFIED {
+		c.State = pubsubpb.BigQueryConfig_ACTIVE
+	}
+	if c := sub.CloudStorageConfig; c != nil && c.State == pubsubpb.CloudStorageConfig_STATE_UNSPECIFIED {
+		c.State = pubsubpb.CloudStorageConfig_ACTIVE
 	}
 }
 
@@ -708,10 +728,7 @@ func validateSubscription(sub *pubsubpb.Subscription) error {
 	if sub.GetPushConfig().GetNoWrapper().GetWriteMetadata() {
 		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate push_config.no_wrapper.write_metadata.")
 	}
-	if sub.BigqueryConfig != nil || sub.CloudStorageConfig != nil {
-		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate BigQuery or Cloud Storage subscriptions.")
-	}
-	return nil
+	return validateExport(sub)
 }
 
 func (s *Service) GetSubscription(_ context.Context, r *pubsubpb.GetSubscriptionRequest) (*pubsubpb.Subscription, error) {
@@ -741,6 +758,9 @@ func (s *Service) UpdateSubscription(_ context.Context, r *pubsubpb.UpdateSubscr
 	}
 	filter, err := parseFilter(next.Filter)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkExportTopicLocked(next); err != nil {
 		return nil, err
 	}
 	if err := s.saveSpec("pubsub_subscriptions", next.Name, next); err != nil {
@@ -808,6 +828,9 @@ func (s *Service) ModifyPushConfig(_ context.Context, r *pubsubpb.ModifyPushConf
 	}
 	if sub.EnableExactlyOnceDelivery && r.GetPushConfig().GetPushEndpoint() != "" {
 		return nil, status.Error(codes.InvalidArgument, "Exactly-once delivery works with pull subscriptions only. Turn exactly-once delivery off to use a push endpoint.")
+	}
+	if isExport(sub) && r.GetPushConfig().GetPushEndpoint() != "" {
+		return nil, status.Errorf(codes.FailedPrecondition, "Subscription %s writes its messages to %s. It can't also push them.", lastSegment(sub.Name), exportKind(sub))
 	}
 	sub.PushConfig = r.GetPushConfig()
 	if err := s.saveSpec("pubsub_subscriptions", sub.Name, sub); err != nil {

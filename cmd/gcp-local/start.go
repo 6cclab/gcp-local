@@ -118,6 +118,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Pub/Sub state: %w", err)
 	}
 	defer ps.Close()
+	ps.SetStorage(exportStore{store}) // Cloud Storage subscriptions' objects
 	logs, err := logging.Open(cfg.StateDir, logging.Options{PubSub: ps, Storage: store})
 	if err != nil {
 		return fmt.Errorf("open Cloud Logging state: %w", err)
@@ -421,6 +422,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		defer bqSvc.Close()
 		bqHandler = bqSvc
 		logs.SetBigQuery(bqSvc) // Logging's sinks to BigQuery
+		ps.SetBigQuery(bqSvc)   // Pub/Sub's BigQuery subscriptions
 	}
 	var spannerSvc *spanner.Service
 	var spannerHandler http.Handler

@@ -480,6 +480,9 @@ func (s *Service) Pull(ctx context.Context, r *pubsubpb.PullRequest) (*pubsubpb.
 		sub, _, err := s.subForDelivery(r.GetSubscription())
 		var msgs []*pubsubpb.ReceivedMessage
 		var next time.Time
+		if err == nil && isExport(sub) {
+			err = exportPullError(sub)
+		}
 		if err == nil {
 			msgs, next, err = s.leaseLocked(sub, int(r.GetMaxMessages()), time.Duration(sub.AckDeadlineSeconds)*time.Second)
 		}
@@ -630,6 +633,9 @@ func (s *Service) StreamingPull(stream pubsubpb.Subscriber_StreamingPullServer) 
 		var msgs []*pubsubpb.ReceivedMessage
 		var next time.Time
 		now := s.now()
+		if err == nil && isExport(sub) {
+			err = exportPullError(sub)
+		}
 		deadline := time.Duration(ackDeadline) * time.Second
 		if err == nil {
 			if room := maxOutstanding - leases.live(now); room > 0 {
