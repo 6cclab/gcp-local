@@ -1238,6 +1238,38 @@ functions, sets each off, finds its log entry, and redeploys a change.
 Not emulated: 1st gen functions, Firebase Extensions, Runtime Config, Hosting, and deploys of
 anything but functions (`firestore:rules`, `storage`, `database` were not tried).
 
+### Phase 33: fixes from a real config (BUGS.md, 2026-12-04)
+
+A user applied a 553-resource config with the Google provider pinned to `~> 6.0` and reported four
+bugs and some gaps. Fixed:
+
+1. **The version twice.** Before 8.0 the provider's older clients (`google.golang.org/api`) drop
+   an endpoint's version only for `https://` (`RemoveBasePathVersion` matches `http[s]://`), so
+   provider 6.x and 7.x sent `/v1/v1/projects/P/serviceAccounts`, `/resource_manager/v1/v1/…`. Every
+   port but Cloud Storage serves a repeated leading version as one (`gcplocal.OneVersion`; the
+   gateway's after the API name, `OneVersionAfterAPI`).
+2. **Storage notifications.** With IAM enforced, creating one needs the bucket project's Storage
+   agent to hold `pubsub.topics.publish` on the topic (403 otherwise; Google's wording isn't
+   documented), and each delivery checks it again (`Storage.SetPublishCheck`, `Guard.Allowed`).
+3. **DNS record sets crashed provider 6.x.** Its DNS client also does
+   `strings.ReplaceAll(base, "/dns/", "")`, so `…/dns/v1/` became `http://localhost:PORTv1/`. The
+   endpoint is now `/v1/dns/`, and the DNS port serves `/v1/dns/projects/…` and
+   `/v1/dns/v1/projects/…` as `/dns/v1/projects/…`.
+4. **DCL resources hung.** `google_firebaserules_ruleset` and `google_apikeys_key` go through DCL,
+   which retries every status but 400, 403, 404 and 409 ("Unexpected HTTP error, assuming
+   retryable"). Requests with `DeclarativeClientLib/` in the User-Agent get "not emulated" as 400, in
+   the status and the body (`gcplocal.NotEmulatedFinal`).
+
+Tests: unit tests of each wrapper; `examples/terraform/provider-6` (pinned `~> 6.0`, 9 resources)
+in the IaC acceptance test with Terraform and OpenTofu; `TestBucketNotificationAcrossProjects`.
+Checked by hand: providers 6.50.0, 7.12.0 and 8.12.0 apply, plan with no changes and destroy the
+repro config; the DCL resources fail in under a second on 6.50.0 and 8.12.0.
+
+Not done yet (the report's gaps): Compute regional backend services, health checks, SSL policies
+and regional SSL certificates, Certificate Manager, Serverless VPC Access, Network Connectivity
+service connection policies, default service accounts created when an API is enabled, and project
+numbers set in the config.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

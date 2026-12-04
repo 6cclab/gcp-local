@@ -441,6 +441,13 @@ func (g *Guard) storageAllowed(p Principal, c storageCheck) (bool, string) {
 // Holds answers testIamPermissions when IAM is enforced: the permissions
 // the caller holds on resource (a bucket's projects/_/buckets/B, or any
 // projects/P/... name), checked as a request needing each would be.
+// Allowed reports whether member ("serviceAccount:…") holds permission on
+// resource, for a service acting as that member: Cloud Storage publishing
+// notifications as its service agent.
+func (g *Guard) Allowed(member, permission, resource string) bool {
+	return g.Check(Principal{Member: member}, permission, resource, allCollections) == nil
+}
+
 func (g *Guard) Holds(ctx context.Context, resource string, permissions []string) []string {
 	p := PrincipalFrom(ctx)
 	if p.Admin {

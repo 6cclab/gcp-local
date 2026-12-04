@@ -46,6 +46,15 @@ type Publisher interface {
 	Publish(context.Context, *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error)
 }
 
+// SetPublishCheck makes notifications need the bucket project's Cloud
+// Storage service agent to hold pubsub.topics.publish on their topic, as in
+// Google Cloud: allowed reports whether a member ("serviceAccount:…") may
+// publish to a topic. Without it (IAM not enforced) nothing is checked. Call
+// it before serving.
+func (s *Service) SetPublishCheck(allowed func(member, topic string) bool) {
+	s.publishAllowed = allowed
+}
+
 // SetNotifier connects notifications to Pub/Sub. baseURL is the storage
 // port's URL, for the links in notification payloads.
 func (s *Service) SetNotifier(p Publisher, baseURL string) {
@@ -118,20 +127,30 @@ func (n Notification) render(base, bucket string) Notification {
 }
 
 // InsertNotification adds a notification config to a bucket. Its topic has
-// to exist.
+// to exist, and with IAM enforced the bucket project's Cloud Storage service
+// agent has to be allowed to publish to it.
 func (s *Service) InsertNotification(bucket string, n Notification) (Notification, error) {
 	if err := n.validate(); err != nil {
 		return Notification{}, err
 	}
 	s.mu.Lock()
 	pub := s.publisher
+	project, _, err := s.bucketDB(bucket)
 	s.mu.Unlock()
+	if err != nil {
+		return Notification{}, err
+	}
 	if pub == nil {
 		return Notification{}, badRequest("invalid", "Pub/Sub isn't running, so gcp-local can't send notifications.")
 	}
 	// Checked outside s.mu: Pub/Sub has its own lock.
 	if _, err := pub.GetTopic(context.Background(), &pubsubpb.GetTopicRequest{Topic: n.topicName()}); err != nil {
 		return Notification{}, badRequest("invalid", fmt.Sprintf("The Pub/Sub topic %s doesn't exist.", n.topicName()))
+	}
+	// Google's wording for this isn't documented; it answers 403.
+	if agent := storageAgent(project); s.publishAllowed != nil && !s.publishAllowed(agent, n.topicName()) {
+		return Notification{}, forbidden(fmt.Sprintf("The Cloud Storage service agent %s can't publish to %s. Grant it roles/pubsub.publisher on the topic, then try again.",
+			strings.TrimPrefix(agent, "serviceAccount:"), n.topicName()))
 	}
 
 	s.mu.Lock()
@@ -225,6 +244,7 @@ func (s *Service) DeleteNotification(bucket, id string) error {
 // outbound is a notification waiting to be published.
 type outbound struct {
 	topic string
+	agent string // the bucket project's Cloud Storage service agent, which publishes it
 	msg   *pubsubpb.PubsubMessage
 }
 
@@ -264,12 +284,13 @@ func (s *Service) notifyLocked(out *[]outbound, db *sql.DB, eventType string, o 
 			}
 			msg.Data = data
 		}
-		*out = append(*out, outbound{topic: n.topicName(), msg: msg})
+		*out = append(*out, outbound{topic: n.topicName(), agent: storageAgent(s.buckets[o.Bucket]), msg: msg})
 	}
 }
 
 // send publishes queued notifications. As in Cloud Storage, a notification
-// that can't be published (its topic was deleted, say) is dropped.
+// that can't be published (its topic was deleted, or the service agent's
+// grant on it removed) is dropped.
 func (s *Service) send(out *[]outbound) {
 	if len(*out) == 0 {
 		return
@@ -278,6 +299,10 @@ func (s *Service) send(out *[]outbound) {
 	pub := s.publisher
 	s.mu.Unlock()
 	for _, o := range *out {
+		if s.publishAllowed != nil && !s.publishAllowed(o.agent, o.topic) {
+			log.Printf("storage: notification to %s dropped: %s can't publish to it", o.topic, o.agent)
+			continue
+		}
 		if _, err := pub.Publish(context.Background(), &pubsubpb.PublishRequest{Topic: o.topic, Messages: []*pubsubpb.PubsubMessage{o.msg}}); err != nil {
 			log.Printf("storage: notification to %s dropped: %v", o.topic, err)
 		}

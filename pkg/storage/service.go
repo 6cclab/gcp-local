@@ -116,6 +116,9 @@ type Service struct {
 	publisher  Publisher // nil until SetNotifier; guarded by mu
 	notifyBase string
 	keys       Keys // nil until SetKeys; guarded by mu
+	// publishAllowed reports whether a member may publish to a topic; nil
+	// (IAM not enforced) allows every one. Set before serving.
+	publishAllowed func(member, topic string) bool
 }
 
 // Keys is the part of Cloud KMS that Cloud Storage uses for customer-managed

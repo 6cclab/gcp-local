@@ -21,12 +21,23 @@ func storageProtectClient(t *testing.T, base int) (context.Context, *storage.Cli
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // a backstop
 	t.Cleanup(cancel)
 	url := fmt.Sprintf("http://localhost:%d/storage/v1/", base+portIndex("storage"))
-	c, err := storage.NewClient(ctx, option.WithEndpoint(url), option.WithoutAuthentication())
+	// As gcp-local:admin, so releasing the holds before destroy also works
+	// with IAM enforced (GCP_LOCAL_IAM_ENFORCE=1).
+	c, err := storage.NewClient(ctx, option.WithEndpoint(url), option.WithHTTPClient(&http.Client{Transport: asAdmin{}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	return ctx, c
+}
+
+// asAdmin sends every request as gcp-local:admin.
+type asAdmin struct{}
+
+func (asAdmin) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer gcp-local:admin")
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func forbiddenBecause(t *testing.T, what string, err error, contains string) {

@@ -942,7 +942,9 @@ otherwise it's `401 UNAUTHENTICATED`, as is a token gcp-local doesn't know or th
 without the permission gets `403 PERMISSION_DENIED` in the service's own wording ("Permission
 'secretmanager.versions.access' denied for resource ..."). Pub/Sub across projects is checked as
 Google checks it: a subscription on another project's topic needs `pubsub.topics.attachSubscription`
-on that topic.
+on that topic. A bucket notification needs the bucket project's Cloud Storage service agent to hold
+`pubsub.topics.publish` on its topic: without it, creating the notification fails with 403, and once
+the grant is removed its notifications are dropped.
 
 A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
 runs as `gcp-local:admin`; to run it as a deployer account, set
@@ -1046,7 +1048,9 @@ Spanner emulator image, and `GCP_LOCAL_BIGTABLE_IMAGE`, `GCP_LOCAL_DATASTORE_IMA
 ## What's emulated
 
 [BRIEF.md](BRIEF.md) lists, per service, what's built and what isn't. Anything not emulated answers
-501 with the method and path, so a call never silently reaches real Google Cloud.
+501 with the method and path, so a call never silently reaches real Google Cloud. The Google
+provider's resources built on its DCL library (`google_firebaserules_ruleset`, `google_apikeys_key`
+and others) get the same answer as a 400, because they retry a 501 until their 20-minute timeout.
 
 ## Development
 

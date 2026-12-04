@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"cloud.google.com/go/cloudtasks/apiv2"
+	cloudtasks "cloud.google.com/go/cloudtasks/apiv2"
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	iamadmin "cloud.google.com/go/iam/admin/apiv1"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
@@ -33,6 +34,7 @@ import (
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	gcs "cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -64,6 +66,7 @@ type stack struct {
 	iam    *iam.Service
 	addr   map[string]string
 	now    time.Time
+	ps     *pssvc.Service
 }
 
 func serve(t *testing.T, h http.Handler) string {
@@ -107,6 +110,12 @@ func newStack(t *testing.T) *stack {
 	h, err := ps.Handler()
 	must(err)
 	s.addr["pubsub"] = serve(t, s.guard.Wrap(h))
+	s.ps = ps
+	ps.PullWait = time.Millisecond // notifications are published before the write returns
+	// Bucket notifications, published as the bucket project's Storage agent,
+	// as gcp-local start wires them.
+	store.SetNotifier(ps, "http://"+s.addr["storage"])
+	store.SetPublishCheck(func(member, topic string) bool { return s.guard.Allowed(member, "pubsub.topics.publish", topic) })
 
 	sm, err := smsvc.Open(dir, nil)
 	must(err)
@@ -673,5 +682,92 @@ func TestTestIamPermissions(t *testing.T) {
 	tr, err := ia.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: saName, Permissions: []string{"iam.serviceAccounts.getAccessToken", "iam.serviceAccounts.delete"}})
 	if err != nil || !same(tr.GetPermissions(), "iam.serviceAccounts.getAccessToken") {
 		t.Errorf("service account, as the token creator: %v %v", tr.GetPermissions(), err)
+	}
+}
+
+// A bucket in one project notifies a topic in another: Cloud Storage refuses
+// the notification until the bucket project's Storage agent may publish to
+// the topic, and drops notifications once that grant is gone.
+func TestBucketNotificationAcrossProjects(t *testing.T) {
+	ctx := context.Background()
+	s := newStack(t)
+	const admin = "gcp-local:admin"
+	topic := "projects/" + prodProject + "/topics/media"
+	sub := "projects/" + prodProject + "/subscriptions/media-reader"
+	agent := "serviceAccount:service-" + gcplocal.ProjectNumber(devProject) + "@gs-project-accounts.iam.gserviceaccount.com"
+
+	pub := s.pubsub(t, admin)
+	defer pub.Close()
+	if _, err := pub.TopicAdminClient.CreateTopic(ctx, &pubsubpb.Topic{Name: topic}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pub.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{Name: sub, Topic: topic}); err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r.Header.Set("Authorization", "Bearer "+admin)
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	gc, err := gcs.NewClient(ctx, option.WithEndpoint("http://"+s.addr["storage"]+"/storage/v1/"), option.WithHTTPClient(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gc.Close()
+	bucket := gc.Bucket("cms-media")
+	if err := bucket.Create(ctx, devProject, nil); err != nil {
+		t.Fatal(err)
+	}
+	notify := func() error {
+		_, err := bucket.AddNotification(ctx, &gcs.Notification{TopicProjectID: prodProject, TopicID: "media", PayloadFormat: gcs.JSONPayload})
+		return err
+	}
+	upload := func(name string) {
+		t.Helper()
+		w := bucket.Object(name).NewWriter(ctx)
+		w.Write([]byte("x"))
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	received := func() []string {
+		t.Helper()
+		res, err := s.ps.Pull(ctx, &pubsubpb.PullRequest{Subscription: sub, MaxMessages: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, m := range res.ReceivedMessages {
+			names = append(names, m.Message.Attributes["objectId"])
+			s.ps.Acknowledge(ctx, &pubsubpb.AcknowledgeRequest{Subscription: sub, AckIds: []string{m.AckId}})
+		}
+		return names
+	}
+
+	// Even an admin can't add it while the agent can't publish.
+	var gerr *googleapi.Error
+	if err := notify(); !errors.As(err, &gerr) || gerr.Code != 403 || !strings.Contains(gerr.Message, strings.TrimPrefix(agent, "serviceAccount:")) {
+		t.Fatalf("without the grant: %v", err)
+	}
+	s.grant(t, prodProject, topic, "roles/pubsub.publisher", agent)
+	if err := notify(); err != nil {
+		t.Fatalf("with the grant: %v", err)
+	}
+	upload("a.jpg")
+	if got := received(); len(got) != 1 || got[0] != "a.jpg" {
+		t.Errorf("delivered: %v", got)
+	}
+
+	// The grant removed: notifications are dropped.
+	db, err := gcplocal.OpenProjectDB(s.dir, prodProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := iampolicy.Set(db, topic, &iampb.Policy{}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	upload("b.jpg")
+	if got := received(); len(got) != 0 {
+		t.Errorf("delivered without the grant: %v", got)
 	}
 }
