@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/alloydb"
 	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
@@ -52,6 +53,7 @@ var pullServices = []struct {
 	}},
 	{"redis", func(func(string) string) []string { return []string{redis.DefaultImage} }},
 	{"sql", func(func(string) string) []string { return cloudsql.PullImages }},
+	{"alloydb", func(func(string) string) []string { return alloydb.PullImages }},
 }
 
 func or(v, fallback string) string {
@@ -98,7 +100,7 @@ func newPullCmd() *cobra.Command {
 emulator start doesn't wait for a download. Some are large: the emulator image
 Firestore, Datastore and Bigtable share is about 1.5 GB. Name services to fetch
 only theirs (functions, firestore, datastore, bigtable, spanner, bigquery, redis,
-sql).
+sql, alloydb).
 Images already on this machine are skipped.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

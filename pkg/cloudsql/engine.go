@@ -129,21 +129,15 @@ type Dial func(ctx context.Context, engine, addr, adminPassword string) (Server,
 
 // dial is the Dial that opens a real connection.
 func dial(ctx context.Context, engine, addr, adminPassword string) (Server, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
-	var db *sql.DB
-	var s Server
 	if engine == "postgres" {
-		db, err = sql.Open("pgx", fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=postgres sslmode=disable connect_timeout=5",
-			host, port, adminUser, quoteConnValue(adminPassword)))
-		s = &pgServer{db}
-	} else {
-		db, err = sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/?interpolateParams=true&timeout=5s&charset=utf8mb4",
-			adminUser, adminPassword, addr))
-		s = &mysqlServer{db}
+		db, err := DialPostgres(ctx, addr, adminPassword)
+		if err != nil {
+			return nil, err
+		}
+		return &pgServer{db}, nil
 	}
+	db, err := sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/?interpolateParams=true&timeout=5s&charset=utf8mb4",
+		adminUser, adminPassword, addr))
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +145,48 @@ func dial(ctx context.Context, engine, addr, adminPassword string) (Server, erro
 		db.Close()
 		return nil, err
 	}
-	return s, nil
+	return &mysqlServer{db}, nil
+}
+
+// AdminUser is the PostgreSQL account local-stack manages a server with
+// (the one DialPostgres connects as). Services that run PostgreSQL the way
+// Cloud SQL does (AlloyDB) set their server up with it.
+const AdminUser = adminUser
+
+// DialPostgres connects to the PostgreSQL server at addr (host:port) as its
+// admin, and fails until the server accepts logins.
+func DialPostgres(ctx context.Context, addr, adminPassword string) (*sql.DB, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("pgx", fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=postgres sslmode=disable connect_timeout=5",
+		host, port, adminUser, quoteConnValue(adminPassword)))
+	if err != nil {
+		return nil, err
+	}
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// ExecFormat runs a PostgreSQL statement that has to quote identifiers and
+// values, which PostgreSQL only does in its own format(): the server builds
+// the statement from the template (%I for an identifier, %L for a literal,
+// one argument each), and nothing is spliced in here.
+func ExecFormat(ctx context.Context, db *sql.DB, template string, args ...any) error {
+	call := "SELECT format('" + strings.ReplaceAll(template, "'", "''") + "'"
+	for i := range args {
+		call += fmt.Sprintf(", $%d::text", i+1)
+	}
+	var stmt string
+	if err := db.QueryRowContext(ctx, call+")", args...).Scan(&stmt); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, stmt)
+	return err
 }
 
 // quoteConnValue quotes a value in a libpq key=value connection string.
@@ -176,20 +211,8 @@ type pgServer struct{ db *sql.DB }
 
 func (s *pgServer) Close() error { return s.db.Close() }
 
-// exec runs a statement that has to quote identifiers and values, which
-// PostgreSQL only does in its own format(): the server builds the statement
-// from the template, and nothing is spliced in here.
 func (s *pgServer) exec(ctx context.Context, template string, args ...any) error {
-	call := "SELECT format('" + strings.ReplaceAll(template, "'", "''") + "'"
-	for i := range args {
-		call += fmt.Sprintf(", $%d::text", i+1)
-	}
-	var stmt string
-	if err := s.db.QueryRowContext(ctx, call+")", args...).Scan(&stmt); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, stmt)
-	return err
+	return ExecFormat(ctx, s.db, template, args...)
 }
 
 func (s *pgServer) Databases(ctx context.Context) ([]Database, error) {
@@ -390,3 +413,7 @@ func mysqlErr(err error) error {
 	}
 	return err
 }
+
+// PostgresErr maps PostgreSQL's error codes to ErrNotFound and ErrExists, for
+// statements run with ExecFormat.
+func PostgresErr(err error) error { return pgErr(err) }

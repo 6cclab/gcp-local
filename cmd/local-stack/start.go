@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/alloydb"
 	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
@@ -343,6 +344,17 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return err
 		}
 	}
+	var alloydbHandler http.Handler
+	if cfg.Services["alloydb"].Enabled {
+		alloydbSvc, err := alloydb.Open(cfg.StateDir, alloydb.Options{Runtime: docker})
+		if err != nil {
+			return fmt.Errorf("open AlloyDB state: %w", err)
+		}
+		defer alloydbSvc.Close()
+		if alloydbHandler, err = alloydbSvc.Handler(); err != nil {
+			return err
+		}
+	}
 	var bqSvc *bigquery.Service
 	var bqHandler http.Handler
 	if cfg.Services["bigquery"].Enabled {
@@ -452,6 +464,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
 		"bigquery":         bqHandler,
+		"alloydb":          alloydbHandler,
 	}
 
 	var started, notBuilt []string
