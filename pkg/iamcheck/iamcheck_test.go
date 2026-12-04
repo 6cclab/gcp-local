@@ -217,3 +217,55 @@ func TestBearerToken(t *testing.T) {
 		t.Error("basic auth isn't a bearer token")
 	}
 }
+
+// The roles come from Google's reference (roles.json); these facts were
+// read off its pages.
+func TestRolesFromGooglesReference(t *testing.T) {
+	for _, c := range []struct {
+		role, perm string
+		want       bool
+	}{
+		{"roles/pubsub.subscriber", "pubsub.subscriptions.consume", true},
+		{"roles/pubsub.subscriber", "pubsub.topics.attachSubscription", true},
+		{"roles/pubsub.subscriber", "pubsub.topics.publish", false},
+		{"roles/cloudtasks.taskRunner", "cloudtasks.tasks.run", true},
+		{"roles/cloudtasks.taskRunner", "cloudtasks.tasks.list", false},
+		{"roles/cloudtasks.queueAdmin", "cloudtasks.queues.setIamPolicy", true},
+		{"roles/cloudkms.viewer", "cloudkms.keyRings.getIamPolicy", true},
+		{"roles/cloudkms.cryptoKeyEncrypter", "cloudkms.cryptoKeyVersions.useToEncrypt", true},
+		{"roles/cloudkms.cryptoKeyEncrypter", "cloudkms.cryptoKeyVersions.useToDecrypt", false},
+		{"roles/iam.serviceAccountAdmin", "iam.serviceAccounts.actAs", false},
+		{"roles/iam.serviceAccountUser", "iam.serviceAccounts.actAs", true},
+		{"roles/secretmanager.secretAccessor", "secretmanager.versions.access", true},
+		{"roles/storage.objectViewer", "storage.objects.get", true},
+		{"roles/storage.objectViewer", "storage.objects.create", false},
+		{"roles/storage.objectAdmin", "storage.objects.restore", true},
+	} {
+		if got := roleHas(c.role, c.perm); got != c.want {
+			t.Errorf("%s has %s: %v, want %v", c.role, c.perm, got, c.want)
+		}
+	}
+	if len(rolePermissions) < 100 {
+		t.Errorf("only %d roles in roles.json", len(rolePermissions))
+	}
+}
+
+// roles/viewer reads metadata and the project, never data.
+func TestBasicRoles(t *testing.T) {
+	for _, p := range []string{"resourcemanager.projects.get", "resourcemanager.projects.getIamPolicy", "secretmanager.secrets.list",
+		"pubsub.topics.get", "cloudkms.keyRings.list", "cloudtasks.queues.get", "iam.serviceAccounts.get", "storage.buckets.get"} {
+		if !roleHas("roles/viewer", p) {
+			t.Errorf("viewer lacks %s", p)
+		}
+	}
+	for _, p := range []string{"secretmanager.versions.access", "storage.objects.get", "cloudkms.cryptoKeyVersions.useToDecrypt",
+		"pubsub.subscriptions.consume", "pubsub.topics.publish", "secretmanager.secrets.delete"} {
+		if roleHas("roles/viewer", p) {
+			t.Errorf("viewer has %s", p)
+		}
+	}
+	if !roleHas("roles/editor", "resourcemanager.projects.get") || !roleHas("roles/editor", "secretmanager.versions.access") ||
+		roleHas("roles/editor", "secretmanager.secrets.setIamPolicy") || roleHas("roles/editor", "resourcemanager.projects.setIamPolicy") {
+		t.Error("editor")
+	}
+}

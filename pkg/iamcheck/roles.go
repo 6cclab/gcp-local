@@ -1,122 +1,47 @@
 package iamcheck
 
-import "strings"
-
-// Predefined roles and the permissions they carry, for the roles the checked
-// services use. Written from Google's role reference as I know it, not
-// generated from it: a role missing here grants nothing, and custom roles
-// aren't emulated.
-
-// perms builds a permission list from a service prefix and its verbs.
-func perms(prefix string, verbs ...string) []string {
-	out := make([]string, len(verbs))
-	for i, v := range verbs {
-		out[i] = prefix + "." + v
-	}
-	return out
-}
-
-func join(lists ...[]string) []string {
-	var out []string
-	for _, l := range lists {
-		out = append(out, l...)
-	}
-	return out
-}
-
-var (
-	objectRead   = perms("storage.objects", "get", "list")
-	objectWrite  = perms("storage.objects", "create", "delete", "update")
-	objectAll    = join(objectRead, objectWrite, perms("storage.objects", "getIamPolicy", "setIamPolicy"))
-	bucketRead   = perms("storage.buckets", "get", "list")
-	bucketManage = perms("storage.buckets", "create", "delete", "update", "getIamPolicy", "setIamPolicy")
-
-	secretVersionRead = perms("secretmanager.versions", "get", "list")
-	secretView        = join(perms("secretmanager.secrets", "get", "list", "getIamPolicy"), secretVersionRead)
-	secretVersionMgmt = perms("secretmanager.versions", "add", "enable", "disable", "destroy")
-
-	kmsView = join(perms("cloudkms.keyRings", "get", "list"), perms("cloudkms.cryptoKeys", "get", "list"),
-		perms("cloudkms.cryptoKeyVersions", "get", "list"), perms("cloudkms.importJobs", "get", "list"))
-	kmsAdmin = join(kmsView,
-		perms("cloudkms.keyRings", "create", "getIamPolicy", "setIamPolicy"),
-		perms("cloudkms.cryptoKeys", "create", "update", "getIamPolicy", "setIamPolicy"),
-		perms("cloudkms.cryptoKeyVersions", "create", "update", "destroy", "restore", "viewPublicKey"),
-		perms("cloudkms.importJobs", "create", "useToImport", "getIamPolicy", "setIamPolicy"))
-
-	tasksQueueView = perms("cloudtasks.queues", "get", "list")
-	tasksView      = join(tasksQueueView, perms("cloudtasks.tasks", "get", "list"))
-
-	saView = perms("iam.serviceAccounts", "get", "list")
-	keyAll = perms("iam.serviceAccountKeys", "create", "delete", "get", "list", "disable", "enable")
-
-	pubsubView = join(perms("pubsub.topics", "get", "list", "getIamPolicy"),
-		perms("pubsub.subscriptions", "get", "list", "getIamPolicy"))
-	pubsubUse = []string{"pubsub.topics.publish", "pubsub.topics.create", "pubsub.topics.update", "pubsub.topics.delete",
-		"pubsub.topics.attachSubscription", "pubsub.subscriptions.consume", "pubsub.subscriptions.create",
-		"pubsub.subscriptions.update", "pubsub.subscriptions.delete"}
+import (
+	_ "embed"
+	"encoding/json"
+	"slices"
+	"strings"
 )
 
-// rolePermissions lists the permissions of every predefined role other than
-// the basic ones, which roleHas handles.
-var rolePermissions = map[string][]string{
-	// Cloud Storage
-	"roles/storage.objectViewer":       objectRead,
-	"roles/storage.objectCreator":      {"storage.objects.create"},
-	"roles/storage.objectUser":         join(objectRead, objectWrite),
-	"roles/storage.objectAdmin":        objectAll,
-	"roles/storage.legacyObjectReader": objectRead,
-	"roles/storage.legacyObjectOwner":  perms("storage.objects", "get", "list", "update", "getIamPolicy", "setIamPolicy"),
-	"roles/storage.legacyBucketReader": {"storage.buckets.get", "storage.objects.list"},
-	"roles/storage.legacyBucketWriter": {"storage.buckets.get", "storage.objects.list", "storage.objects.create", "storage.objects.delete"},
-	"roles/storage.legacyBucketOwner": join(bucketRead, []string{"storage.buckets.update", "storage.buckets.getIamPolicy", "storage.buckets.setIamPolicy"},
-		objectRead, []string{"storage.objects.create", "storage.objects.delete"}),
-	"roles/storage.admin": join(bucketRead, bucketManage, objectAll),
+// Predefined roles and the permissions they carry, generated from Google's
+// role reference into roles.json (go run ./pkg/iamcheck/genroles), kept to
+// the permissions of the services gcp-local enforces IAM for. A role that
+// isn't there grants nothing; custom roles aren't emulated. Google has no
+// reference page for the basic roles, so roleHas builds them from these.
 
-	// Secret Manager
-	"roles/secretmanager.secretAccessor":       {"secretmanager.versions.access"},
-	"roles/secretmanager.secretVersionAdder":   {"secretmanager.versions.add"},
-	"roles/secretmanager.secretVersionManager": join(secretVersionMgmt, secretVersionRead),
-	"roles/secretmanager.viewer":               secretView,
-	"roles/secretmanager.admin": join(secretView, secretVersionMgmt, []string{"secretmanager.versions.access"},
-		perms("secretmanager.secrets", "create", "update", "delete", "setIamPolicy")),
+//go:embed roles.json
+var rolesJSON []byte
 
-	// Cloud KMS
-	"roles/cloudkms.cryptoKeyEncrypter":          {"cloudkms.cryptoKeyVersions.useToEncrypt"},
-	"roles/cloudkms.cryptoKeyDecrypter":          {"cloudkms.cryptoKeyVersions.useToDecrypt"},
-	"roles/cloudkms.cryptoKeyEncrypterDecrypter": {"cloudkms.cryptoKeyVersions.useToEncrypt", "cloudkms.cryptoKeyVersions.useToDecrypt"},
-	"roles/cloudkms.signer":                      {"cloudkms.cryptoKeyVersions.useToSign", "cloudkms.cryptoKeyVersions.viewPublicKey"},
-	"roles/cloudkms.signerVerifier":              {"cloudkms.cryptoKeyVersions.useToSign", "cloudkms.cryptoKeyVersions.useToVerify", "cloudkms.cryptoKeyVersions.viewPublicKey"},
-	"roles/cloudkms.verifier":                    {"cloudkms.cryptoKeyVersions.useToVerify", "cloudkms.cryptoKeyVersions.viewPublicKey"},
-	"roles/cloudkms.publicKeyViewer":             {"cloudkms.cryptoKeyVersions.viewPublicKey"},
-	"roles/cloudkms.viewer":                      kmsView,
-	"roles/cloudkms.admin":                       kmsAdmin,
+// rolePermissions are the predefined roles other than the basic ones.
+var rolePermissions = func() map[string][]string {
+	var f struct{ Roles map[string][]string }
+	if err := json.Unmarshal(rolesJSON, &f); err != nil {
+		panic("iamcheck: roles.json: " + err.Error())
+	}
+	return f.Roles
+}()
 
-	// Cloud Tasks
-	"roles/cloudtasks.enqueuer":    {"cloudtasks.tasks.create", "cloudtasks.queues.get"},
-	"roles/cloudtasks.taskRunner":  {"cloudtasks.tasks.run", "cloudtasks.tasks.get", "cloudtasks.tasks.list", "cloudtasks.queues.get"},
-	"roles/cloudtasks.taskDeleter": {"cloudtasks.tasks.delete", "cloudtasks.queues.get"},
-	"roles/cloudtasks.viewer":      tasksView,
-	"roles/cloudtasks.queueAdmin":  join(perms("cloudtasks.queues", "create", "delete", "update", "pause", "resume", "purge"), tasksQueueView),
-	"roles/cloudtasks.admin": join(tasksView, perms("cloudtasks.queues", "create", "delete", "update", "pause", "resume", "purge", "getIamPolicy", "setIamPolicy"),
-		perms("cloudtasks.tasks", "create", "delete", "run")),
+// viewerRoles make up roles/viewer: each service's own viewer role, which
+// shows metadata and never data (object contents, secret values, key use).
+var viewerRoles = []string{"roles/storage.bucketViewer", "roles/secretmanager.viewer", "roles/cloudkms.viewer",
+	"roles/cloudtasks.viewer", "roles/iam.serviceAccountViewer", "roles/pubsub.viewer"}
 
-	// IAM
-	"roles/iam.serviceAccountUser":         join(saView, []string{"iam.serviceAccounts.actAs"}),
-	"roles/iam.serviceAccountTokenCreator": join(saView, perms("iam.serviceAccounts", "getAccessToken", "getOpenIdToken", "implicitDelegation", "signBlob", "signJwt")),
-	"roles/iam.serviceAccountViewer":       join(saView, []string{"iam.serviceAccounts.getIamPolicy"}),
-	"roles/iam.serviceAccountKeyAdmin":     join(saView, keyAll),
-	"roles/iam.serviceAccountAdmin":        join(saView, perms("iam.serviceAccounts", "create", "update", "delete", "disable", "enable", "getIamPolicy", "setIamPolicy", "actAs")),
+// projectRead are the project permissions every basic role carries.
+var projectRead = []string{"resourcemanager.projects.get", "resourcemanager.projects.list", "resourcemanager.projects.getIamPolicy"}
 
-	// Project policies
-	"roles/resourcemanager.projectIamAdmin": {"resourcemanager.projects.getIamPolicy", "resourcemanager.projects.setIamPolicy"},
-
-	// Pub/Sub
-	"roles/pubsub.publisher":  {"pubsub.topics.publish"},
-	"roles/pubsub.subscriber": {"pubsub.subscriptions.consume", "pubsub.topics.attachSubscription"},
-	"roles/pubsub.viewer":     pubsubView,
-	"roles/pubsub.editor":     join(pubsubView, pubsubUse),
-	"roles/pubsub.admin":      join(pubsubView, pubsubUse, []string{"pubsub.topics.setIamPolicy", "pubsub.subscriptions.setIamPolicy"}),
-}
+var viewerPermissions = func() map[string]bool {
+	set := toSet(projectRead)
+	for _, r := range viewerRoles {
+		for _, p := range rolePermissions[r] {
+			set[p] = true
+		}
+	}
+	return set
+}()
 
 // roleSets is rolePermissions as sets, built once.
 var roleSets = func() map[string]map[string]bool {
@@ -135,22 +60,19 @@ func toSet(ps []string) map[string]bool {
 	return set
 }
 
-// viewerPermissions are what roles/viewer carries: reading metadata, never
-// data (object contents, secret values, key use).
-var viewerPermissions = toSet(join(
-	bucketRead, []string{"storage.buckets.getIamPolicy"},
-	perms("secretmanager.secrets", "get", "list"), secretVersionRead,
-	kmsView, tasksView, saView, perms("iam.serviceAccountKeys", "get", "list"), pubsubView))
-
 // roleHas reports whether role grants permission. roles/owner grants every
-// permission; roles/editor every permission gcp-local knows except changing
-// IAM policies and reading or changing the project's; roles/viewer the read-only metadata permissions. Any other
-// role grants what rolePermissions lists.
+// permission; roles/editor every permission gcp-local knows except setting
+// IAM policies and changing the project itself; roles/viewer what
+// viewerRoles carry and reading the project. Any other role grants what
+// rolePermissions lists.
 func roleHas(role, permission string) bool {
 	switch role {
 	case "roles/owner":
 		return true
 	case "roles/editor":
+		if slices.Contains(projectRead, permission) {
+			return true
+		}
 		return Known(permission) && !strings.HasSuffix(permission, ".setIamPolicy") && !strings.HasPrefix(permission, "resourcemanager.")
 	case "roles/viewer":
 		return viewerPermissions[permission]

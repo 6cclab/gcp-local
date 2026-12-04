@@ -932,9 +932,12 @@ between gcp-local's own services (Cloud Tasks, Cloud Scheduler, Workflows, BigQu
 `gcp-local:admin`.
 
 Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
-organization and folder policies, and `actAs`. Predefined roles come from a table of the ones these
-services use, written from Google's role reference but not checked against it; a role that isn't in
-it grants nothing. `testIamPermissions` answers with the permissions the caller holds, as the checks
+organization and folder policies, and `actAs`. Predefined roles are generated from Google's role
+reference (110 roles of these services, fetched 2026-12-04; `go run ./pkg/iamcheck/genroles` fetches
+them again), and a role that isn't there grants nothing. Google publishes no permission list for the
+basic roles: `roles/owner` grants everything, `roles/viewer` what each service's viewer role grants
+plus reading the project, and `roles/editor` everything except setting IAM policies and changing the
+project. `testIamPermissions` answers with the permissions the caller holds, as the checks
 see them (with enforcement off, it answers that everything is allowed). Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked. Cloud Tasks and Scheduler call their targets as `gcp-local:admin`, not as the queue's or job's
