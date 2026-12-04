@@ -395,8 +395,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	var alloydbHandler http.Handler
+	var alloydbSvc *alloydb.Service
 	if cfg.Services["alloydb"].Enabled {
-		alloydbSvc, err := alloydb.Open(cfg.StateDir, alloydb.Options{Runtime: docker})
+		alloydbSvc, err = alloydb.Open(cfg.StateDir, alloydb.Options{Runtime: docker})
 		if err != nil {
 			return fmt.Errorf("open AlloyDB state: %w", err)
 		}
@@ -481,6 +482,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	dash.Spanner = spannerSvc // nil when disabled
 	dash.BigQuery = bqSvc     // nil when disabled
+	dash.Workflows = flows
+	dash.AlloyDB = alloydbSvc // nil when disabled
 	dash.Bigtable, dash.Datastore = btSvc, dsSvc
 	if cfg.Services["dns"].Enabled {
 		dash.DNS = zones

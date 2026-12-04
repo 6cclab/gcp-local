@@ -7,8 +7,8 @@ import { useMemo, useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
 import {
-  type Params, type Type, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isProjectParam, itemParams, referenceStart,
-  listNeeds, listURL, typeTitle,
+  type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, idParam, isProjectParam, itemParams, referenceStart,
+  listNeeds, listURL, singular, typeTitle,
 } from "../lib/catalog";
 import { resourceCounts } from "../lib/overview";
 import { groups, meta, serviceMeta } from "../lib/services";
@@ -218,7 +218,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
           </div>
           <h1>{capital(typeTitle(t))}</h1>
           <p>
-            {list.loading && !list.data ? "Loading…" : `${items.length} ${typeTitle(t)}`}
+            {list.loading && !list.data ? "Loading…" : countOf(items.length, t)}
             {rows.some((r) => r.tf) && `, ${rows.filter((r) => r.tf).length} from Terraform`}
           </p>
         </div>
@@ -407,7 +407,7 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
       <div className="head">
         <div>
           <div className="crumb">{project} / {meta(service).title} / {typeTitle(t)}</div>
-          <h1>New {typeTitle(t).replace(/s$/, "")}</h1>
+          <h1>New {singular(typeTitle(t))}</h1>
           <p>Created through the {meta(service).api} API, as a client library would.</p>
         </div>
       </div>
@@ -428,7 +428,7 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
         type={t}
         schemaName={t.methods[needs.method].body ?? t.schema}
         original={start}
-        title={capital(typeTitle(t).replace(/s$/, ""))}
+        title={capital(singular(typeTitle(t)))}
         saveLabel="Create"
         blocked={missing.length ? `Fill in ${missing.join(", ")} first.` : ""}
         onSave={save}

@@ -796,3 +796,18 @@ func TestREST(t *testing.T) {
 		t.Errorf("delete: %d %v", code, got)
 	}
 }
+
+func TestSummaries(t *testing.T) {
+	e := newEnv(t)
+	e.deploy("orders", hello)
+	e.waitDone(e.start(`{"name": "Ann"}`).Name)
+	e.waitDone(e.start(`{"name": "Ben"}`).Name)
+	sums, err := e.svc.Summaries("my-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sums) != 1 || sums[0].ID != "orders" || sums[0].Location != "europe-west1" || sums[0].State != "ACTIVE" ||
+		sums[0].Revision == "" || sums[0].Executions != 2 {
+		t.Errorf("summaries: %+v", sums)
+	}
+}

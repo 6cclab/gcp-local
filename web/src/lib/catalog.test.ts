@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import raw from "../../../pkg/console/catalog.json";
 import {
   type Catalog, apiRoot, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isOutputOnly, itemParams, listNeeds,
-  listURL, placeholders, referenceId, referenceStart, resolve, typeLabel, typeTitle,
+  listURL, placeholders, referenceId, singular, countOf, referenceStart, resolve, typeLabel, typeTitle,
 } from "./catalog";
 
 const cat = raw as unknown as Catalog;
@@ -127,5 +127,13 @@ describe("the catalog", () => {
   it("names every list's items field", () => {
     const missing = cat.services.flatMap((s) => s.types.filter((t) => !t.items).map((t) => `${s.name} ${t.key}`));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("counts", () => {
+  it("names one resource in the singular", () => {
+    expect(["indexes", "addresses", "policies", "target https proxies", "key rings", "snoozes"].map(singular)).toEqual(["index", "address", "policy", "target https proxy", "key ring", "snooze"]);
+    const wf = type("workflows", "projects.locations.workflows");
+    expect([countOf(0, wf), countOf(1, wf), countOf(2, wf)]).toEqual(["0 workflows", "1 workflow", "2 workflows"]);
   });
 });

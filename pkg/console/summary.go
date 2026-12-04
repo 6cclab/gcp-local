@@ -14,6 +14,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/alloydb"
 	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
@@ -36,6 +37,7 @@ import (
 	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
+	"local-stack/pkg/workflows"
 )
 
 // Services are the running services the console reads directly, for the
@@ -66,6 +68,8 @@ type Services struct {
 	CloudSQL         *cloudsql.Service
 	Spanner          *spanner.Service
 	BigQuery         *bigquery.Service
+	Workflows        *workflows.Service
+	AlloyDB          *alloydb.Service
 	RegistryHost     func() string
 }
 
@@ -99,6 +103,8 @@ type Summary struct {
 	SQL       section[cloudsql.InstanceSummary]
 	Spanner   section[spanner.InstanceSummary]
 	BigQuery  section[bigquery.DatasetSummary]
+	Workflows section[workflows.WorkflowSummary]
+	AlloyDB   section[alloydb.ClusterSummary]
 }
 
 type serviceRow struct {
@@ -317,6 +323,14 @@ func (d *Services) Summary(ctx context.Context, project string) Summary {
 	}
 	if d.Redis != nil {
 		p.Instances.Running, p.Instances.Rows = true, d.Redis.Summaries(project)
+	}
+	if d.Workflows != nil {
+		rows, err := d.Workflows.Summaries(project)
+		p.Workflows.Running, p.Workflows.Rows, p.Workflows.Err = true, rows, errText(err)
+	}
+	if d.AlloyDB != nil {
+		rows, err := d.AlloyDB.Summaries(project)
+		p.AlloyDB.Running, p.AlloyDB.Rows, p.AlloyDB.Err = true, rows, errText(err)
 	}
 	if d.BigQuery != nil {
 		rows, err := d.BigQuery.Summaries(project)

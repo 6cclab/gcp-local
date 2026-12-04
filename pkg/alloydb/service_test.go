@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -399,4 +400,20 @@ func TestClusterLifecycle(t *testing.T) {
 	}
 	_, err = e.client.GetCluster(e.ctx, &alloydbpb.GetClusterRequest{Name: clusterPath})
 	wantCode(t, err, codes.NotFound, "orders doesn't exist")
+}
+
+func TestSummaries(t *testing.T) {
+	e := newEnv(t)
+	e.cluster("orders", nil)
+	e.primary("orders")
+	e.cluster("audit", nil)
+	sums, err := e.svc.Summaries("my-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprintf("%+v", sums)
+	if len(sums) != 2 || sums[0].ID != "audit" || sums[1].ID != "orders" || sums[1].Location != "europe-west1" ||
+		sums[1].Version != "POSTGRES_16" || sums[1].Instances != 1 || sums[0].Instances != 0 || !strings.HasPrefix(sums[1].Address, "127.0.0.1:") {
+		t.Errorf("summaries: %s", got)
+	}
 }

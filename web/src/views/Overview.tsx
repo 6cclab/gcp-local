@@ -17,7 +17,7 @@ interface MetricsReport {
   dockerError?: string;
 }
 
-const needDocker = new Set(["functions", "run", "firestore", "datastore", "bigtable", "spanner", "bigquery", "redis", "sql"]);
+const needDocker = new Set(["functions", "run", "firestore", "datastore", "bigtable", "spanner", "bigquery", "alloydb", "redis", "sql"]);
 
 /** Re-renders every `ms`, for the numbers that move on their own. */
 function useTick(ms: number) {

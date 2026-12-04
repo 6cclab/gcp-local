@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -45,6 +46,9 @@ var apis = []struct{ service, title, doc string }{
 	{"bigtable", "Bigtable", "bigtableadmin/v2"},
 	{"datastore", "Datastore", "datastore/v1"},
 	{"bigquery", "BigQuery", "bigquery/v2"},
+	{"workflows", "Workflows", "workflows/v1"},
+	{"workflows", "Workflows", "workflowexecutions/v1"}, // the same port serves both APIs
+	{"alloydb", "AlloyDB", "alloydb/v1"},
 }
 
 type discovery struct {
@@ -169,9 +173,20 @@ func main() {
 		if *all || len(svc.Types) == 0 {
 			continue
 		}
+		schemas := reachableSchemas(d.Schemas, svc.Types)
+		// A second document for a service (Workflows' executions) adds its
+		// types and schemas to the first's.
+		if i := slices.IndexFunc(cat.Services, func(s Service) bool { return s.Name == a.service }); i >= 0 {
+			cat.Services[i].Types = append(cat.Services[i].Types, svc.Types...)
+			inferParents(cat.Services[i].Types)
+			for k, v := range schemas {
+				cat.Schemas[a.service][k] = v
+			}
+			continue
+		}
 		inferParents(svc.Types)
 		cat.Services = append(cat.Services, svc)
-		cat.Schemas[a.service] = reachableSchemas(d.Schemas, svc.Types)
+		cat.Schemas[a.service] = schemas
 	}
 	if *all {
 		return

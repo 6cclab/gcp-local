@@ -105,3 +105,11 @@ bigtable projects.instances.appProfiles
 bigquery datasets
 bigquery tables
 bigquery jobs
+pubsub projects.snapshots
+pubsub projects.schemas
+workflows projects.locations.workflows
+workflows projects.locations.workflows.executions
+alloydb projects.locations.clusters
+alloydb projects.locations.clusters.instances
+alloydb projects.locations.clusters.users
+alloydb projects.locations.backups

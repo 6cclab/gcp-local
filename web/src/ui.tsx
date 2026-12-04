@@ -6,7 +6,7 @@ import {
   Activity, AlarmClock, Archive, ArrowUpRight, Box, Boxes, Check, ChevronDown, ChevronRight, ChevronsUpDown, Clock, Container, Copy,
   ChartColumn, Database, DatabaseZap, Download, File, FileCode2, Flame, Folder, Globe, HardDrive, KeyRound, Layers, LayoutGrid, ListChecks, LockKeyhole,
   Network, Package, Pencil, Play, Plus, RadioTower, RefreshCw, Rows3, ScrollText, Search, Send, Server, Shield, SquareFunction, Table2,
-  Trash2, TriangleAlert, Upload, X, Zap, type LucideIcon,
+  Trash2, TriangleAlert, Upload, Workflow, X, Zap, type LucideIcon,
 } from "lucide-react";
 import { href, type Route } from "./lib/routes";
 
@@ -17,7 +17,7 @@ const icons: Record<string, LucideIcon> = {
   globe: Globe, "hard-drive": HardDrive, "key-round": KeyRound, layers: Layers, "layout-grid": LayoutGrid, "list-checks": ListChecks,
   "lock-keyhole": LockKeyhole, network: Network, package: Package, pencil: Pencil, play: Play, plus: Plus, "radio-tower": RadioTower,
   "refresh-cw": RefreshCw, "rows-3": Rows3, "scroll-text": ScrollText, search: Search, send: Send, server: Server, shield: Shield,
-  "square-function": SquareFunction, "table-2": Table2, "trash-2": Trash2, "triangle-alert": TriangleAlert, upload: Upload, x: X, zap: Zap,
+  "square-function": SquareFunction, "table-2": Table2, "trash-2": Trash2, "triangle-alert": TriangleAlert, upload: Upload, workflow: Workflow, x: X, zap: Zap,
 };
 
 export function Icon({ name, size, style }: { name: string; size?: number; style?: React.CSSProperties }) {

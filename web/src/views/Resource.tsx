@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
-import { type Params, type Type, children, fillPath, idParam, isOutputOnly, resolve, typeTitle } from "../lib/catalog";
+import { type Params, type Type, children, fillPath, idParam, isOutputOnly, resolve, singular, typeTitle } from "../lib/catalog";
 import { changedFields, saveRequest, type Obj } from "../lib/edit";
 import { clock, message, resourceFilter, source, type LogEntry } from "../lib/logs";
 import type { Route } from "../lib/routes";
@@ -119,7 +119,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         </div>
       )}
       {item && tab === "json" && (
-        <Editor key={JSON.stringify(item)} service={service} type={t} schemaName={t.schema} original={item} title={capital(typeTitle(t).replace(/s$/, ""))} onSave={requestSave} />
+        <Editor key={JSON.stringify(item)} service={service} type={t} schemaName={t.schema} original={item} title={capital(singular(typeTitle(t)))} onSave={requestSave} />
       )}
       {item && tab === "invoke" && <Invoke service={service} item={item} />}
       {item && tab === "activity" && <Activity service={service} type={t} id={route.id} item={item} />}
@@ -209,7 +209,7 @@ function InThis({ service, type: t, kids, params }: { service: string; type: Typ
   return (
     <section className="panel">
       <div className="ph">
-        <h2>In this {typeTitle(t).replace(/ies$/, "y").replace(/s$/, "")}</h2>
+        <h2>In this {singular(typeTitle(t))}</h2>
       </div>
       {kids.map((k) => (
         <Link key={k.key} to={{ page: "list", project, service, type: k.key, params }} className="tr click" style={{ gridTemplateColumns: "1fr 20px" }}>

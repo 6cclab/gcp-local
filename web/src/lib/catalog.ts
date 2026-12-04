@@ -285,3 +285,17 @@ export function findType(cat: Catalog, service: string, key: string): { svc: Ser
 export function typeTitle(t: Type): string {
   return t.name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 }
+
+/** "3 topics", "1 topic", "1 index": a count of a type's resources. */
+export function countOf(n: number, t: Type): string {
+  const plural = typeTitle(t);
+  if (n !== 1) return `${n} ${plural}`;
+  return `1 ${singular(plural)}`;
+}
+
+/** A type's title for one resource: "key rings" → "key ring". */
+export function singular(plural: string): string {
+  if (/ies$/.test(plural)) return plural.replace(/ies$/, "y");
+  if (/(ss|x|ch|sh)es$/.test(plural)) return plural.replace(/es$/, "");
+  return plural.replace(/s$/, "");
+}

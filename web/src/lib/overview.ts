@@ -103,6 +103,8 @@ const sections: Record<string, string[]> = {
     sql: ["SQL"],
     spanner: ["Spanner"],
     bigquery: ["BigQuery"],
+    workflows: ["Workflows"],
+    alloydb: ["AlloyDB"],
 };
 
 function rows(summary: Record<string, unknown>, svc: string): Record<string, unknown>[] {

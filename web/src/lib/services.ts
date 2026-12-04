@@ -33,6 +33,8 @@ export const serviceMeta: ServiceMeta[] = [
   { name: "bigtable", title: "Bigtable", api: "bigtableadmin", icon: "rows-3", group: "storage & data" },
   { name: "datastore", title: "Datastore", api: "datastore", icon: "archive", group: "storage & data" },
   { name: "bigquery", title: "BigQuery", api: "bigquery", icon: "chart-column", group: "storage & data" },
+  { name: "alloydb", title: "AlloyDB", api: "alloydb", icon: "database", group: "storage & data" },
+  { name: "workflows", title: "Workflows", api: "workflows", icon: "workflow", group: "compute" },
 ];
 
 export const groups = ["storage & data", "messaging", "compute", "security", "operations"];
