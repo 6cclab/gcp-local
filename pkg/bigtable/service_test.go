@@ -405,6 +405,10 @@ func TestTablesAndData(t *testing.T) {
 	if err := ta.DeleteTable(ctx, "scratch"); err != nil {
 		t.Fatal(err)
 	}
+	// The last change to "events" is a column family: recorded on its own.
+	if err := ta.CreateColumnFamily(ctx, "events", "cf3"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Rows are the emulator's: write and read through the proxy.
 	client, err := bigtable.NewClient(ctx, project, "data-db1")
@@ -440,7 +444,7 @@ func TestTablesAndData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.DeletionProtection != bigtable.Protected || len(info.FamilyInfos) != 2 {
+	if info.DeletionProtection != bigtable.Protected || len(info.FamilyInfos) != 3 {
 		t.Fatalf("table after restart: %+v", info)
 	}
 	for _, f := range info.FamilyInfos {

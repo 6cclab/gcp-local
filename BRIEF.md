@@ -592,6 +592,64 @@ Not emulated: folders, organizations and billing accounts, BigQuery delivery, si
 project, CMEK, log analytics links, `CopyLogEntries`, the 7-day soft delete of log buckets, and log
 metric values (Cloud Monitoring).
 
+### Phase 17: Cloud Bigtable and Datastore
+- **Cloud Bigtable** — data, table administration and instance administration, for client libraries
+  and IaC
+- **Datastore** — entities, queries and transactions, for client libraries
+
+Built (Bigtable, port 9020):
+- **Google's emulator for data and tables**: the Cloud SDK image (`google-cloud-cli:594.0.1-emulators`,
+  the one Firestore uses, so one image serves both; the smaller images with only `cbtemulator` aren't
+  published by Google) runs `cbtemulator` in Docker. local-stack proxies every gRPC call it doesn't
+  serve, message by message (a gRPC-level proxy, so the emulator's status and trailers arrive as it
+  sent them). It starts with the first data or table call; instance calls don't start it.
+- **Instance Admin API** (gRPC, and REST under `/v2/`): instances (create, get, list, update, partial
+  update, delete), clusters (create, get, list, update, partial update with autoscaling, delete; the
+  last cluster stays), app profiles (create, get, list, update, delete; routing checked against the
+  instance's clusters, standard isolation defaults to `PRIORITY_HIGH`, etags) and instance IAM
+  policies (`iampolicy`). Operations finish before they're returned, and are polled at
+  `projects/P/instances/I/operations/ID`. Instances keep what the Go client and Terraform read back:
+  type, edition, labels, tags, cluster location, node scaling factor, storage type.
+- **Tables survive restarts, rows don't**: the emulator keeps everything in memory. After each
+  CreateTable, ModifyColumnFamilies, UpdateTable or DeleteTable the emulator answers, local-stack reads
+  the table from it and records its schema (column families, garbage-collection rules, granularity,
+  deletion protection) in the project's database, before the client sees the call end. When the
+  emulator starts, local-stack creates the recorded tables again. A CreateTable in an instance that
+  doesn't exist fails with NOT_FOUND, as in Bigtable. Deleting an instance deletes its tables, protected
+  or not.
+- **Finding it**: Terraform's instance and table resources use gRPC against the endpoint, with TLS, so
+  `local-stack terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
+  clients too); the app profile resource calls REST at `bigtable_custom_endpoint`. Client libraries
+  find it through `BIGTABLE_EMULATOR_HOST`, as with Google's emulator.
+- **Dashboard**: instances with their type, clusters and tables.
+- **IaC**: `examples/terraform/bigtable`: `google_bigtable_instance` (two clusters),
+  `google_bigtable_table` (two column families), `google_bigtable_gc_policy`,
+  `google_bigtable_app_profile` (multi-cluster and single-cluster routing) and
+  `google_bigtable_instance_iam_member`; the test writes and reads a row through Google's Go client.
+
+Built (Datastore, port 9021):
+- **Google's emulator in Datastore mode**: the Firestore emulator (`--database-mode=datastore-mode`,
+  same image as Firestore) in Docker, with gRPC (`DATASTORE_EMULATOR_HOST`, as Google's client
+  libraries use it) and REST proxied through the port, as the Firestore service does. It starts with
+  the first request.
+- **Persistence**: as Firestore's: each project's data is exported to
+  `projects/P/datastore/export-N` a few seconds after a write and when local-stack stops, and
+  imported when the emulator starts. A write marks its project (the `google-cloud-resource-prefix`
+  header, or the REST path). A check at start makes sure Docker shares the state directory.
+- **Dashboard**: the project's kinds, while the emulator runs (a `__kind__` query).
+- **IaC**: nothing to add: `google_datastore_index` no longer exists in the Google provider, and
+  `google_firestore_database` with `type = "DATASTORE_MODE"` is a Firestore Admin API call, which the
+  Firestore service already answers. A Docker test runs Google's Go Datastore client (put, get,
+  queries, aggregation, a transaction, an insert that fails, a restart) against the real emulator.
+
+Not emulated: Bigtable rows across restarts, backups, authorized, logical and materialized views,
+memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
+change streams, automated backup policies and row key schemas, CMEK, data
+placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
+without nodes or autoscaling gets one) and `ignore_warnings`. For Datastore: the Datastore Admin API (indexes,
+managed exports and imports), named databases other than the default one (their data is the
+emulator's but isn't saved), and index requirements.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

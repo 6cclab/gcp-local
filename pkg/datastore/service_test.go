@@ -93,6 +93,9 @@ func (f *fakeEmulator) handler(c containers.Container) http.Handler {
 		switch {
 		case path == "/" && r.Method == http.MethodGet:
 			io.WriteString(w, "Ok")
+		case (strings.HasSuffix(path, ":export") || strings.HasSuffix(path, ":import")) && body["database"] != "projects/"+projectOf(strings.TrimPrefix(path, "/emulator/v1/"))+"/databases/":
+			// As the emulator: Datastore mode names the default database with a trailing slash.
+			http.Error(w, `{"error":{"message":"invalid database"}}`, http.StatusBadRequest)
 		case strings.HasSuffix(path, ":export"):
 			dir, _ := body["export_directory"].(string)
 			name, _ := body["export_name"].(string)
