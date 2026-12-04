@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	fsadminpb "cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
@@ -20,9 +21,11 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
+	"local-stack/pkg/datastore"
 	"local-stack/pkg/dns"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/events"
@@ -175,6 +178,22 @@ func TestDashboard(t *testing.T) {
 		Database: &fsadminpb.Database{LocationId: "eur3"}}); err != nil {
 		t.Fatal(err)
 	}
+
+	bt, err := bigtable.Open(dir, bigtable.Options{Runtime: containerstest.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bt.Close()
+	if _, err := bt.CreateInstance(ctx, &btadminpb.CreateInstanceRequest{Parent: "projects/my-project", InstanceId: "orders-bt",
+		Instance: &btadminpb.Instance{DisplayName: "Orders", Type: btadminpb.Instance_PRODUCTION},
+		Clusters: map[string]*btadminpb.Cluster{"orders-bt-c1": {Location: "projects/my-project/locations/europe-west1-b", ServeNodes: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := datastore.Open(dir, datastore.Options{Runtime: containerstest.New(), ExportDelay: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ds.Close()
 
 	lbs, err := compute.Open(dir, compute.Options{})
 	if err != nil {
@@ -361,7 +380,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001", CloudSQL: sqlSvc,
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Bigtable: bt, Datastore: ds, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
 		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, Spanner: sp, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
@@ -384,6 +403,8 @@ func TestDashboard(t *testing.T) {
 		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
 		`task 1</a> <span class="ok">succeeded</span>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
+		`<code>orders-bt</code>`, `<td>PRODUCTION</td>`, `<code>orders-bt-c1</code>`, `The emulator starts with the first request for data or tables.`,
+		`The emulator starts with the first request.`,
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
 		`<code>containers</code><div class="muted">europe-west1-docker.pkg.dev/my-project/containers</div>`, `<code>localhost:9012/my-project/containers/IMAGE</code>`,
 		`<td>npm</td>`, `local-stack serves Docker repositories only`,

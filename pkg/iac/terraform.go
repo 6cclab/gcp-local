@@ -49,6 +49,7 @@ var emulated = map[string]struct{ service, path string }{
 	"redis_custom_endpoint":             {"redis", "/v1/"},
 	"sql_custom_endpoint":               {"sql", "/sql/v1beta4/"},
 	"spanner_custom_endpoint":           {"spanner", "/v1/"},
+	"bigtable_custom_endpoint":          {"bigtable", "/v2/"},              // app profiles over REST; instances and tables are gRPC, found through BIGTABLE_EMULATOR_HOST
 	"service_usage_custom_endpoint":     {"gateway", "/service_usage/v1/"}, // mounted on the gateway
 }
 

@@ -78,12 +78,14 @@ var emulatorHostEnv = map[string]string{
 	"pubsub":    "PUBSUB_EMULATOR_HOST",
 	"firestore": "FIRESTORE_EMULATOR_HOST",
 	"spanner":   "SPANNER_EMULATOR_HOST",
+	"bigtable":  "BIGTABLE_EMULATOR_HOST",
+	"datastore": "DATASTORE_EMULATOR_HOST",
 }
 
 // EmulatorHost is the variable and value that point client libraries at a
 // service running at baseURL (http://host:port). Cloud Storage's takes the
-// URL: the Node.js client reads a bare host:port as https. Pub/Sub's and
-// Firestore's take host:port, as their gRPC clients expect.
+// URL: the Node.js client reads a bare host:port as https. Pub/Sub's,
+// Firestore's, Bigtable's and Datastore's take host:port, as their gRPC clients expect.
 func EmulatorHost(service, baseURL string) (variable, value string, ok bool) {
 	variable, ok = emulatorHostEnv[service]
 	if !ok {

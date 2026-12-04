@@ -1,19 +1,19 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Memorystore for Redis, Cloud SQL (PostgreSQL and MySQL),
-external Application Load Balancers and VPC networks.
-Each service
-has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
+Cloud Spanner, Cloud Bigtable, Cloud SQL (PostgreSQL and MySQL), Memorystore for Redis, Cloud Tasks,
+Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Cloud Monitoring,
+Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
+state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
 It's a development tool: there's no authentication, and IAM policies are stored but never checked.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services, Firestore, Cloud SQL and Spanner
-also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
+Spanner, Bigtable, Cloud SQL and Memorystore for Redis also need Docker.
 
 ```sh
 git clone <this repo> && cd local-stack
@@ -49,6 +49,8 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   redis          http://localhost:9017
   sql            http://localhost:9018
   spanner        http://localhost:9019    export SPANNER_EMULATOR_HOST=localhost:9019
+  bigtable       http://localhost:9020    export BIGTABLE_EMULATOR_HOST=localhost:9020
+  datastore      http://localhost:9021    export DATASTORE_EMULATOR_HOST=localhost:9021
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -77,11 +79,14 @@ State: /Users/you/.local-stack
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
 | 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown on the dashboard | endpoint option |
 | 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
+| 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
+| 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
-services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
+services, Firestore databases with their root collections, Bigtable instances with their clusters
+and tables, Datastore kinds, Cloud Tasks queues with their waiting
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
 their next and last runs, Cloud DNS zones with their record set counts, Cloud KMS keys, Artifact Registry
 repositories with their push addresses, Eventarc triggers with what each delivered, Cloud SQL instances with their address and databases, each log with a
@@ -138,7 +143,9 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring),
 [Cloud DNS zones, records and policies](examples/terraform/dns),
 [Memorystore for Redis instances](examples/terraform/redis) and
-[Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users).
+[Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users),
+[Spanner instances and databases](examples/terraform/spanner) and
+[Bigtable instances, tables and app profiles](examples/terraform/bigtable).
 
 ## Functions
 
@@ -207,6 +214,34 @@ Terraform (`local-stack terraform` sets it). local-stack adds what the emulator 
 
 Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
 capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+
+## Bigtable
+
+Bigtable is Google's own emulator, run in Docker, so reads, writes, filters and mutations behave as
+the emulator does. It starts with the first data or table call; that first start pulls a 1.5 GB
+image (the one Firestore uses). The emulator has no instance administration, so local-stack serves
+the Instance Admin API itself:
+
+- Instances, clusters (with autoscaling settings), app profiles and instance IAM policies, for
+  Terraform and the client libraries. They're stored and returned, not enforced: a cluster doesn't
+  copy rows, an app profile doesn't route.
+- Tables last, rows don't. local-stack records each table's column families, garbage-collection rules
+  and deletion protection, and creates the tables again when the emulator starts. The rows are in the
+  emulator's memory and are gone when local-stack stops.
+- Tables need an instance, as in Bigtable: create it with Terraform or `InstanceAdminClient` first.
+
+Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `local-stack terraform` sets it for
+Terraform, since the provider reaches instances and tables over gRPC.
+
+## Datastore
+
+Datastore is Google's Firestore emulator in Datastore mode, run in Docker, so entities, queries and
+transactions behave as the emulator does. It starts with the first request. Use
+`DATASTORE_EMULATOR_HOST=localhost:9021` with Google's client libraries; REST works on the same port.
+Each project's data is saved under `~/.local-stack/projects/PROJECT/datastore` a few seconds after a
+write and when local-stack stops, and loaded when the emulator starts. If local-stack is killed, the
+last few seconds of writes are lost. The Datastore Admin API (indexes, managed exports) isn't
+emulated, and neither are named databases other than the default one.
 
 ## Cloud Tasks
 
@@ -461,8 +496,9 @@ local-stack tofu …                # run OpenTofu against local-stack
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `LOCAL_STACK_HOME` (where the config and state live),
 `LOCAL_STACK_PORT_BASE` and `LOCAL_STACK_DEFAULT_PROJECT`. `LOCAL_STACK_FUNCTIONS_BUILDER` replaces
-the buildpacks builder image, `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image, and `LOCAL_STACK_SPANNER_IMAGE` the
-Spanner emulator image.
+the buildpacks builder image, `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image, `LOCAL_STACK_SPANNER_IMAGE` the
+Spanner emulator image, and `LOCAL_STACK_BIGTABLE_IMAGE` and `LOCAL_STACK_DATASTORE_IMAGE` the Bigtable
+and Datastore ones.
 
 ## What's emulated
 
@@ -473,7 +509,7 @@ Spanner emulator image.
 
 ```sh
 go test ./...                                   # everything except Docker builds
-LOCAL_STACK_DOCKER_TESTS=1 go test ./...       # also real functions, services, Firestore and Spanner (minutes)
+LOCAL_STACK_DOCKER_TESTS=1 go test ./...       # also real functions, services and every emulator (minutes)
 ```
 
 The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run

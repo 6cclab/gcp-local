@@ -30,10 +30,14 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/bigtable"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	mdns "github.com/miekg/dns"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	"local-stack/pkg/containers"
 	"local-stack/pkg/iac"
@@ -316,6 +320,84 @@ var examples = []example{
 		listKey:    "instances",
 		afterApply: checkSpanner,
 	},
+	{
+		dir: "bigtable", files: []string{"main.tf"}, resources: 6, docker: true,
+		imports: []importCheck{
+			{"google_bigtable_app_profile.serving", "projects/my-project/instances/orders-bt/appProfiles/serving", []string{`"orders-bt-a"`, "allow_transactional_writes = true"}},
+			{"google_bigtable_table.events", "projects/my-project/instances/orders-bt/tables/events", []string{`"cf1"`, `"cf2"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/instances", base+portIndex("bigtable"))
+		},
+		listKey:    "instances",
+		afterApply: checkBigtable,
+	},
+}
+
+// portIndex is a service's offset from the port base: its place in
+// localstack.ServiceNames.
+func portIndex(service string) int { return slices.Index(localstack.ServiceNames, service) }
+
+// checkBigtable writes and reads a row through Google's Bigtable client, in
+// the table Terraform made, and checks the tables and profiles Terraform
+// made are the ones the client sees.
+func checkBigtable(t *testing.T, base int, _ func(string) string) {
+	ctx := context.Background()
+	conn, err := grpc.NewClient(fmt.Sprintf("localhost:%d", base+portIndex("bigtable")), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// BIGTABLE_EMULATOR_HOST, which the wrapper sets for Terraform, is how a
+	// client finds the emulator; this test hands the connection over instead,
+	// as it can't set the variable in a parallel test.
+	opt := option.WithGRPCConn(conn)
+
+	admin, err := bigtable.NewAdminClient(ctx, "my-project", "orders-bt", opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	info, err := admin.TableInfo(ctx, "events")
+	if err != nil || len(info.FamilyInfos) != 2 {
+		t.Fatalf("table: %+v %v", info, err)
+	}
+	for _, f := range info.FamilyInfos {
+		if f.Name == "cf1" && f.GCPolicy != "age() > 7d" {
+			t.Errorf("cf1 GC policy %q", f.GCPolicy)
+		}
+	}
+
+	ia, err := bigtable.NewInstanceAdminClient(ctx, "my-project", opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ia.Close()
+	clusters, err := ia.Clusters(ctx, "orders-bt")
+	if err != nil || len(clusters) != 2 {
+		t.Errorf("clusters: %v %v", clusters, err)
+	}
+	profile, err := ia.GetAppProfile(ctx, "orders-bt", "batch")
+	if err != nil || profile.Description != "Nightly jobs" {
+		t.Errorf("app profile: %+v %v", profile, err)
+	}
+
+	client, err := bigtable.NewClientWithConfig(ctx, "my-project", "orders-bt", bigtable.ClientConfig{AppProfile: "serving", MetricsProvider: bigtable.NoopMetricsProvider{}}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	tbl := client.Open("events")
+	mut := bigtable.NewMutation()
+	mut.Set("cf1", "kind", bigtable.Now(), []byte("signup"))
+	if err := tbl.Apply(ctx, "user#1", mut); err != nil {
+		t.Fatal(err)
+	}
+	row, err := tbl.ReadRow(ctx, "user#1")
+	if err != nil || len(row["cf1"]) != 1 || string(row["cf1"][0].Value) != "signup" {
+		t.Errorf("row: %v %v", row, err)
+	}
 }
 
 // checkRedis talks to the servers Terraform made, at the host and port the
