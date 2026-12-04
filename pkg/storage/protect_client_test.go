@@ -37,6 +37,16 @@ func writeErr(obj *gcs.ObjectHandle, data string, configure func(*gcs.Writer)) e
 	return w.Close()
 }
 
+// readErr opens an object for reading and returns the error. A reader that
+// opens anyway is closed: an open response would hold the test server up.
+func readErr(ctx context.Context, obj *gcs.ObjectHandle) error {
+	r, err := obj.NewReader(ctx)
+	if err == nil {
+		r.Close()
+	}
+	return err
+}
+
 // wantForbidden checks err is GCS's 403 and says why.
 func wantForbidden(t *testing.T, err error, contains string) {
 	t.Helper()
@@ -181,6 +191,20 @@ func TestClientHolds(t *testing.T) {
 	}
 	if err := obj.Delete(ctx); err != nil {
 		t.Errorf("delete after release: %v", err)
+	}
+
+	// A copy starts with the source's metadata, not its hold.
+	held := b.Object("held")
+	write(t, held, []byte("x"), func(w *gcs.Writer) { w.TemporaryHold = true; w.ContentType = "text/plain" })
+	cp, err := b.Object("copy").CopierFrom(held).Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp.TemporaryHold || cp.ContentType != "text/plain" {
+		t.Errorf("copy: hold %v, content type %q", cp.TemporaryHold, cp.ContentType)
+	}
+	if err := b.Object("copy").Delete(ctx); err != nil {
+		t.Errorf("delete the copy: %v", err)
 	}
 
 	// An event-based hold set on the object, likewise.
@@ -552,7 +576,7 @@ func TestClientCMEK(t *testing.T) {
 
 	// A disabled key version fails reads and writes, with GCS's error.
 	k.setVersionState(t, kmspb.CryptoKeyVersion_DISABLED)
-	_, err := b.Object("own").NewReader(ctx)
+	err := readErr(ctx, b.Object("own"))
 	if httpCode(err) != 400 || !strings.Contains(err.Error(), "Cloud KMS key is disabled, destroyed, or scheduled to be destroyed.") {
 		t.Errorf("read with a disabled key: %v", err)
 	}
@@ -571,7 +595,7 @@ func TestClientCMEK(t *testing.T) {
 	if _, err := k.kms.DestroyCryptoKeyVersion(ctx, &kmspb.DestroyCryptoKeyVersionRequest{Name: k.ver}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Object("own").NewReader(ctx); httpCode(err) != 400 {
+	if err := readErr(ctx, b.Object("own")); httpCode(err) != 400 {
 		t.Errorf("read with a destroyed key: %v", err)
 	}
 
@@ -631,11 +655,11 @@ func TestClientCSEK(t *testing.T) {
 	if got := read(t, obj); string(got) != "hidden" {
 		t.Errorf("read with the key %q", got)
 	}
-	_, err := b.Object("secret").NewReader(ctx)
+	err := readErr(ctx, b.Object("secret"))
 	if httpCode(err) != 400 || !strings.Contains(err.Error(), "customer-supplied key") {
 		t.Errorf("read without the key: %v", err)
 	}
-	_, err = b.Object("secret").Key(other).NewReader(ctx)
+	err = readErr(ctx, b.Object("secret").Key(other))
 	if httpCode(err) != 400 {
 		t.Errorf("read with the wrong key: %v", err)
 	}
@@ -646,7 +670,7 @@ func TestClientCSEK(t *testing.T) {
 
 	// A key on a plain object is refused too.
 	write(t, b.Object("plain"), []byte("open"), nil)
-	if _, err := b.Object("plain").Key(key).NewReader(ctx); httpCode(err) != 400 {
+	if err := readErr(ctx, b.Object("plain").Key(key)); httpCode(err) != 400 {
 		t.Errorf("a key on an unencrypted object: %v", err)
 	}
 
