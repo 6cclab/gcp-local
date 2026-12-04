@@ -292,6 +292,14 @@ var examples = []example{
 		afterApply: checkMonitoring,
 	},
 	{
+		dir: "monitoring-alerts", files: []string{"main.tf"}, resources: 8,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v3/projects/my-project/alertPolicies", base+portIndex("monitoring"))
+		},
+		listKey:    "alertPolicies",
+		afterApply: checkMonitoringAlerts,
+	},
+	{
 		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
 		imports: []importCheck{{"google_eventarc_trigger.orders", "projects/my-project/locations/europe-west1/triggers/orders",
 			[]string{`"/orders"`, `"fulfilment"`, `"projects/my-project/topics/orders"`}}},
@@ -969,6 +977,89 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 // and health checks nowhere.
 // checkMonitoring writes a point to the custom metric and an error to the
 // checkout log, and reads both back as time series.
+// checkMonitoringAlerts writes a value over the alert's threshold and waits,
+// on gcp-local's real clock, for the incident to reach the webhook (a Cloud
+// Storage object) and the Pub/Sub channel, and for the uptime check to have
+// recorded a pass. The check that fails would also publish: the topic must
+// hold only the backlog incident.
+func checkMonitoringAlerts(t *testing.T, base int, output func(string) string) {
+	if a := output("backlog_alert"); !strings.HasPrefix(a, "projects/my-project/alertPolicies/") {
+		t.Errorf("alert policy name: %s", a)
+	}
+	api := fmt.Sprintf("http://localhost:%d/v3/projects/my-project/", base+portIndex("monitoring"))
+	body := fmt.Sprintf(`{"timeSeries":[{"metric":{"type":"custom.googleapis.com/orders/backlog"},"resource":{"type":"global","labels":{"project_id":"my-project"}},
+		"points":[{"interval":{"endTime":%q},"value":{"int64Value":"250"}}]}]}`, time.Now().UTC().Format(time.RFC3339Nano))
+	res, err := http.Post(api+"timeSeries", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Body.Close(); res.StatusCode != 200 {
+		t.Fatalf("write time series: %d", res.StatusCode)
+	}
+
+	var hook struct {
+		Version  string
+		Incident map[string]any
+	}
+	raw := waitForObject(t, fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-incidents/o/incident.json?alt=media", base+1))
+	if err := json.Unmarshal([]byte(raw), &hook); err != nil || hook.Version != "1.2" || hook.Incident["state"] != "open" ||
+		hook.Incident["policy_name"] != "Order backlog" || hook.Incident["observed_value"] != "250" || hook.Incident["threshold_value"] != "100" {
+		t.Errorf("webhook payload (%v): %s", err, raw)
+	}
+
+	pull := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/subscriptions/alerts-worker:pull", base+portIndex("pubsub"))
+	var msgs []map[string]any
+	deadline := time.Now().Add(2 * time.Minute) // backstop; the pull itself waits for messages
+	for len(msgs) == 0 && time.Now().Before(deadline) {
+		res, err := http.Post(pull, "application/json", strings.NewReader(`{"maxMessages":10}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			ReceivedMessages []struct{ Message struct{ Data string } }
+		}
+		json.NewDecoder(res.Body).Decode(&got)
+		res.Body.Close()
+		for _, m := range got.ReceivedMessages {
+			data, _ := base64.StdEncoding.DecodeString(m.Message.Data)
+			var v map[string]any
+			json.Unmarshal(data, &v)
+			msgs = append(msgs, v)
+		}
+	}
+	if len(msgs) != 1 || msgs[0]["version"] != "1.2" || msgs[0]["incident"].(map[string]any)["policy_name"] != "Order backlog" {
+		t.Errorf("Pub/Sub notifications: %v", msgs)
+	}
+
+	// The uptime check ran on its own and passed.
+	filter := `metric.type="monitoring.googleapis.com/uptime_check/check_passed" AND metric.label.check_id="` + output("uptime_check_id") + `"`
+	for deadline := time.Now().Add(2 * time.Minute); ; {
+		q := url.Values{"filter": {filter}, "interval.startTime": {time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)},
+			"interval.endTime": {time.Now().UTC().Add(time.Minute).Format(time.RFC3339)}}
+		res, err := http.Get(api + "timeSeries?" + q.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			TimeSeries []struct {
+				Points []struct{ Value struct{ BoolValue bool } }
+			}
+		}
+		json.NewDecoder(res.Body).Decode(&got)
+		res.Body.Close()
+		if len(got.TimeSeries) == 1 && len(got.TimeSeries[0].Points) > 0 {
+			if !got.TimeSeries[0].Points[0].Value.BoolValue {
+				t.Errorf("the uptime check failed against %s", filter)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no uptime check result: %+v", got)
+		}
+		time.Sleep(time.Second) // polling for the outcome; the deadline above bounds it
+	}
+}
+
 func checkMonitoring(t *testing.T, base int, output func(string) string) {
 	if a := output("queue_alert"); !strings.HasPrefix(a, "projects/my-project/alertPolicies/") {
 		t.Errorf("alert policy name: %s", a)
@@ -1160,6 +1251,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		// Variables examples declare for local URLs; Terraform ignores the
 		// ones a config doesn't declare.
 		fmt.Sprintf("TF_VAR_report_url=http://localhost:%d/upload/storage/v1/b/my-project-reports/o?uploadType=media&name=hourly.json", s.base+1),
+		fmt.Sprintf("TF_VAR_webhook_url=http://localhost:%d/upload/storage/v1/b/my-project-incidents/o?uploadType=media&name=incident.json", s.base+1),
+		fmt.Sprintf("TF_VAR_check_port=%d", s.base+portIndex("monitoring")),
+		"TF_VAR_check_path=/v3/projects/my-project/alertPolicies",
 		fmt.Sprintf("TF_VAR_archive_url=http://localhost:%d/upload/storage/v1/b/my-project-order-archive/o?uploadType=media&name=latest.json", s.base+1))
 
 	var active []example

@@ -69,14 +69,22 @@ type env struct {
 	boards   *dashboard.DashboardsClient // REST, as Terraform calls it
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+
+// newEnvWith is newEnv with changes to the service's options. The service
+// doesn't evaluate on its own: tests step the clock and call Tick.
+func newEnvWith(t *testing.T, change func(*Options)) *env {
 	dir := t.TempDir()
 	e := &env{t: t, ctx: context.Background(), clock: &clock{t: t0}}
 	var err error
 	if e.logs, err = logging.Open(dir, logging.Options{Now: e.clock.now}); err != nil {
 		t.Fatal(err)
 	}
-	if e.svc, err = Open(dir, Options{Logs: e.logs, Now: e.clock.now}); err != nil {
+	svcOpts := Options{Logs: e.logs, Entries: e.logs, LogWriter: e.logs, Now: e.clock.now, EvalEvery: -1}
+	if change != nil {
+		change(&svcOpts)
+	}
+	if e.svc, err = Open(dir, svcOpts); err != nil {
 		t.Fatal(err)
 	}
 	h, err := e.svc.Handler()
