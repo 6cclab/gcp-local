@@ -254,6 +254,11 @@ type conditions struct {
 	IfGenerationNotMatch     *int64
 	IfMetagenerationMatch    *int64
 	IfMetagenerationNotMatch *int64
+
+	// OverrideUnlockedRetention is the overrideUnlockedRetention parameter of
+	// an object patch: it lets the patch remove, reduce or lock an Unlocked
+	// object retention.
+	OverrideUnlockedRetention bool
 }
 
 func (c conditions) empty() bool {
@@ -289,6 +294,7 @@ func (c conditions) check(exists bool, generation, metageneration int64, read bo
 // selects the source-object variants on rewrite ("ifSource").
 func parseConditions(q url.Values, prefix string) (conditions, error) {
 	var c conditions
+	c.OverrideUnlockedRetention = prefix == "if" && q.Get("overrideUnlockedRetention") == "true"
 	fields := []struct {
 		name string
 		dst  **int64
@@ -417,7 +423,7 @@ var (
 		"cacheControl", "metadata", "acl", "crc32c", "md5Hash")
 	objectManaged = fieldSet("kind", "id", "selfLink", "mediaLink", "generation", "metageneration", "size", "etag",
 		"timeCreated", "updated", "timeStorageClassUpdated", "timeDeleted", "owner", "componentCount",
-		"softDeleteTime", "hardDeleteTime", "restoreToken", "retentionExpirationTime")
+		"softDeleteTime", "hardDeleteTime", "restoreToken", "retentionExpirationTime", "kmsKeyName", "customerEncryption")
 )
 
 func fieldSet(names ...string) map[string]bool {

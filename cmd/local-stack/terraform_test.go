@@ -78,6 +78,9 @@ type example struct {
 	docker bool
 	// afterApply checks what the example built, once apply has finished.
 	afterApply func(t *testing.T, base int, output func(name string) string)
+	// beforeDestroy undoes what afterApply or the config made that destroy
+	// can't remove, such as holds on objects.
+	beforeDestroy func(t *testing.T, base int)
 }
 
 // importCheck removes addr from state and imports it again by id; shows must
@@ -98,6 +101,19 @@ var examples = []example{
 			return fmt.Sprintf("http://localhost:%d/storage/v1/b?project=my-project", base+1)
 		},
 		listKey: "items",
+	},
+	{
+		dir: "storage-protect", files: []string{"main.tf"}, resources: 7,
+		imports: []importCheck{
+			{"google_storage_bucket.vault", "my-project/my-project-vault", []string{"retention_period", "3600", "default_event_based_hold", "default_kms_key_name"}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/storage/v1/b?project=my-project", base+portIndex("storage"))
+		},
+		listKey:       "items",
+		afterApply:    checkStorageProtect,
+		beforeDestroy: releaseStorageProtect,
 	},
 	{
 		dir: "pubsub", files: []string{"main.tf"}, resources: 5,
@@ -1173,6 +1189,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				mustTF("apply", "-auto-approve", "-input=false")
 			}
 
+			if ex.beforeDestroy != nil {
+				ex.beforeDestroy(t, s.base)
+			}
 			if out := mustTF("destroy", "-auto-approve", "-input=false"); !strings.Contains(out, fmt.Sprintf("Destroy complete! Resources: %d destroyed", ex.resources)) {
 				t.Errorf("destroy:\n%s", out)
 			}
