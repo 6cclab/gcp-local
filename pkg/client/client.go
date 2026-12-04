@@ -12,6 +12,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,10 +107,43 @@ func (ep *Endpoints) GRPC(service string) []option.ClientOption {
 // and no credentials.
 func (ep *Endpoints) REST(service string) []option.ClientOption {
 	u := ep.urlOrMissing(service)
-	if service == "bigquery" {
+	switch service {
+	case "bigquery":
 		u += "/bigquery/v2/" // the Go client wants the API's path, and doesn't read BIGQUERY_EMULATOR_HOST
+	case "storage":
+		u += "/storage/v1/" // as for BigQuery; STORAGE_EMULATOR_HOST works without it
 	}
 	return []option.ClientOption{option.WithEndpoint(u), option.WithoutAuthentication()}
+}
+
+// GRPCAs is GRPC with every call made as a principal, for when IAM is
+// enforced. token is what goes after "Bearer ": "gcp-local:user:EMAIL",
+// "gcp-local:serviceAccount:EMAIL", "gcp-local:admin", or a token
+// gcp-local issued.
+func (ep *Endpoints) GRPCAs(service, token string) []option.ClientOption {
+	return append(ep.GRPC(service), option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearer(token))))
+}
+
+// RESTAs is REST with every call made as a principal (see GRPCAs).
+func (ep *Endpoints) RESTAs(service, token string) []option.ClientOption {
+	opts := ep.REST(service)
+	return append(opts[:1], option.WithHTTPClient(&http.Client{Transport: bearer(token)}))
+}
+
+// bearer sends a token on gRPC calls and HTTP requests. gcp-local serves
+// plain HTTP, so it doesn't ask for TLS.
+type bearer string
+
+func (b bearer) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + string(b)}, nil
+}
+
+func (bearer) RequireTransportSecurity() bool { return false }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // urlOrMissing returns a placeholder for a service that isn't running, so a

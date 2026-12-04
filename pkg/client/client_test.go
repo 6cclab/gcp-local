@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/pubsub/v2"
@@ -201,5 +202,75 @@ func TestSetEndpointsRefusesAServiceThatIsNotLocal(t *testing.T) {
 		if os.Getenv("STORAGE_EMULATOR_HOST") != "" || os.Getenv("GOOGLE_CLOUD_PROJECT") != "" {
 			t.Errorf("%s: variables were set despite the refusal", name)
 		}
+	}
+}
+
+// GRPCAs and RESTAs send the token on every call, for IAM enforcement.
+func TestCallsAsAPrincipal(t *testing.T) {
+	ctx := context.Background()
+	sm, err := lssecrets.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sm.Close() })
+	h, err := sm.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	u := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		h.ServeHTTP(w, r)
+	}))
+	ep := &Endpoints{urls: map[string]string{"secretmanager": u}}
+	const token = "gcp-local:user:ana@example.com"
+	g, err := secretmanager.NewClient(ctx, ep.GRPCAs("secretmanager", token)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	r, err := secretmanager.NewRESTClient(ctx, ep.RESTAs("secretmanager", token)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for _, c := range []*secretmanager.Client{g, r} {
+		if _, err := c.CreateSecret(ctx, &secretmanagerpb.CreateSecretRequest{Parent: "projects/my-project", SecretId: fmt.Sprintf("s%d", len(seen)),
+			Secret: &secretmanagerpb.Secret{Replication: &secretmanagerpb.Replication{Replication: &secretmanagerpb.Replication_Automatic_{Automatic: &secretmanagerpb.Replication_Automatic{}}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != 2 || seen[0] != "Bearer "+token || seen[1] != "Bearer "+token {
+		t.Fatalf("Authorization headers: %q", seen)
+	}
+}
+
+// Cloud Storage's client takes the RESTAs options too.
+func TestStorageAsAPrincipal(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("STORAGE_EMULATOR_HOST", "")
+	st, err := lsstorage.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	var seen []string
+	u := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		st.Handler().ServeHTTP(w, r)
+	}))
+	ep := &Endpoints{urls: map[string]string{"storage": u}}
+	c, err := storage.NewClient(ctx, ep.RESTAs("storage", "gcp-local:admin")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second) // backstop: the client retries
+	defer cancel()
+	if err := c.Bucket("as-a-principal").Create(cctx, "my-project", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) == 0 || seen[0] != "Bearer gcp-local:admin" {
+		t.Fatalf("Authorization headers: %q", seen)
 	}
 }

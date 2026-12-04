@@ -1125,11 +1125,38 @@ exposes `snapshot restore` as a step). Restoring a project restarts every servic
 project's. A live save or restore of a project with Cloud SQL on Linux hasn't been tried: the database
 container may write files the host user can't read (reported as a copy error naming the file).
 
+### Phase 31: IAM enforcement (opt-in)
+
+Built: `iam.enforce` / `GCP_LOCAL_IAM_ENFORCE` (shown by `status`). `pkg/iamcheck`: a `Guard` per service
+port (HTTP middleware, gRPC first-message peek, the `pkg/rest` `Authorizer` hook), method-to-permission
+tables for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM, predefined roles to
+permissions, and the evaluator (union over the resource's ancestors; `allUsers`, `allAuthenticatedUsers`,
+`domain:`, legacy project members; conditional bindings grant nothing). Callers: `Bearer
+gcp-local:user:EMAIL`, `gcp-local:serviceAccount:EMAIL`, `gcp-local:admin`, IAM Credentials
+`generateAccessToken` tokens (gateway `/iam_credentials/`), and key files whose `token_uri` is the
+gateway's `/oauth2/token` (JWT-bearer exchange; self-signed JWTs verify too). 401 for unknown or expired
+tokens and anonymous callers a policy doesn't let in; 403 in each service's wording. Cross-project Pub/Sub:
+`CreateSubscription` needs `pubsub.subscriptions.create` in the subscription's project and
+`pubsub.topics.attachSubscription` on the topic; pull, streaming pull, ack and publish are checked on their
+own resource. Gateway project policies need `resourcemanager.projects.*IamPolicy`. Terraform runs as
+`gcp-local:admin` or `GCP_LOCAL_TERRAFORM_TOKEN`; internal HTTP between services carries `gcp-local:admin`.
+Off, every wrapper returns the handler unchanged.
+
+Tests: the evaluator, tables and tokens as pure tests; Google's clients in-process with an allowed and a
+denied identity per service; Terraform acceptance with enforcement on (the after-apply checks are skipped
+then: they use token-less clients).
+
+Not emulated: conditions, custom roles, deny policies, groups, organization and folder hierarchy, VPC
+Service Controls, `testIamPermissions` filtering, `actAs`, the dead-letter publishing identity, task and
+job targets called as their service account, and enforcement on other services. The role tables were
+written from Google's reference without checking each entry.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
    gRPC APIs, the REST paths come from the same annotations Google's front ends use
-3. **No auth bypass needed**: All endpoints are local-only; skip credential validation entirely.
+3. **No auth bypass needed**: All endpoints are local-only; skip credential validation entirely. (Later: opt-in
+   IAM enforcement, Phase 31, for teams that want to test their bindings; off by default.)
    IAM policies are stored and returned so IaC can manage them, but nothing checks them
 4. **SQLite + filesystem**: Simple, zero-config persistence that mirrors real storage semantics
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows

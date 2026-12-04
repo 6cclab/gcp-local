@@ -8,7 +8,8 @@ Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC network
 state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
-It's a development tool: there's no authentication, and IAM policies are stored but never checked.
+It's a development tool: by default there's no authentication, and IAM policies are stored but not
+checked. [Enforcing IAM](#enforcing-iam) turns checking on for the services that hold data.
 
 ## Install
 
@@ -274,7 +275,7 @@ subscribes: a subscription names a topic in any project, and so can its dead-let
 topic lists the subscription; each project lists only its own. Pull, streaming pull, push, dead
 letters, snapshots and seek work across projects, and deleting the topic detaches the other
 project's subscriptions. IAM grants on either side (such as the subscriber's service account on the
-publisher's topic) are stored but not checked. [`examples/terraform/pubsub-cross-project`](examples/terraform/pubsub-cross-project)
+publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/terraform/pubsub-cross-project`](examples/terraform/pubsub-cross-project)
 sets one up.
 
 BigQuery and Cloud Storage subscriptions answer 501. Guesses, not checked against Google: the
@@ -844,6 +845,61 @@ and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. 
 gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
 Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
 and App Engine's) exist without being created.
+
+## Enforcing IAM
+
+By default gcp-local stores IAM policies and never checks them. To test that your bindings are right,
+turn checking on in the config file:
+
+```json
+{ "iam": { "enforce": true } }
+```
+
+or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Cloud Storage, Pub/Sub, Secret
+Manager, Cloud KMS, Cloud Tasks and IAM (service accounts, keys, project policies) then check every
+call against the policy of the resource and the ones above it (a key ring's for its keys, the
+project's for everything). Other services aren't checked.
+
+Callers say who they are with a bearer token:
+
+- `gcp-local:user:ana@example.com` or `gcp-local:serviceAccount:ci@my-project.iam.gserviceaccount.com`:
+  that principal, with no sign-in. `gcp-local:admin` passes every check.
+- A token from IAM Credentials `generateAccessToken` for a service account, if the caller has the
+  Token Creator role on it (served by the gateway; `gcp-local terraform` sets
+  `iam_credentials_custom_endpoint`).
+- A service account key file made while enforcement is on: its `token_uri` points at gcp-local, so
+  Google's libraries sign in with it unchanged. Key files made before keep Google's URL.
+
+From Go, `pkg/client` sends the token for you:
+
+```go
+sm, err := secretmanager.NewClient(ctx, ep.GRPCAs("secretmanager", "gcp-local:user:ana@example.com")...)
+st, err := storage.NewClient(ctx, ep.RESTAs("storage", "gcp-local:serviceAccount:ci@my-project.iam.gserviceaccount.com")...)
+```
+
+Other languages send `Authorization: Bearer <token>` the way their client library allows (a static
+access token, or a call credential on gRPC).
+
+A call without a token is anonymous: only `allUsers` bindings let it in (a public bucket works), and
+otherwise it's `401 UNAUTHENTICATED`, as is a token gcp-local doesn't know or that has expired. A caller
+without the permission gets `403 PERMISSION_DENIED` in the service's own wording ("Permission
+'secretmanager.versions.access' denied for resource ..."). Pub/Sub across projects is checked as
+Google checks it: a subscription on another project's topic needs `pubsub.topics.attachSubscription`
+on that topic.
+
+A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
+runs as `gcp-local:admin`; to run it as a deployer account, set
+`GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`. Calls
+between gcp-local's own services (Cloud Tasks, Cloud Scheduler, Workflows, BigQuery) run as
+`gcp-local:admin`.
+
+Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
+organization and folder policies, and `actAs`. Predefined roles come from a table of the ones these
+services use, written from Google's role reference but not checked against it; a role that isn't in
+it grants nothing. `testIamPermissions` still answers that everything is allowed. Dead letters are
+forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
+checked. Cloud Tasks and Scheduler call their targets as `gcp-local:admin`, not as the queue's or job's
+service account.
 
 ## Commands
 
