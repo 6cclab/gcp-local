@@ -30,6 +30,7 @@ import (
 	"local-stack/pkg/logging"
 	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/redis"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
@@ -277,6 +278,17 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
+	var redisSvc *redis.Service
+	var redisHandler http.Handler
+	if cfg.Services["redis"].Enabled {
+		if redisSvc, err = redis.Open(cfg.StateDir, redis.Options{Runtime: docker}); err != nil {
+			return fmt.Errorf("open Memorystore state: %w", err)
+		}
+		defer redisSvc.Close()
+		if redisHandler, err = redisSvc.Handler(); err != nil {
+			return err
+		}
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -329,6 +341,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["dns"].Enabled {
 		dash.DNS = zones
 	}
+	dash.Redis = redisSvc // nil when disabled
 	if cfg.Services["artifactregistry"].Enabled {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
@@ -350,6 +363,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"monitoring":       monitoringHandler,
 		"dns":              zones.Handler(),
 		"secretmanager":    secretsHandler,
+		"redis":            redisHandler,
 	}
 
 	var started, notBuilt []string

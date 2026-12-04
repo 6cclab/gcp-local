@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"cloud.google.com/go/redis/apiv1/redispb"
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
@@ -30,6 +31,7 @@ import (
 	"local-stack/pkg/logging"
 	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/redis"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
@@ -48,6 +50,23 @@ import (
 	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// answersOK is a Redis server that answers every command with OK.
+type answersOK struct{}
+
+func (answersOK) Do(context.Context, string, string, ...string) (string, error) { return "OK", nil }
+
+// waitFor waits for background work; the deadline is a backstop.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
 	t.Helper()
@@ -220,6 +239,17 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	rd, err := redis.Open(dir, redis.Options{Runtime: containerstest.New(), Client: answersOK{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	if _, err := rd.CreateInstance(ctx, &redispb.CreateInstanceRequest{Parent: "projects/my-project/locations/europe-west1", InstanceId: "sessions",
+		Instance: &redispb.Instance{MemorySizeGb: 2, RedisVersion: "REDIS_7_0", Tier: redispb.Instance_STANDARD_HA}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the Redis instance to be ready", func() bool { return strings.Contains(rd.Summaries("my-project")[0].State, "ready") })
+
 	lg, err := logging.Open(dir, logging.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +305,7 @@ func TestDashboard(t *testing.T) {
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -293,6 +323,7 @@ func TestDashboard(t *testing.T) {
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>run.googleapis.com/stderr</code>`, `filter=log_id%28%22run.googleapis.com%2Fstderr%22%29`,
 		`<code>orders-to-web</code>`, `<code>google.cloud.pubsub.topic.v1.messagePublished</code>`, `<td>topic orders</td>`, `<td>Cloud Run: web/events</td>`,
+		`<code>sessions</code>`, `<td class="ok">ready</td>`, `<code>REDIS_7_0</code>`, `<td>STANDARD_HA</td>`, `<td class="num">2 GB</td>`, `<code>127.0.0.1:`,
 		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
 		`task 1</a> <span class="ok">succeeded</span>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
@@ -320,7 +351,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	// An empty project still renders, with each section saying it's empty.
-	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") || !strings.Contains(page, "No metrics written to other-project.") {
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") || !strings.Contains(page, "No metrics written to other-project.") || !strings.Contains(page, "No Redis instances in other-project.") {
 		t.Errorf("empty project: %d", code)
 	}
 	// The logs page, filtered; text in entries is escaped.

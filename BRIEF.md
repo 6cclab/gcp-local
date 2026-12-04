@@ -657,6 +657,45 @@ response policy rules (stored; they don't change answers, and a response policy'
 applied), the networks a private zone, policy or response policy names (kept as sent, not checked
 against Compute, and a private zone answers every client), project quotas (`projects.get`).
 
+### Phase 19: Memorystore for Redis
+- **Instances** that are real Redis servers, so `google_redis_instance` gives you something to
+  connect to
+
+Built:
+- **Memorystore for Redis API v1** (gRPC and REST on port 9017, operations under `/v1/`): create, get,
+  list (a region, or `-` for all), update with a mask (display name, labels, memory size,
+  `redis_configs`, replica settings, persistence config, AUTH on or off, maintenance policy),
+  delete, `GetInstanceAuthString`, upgrade, failover.
+- **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
+  `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
+  the instance), data in an append-only file under the state directory synced on every write, and
+  the published port reported as `host` (127.0.0.1) and `port`. Create, upgrade and restart run in
+  the background; the operation stays open until the server answers `PING` and has its settings.
+  A failed create removes the instance and finishes the operation with the reason.
+- **Settings**: `redis_configs` (`maxmemory-policy`, `notify-keyspace-events`, `activedefrag`,
+  `lfu-decay-time`, `lfu-log-factor`, `stream-node-max-bytes`, `stream-node-max-entries`,
+  `maxmemory-gb`) are checked, applied with `CONFIG SET` at start and on update, and reset to
+  Memorystore's defaults when dropped. `maxmemory` follows `memory_size_gb`.
+- **Fields Terraform reads back**: defaults for tier, version, connect mode, TLS, read replicas and
+  persistence; `current_location_id`, `alternative_location_id`, `nodes`, `replica_count`,
+  `reserved_ip_range`, `secondary_ip_range`, `authorized_network`, `persistence_iam_identity`,
+  `read_endpoint` and port (the server itself), so a re-plan shows no drift.
+- **Restarts**: instances restart when local-stack starts (REPAIRING until the server answers, the
+  failure shown in `status_message`); ones still being created are removed and their operation
+  fails; containers are stopped when local-stack stops.
+- **Dashboard**: instances with state, version, tier, memory and address.
+- **IaC**: `examples/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
+  `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
+  settings and the read endpoint against the real servers.
+
+Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is empty), export and
+import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
+(a `STANDARD_HA` instance is one server, failover swaps the reported zones), persistence modes
+(data always persists, in an append-only file, and RDB snapshot times are stored only), networks
+(`authorized_network` and reserved ranges are filled, not used), and CMEK. `127.0.0.1` isn't
+reachable from containers (use `host.docker.internal`), and the port changes when a server
+restarts. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

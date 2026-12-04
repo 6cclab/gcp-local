@@ -38,6 +38,7 @@ import (
 	"local-stack/pkg/logging"
 	"local-stack/pkg/monitoring"
 	"local-stack/pkg/pubsub"
+	"local-stack/pkg/redis"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
@@ -89,6 +90,7 @@ type Dashboard struct {
 	Logging          *logging.Service
 	Monitoring       *monitoring.Service
 	DNS              *dns.Service
+	Redis            *redis.Service
 	RegistryHost     func() string
 }
 
@@ -156,6 +158,7 @@ type projectPage struct {
 	Metrics   section[monitoring.MetricSummary]
 	Alerting  monitoring.ConfigCounts
 	Zones     section[dns.ZoneSummary]
+	Instances section[redis.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -349,6 +352,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
+	}
+	if d.Redis != nil {
+		p.Instances.Running, p.Instances.Rows = true, d.Redis.Summaries(project)
 	}
 	if d.ArtifactRegistry != nil {
 		host := ""
