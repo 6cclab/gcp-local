@@ -8,12 +8,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"gcp-local/pkg/iac"
 )
 
-// terraformDirsFile, in gcp-local's home, lists the configuration
-// directories `gcp-local terraform` and `tofu` have run in.
+// terraformDirsFile, in a binary's home, lists the configuration
+// directories its terraform command has run in.
 const terraformDirsFile = "terraform-dirs.json"
 
 // RecordTerraformDir adds a configuration directory to the list the console
@@ -24,7 +22,7 @@ func RecordTerraformDir(home, dir string) error {
 		return err
 	}
 	dirs := readTerraformDirs(home)
-	if contains(dirs, abs) {
+	if Contains(dirs, abs) {
 		return nil
 	}
 	dirs = append(dirs, abs)
@@ -54,14 +52,15 @@ type TerraformResource struct {
 	Attributes map[string]any `json:"attributes"`
 }
 
-// ReadTerraform reads the state of every recorded configuration. A
+// ReadTerraform reads the stateFile (gcp-local.tfstate, aws-local.tfstate) of
+// every recorded configuration. A
 // directory that no longer has state is skipped; one whose state can't be
 // read is reported.
-func ReadTerraform(home string) ([]TerraformResource, []error) {
+func ReadTerraform(home, stateFile string) ([]TerraformResource, []error) {
 	out := []TerraformResource{}
 	var errs []error
 	for _, dir := range readTerraformDirs(home) {
-		data, err := os.ReadFile(filepath.Join(dir, iac.StateFile))
+		data, err := os.ReadFile(filepath.Join(dir, stateFile))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

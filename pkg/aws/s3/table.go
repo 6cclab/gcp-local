@@ -180,5 +180,51 @@ func (s *Service) newTable() *protocol.Table {
 		}
 		return nil, asError(s.call(ctx, http.MethodDelete, in.Bucket, in.Key, q, nil, nil))
 	})
+	s.registerObjectBodies(t)
 	return t
+}
+
+type putObjectIn struct {
+	Bucket      string `json:"Bucket"`
+	Key         string `json:"Key"`
+	Body        []byte `json:"Body"`
+	ContentType string `json:"ContentType"`
+}
+
+type putObjectOut struct {
+	ETag string `json:"ETag,omitempty"`
+}
+
+type getObjectOut struct {
+	Body          []byte `json:"Body"`
+	ContentType   string `json:"ContentType,omitempty"`
+	ContentLength int64  `json:"ContentLength"`
+	ETag          string `json:"ETag,omitempty"`
+}
+
+// registerObjectBodies adds the console's upload and download. Bodies are
+// base64 in JSON, as SDK blobs are.
+func (s *Service) registerObjectBodies(t *protocol.Table) {
+	protocol.Register(t, "PutObject", func(ctx context.Context, in *putObjectIn) (*putObjectOut, error) {
+		header := http.Header{}
+		if in.ContentType != "" {
+			header.Set("Content-Type", in.ContentType)
+		}
+		w := s.call(ctx, http.MethodPut, in.Bucket, in.Key, nil, header, in.Body)
+		if err := asError(w); err != nil {
+			return nil, err
+		}
+		return &putObjectOut{ETag: w.Header().Get("ETag")}, nil
+	})
+	protocol.Register(t, "GetObject", func(ctx context.Context, in *objectIn) (*getObjectOut, error) {
+		q := url.Values{}
+		if in.VersionId != "" {
+			q.Set("versionId", in.VersionId)
+		}
+		w := s.call(ctx, http.MethodGet, in.Bucket, in.Key, q, nil, nil)
+		if err := asError(w); err != nil {
+			return nil, err
+		}
+		return &getObjectOut{Body: w.Body.Bytes(), ContentType: w.Header().Get("Content-Type"), ContentLength: int64(w.Body.Len()), ETag: w.Header().Get("ETag")}, nil
+	})
 }

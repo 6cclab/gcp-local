@@ -16,7 +16,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/aws/awslocal"
+	awsconsole "gcp-local/pkg/aws/console"
 	"gcp-local/pkg/aws/stack"
+	"gcp-local/pkg/console"
+	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcplocal"
 )
 
@@ -81,6 +84,12 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	defer st.Close()
 
+	ui := &awsconsole.Console{
+		Tables: st.Tables, Services: enabledServices(cfg), URL: st.Endpoint,
+		StateDir: cfg.StateDir, Home: awslocal.Home(), DefaultRegion: cfg.DefaultRegion,
+	}
+	st.Edge.Console(ui.Handler())
+
 	sm := gcplocal.NewServerManagerWithHealth(awslocal.HealthPath)
 	sm.Register(edgeName, cfg.Addr(), st.Edge)
 	if err := sm.Listen(); err != nil {
@@ -97,6 +106,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 
 	fmt.Fprintf(out, "aws-local is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	fmt.Fprintf(out, "  Endpoint  %s    export AWS_ENDPOINT_URL=%s\n", url, url)
+	fmt.Fprintf(out, "  Console   %s%s\n", url, awsconsole.Prefix)
 	fmt.Fprintf(out, "  Services  %s\n", strings.Join(enabledServices(cfg), ", "))
 	fmt.Fprintf(out, "  Account   %s (or the 12-digit access key you sign with)\n", awslocal.DefaultAccount)
 	fmt.Fprintf(out, "  Region    %s (or the one you sign for)\n", cfg.DefaultRegion)
@@ -105,6 +115,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go st.Run(ctx)
+	// The overview's containers and state size, sampled every 15 seconds.
+	docker := &containers.Docker{}
+	labels := map[string]string{containers.LabelState: gcplocal.StateKey(cfg.StateDir)}
+	ui.Metrics = console.NewMetrics(cfg.StateDir, func(ctx context.Context) ([]containers.Stat, error) {
+		return docker.Stats(ctx, labels)
+	}, time.Now)
+	tick := time.NewTicker(console.SampleEvery)
+	defer tick.Stop()
+	go ui.Metrics.Run(ctx, tick.C)
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}

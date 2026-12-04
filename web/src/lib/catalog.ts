@@ -1,6 +1,8 @@
-// The catalog (GET /_gcp-local/api/v1/catalog) describes every resource
-// type the console manages, read from Google's discovery documents. These
-// functions turn it into URLs, identities, table columns and form fields.
+// The catalog (GET api/v1/catalog) describes every resource type the console
+// manages: gcp-local's from Google's discovery documents, aws-local's from
+// AWS's Smithy models. These functions turn it into URLs, identities, table
+// columns and form fields. A GCP method is an HTTP call ({http, path}); an
+// AWS method is a service operation ({op}), which lib/aws.ts knows how to call.
 
 export interface Query {
   name: string;
@@ -8,11 +10,32 @@ export interface Query {
   description?: string;
 }
 
-export interface Method {
+export interface HttpMethod {
   http: string;
   path: string; // "/v1/projects/{projectsId}/topics/{topicsId}"
   query?: Query[];
   body?: string;
+}
+
+/** An AWS operation, with the names of its input and output shapes. */
+export interface OpMethod {
+  op: string; // "CreateQueue"
+  body?: string; // the input's shape
+  output?: string; // the output's shape
+  tokenIn?: string; // a list's input member that takes the page token
+  tokenOut?: string; // and the output member that gives the next one
+  defaults?: Record<string, unknown>; // input members every call sets
+}
+
+export type Method = HttpMethod | OpMethod;
+
+export function isOp(m: Method | undefined): m is OpMethod {
+  return !!m && "op" in m;
+}
+
+/** A method as an HTTP call, or undefined for an operation or none. */
+export function http(m: Method | undefined): HttpMethod | undefined {
+  return m && "path" in m ? m : undefined;
 }
 
 export interface Type {
@@ -22,6 +45,19 @@ export interface Type {
   schema: string;
   items: string; // the list response's field holding the resources
   methods: Record<string, Method>;
+  // AWS types only: id is the input member that names one resource, itemId
+  // the same thing in a list item when the list calls it something else;
+  // unwrap is the get output's member that holds the resource; kv says the
+  // update sets one attribute per call (AttributeName and AttributeValue).
+  id?: string;
+  itemId?: string;
+  unwrap?: string;
+  kv?: boolean;
+}
+
+/** Whether a type is an AWS one, worked through operations. */
+export function isAws(t: Type): boolean {
+  return t.id !== undefined;
 }
 
 export interface Service {
@@ -35,6 +71,7 @@ export interface Schema {
   type?: string;
   description?: string;
   properties?: Record<string, Schema>;
+  required?: string[];
   items?: Schema;
   additionalProperties?: Schema;
   $ref?: string;
@@ -87,7 +124,8 @@ export function apiRoot(path: string): string {
  *  against the get path ("projects/p/topics/t"), else the parent's params
  *  with the item's own fields (name, id, entity) for the rest. */
 export function itemParams(t: Type, item: Record<string, unknown>, parent: Params): Params {
-  const get = t.methods.get ?? t.methods.delete ?? t.methods.patch;
+  if (isAws(t)) return { ...parent, [t.id!]: String(item[t.itemId ?? t.id!] ?? "") };
+  const get = http(t.methods.get ?? t.methods.delete ?? t.methods.patch);
   if (!get) return { ...parent };
   const rel = get.path.slice(apiRoot(get.path).length);
   const names = placeholders(rel);
@@ -133,7 +171,7 @@ export function referenceStart(t: Type, props: Record<string, unknown>, params: 
   const own = idParam(t);
   const key = own.replace(/sId$/, "") + "Reference";
   if (!own || !(key in props)) return null;
-  const get = t.methods.get ?? t.methods.delete ?? t.methods.patch;
+  const get = http(t.methods.get ?? t.methods.delete ?? t.methods.patch);
   const ref: Record<string, string> = { projectId: project };
   for (const p of get ? placeholders(get.path) : []) {
     if (!isProjectParam(p) && p !== own && params[p]) ref[p.replace(/sId$/, "Id")] = params[p];
@@ -145,7 +183,8 @@ export function referenceStart(t: Type, props: Record<string, unknown>, params: 
 /** The last placeholder of the get path: what identifies a resource within
  *  its parent. */
 export function idParam(t: Type): string {
-  const get = t.methods.get ?? t.methods.delete ?? t.methods.patch;
+  if (isAws(t)) return t.id!;
+  const get = http(t.methods.get ?? t.methods.delete ?? t.methods.patch);
   const ps = get ? placeholders(get.path) : [];
   return ps[ps.length - 1] ?? "";
 }
@@ -153,14 +192,16 @@ export function idParam(t: Type): string {
 /** The params a type's list call needs besides the project, and which of
  *  them are locations (listed across every known location when unset). */
 export function listNeeds(t: Type): { params: string[]; locations: string[] } {
-  const ps = placeholders(t.methods.list.path).filter((p) => !isProjectParam(p));
+  const list = http(t.methods.list);
+  if (!list) return { params: [], locations: [] };
+  const ps = placeholders(list.path).filter((p) => !isProjectParam(p));
   return { params: ps, locations: ps.filter(isLocationParam) };
 }
 
 /** A list call's URL: its path and the query it needs (Storage and Cloud SQL
  *  name the project in the query). */
 export function listURL(t: Type, params: Params, project: string, extra: Record<string, string> = {}): string {
-  const m = t.methods.list;
+  const m = http(t.methods.list)!;
   const q = new URLSearchParams();
   for (const qp of m.query ?? []) {
     if (qp.required && isProjectParam(qp.name)) q.set(qp.name, project);
@@ -203,12 +244,12 @@ export function firstSentence(s = ""): string {
 /** The columns a resource list shows: its name, then up to four short
  *  top-level fields the items actually have (state, location, type…), in
  *  the order people look for them. */
-export function columns(items: Record<string, unknown>[], max = 4): string[] {
+export function columns(items: Record<string, unknown>[], max = 4, skip: string[] = []): string[] {
   const prefer = ["state", "status", "location", "region", "zone", "locationId", "type", "kind", "storageClass", "databaseVersion", "dnsName", "topic", "schedule", "tier", "network", "purpose", "createTime", "timeCreated", "creationTimestamp"];
   const seen = new Map<string, number>();
   for (const it of items) {
     for (const [k, v] of Object.entries(it)) {
-      if (k === "name" || k === "id" || k === "selfLink" || k === "etag" || k === "kind" && typeof v === "string" && v.includes("#")) continue;
+      if (skip.includes(k) || k === "name" || k === "id" || k === "selfLink" || k === "etag" || k === "kind" && typeof v === "string" && v.includes("#")) continue;
       if (typeof v === "string" && v.length <= 80 || typeof v === "number" || typeof v === "boolean") seen.set(k, (seen.get(k) ?? 0) + 1);
     }
   }
@@ -246,7 +287,9 @@ export function cellText(v: unknown): string {
 export function createNeeds(t: Type, parent: Params): { method: string; ids: string[]; queryIds: string[]; optionalIds: string[]; nameInBody: boolean } | null {
   const name = t.methods.create ? "create" : t.methods.insert ? "insert" : "";
   if (!name) return null;
-  const m = t.methods[name];
+  const m = http(t.methods[name]);
+  // An operation takes its ids in its body, which the editor holds.
+  if (!m) return { method: name, ids: [], queryIds: [], optionalIds: [], nameInBody: false };
   const ids = placeholders(m.path).filter((p) => !isProjectParam(p) && parent[p] === undefined);
   const idQuery = (m.query ?? []).filter((q) => !isProjectParam(q.name) && /Id$/.test(q.name) && !notIds.has(q.name));
   const queryIds = idQuery.filter((q) => q.required).map((q) => q.name);
@@ -259,7 +302,7 @@ const notIds = new Set(["requestId", "clientOperationId"]);
 
 /** The URL of a create call. */
 export function createURL(t: Type, method: string, params: Params, project: string, queryValues: Params): string {
-  const m = t.methods[method];
+  const m = http(t.methods[method])!;
   const q = new URLSearchParams();
   for (const qp of m.query ?? []) {
     if (qp.required && isProjectParam(qp.name)) q.set(qp.name, project);

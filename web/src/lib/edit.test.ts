@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../../pkg/console/catalog.json";
+import raw from "../../../pkg/console/gcp/catalog.json";
 import type { Catalog } from "./catalog";
 import { findType } from "./catalog";
 import { changedFields, changedLines, fieldAtLine, fieldDocs, saveRequest, tokens, validate, writable } from "./edit";

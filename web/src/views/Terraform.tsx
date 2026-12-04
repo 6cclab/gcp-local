@@ -1,26 +1,30 @@
 // What Terraform manages, from the state of every configuration
-// `gcp-local terraform` has run in.
+// `gcp-local terraform` or `aws-local terraform` has run in.
 
 import { api, useFetch } from "../api";
 import { useApp } from "../App";
+import { cloudNames } from "../lib/cloud";
+import { scopeLabel } from "../lib/routes";
 import { serviceOf, type TFResource } from "../lib/terraform";
 import { meta } from "../lib/services";
 import { Icon } from "../ui";
 
 export function Terraform() {
-  const { project } = useApp();
+  const { scope, cloud } = useApp();
+  const binary = cloudNames[cloud].binary;
   const tf = useFetch(() => api<{ resources: TFResource[]; errors: string[] }>("terraform"), []);
-  const rs = (tf.data?.resources ?? []).filter((r) => !r.attributes.project || r.attributes.project === project);
+  // A GCP resource names its project; an AWS one doesn't name its account or region.
+  const rs = (tf.data?.resources ?? []).filter((r) => scope.cloud === "aws" || !r.attributes.project || r.attributes.project === scope.project);
   const dirs = [...new Set(rs.map((r) => r.dir))];
   return (
     <main className="main">
       <div className="head">
         <div>
-          <div className="crumb">{project} / Terraform</div>
+          <div className="crumb">{scopeLabel(scope)} / Terraform</div>
           <h1>Terraform</h1>
           <p>
             {rs.length} resources in {dirs.length === 1 ? "1 configuration" : `${dirs.length} configurations`}, read from the state{" "}
-            <span className="mono">gcp-local terraform</span> keeps.
+            <span className="mono">{binary} terraform</span> keeps.
           </p>
         </div>
       </div>
@@ -29,7 +33,7 @@ export function Terraform() {
       {tf.data && dirs.length === 0 && (
         <section className="panel">
           <div className="empty">
-            No Terraform state yet. Run <span className="mono">gcp-local terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
+            No Terraform state yet. Run <span className="mono">{binary} terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
           </div>
         </section>
       )}

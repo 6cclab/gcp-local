@@ -1,15 +1,17 @@
-// What the console shows for each gcp-local service: its product name,
-// the Google API it serves, its icon and its group in the side list.
+// What the console shows for each service of the cloud it's open for: its
+// product name, the API it serves, its icon and its group in the side list.
+
+import { currentCloud } from "./cloud";
 
 export interface ServiceMeta {
-  name: string; // gcp-local's name, as in the run state
+  name: string; // gcp-local's name, as in the run state; aws-local's SigV4 signing name
   title: string;
   api: string;
   icon: string; // a lucide icon name
   group: string;
 }
 
-export const serviceMeta: ServiceMeta[] = [
+const gcpMeta: ServiceMeta[] = [
   { name: "gateway", title: "Gateway", api: "resourcemanager", icon: "network", group: "" },
   { name: "storage", title: "Cloud Storage", api: "storage", icon: "hard-drive", group: "storage & data" },
   { name: "pubsub", title: "Pub/Sub", api: "pubsub", icon: "radio-tower", group: "messaging" },
@@ -36,6 +38,26 @@ export const serviceMeta: ServiceMeta[] = [
   { name: "alloydb", title: "AlloyDB", api: "alloydb", icon: "database", group: "storage & data" },
   { name: "workflows", title: "Workflows", api: "workflows", icon: "workflow", group: "compute" },
 ];
+
+const awsMeta: ServiceMeta[] = [
+  { name: "s3", title: "S3", api: "s3", icon: "hard-drive", group: "storage & data" },
+  { name: "dynamodb", title: "DynamoDB", api: "dynamodb", icon: "database", group: "storage & data" },
+  { name: "sqs", title: "SQS", api: "sqs", icon: "list-checks", group: "messaging" },
+  { name: "sns", title: "SNS", api: "sns", icon: "radio-tower", group: "messaging" },
+  { name: "events", title: "EventBridge", api: "events", icon: "zap", group: "messaging" },
+  { name: "firehose", title: "Firehose", api: "firehose", icon: "send", group: "messaging" },
+  { name: "lambda", title: "Lambda", api: "lambda", icon: "square-function", group: "compute" },
+  { name: "iam", title: "IAM", api: "iam", icon: "key-round", group: "security" },
+  { name: "kms", title: "KMS", api: "kms", icon: "shield", group: "security" },
+  { name: "secretsmanager", title: "Secrets Manager", api: "secretsmanager", icon: "lock-keyhole", group: "security" },
+  { name: "ssm", title: "Parameter Store", api: "ssm", icon: "table-2", group: "security" },
+  { name: "logs", title: "CloudWatch Logs", api: "logs", icon: "scroll-text", group: "operations" },
+  { name: "sts", title: "STS", api: "sts", icon: "key-round", group: "" },
+];
+
+/** The services of the cloud this page is for. The app is one page load per
+ *  cloud (picking the other cloud opens its console), so this doesn't change. */
+export const serviceMeta: ServiceMeta[] = currentCloud() === "aws" ? awsMeta : gcpMeta;
 
 export const groups = ["storage & data", "messaging", "compute", "security", "operations"];
 

@@ -12,7 +12,7 @@ const minutes: Record<Range, number> = { "15m": 15, "1h": 60, "24h": 1440 };
 const rangeText: Record<Range, string> = { "15m": "last 15 minutes", "1h": "last hour", "24h": "last 24 hours" };
 
 export function Logs({ filter }: { filter: string }) {
-  const { project } = useApp();
+  const { project, scope } = useApp();
   const [range, setRange] = useState<Range>("1h");
   const [draft, setDraft] = useState(filter);
   const [sel, setSel] = useState(0);
@@ -27,7 +27,7 @@ export function Logs({ filter }: { filter: string }) {
   const run = () => {
     setSel(0);
     if (draft === filter) setN((x) => x + 1);
-    else navigate({ page: "logs", project, filter: draft });
+    else navigate({ page: "logs", scope, filter: draft });
   };
   return (
     <main className="main">

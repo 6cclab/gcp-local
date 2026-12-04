@@ -226,7 +226,7 @@ interface Execution {
 
 /** Run a Cloud Run job, and its executions. */
 export function JobRuns({ job, params }: { job: string; params: Params }) {
-  const { project } = useApp();
+  const { scope } = useApp();
   const toast = useToast();
   const list = useFetch(() => gcp<{ executions?: Execution[] }>("run", `/v2/${job}/executions`), [job]);
   const run = async () => {
@@ -256,7 +256,7 @@ export function JobRuns({ job, params }: { job: string; params: Params }) {
           const status = x.runningCount ? ["running", "info"] : x.failedCount ? ["failed", "bad"] : x.completionTime ? ["succeeded", "ok"] : ["starting", "plain"];
           const eid = x.name.split("/").pop()!;
           return (
-            <Link key={x.name} className="tr click" to={{ page: "resource", project, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" }}>
+            <Link key={x.name} className="tr click" to={{ page: "resource", scope, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" }}>
               <span className="mono faint">{clock(x.createTime)}</span>
               <span className="mono ell">{eid}</span>
               <span><span className={`chip ${status[1]}`}>{status[0]}</span></span>

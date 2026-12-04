@@ -1,28 +1,32 @@
 // design-studio: local-stack / Console {"screen":"resources"}
 // A service's resources: the side list of services, a type's resources
 // from its list call, and creating one (a form for buckets, the editor for
-// the rest).
+// the rest). For AWS the calls are service operations (lib/aws.ts) in place
+// of HTTP calls.
 
 import { useEffect, useMemo, useState } from "react";
-import { api, gcp, useFetch } from "../api";
+import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
+import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion } from "../lib/aws";
+import { cloudNames } from "../lib/cloud";
 import {
-  type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, idParam, isProjectParam, itemParams, referenceStart,
+  type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, http, idParam, isAws, isProjectParam, itemParams, referenceStart,
   listNeeds, listURL, singular, typeTitle,
 } from "../lib/catalog";
-import { resourceCounts } from "../lib/overview";
+import { countsOf, summaryPath } from "../lib/overview";
 import { type Cursor, firstCursors, nextCursors } from "../lib/paging";
+import { scopeLabel, type Scope } from "../lib/routes";
 import { groups, meta, serviceMeta } from "../lib/services";
-import { managedBy } from "../lib/terraform";
+import { managedBy, managedByAws } from "../lib/terraform";
 import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
 import { Editor } from "./Editor";
 import { Objects } from "./Storage";
 
 /** The side list: every service by group, with its resource count. */
 export function SvcList({ active }: { active: string }) {
-  const { project, catalog } = useApp();
-  const summary = useFetch(() => api<Record<string, unknown>>(`projects/${project}/summary`), [project]);
-  const counts = summary.data ? resourceCounts(summary.data) : {};
+  const { scope, catalog } = useApp();
+  const summary = useFetch(() => api<Record<string, unknown>>(summaryPath(scope)), [JSON.stringify(scope)]);
+  const counts = summary.data ? countsOf(scope, summary.data) : {};
   return (
     <section className="panel svclist scroll">
       {groups.map((g) => (
@@ -31,7 +35,7 @@ export function SvcList({ active }: { active: string }) {
           {serviceMeta
             .filter((s) => s.group === g && (catalog.services.some((c) => c.name === s.name) || s.name === "datastore"))
             .map((s) => (
-              <Link key={s.name} to={{ page: "service", project, service: s.name }} className={"si" + (s.name === active ? " on" : "")}>
+              <Link key={s.name} to={{ page: "service", scope, service: s.name }} className={"si" + (s.name === active ? " on" : "")}>
                 <Icon name={s.icon} />
                 <span className="ell">{s.title}</span>
                 <span className="n num">{summary.data ? counts[s.name] ?? "" : ""}</span>
@@ -105,7 +109,9 @@ export type Listed = { items: Row[]; errors: string[]; more: Cursor[] };
 
 /** The first page of a type's resources: in each known location when the list
  *  call takes one and none is given. `more` has what to read next. */
-export async function listFirst(service: string, t: Type, params: Params, project: string): Promise<Listed> {
+export async function listFirst(service: string, t: Type, params: Params, scope: Scope): Promise<Listed> {
+  if (scope.cloud === "aws") return listPages(service, t, scope, firstCursors([params]));
+  const project = scope.project;
   const needs = listNeeds(t);
   const missing = needs.params.filter((p) => params[p] === undefined);
   let sets: Params[] = [params];
@@ -114,16 +120,23 @@ export async function listFirst(service: string, t: Type, params: Params, projec
     const locations = await api<string[]>(`projects/${project}/locations`);
     sets = locations.map((l) => ({ ...params, ...Object.fromEntries(missing.map((p) => [p, l])) }));
   }
-  return listPages(service, t, project, firstCursors(sets));
+  return listPages(service, t, scope, firstCursors(sets));
 }
 
 /** Reads one page for each cursor. */
-export async function listPages(service: string, t: Type, project: string, cursors: Cursor[]): Promise<Listed> {
+export async function listPages(service: string, t: Type, scope: Scope, cursors: Cursor[]): Promise<Listed> {
   const items: Row[] = [];
   const errors: string[] = [];
   const tokens = await Promise.all(
     cursors.map(async (c) => {
       try {
+        if (scope.cloud === "aws") {
+          const call = listCall(t, c.params, c.token);
+          const page = listed(t, await awsCall<Record<string, unknown>>(scope, service, call.op, call.body));
+          for (const it of page.items) items.push({ item: it, params: itemParams(t, it, c.params) });
+          return page.next;
+        }
+        const project = scope.cloud === "gcp" ? scope.project : "";
         const res = await gcp<Record<string, unknown>>(service, listURL(t, c.params, project, c.token ? { pageToken: c.token } : {}));
         for (const it of ((res?.[t.items] as Item[]) ?? [])) items.push({ item: it, params: itemParams(t, it, c.params) });
         return (res?.nextPageToken as string) ?? "";
@@ -136,7 +149,8 @@ export async function listPages(service: string, t: Type, project: string, curso
   return { items, errors, more: nextCursors(cursors, tokens) };
 }
 
-const byName = (a: Row, b: Row) => displayName(a.item).localeCompare(displayName(b.item));
+/** A resource's name in a list: its id, shortened for AWS (a queue's URL is its name). */
+export const nameOf = (t: Type, item: Item) => (isAws(t) ? itemName(t, item) : displayName(item));
 
 /** The type a route names. */
 export function useType(service: string, typeKey: string) {
@@ -145,11 +159,11 @@ export function useType(service: string, typeKey: string) {
 }
 
 /** A resource's own page route, from its params. */
-export function resourceRoute(project: string, service: string, t: Type, ps: Params) {
+export function resourceRoute(scope: Scope, service: string, t: Type, ps: Params) {
   const id = idParam(t);
   const params: Params = {};
   for (const [k, v] of Object.entries(ps)) if (k !== id && !isProjectParam(k)) params[k] = v;
-  return { page: "resource" as const, project, service, type: t.key, id: ps[id] ?? "", params, tab: "" };
+  return { page: "resource" as const, scope, service, type: t.key, id: ps[id] ?? "", params, tab: "" };
 }
 
 export function capital(s: string) {
@@ -157,12 +171,12 @@ export function capital(s: string) {
 }
 
 export function ResourceList({ service, typeKey, params }: { service: string; typeKey: string; params: Params }) {
-  const { project, terraform } = useApp();
+  const { scope, cloud, terraform } = useApp();
   const found = useType(service, typeKey);
   const toast = useToast();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
-  const list = useFetch(() => (found ? listFirst(service, found.type, params, project) : Promise.resolve({ items: [], errors: [], more: [] } as Listed)), [service, typeKey, JSON.stringify(params), project]);
+  const list = useFetch(() => (found ? listFirst(service, found.type, params, scope) : Promise.resolve({ items: [], errors: [], more: [] } as Listed)), [service, typeKey, JSON.stringify(params), JSON.stringify(scope)]);
   // The pages after the first, read on request; a reload starts over.
   const [later, setLater] = useState<{ items: Row[]; errors: string[]; cursors?: Cursor[] }>({ items: [], errors: [] });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -171,7 +185,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   const loadMore = async () => {
     if (!found) return;
     setLoadingMore(true);
-    const res = await listPages(service, found.type, project, cursors);
+    const res = await listPages(service, found.type, scope, cursors);
     setLater((l) => ({ items: [...l.items, ...res.items], errors: [...l.errors, ...res.errors], cursors: res.more }));
     setLoadingMore(false);
   };
@@ -179,16 +193,21 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   const { svc, type: t } = found;
   if (service === "storage" && t.key === "objects" && params.bucket) return <Objects bucket={params.bucket} prefix={params.prefix ?? ""} />;
 
-  const items = [...(list.data?.items ?? []), ...later.items].sort(byName);
-  const cols = columns(items.map((i) => i.item));
+  const items = [...(list.data?.items ?? []), ...later.items].sort((a, b) => nameOf(t, a.item).localeCompare(nameOf(t, b.item)));
+  const aws = isAws(t);
+  const cols = columns(items.map((i) => i.item), 4, aws ? [t.itemId ?? t.id!] : []);
   const tops = svc.types.filter((x) => !x.parent);
   const parentType = t.parent ? svc.types.find((x) => x.key === t.parent) : undefined;
   const parentId = parentType ? params[idParam(parentType)] : "";
-  const get = t.methods.get ?? t.methods.delete;
+  const get = http(t.methods.get ?? t.methods.delete);
   const rows = items.map(({ item, params: ps }) => {
+    if (aws) {
+      const id = ps[t.id!];
+      return { item, ps, key: Object.values(ps).join("/"), tf: managedByAws(terraform, service, t.key, id, item) };
+    }
     let path = "";
     try {
-      path = get ? fillPath(get.path, ps, project) : "";
+      path = get ? fillPath(get.path, ps, scope.cloud === "gcp" ? scope.project : "") : "";
     } catch {
       path = "";
     }
@@ -202,20 +221,28 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
     else n.add(k);
     return n;
   });
+  const sched = aws ? scheduledDeletion(t) : undefined;
   const del = async () => {
     setConfirm(false);
     const errs: string[] = [];
     for (const r of selected) {
       try {
-        await gcp(service, fillPath(t.methods.delete.path, r.ps, project), t.methods.delete.http);
+        if (scope.cloud === "aws") {
+          const call = deleteCall(t, r.ps);
+          await awsCall(scope, service, call.op, call.body);
+        } else {
+          const m = http(t.methods.delete)!;
+          await gcp(service, fillPath(m.path, r.ps, scope.cloud === "gcp" ? scope.project : ""), m.http);
+        }
       } catch (e) {
-        errs.push(`${displayName(r.item)}: ${(e as Error).message}`);
+        errs.push(`${nameOf(t, r.item)}: ${(e as Error).message}`);
       }
     }
     setSel(new Set());
     list.reload();
     if (errs.length) toast(errs.join("\n"), true);
-    else toast(selected.length === 1 ? `Deleted ${displayName(selected[0].item)}.` : `Deleted ${selected.length} ${typeTitle(t)}.`);
+    else if (sched) toast(selected.length === 1 ? `Scheduled ${nameOf(t, selected[0].item)} for deletion.` : `Scheduled ${selected.length} ${typeTitle(t)} for deletion.`);
+    else toast(selected.length === 1 ? `Deleted ${nameOf(t, selected[0].item)}.` : `Deleted ${selected.length} ${typeTitle(t)}.`);
   };
   const canCreate = !!createNeeds(t, params);
   const curatedCreate = service === "storage" && t.key === "buckets";
@@ -226,11 +253,11 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
       <div className="head">
         <div>
           <div className="crumb">
-            {project} / {meta(service).title}
+            {scopeLabel(scope)} / {meta(service).title}
             {parentType && (
               <>
                 {" / "}
-                <Link to={resourceRoute(project, service, parentType, params)}>{parentId}</Link>
+                <Link to={resourceRoute(scope, service, parentType, params)}>{parentId}</Link>
               </>
             )}
           </div>
@@ -243,10 +270,10 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         </div>
         <div className="spacer"></div>
         {!t.parent && tops.length > 1 && (
-          <Seg options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", project, service, type: k, params: {} })} />
+          <Seg options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", scope, service, type: k, params: {} })} />
         )}
         {service === "firestore" && (
-          <Link to={{ page: "documents", project, database: "(default)", path: "" }} className="btn">
+          <Link to={{ page: "documents", scope, database: "(default)", path: "" }} className="btn">
             Documents
             <Icon name="arrow-up-right" />
           </Link>
@@ -265,7 +292,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
               </button>
             )}
             {selected.length === 1 && (
-              <Link to={resourceRoute(project, service, t, selected[0].ps)} className="btn">
+              <Link to={resourceRoute(scope, service, t, selected[0].ps)} className="btn">
                 Open
                 <Icon name="arrow-up-right" />
               </Link>
@@ -274,7 +301,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
               <Icon name="refresh-cw" />
             </button>
             {canCreate && !curatedCreate && (
-              <Link to={{ page: "new", project, service, type: t.key, params }} className="btn primary">
+              <Link to={{ page: "new", scope, service, type: t.key, params }} className="btn primary">
                 Create
                 <Icon name="plus" />
               </Link>
@@ -290,18 +317,18 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
               <span></span>
             </div>
             {rows.map((r) => (
-              <div key={r.key} className={"tr click" + (sel.has(r.key) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => navigate(resourceRoute(project, service, t, r.ps))}>
+              <div key={r.key} className={"tr click" + (sel.has(r.key) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => navigate(resourceRoute(scope, service, t, r.ps))}>
                 <span className={"box" + (sel.has(r.key) ? " on" : "")} role="checkbox" aria-checked={sel.has(r.key)} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}>
                   {sel.has(r.key) && <Icon name="check" size={11} />}
                 </span>
-                <span className="mono ell">{displayName(r.item)}</span>
+                <span className="mono ell">{nameOf(t, r.item)}</span>
                 {cols.map((c) => (
                   <span key={c} className="mono muted ell">{cellText(r.item[c])}</span>
                 ))}
                 <span className="r">{r.tf && <span className="tf" title={r.tf.address}>tf</span>}</span>
               </div>
             ))}
-            {list.data && items.length === 0 && <div className="empty">No {typeTitle(t)} in {project}{parentId ? ` under ${parentId}` : ""}.</div>}
+            {list.data && items.length === 0 && <div className="empty">No {typeTitle(t)} in {scopeLabel(scope)}{parentId ? ` under ${parentId}` : ""}.</div>}
             {[...(list.data?.errors ?? []), ...later.errors].map((e, i) => <div key={i + e} className="empty err">{e}</div>)}
             {cursors.length > 0 && (
               <div className="empty">
@@ -316,14 +343,16 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         {curatedCreate && <CreateBucket onCreated={list.reload} />}
       </div>
       {confirm && (
-        <Dialog title={selected.length === 1 ? `Delete ${displayName(selected[0].item)}?` : `Delete ${selected.length} ${typeTitle(t)}?`} onClose={() => setConfirm(false)}>
+        <Dialog title={`${sched ? "Schedule" : "Delete"} ${selected.length === 1 ? nameOf(t, selected[0].item) : `${selected.length} ${typeTitle(t)}`}${sched ? " for deletion" : ""}?`} onClose={() => setConfirm(false)}>
           <p>
-            This deletes {selected.map((r) => displayName(r.item)).join(", ")} from gcp-local. It can't be undone.
+            {sched
+              ? `This schedules ${selected.map((r) => nameOf(t, r.item)).join(", ")} for deletion in ${sched.days} days. ${cloudNames[cloud].binary} disables ${selected.length === 1 ? "the key" : "the keys"} now and lists ${selected.length === 1 ? "it" : "them"} as pending deletion until then.`
+              : `This deletes ${selected.map((r) => nameOf(t, r.item)).join(", ")} from ${cloudNames[cloud].binary}. It can't be undone.`}
             {selected.some((r) => r.tf) && " Terraform still has it in its state: the next apply creates it again."}
           </p>
           <div className="acts">
             <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>Delete</button>
+            <button className="btn danger" onClick={del}>{sched ? "Schedule deletion" : "Delete"}</button>
           </div>
         </Dialog>
       )}
@@ -333,7 +362,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
 
 /** The bucket form from the design. */
 function CreateBucket({ onCreated }: { onCreated: () => void }) {
-  const { project } = useApp();
+  const { project, scope } = useApp();
   const toast = useToast();
   const locations = useFetch(() => api<string[]>(`projects/${project}/locations`), [project]);
   const [name, setName] = useState("");
@@ -402,7 +431,7 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
         </label>
         <p className="note">Terraform won't manage buckets created here.</p>
         <button className="btn primary block" disabled={!name || busy} onClick={create}>Create bucket</button>
-        <Link to={{ page: "new", project, service: "storage", type: "buckets", params: {} }} className="link">Edit as JSON</Link>
+        <Link to={{ page: "new", scope, service: "storage", type: "buckets", params: {} }} className="link">Edit as JSON</Link>
       </div>
     </section>
   );
@@ -410,7 +439,8 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
 
 /** Creating any resource: its ids, then the body in the editor. */
 export function NewResource({ service, typeKey, params }: { service: string; typeKey: string; params: Params }) {
-  const { project, catalog } = useApp();
+  const { scope, catalog } = useApp();
+  const project = scope.cloud === "gcp" ? scope.project : "";
   const found = useType(service, typeKey);
   const toast = useToast();
   const needs = found ? createNeeds(found.type, params) : null;
@@ -418,13 +448,21 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
   if (!found || !needs) return <Work service={service}><p className="muted">{meta(service).title} {typeKey} can't be created here.</p></Work>;
   const { type: t } = found;
   const props = catalog.schemas[service]?.[t.methods[needs.method].body ?? t.schema]?.properties ?? {};
-  const start = referenceStart(t, props, params, project) ?? (needs.nameInBody && "name" in props ? { name: "" } : {});
+  const aws = isAws(t);
+  const start = aws ? createStart(catalog, service, t) : referenceStart(t, props, params, project) ?? (needs.nameInBody && "name" in props ? { name: "" } : {});
   const save = async (body: Record<string, unknown>) => {
+    if (scope.cloud === "aws") {
+      const call = createCall(t, { ...params, ...body });
+      await awsCall(scope, service, call.op, call.body);
+      toast("Created.");
+      navigate({ page: "list", scope, service, type: t.key, params });
+      return;
+    }
     const all = { ...params, ...ids };
     const url = createURL(t, needs.method, all, project, ids);
-    const res = await gcp<Record<string, unknown>>(service, url, t.methods[needs.method].http, body);
+    const res = await gcp<Record<string, unknown>>(service, url, http(t.methods[needs.method])!.http, body);
     toast(res && typeof res.done === "boolean" && !res.done ? "Creating. It shows in the list when it's ready." : "Created.");
-    navigate({ page: "list", project, service, type: t.key, params });
+    navigate({ page: "list", scope, service, type: t.key, params });
   };
   const missing = [...needs.ids, ...needs.queryIds].filter((p) => !ids[p]);
   const inputs = [...needs.ids, ...needs.queryIds, ...needs.optionalIds];
@@ -432,9 +470,9 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
     <Work service={service}>
       <div className="head">
         <div>
-          <div className="crumb">{project} / {meta(service).title} / {typeTitle(t)}</div>
+          <div className="crumb">{scopeLabel(scope)} / {meta(service).title} / {typeTitle(t)}</div>
           <h1>New {singular(typeTitle(t))}</h1>
-          <p>Created through the {meta(service).api} API, as a client library would.</p>
+          <p>{aws ? `Runs ${(t.methods[needs.method] as { op: string }).op}, as an AWS SDK call does.` : `Created through the ${meta(service).api} API, as a client library would.`}</p>
         </div>
       </div>
       {inputs.length > 0 && (

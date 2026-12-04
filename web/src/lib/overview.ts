@@ -1,5 +1,7 @@
 // The overview's numbers: sparklines, windows, counts per service.
 
+import type { Scope } from "./routes";
+
 export interface Sample {
   at: string;
   containers: number;
@@ -119,6 +121,17 @@ export function resourceCounts(summary: Record<string, unknown>): Record<string,
   return out;
 }
 
+/** Where a scope's summary is in the console API. */
+export function summaryPath(scope: Scope): string {
+  return scope.cloud === "gcp" ? `projects/${scope.project}/summary` : `accounts/${scope.account}/regions/${scope.region}/summary`;
+}
+
+/** How many resources each service holds, from either cloud's summary: GCP's
+ *  has a section per kind of resource, AWS's the counts themselves. */
+export function countsOf(scope: Scope, summary: Record<string, unknown>): Record<string, number> {
+  return scope.cloud === "gcp" ? resourceCounts(summary) : ((summary.counts as Record<string, number> | undefined) ?? {});
+}
+
 export interface ContainerStat {
   name: string;
   kind: string;
@@ -133,7 +146,7 @@ export function containerLabel(c: ContainerStat): string {
   for (const k of ["gcp-local.function", "gcp-local.service", "gcp-local.execution"]) {
     if (l[k]) return l[k].split("/").pop()!;
   }
-  return c.name.replace(/^gcp-local-[a-z]+-[0-9a-f]{8}-?/, "") || c.kind || c.name;
+  return c.name.replace(/^(gcp|aws)-local-[a-z]+-[0-9a-f]{8}-?/, "") || c.kind || c.name;
 }
 
 /** How many of each service's resources (as counted above) Terraform

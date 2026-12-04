@@ -63,7 +63,8 @@ func (e *Edge) UnsignedActions(service string, actions ...string) {
 // Disable makes a service answer as turned off.
 func (e *Edge) Disable(service string) { e.disabled = append(e.disabled, service) }
 
-// Console serves the console and its API under awslocal.ConsolePrefix.
+// Console serves the console and its API under awslocal.ConsolePrefix, and its
+// built files under awslocal.AssetPrefix.
 func (e *Edge) Console(h http.Handler) { e.console = h }
 
 // Route names the service a request is for, and whether it came from a JSON
@@ -133,7 +134,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuseProxy(w, r)
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, awslocal.ConsolePrefix) || r.URL.Path == strings.TrimSuffix(awslocal.ConsolePrefix, "/") {
+	if strings.HasPrefix(r.URL.Path, awslocal.ConsolePrefix) || r.URL.Path == strings.TrimSuffix(awslocal.ConsolePrefix, "/") || strings.HasPrefix(r.URL.Path, awslocal.AssetPrefix) {
 		if e.console == nil {
 			http.NotFound(w, r)
 			return

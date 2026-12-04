@@ -32,6 +32,10 @@ const (
 	HealthPath = "/_aws-local/health"
 	// ConsolePrefix is where the console is served.
 	ConsolePrefix = "/_aws-local/"
+	// AssetPrefix is where the console's built files are served, as
+	// gcp-local serves them too. No S3 bucket can have this name, so the
+	// edge can send it to the console.
+	AssetPrefix = "/_console/"
 )
 
 // Environment variables that override the config file.

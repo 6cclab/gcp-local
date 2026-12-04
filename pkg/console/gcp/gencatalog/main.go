@@ -1,10 +1,10 @@
-// Command gencatalog writes pkg/console/catalog.json: the resource types the
+// Command gencatalog writes pkg/console/gcp/catalog.json: the resource types the
 // console manages, read from the Google discovery documents that ship with
 // google.golang.org/api, kept to the collections listed in collections.txt
-// (the ones gcp-local serves; `go run ./pkg/console/gencatalog -all` lists
+// (the ones gcp-local serves; `go run ./pkg/console/gcp/gencatalog -all` lists
 // every candidate instead). Run it from the repository root:
 //
-//	go run ./pkg/console/gencatalog
+//	go run ./pkg/console/gcp/gencatalog
 package main
 
 import (
@@ -133,7 +133,7 @@ func main() {
 	root := strings.TrimSpace(string(out))
 	keep := map[string]bool{}
 	if !*all {
-		keep = readAllowList("pkg/console/collections.txt")
+		keep = readAllowList("pkg/console/gcp/collections.txt")
 	}
 
 	cat := Catalog{Schemas: map[string]map[string]json.RawMessage{}}
@@ -196,7 +196,7 @@ func main() {
 			log.Fatalf("collections.txt lists %q, which no discovery document has", k)
 		}
 	}
-	f, err := os.Create("pkg/console/catalog.json")
+	f, err := os.Create("pkg/console/gcp/catalog.json")
 	if err != nil {
 		log.Fatal(err)
 	}

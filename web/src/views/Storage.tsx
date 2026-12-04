@@ -17,7 +17,7 @@ interface Obj {
 }
 
 export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) {
-  const { project } = useApp();
+  const { project, scope } = useApp();
   const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -27,7 +27,7 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
     () => gcp<{ items?: Obj[]; prefixes?: string[] }>("storage", `/storage/v1/b/${b}/o?delimiter=%2F&prefix=${encodeURIComponent(prefix)}`),
     [bucket, prefix],
   );
-  const go = (p: string) => navigate({ page: "list", project, service: "storage", type: "objects", params: { bucket, prefix: p } });
+  const go = (p: string) => navigate({ page: "list", scope, service: "storage", type: "objects", params: { bucket, prefix: p } });
   const items = list.data?.items ?? [];
   const folders = list.data?.prefixes ?? [];
   const parts = prefix.split("/").filter(Boolean);
@@ -65,8 +65,8 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
       <div className="head">
         <div style={{ minWidth: 0 }}>
           <div className="crumb">
-            {project} / Cloud Storage / <Link to={{ page: "list", project, service: "storage", type: "buckets", params: {} }}>buckets</Link> /{" "}
-            <Link to={{ page: "resource", project, service: "storage", type: "buckets", id: bucket, params: {}, tab: "" }}>{bucket}</Link>
+            {project} / Cloud Storage / <Link to={{ page: "list", scope, service: "storage", type: "buckets", params: {} }}>buckets</Link> /{" "}
+            <Link to={{ page: "resource", scope, service: "storage", type: "buckets", id: bucket, params: {}, tab: "" }}>{bucket}</Link>
           </div>
           <h1>Objects</h1>
           <div className="objpath" style={{ marginTop: 6 }}>
