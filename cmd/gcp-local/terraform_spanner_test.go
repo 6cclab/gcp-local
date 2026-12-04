@@ -22,6 +22,41 @@ import (
 // spannerPort is the Spanner service's port in a stack that starts at base.
 func spannerPort(base int) int { return base + slices.Index(gcplocal.ServiceNames, "spanner") }
 
+// checkSpannerRows reads the rows checkSpanner wrote, after the stack
+// stopped and started again: Spanner's rows are saved when it stops.
+func checkSpannerRows(t *testing.T, base int, output func(string) string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // a backstop
+	defer cancel()
+	c, err := spanner.NewClient(ctx, output("database"),
+		option.WithEndpoint(fmt.Sprintf("localhost:%d", spannerPort(base))), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	it := c.Single().Query(ctx, spanner.Statement{SQL: "SELECT id, status, total FROM orders ORDER BY id"})
+	defer it.Stop()
+	var got []string
+	for {
+		row, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var id, total int64
+		var status string
+		if err := row.Columns(&id, &status, &total); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d %s %d", id, status, total))
+	}
+	if strings.Join(got, ", ") != "1 new 42, 2 paid 7" {
+		t.Errorf("orders after a restart: %v", got)
+	}
+}
+
 // checkSpanner writes and reads rows through Google's Spanner client library,
 // in the database Terraform made, and reads back the IAM policies Terraform
 // set on it and on its instance.
