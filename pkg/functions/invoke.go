@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"local-stack/pkg/containers"
+	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
 	"net/http"
 	"strings"
@@ -132,9 +133,9 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
 		return
 	}
-	headers, body, err := cloudEvent(push, rec.fn.EventTrigger.PubsubTopic)
+	headers, body, err := events.FromPubSubPush(push, rec.fn.EventTrigger.PubsubTopic)
 	if triggerBucket(rec.fn.EventTrigger) != "" {
-		headers, body, err = storageCloudEvent(push)
+		headers, body, err = events.FromStorageNotification(push)
 		if err == nil && headers["Ce-Type"] != rec.fn.EventTrigger.EventType {
 			w.WriteHeader(http.StatusNoContent) // not an event this trigger wants
 			return

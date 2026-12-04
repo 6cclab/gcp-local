@@ -15,6 +15,8 @@ cloud.google.com/go/compute v1.76.0 h1:HzbR5tQe7V6h5pHkxvNTDcg3oDDdIIv/ujqQnN0VF
 cloud.google.com/go/compute v1.76.0/go.mod h1:en92IwNYzwh6YDRcBmiVwxRLE4bzo5BjnZRI0PQcwUI=
 cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwSA7Ej6LAvvtY=
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
+cloud.google.com/go/eventarc v1.27.1 h1:Wfcfv0AmfLT7/dEqiLNZVIaO4/X2m/7y5HgKBz+vkdI=
+cloud.google.com/go/eventarc v1.27.1/go.mod h1:n0sJplVRL28pQLNOswt1hWbb46LBsa7j4muMwXBiryU=
 cloud.google.com/go/firestore v1.29.2 h1:sZ837QNitckne/qSWymsrO75kgtbbR2lcMINLv8nZgs=
 cloud.google.com/go/firestore v1.29.2/go.mod h1:yV4tCwON9BOoG0Mcp8k+N2wgIQQkbdvG7kd5qvggfY0=
 cloud.google.com/go/functions v1.27.1 h1:p+kXYH9liSBgzTX32hpjSdD/LX38+LsB9wKAEdJRCTI=

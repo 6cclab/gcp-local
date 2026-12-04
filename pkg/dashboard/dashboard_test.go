@@ -21,6 +21,8 @@ import (
 	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
+	"local-stack/pkg/eventarc"
+	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
@@ -33,6 +35,7 @@ import (
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
+	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
 )
@@ -196,6 +199,18 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 
+	ea, err := eventarc.Open(dir, eventarc.Options{BaseURL: "http://localhost:9013", Events: events.Plumbing{PubSub: ps}, Run: rs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ea.Close()
+	if _, err := ea.CreateTrigger(ctx, &eventarcpb.CreateTriggerRequest{Parent: "projects/my-project/locations/europe-west1", TriggerId: "orders-to-web",
+		Trigger: &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{{Attribute: "type", Value: events.PubSubPublished}},
+			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_CloudRun{CloudRun: &eventarcpb.CloudRun{Service: "web", Path: "/events"}}},
+			Transport:   &eventarcpb.Transport{Intermediary: &eventarcpb.Transport_Pubsub{Pubsub: &eventarcpb.Pubsub{Topic: "projects/my-project/topics/orders"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+
 	km, err := kms.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +226,7 @@ func TestDashboard(t *testing.T) {
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -227,6 +242,7 @@ func TestDashboard(t *testing.T) {
 		`app-runner@my-project.iam.gserviceaccount.com`,
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
+		`<code>orders-to-web</code>`, `<code>google.cloud.pubsub.topic.v1.messagePublished</code>`, `<td>topic orders</td>`, `<td>Cloud Run: web/events</td>`,
 		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
 		`task 1</a> <span class="ok">succeeded</span>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,

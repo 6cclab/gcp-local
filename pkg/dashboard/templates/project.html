@@ -71,6 +71,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Eventarc</h2>
+{{with .Triggers}}{{if not .Running}}<p class="empty">Eventarc isn't running.</p>
+{{else if not .Rows}}<p class="empty">No triggers in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Trigger</th><th>Location</th><th>Event</th><th>From</th><th>To</th><th>Delivered</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Location}}</td>
+  <td><code>{{.Event}}</code></td>
+  <td>{{.Source}}</td>
+  <td>{{.Destination}}</td>
+  <td>{{or .LastEvent "Nothing yet"}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Tasks</h2>
 {{with .Queues}}{{if not .Running}}<p class="empty">Cloud Tasks isn't running.</p>
 {{else if not .Rows}}<p class="empty">No queues in {{$.Project}}.</p>

@@ -28,6 +28,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/eventarc"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/iam"
@@ -77,6 +78,7 @@ type Dashboard struct {
 	// ArtifactRegistry lists repositories; RegistryHost is where its
 	// registry listens, for push addresses.
 	ArtifactRegistry *artifactregistry.Service
+	Eventarc         *eventarc.Service
 	RegistryHost     func() string
 }
 
@@ -137,6 +139,7 @@ type projectPage struct {
 	Jobs      section[scheduler.JobSummary]
 	Keys      section[kms.KeySummary]
 	Repos     section[artifactregistry.RepositorySummary]
+	Triggers  section[eventarc.TriggerSummary]
 }
 
 type serviceRow struct {
@@ -315,6 +318,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.LBs.Running = true
 		rows, err := d.Compute.Summaries(project)
 		p.LBs.Rows, p.LBs.Err = rows, errText(err)
+	}
+	if d.Eventarc != nil {
+		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
 	}
 	if d.ArtifactRegistry != nil {
 		host := ""

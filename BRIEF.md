@@ -539,6 +539,30 @@ Built:
 Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes,
 sidecars, GPUs, and delayed executions.
 
+### Phase 15: Eventarc triggers
+- **Triggers** that route events to Cloud Run services, for event-driven services that aren't
+  functions
+
+Built:
+- **Eventarc API v1** (gRPC and REST on port 9013): triggers (create, get, list, update with a
+  mask, delete, `validate_only`, `allow_missing`, etags), the Pub/Sub and Cloud Storage providers.
+  Operations finish at once.
+- **Routing**: `google.cloud.pubsub.topic.v1.messagePublished` (the trigger's topic, or one made for
+  it) and `google.cloud.storage.object.v1.*` (a bucket notification feeding a topic made for it),
+  through a push subscription, the same plumbing (`pkg/events`) event-triggered functions use.
+  Events go to a Cloud Run service's URL plus the trigger's path, or an HTTP endpoint, in binary
+  CloudEvents mode with an ID token for the trigger's service account. Non-2xx answers and
+  unreachable destinations go back to Pub/Sub, which redelivers with backoff; a retry policy of one
+  attempt acknowledges them. An update that keeps the source keeps the subscription and what's
+  waiting in it.
+- **Dashboard**: triggers, with deliveries since start and the last answer.
+- **IaC**: `examples/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
+  service, with the IAM a real project needs.
+
+Not emulated: other event types (audit logs, Firestore and third-party providers; Firestore events
+reach functions directly), filter operators such as `match-path-pattern`, channels, Workflows, GKE
+and function destinations, and the network attachment of HTTP endpoints.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

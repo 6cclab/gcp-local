@@ -206,6 +206,17 @@ var examples = []example{
 		afterApply: checkScheduler,
 	},
 	{
+		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
+		imports: []importCheck{{"google_eventarc_trigger.orders", "projects/my-project/locations/europe-west1/triggers/orders",
+			[]string{`"/orders"`, `"fulfilment"`, `"projects/my-project/topics/orders"`}}},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/triggers", base+13)
+		},
+		listKey:    "triggers",
+		afterApply: checkEventarc,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -520,6 +531,41 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 	audit := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-audit/o/audit%%2Forders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
 	if got := waitForObject(t, audit); !strings.Contains(got, `"bucket":"my-project-orders"`) || !strings.Contains(got, `"size":"11"`) {
 		t.Errorf("audit entry: %s", got)
+	}
+}
+
+// checkEventarc publishes an order and uploads a file, then waits for the
+// dashboard to show that both triggers delivered to the service in Docker
+// and it answered 200.
+func checkEventarc(t *testing.T, base int, output func(string) string) {
+	if sub := output("orders_subscription"); !strings.HasPrefix(sub, "projects/my-project/subscriptions/eventarc-europe-west1-orders-") {
+		t.Errorf("subscription: %s", sub)
+	}
+	res, err := http.Post(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/topics/orders:publish", base+2), "application/json",
+		strings.NewReader(`{"messages":[{"data":"`+base64.StdEncoding.EncodeToString([]byte(`{"order":1}`))+`"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	res, err = http.Post(fmt.Sprintf("http://localhost:%d/upload/storage/v1/b/my-project-uploads/o?uploadType=media&name=in/a.txt", base+1), "text/plain", strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	page := fmt.Sprintf("http://localhost:%d/_local-stack/projects/my-project", base)
+	backstop := time.Now().Add(5 * time.Minute) // the service's first start pulls its image
+	for {
+		if res, err := http.Get(page); err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if strings.Count(string(body), "1 event; last at") == 2 && strings.Count(string(body), ", answered 200") == 2 {
+				return
+			}
+			if time.Now().After(backstop) {
+				t.Fatalf("deliveries never showed on the dashboard:\n%s", body)
+			}
+		}
+		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it
 	}
 }
 

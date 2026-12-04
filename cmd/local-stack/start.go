@@ -18,6 +18,8 @@ import (
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
+	"local-stack/pkg/eventarc"
+	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/gateway"
@@ -228,6 +230,19 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	triggers, err := eventarc.Open(cfg.StateDir, eventarc.Options{
+		BaseURL: cfg.Services["eventarc"].EndpointURL(),
+		Events:  events.Plumbing{PubSub: ps, Storage: store},
+		Run:     runSvc,
+	})
+	if err != nil {
+		return fmt.Errorf("open Eventarc state: %w", err)
+	}
+	defer triggers.Close()
+	eventarcHandler, err := triggers.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -268,6 +283,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["kms"].Enabled {
 		dash.KMS = keys
 	}
+	if cfg.Services["eventarc"].Enabled {
+		dash.Eventarc = triggers
+	}
 	if cfg.Services["artifactregistry"].Enabled {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
@@ -284,6 +302,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"scheduler":        schedulerHandler,
 		"kms":              kmsHandler,
 		"artifactregistry": registryHandler,
+		"eventarc":         eventarcHandler,
 		"secretmanager":    secretsHandler,
 	}
 

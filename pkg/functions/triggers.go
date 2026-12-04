@@ -7,11 +7,10 @@ import (
 	"strings"
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
-	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/storage"
+	"local-stack/pkg/events"
 )
 
 // triggerState is what an event trigger set up, so it can be kept across
@@ -20,14 +19,10 @@ import (
 // and a bucket notification feeding it, as Eventarc does. Firestore events
 // come straight from the emulator, for the trigger registered with it.
 type triggerState struct {
-	Firestore    string `json:"firestore,omitempty"` // the trigger's ID in the emulator
-	Project      string `json:"project,omitempty"`
-	Subscription string `json:"subscription,omitempty"`
-	Topic        string `json:"topic,omitempty"`
-	OwnedTopic   bool   `json:"ownedTopic,omitempty"` // created for the trigger; deleted with it
-	Bucket       string `json:"bucket,omitempty"`
-	Notification string `json:"notification,omitempty"` // the bucket notification config's ID
-	Source       string `json:"source,omitempty"`       // what it listens to: see sourceOf
+	Firestore string `json:"firestore,omitempty"` // the trigger's ID in the emulator
+	Project   string `json:"project,omitempty"`
+	events.Wiring
+	Source string `json:"source,omitempty"` // what it listens to: see sourceOf
 }
 
 // sourceOf names what a trigger listens to: two specs with the same source
@@ -64,7 +59,7 @@ func decodeTrigger(v string, f *functionspb.Function) triggerState {
 	}
 	if v != "" {
 		topic := f.GetEventTrigger().GetPubsubTopic()
-		t = triggerState{Subscription: v, Topic: topic, Source: "pubsub:" + topic}
+		t = triggerState{Wiring: events.Wiring{Subscription: v, Topic: topic}, Source: "pubsub:" + topic}
 	}
 	return t
 }
@@ -81,7 +76,7 @@ func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev trigg
 	if prev.Subscription != "" && et != nil && s.opts.PubSub != nil {
 		src := sourceOf(et)
 		same := src == prev.Source || (src == "" && strings.HasPrefix(prev.Source, "pubsub:") && prev.OwnedTopic)
-		if _, err := s.opts.PubSub.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: prev.Subscription}); err == nil && same {
+		if s.plumbing().Live(ctx, prev.Wiring) && same {
 			et.PubsubTopic = prev.Topic
 			s.fillTrigger(n, et, randomHex(2))
 			return prev, nil
@@ -91,52 +86,21 @@ func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev trigg
 	if et == nil {
 		return triggerState{}, nil
 	}
-	if s.opts.PubSub == nil {
-		return triggerState{}, status.Error(codes.Unavailable, "Pub/Sub isn't running, so local-stack can't deliver events to this function.")
-	}
-
 	suffix := randomHex(2)
-	t := triggerState{}
-	bucket := triggerBucket(et)
-	if bucket != "" || et.PubsubTopic == "" {
-		// Eventarc's transport topic.
-		et.PubsubTopic = "projects/" + n.Project + "/topics/eventarc-" + n.Location + "-" + n.ID + "-" + suffix
-		if _, err := s.opts.PubSub.CreateTopic(ctx, &pubsubpb.Topic{Name: et.PubsubTopic}); err != nil {
-			return triggerState{}, err
-		}
-		t.OwnedTopic = true
+	name := "eventarc-" + n.Location + "-" + n.ID + "-" + suffix
+	src := events.Source{Project: n.Project, EventType: et.EventType, Topic: et.PubsubTopic, Bucket: triggerBucket(et), Name: name,
+		Endpoint: strings.TrimSuffix(s.opts.BaseURL, "/") + eventPath + n.String()}
+	if src.Bucket != "" {
+		src.Topic = ""
 	}
-	t.Topic = et.PubsubTopic
-	if bucket != "" {
-		if s.opts.Storage == nil {
-			s.removeTrigger(t)
-			return triggerState{}, status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't deliver its events to this function.")
-		}
-		cfg, err := s.opts.Storage.InsertNotification(bucket, storage.Notification{
-			Topic: t.Topic, PayloadFormat: storage.PayloadJSON, EventTypes: []string{storageEvents[et.EventType]},
-		})
-		if err != nil {
-			s.removeTrigger(t)
-			return triggerState{}, status.Errorf(codes.InvalidArgument, "Couldn't add a notification to bucket %s: %s", bucket, messageOf(err))
-		}
-		t.Bucket, t.Notification = bucket, cfg.ID
+	w, err := s.plumbing().Connect(ctx, src)
+	if err != nil {
+		return triggerState{}, err
 	}
-
+	et.PubsubTopic = w.Topic
 	et.Trigger = ""
 	s.fillTrigger(n, et, suffix)
-	t.Subscription = "projects/" + n.Project + "/subscriptions/eventarc-" + n.Location + "-" + n.ID + "-" + suffix + "-sub"
-	t.Source = sourceOf(et)
-	_, err := s.opts.PubSub.CreateSubscription(ctx, &pubsubpb.Subscription{
-		Name:               t.Subscription,
-		Topic:              t.Topic,
-		AckDeadlineSeconds: 600,
-		PushConfig:         &pubsubpb.PushConfig{PushEndpoint: strings.TrimSuffix(s.opts.BaseURL, "/") + eventPath + n.String()},
-	})
-	if err != nil {
-		t.Subscription = ""
-		s.removeTrigger(t)
-		return triggerState{}, fmt.Errorf("Couldn't subscribe the function to %s: %s", t.Topic, messageOf(err))
-	}
+	t := triggerState{Wiring: w, Source: sourceOf(et)}
 	return t, nil
 }
 
@@ -171,15 +135,20 @@ func (s *Service) removeTrigger(t triggerState) {
 	if s.opts.Firestore != nil && t.Firestore != "" {
 		s.opts.Firestore.RemoveTrigger(t.Project, t.Firestore)
 	}
-	if s.opts.PubSub != nil && t.Subscription != "" {
-		s.opts.PubSub.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: t.Subscription})
+	s.plumbing().Disconnect(ctx, t.Wiring)
+}
+
+// plumbing delivers Pub/Sub and Cloud Storage events through local-stack's
+// services.
+func (s *Service) plumbing() events.Plumbing {
+	p := events.Plumbing{}
+	if s.opts.PubSub != nil {
+		p.PubSub = s.opts.PubSub
 	}
-	if s.opts.Storage != nil && t.Notification != "" {
-		s.opts.Storage.DeleteNotification(t.Bucket, t.Notification)
+	if s.opts.Storage != nil {
+		p.Storage = s.opts.Storage
 	}
-	if s.opts.PubSub != nil && t.OwnedTopic && t.Topic != "" {
-		s.opts.PubSub.DeleteTopic(ctx, &pubsubpb.DeleteTopicRequest{Topic: t.Topic})
-	}
+	return p
 }
 
 // fillTrigger sets the trigger's output fields, keeping any it has.
