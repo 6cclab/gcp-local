@@ -31,9 +31,14 @@ func OpenProjectDB(stateDir, project string) (*sql.DB, error) {
 	if err := ValidateProjectID(project); err != nil {
 		return nil, err
 	}
-	dir := ProjectDir(stateDir, project)
+	return OpenDB(ProjectDir(stateDir, project))
+}
+
+// OpenDB opens (creating if needed) the SQLite database ProjectDBFile in dir,
+// in WAL mode with a busy timeout and foreign keys on.
+func OpenDB(dir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, fmt.Errorf("create project dir: %w", err)
+		return nil, fmt.Errorf("create state dir: %w", err)
 	}
 	dsn := (&url.URL{
 		Scheme:   "file",

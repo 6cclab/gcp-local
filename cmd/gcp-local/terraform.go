@@ -7,10 +7,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -66,7 +64,7 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 	if err != nil {
 		return fmt.Errorf("%s isn't installed, or isn't on your PATH", display)
 	}
-	subcommand, dir := terraformTarget(args)
+	subcommand, dir := iac.Target(args)
 	isInit := subcommand == "init"
 
 	rs, err := readRunState()
@@ -140,46 +138,14 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 
 	child := exec.Command(bin, args...)
 	child.Stdin, child.Stdout, child.Stderr, child.Env = os.Stdin, cmd.OutOrStdout(), cmd.ErrOrStderr(), env
-
-	// Ctrl+C reaches the child directly (same process group); stay alive to
-	// remove the override once it exits. Pass on a SIGTERM sent to us alone.
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-	if err := child.Start(); err != nil {
+	status, err := iac.Run(child)
+	if err != nil {
 		return err
 	}
-	go func() {
-		for sig := range signals {
-			if sig == syscall.SIGTERM {
-				child.Process.Signal(sig)
-			}
-		}
-	}()
-
-	var exitErr *exec.ExitError
-	if err := child.Wait(); errors.As(err, &exitErr) {
-		return exitCode(exitErr.ExitCode())
-	} else if err != nil {
-		return err
+	if status != 0 {
+		return exitCode(status)
 	}
 	return nil
-}
-
-// terraformTarget returns the subcommand and the config directory (from
-// -chdir, else the current directory) of a Terraform command line.
-func terraformTarget(args []string) (subcommand, dir string) {
-	dir = "."
-	for _, a := range args {
-		if d, ok := strings.CutPrefix(a, "-chdir="); ok {
-			dir = d
-			continue
-		}
-		if !strings.HasPrefix(a, "-") {
-			return a, dir
-		}
-	}
-	return "", dir
 }
 
 // proxyEnv routes every call that isn't to gcp-local through the gateway,

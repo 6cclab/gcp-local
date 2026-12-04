@@ -1,0 +1,184 @@
+// Package awslocal holds what aws-local's services share: the config, the
+// home and state directories, account databases and the run state.
+package awslocal
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+
+	"gcp-local/pkg/gcplocal"
+)
+
+// Defaults. 4566 is the port LocalStack used, so configs written for it
+// (AWS_ENDPOINT_URL, Terraform endpoints) work unchanged.
+const (
+	DefaultPort    = 4566
+	DefaultAccount = "000000000000"
+	DefaultRegion  = "us-east-1"
+)
+
+// Paths every aws-local server answers.
+const (
+	// HealthPath is the health check `aws-local status` probes.
+	HealthPath = "/_aws-local/health"
+	// ConsolePrefix is where the console is served.
+	ConsolePrefix = "/_aws-local/"
+)
+
+// Environment variables that override the config file.
+const (
+	EnvHome   = "AWS_LOCAL_HOME"
+	EnvPort   = "AWS_LOCAL_PORT"
+	EnvRegion = "AWS_LOCAL_DEFAULT_REGION"
+)
+
+// Services lists the services aws-local emulates, by SigV4 signing name.
+// Anything else answers as not emulated.
+var Services = []string{"sts", "iam"}
+
+// Config is aws-local's configuration.
+type Config struct {
+	Listen        string `json:"listen"`
+	Port          int    `json:"port"`
+	StateDir      string `json:"state_dir"`
+	DefaultRegion string `json:"default_region"`
+	// Disabled lists services that answer as not emulated.
+	Disabled []string `json:"disabled_services,omitempty"`
+}
+
+// Home is $AWS_LOCAL_HOME, or ~/.aws-local. It holds config.json, the run
+// state and, by default, the state.
+func Home() string {
+	if h := os.Getenv(EnvHome); h != "" {
+		return h
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".aws-local"
+	}
+	return filepath.Join(home, ".aws-local")
+}
+
+// DefaultConfigPath is config.json in Home.
+func DefaultConfigPath() string { return filepath.Join(Home(), "config.json") }
+
+// RunStatePath is where `aws-local start` records its pid and URL.
+func RunStatePath() string { return filepath.Join(Home(), "aws-local.pid") }
+
+// DefaultConfig is the config with no file.
+func DefaultConfig() *Config {
+	return &Config{Listen: "localhost", Port: DefaultPort, StateDir: Home(), DefaultRegion: DefaultRegion}
+}
+
+// LoadConfig reads the config file over the defaults, then the environment.
+// A missing file gives the defaults.
+func LoadConfig(path string) (*Config, error) {
+	cfg := DefaultConfig()
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, fmt.Errorf("read config %s: %w", path, err)
+	default:
+		if err := json.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("parse config %s: %w", path, err)
+		}
+	}
+	if p := os.Getenv(EnvPort); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q: want a port number", EnvPort, p)
+		}
+		cfg.Port = n
+	}
+	if r := os.Getenv(EnvRegion); r != "" {
+		cfg.DefaultRegion = r
+	}
+	return cfg, cfg.Validate()
+}
+
+var regionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
+
+// ValidRegion reports whether s looks like an AWS region name.
+func ValidRegion(s string) bool { return regionPattern.MatchString(s) }
+
+// Validate checks the values a user can set.
+func (c *Config) Validate() error {
+	if c.Port < 0 || c.Port > 65535 {
+		return fmt.Errorf("port %d is out of range", c.Port)
+	}
+	if c.StateDir == "" {
+		return errors.New("state_dir is empty")
+	}
+	if !ValidRegion(c.DefaultRegion) {
+		return fmt.Errorf("default_region %q isn't a region name, like us-east-1", c.DefaultRegion)
+	}
+	for _, s := range c.Disabled {
+		if !slices.Contains(Services, s) {
+			return fmt.Errorf("disabled_services: aws-local has no service %q", s)
+		}
+	}
+	return nil
+}
+
+// Enabled reports whether a service is on.
+func (c *Config) Enabled(service string) bool { return !slices.Contains(c.Disabled, service) }
+
+// Addr is the host:port the edge listens on.
+func (c *Config) Addr() string { return net.JoinHostPort(c.Listen, strconv.Itoa(c.Port)) }
+
+// EndpointURL is the edge's base URL.
+func (c *Config) EndpointURL() string { return "http://" + c.Addr() }
+
+var accountPattern = regexp.MustCompile(`^\d{12}$`)
+
+// ValidAccount reports whether s is a 12-digit account ID. Account IDs become
+// directory names, so this also keeps paths inside the state directory.
+func ValidAccount(s string) bool { return accountPattern.MatchString(s) }
+
+// AccountsDir holds one state directory per account.
+func AccountsDir(stateDir string) string { return filepath.Join(stateDir, "accounts") }
+
+// AccountDir is an account's state directory.
+func AccountDir(stateDir, account string) string {
+	return filepath.Join(AccountsDir(stateDir), account)
+}
+
+// OpenAccountDB opens (creating if needed) an account's SQLite database.
+func OpenAccountDB(stateDir, account string) (*sql.DB, error) {
+	if !ValidAccount(account) {
+		return nil, fmt.Errorf("%q isn't a 12-digit account ID", account)
+	}
+	return gcplocal.OpenDB(AccountDir(stateDir, account))
+}
+
+// GlobalDir holds state that spans accounts: the access keys STS and IAM
+// issue, which say which account a request is in.
+func GlobalDir(stateDir string) string { return filepath.Join(stateDir, "global") }
+
+// ListAccounts returns the accounts that have state.
+func ListAccounts(stateDir string) ([]string, error) {
+	entries, err := os.ReadDir(AccountsDir(stateDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && ValidAccount(e.Name()) {
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
+}

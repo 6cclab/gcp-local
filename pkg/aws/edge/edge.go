@@ -1,0 +1,191 @@
+// Package edge is aws-local's single port. Every AWS SDK can send all its
+// services to one endpoint (AWS_ENDPOINT_URL), so the edge works out which
+// service a request is for and who it acts as, then hands it on:
+//
+//  1. X-Amz-Target names a JSON protocol operation: "AmazonSQS.SendMessage".
+//  2. Otherwise, the SigV4 credential scope names the service it was signed for.
+//  3. An unsigned form with an Action (STS AssumeRoleWithWebIdentity, which
+//     needs no credentials) goes to the service that has that action.
+//  4. Anything else is S3: path-style or virtual-hosted requests, presigned
+//     URLs, and unsigned reads of public objects.
+package edge
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/protocol"
+)
+
+// Edge routes requests to services.
+type Edge struct {
+	creds         *awslocal.Credentials
+	defaultRegion string
+
+	targets  map[string]string // X-Amz-Target prefix -> service
+	services map[string]http.Handler
+	actions  map[string]string // unsigned awsQuery action -> service
+	console  http.Handler
+	disabled []string
+}
+
+// New returns an edge that resolves callers through creds (may be nil in
+// tests) and puts unscoped requests in defaultRegion.
+func New(creds *awslocal.Credentials, defaultRegion string) *Edge {
+	return &Edge{
+		creds:         creds,
+		defaultRegion: defaultRegion,
+		targets:       map[string]string{},
+		services:      map[string]http.Handler{},
+		actions:       map[string]string{},
+	}
+}
+
+// Handle serves a service, by its SigV4 signing name. A handler that serves
+// a JSON protocol also lists its X-Amz-Target prefixes.
+func (e *Edge) Handle(service string, h http.Handler, targetPrefixes ...string) {
+	e.services[service] = h
+	for _, p := range targetPrefixes {
+		e.targets[p] = service
+	}
+}
+
+// UnsignedActions routes unsigned awsQuery requests with these actions to service.
+func (e *Edge) UnsignedActions(service string, actions ...string) {
+	for _, a := range actions {
+		e.actions[a] = service
+	}
+}
+
+// Disable makes a service answer as turned off.
+func (e *Edge) Disable(service string) { e.disabled = append(e.disabled, service) }
+
+// Console serves the console and its API under awslocal.ConsolePrefix.
+func (e *Edge) Console(h http.Handler) { e.console = h }
+
+// Route names the service a request is for, and whether it came from a JSON
+// target (which decides the shape of a "not emulated" error).
+func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
+	if target := r.Header.Get("X-Amz-Target"); target != "" {
+		prefix, _, _ := strings.Cut(target, ".")
+		if s, ok := e.targets[prefix]; ok {
+			return s, true
+		}
+		return prefix, true
+	}
+	if scope, ok := protocol.SigningScope(r); ok && scope.Service != "" {
+		return scope.Service, false
+	}
+	if action := formAction(r); action != "" {
+		if s, ok := e.actions[action]; ok {
+			return s, false
+		}
+	}
+	return "s3", false
+}
+
+// formAction is the Action of an awsQuery form, without reading a body that
+// isn't a form (an S3 upload).
+func formAction(r *http.Request) string {
+	if a := r.URL.Query().Get("Action"); a != "" {
+		return a
+	}
+	if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		return ""
+	}
+	if err := r.ParseForm(); err != nil {
+		return ""
+	}
+	return r.PostForm.Get("Action")
+}
+
+// Caller works out the account, region and identity a request acts as. An
+// access key aws-local issued (STS, IAM) acts as its identity; a 12-digit
+// access key acts as the root of that account; any other key, or none, as
+// the root of the default account.
+func (e *Edge) Caller(r *http.Request) protocol.Caller {
+	scope, _ := protocol.SigningScope(r)
+	region := scope.Region
+	if !awslocal.ValidRegion(region) {
+		region = e.defaultRegion
+	}
+	c := protocol.Caller{Region: region, AccessKey: scope.AccessKey}
+	if e.creds != nil && scope.AccessKey != "" {
+		if id, ok := e.creds.Lookup(scope.AccessKey); ok {
+			c.Account, c.Arn, c.UserID = id.Account, id.Arn, id.UserID
+			return c
+		}
+	}
+	c.Account = awslocal.DefaultAccount
+	if awslocal.ValidAccount(scope.AccessKey) {
+		c.Account = scope.AccessKey
+	}
+	c.Arn = "arn:aws:iam::" + c.Account + ":root"
+	c.UserID = c.Account
+	return c
+}
+
+func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect || r.URL.IsAbs() {
+		refuseProxy(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, awslocal.ConsolePrefix) || r.URL.Path == strings.TrimSuffix(awslocal.ConsolePrefix, "/") {
+		if e.console == nil {
+			http.NotFound(w, r)
+			return
+		}
+		e.console.ServeHTTP(w, r)
+		return
+	}
+	service, viaTarget := e.Route(r)
+	h, ok := e.services[service]
+	if !ok || slices.Contains(e.disabled, service) {
+		msg := "aws-local doesn't emulate " + service + "."
+		if ok {
+			msg = service + " is turned off in aws-local's config (disabled_services)."
+		}
+		err := protocol.Errorf(http.StatusNotImplemented, "NotImplemented", "%s", msg)
+		if viaTarget {
+			protocol.WriteJSONError(w, "application/x-amz-json-1.1", err)
+		} else {
+			protocol.WriteQueryError(w, "", err)
+		}
+		return
+	}
+	h.ServeHTTP(w, r.WithContext(protocol.WithCaller(r.Context(), e.Caller(r))))
+}
+
+// refuseProxy answers a request sent to the edge as an HTTP proxy.
+// `aws-local terraform` sets HTTPS_PROXY to the edge, so a call that would
+// leave the machine (a provider block the override doesn't reach, a remote
+// state read) fails here instead of reaching AWS. Go reports a refused
+// CONNECT by its status text, so the explanation goes in the status line.
+func refuseProxy(w http.ResponseWriter, r *http.Request) {
+	host := strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f {
+			return -1
+		}
+		return c
+	}, r.Host)
+	msg := fmt.Sprintf("aws-local blocked a call to %s: local runs can only reach aws-local", host)
+	if r.Method != http.MethodConnect {
+		protocol.WriteQueryError(w, "", protocol.Errorf(http.StatusForbidden, "AccessDenied", "%s.", msg))
+		return
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, msg, http.StatusForbidden)
+		return
+	}
+	conn, buf, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	fmt.Fprintf(buf, "HTTP/1.1 403 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", msg)
+	buf.Flush()
+}
