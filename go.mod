@@ -3,6 +3,7 @@ module local-stack
 go 1.26.0
 
 require (
+	cloud.google.com/go/alloydb v1.33.1
 	cloud.google.com/go/artifactregistry v1.28.1
 	cloud.google.com/go/bigquery v1.86.4
 	cloud.google.com/go/bigtable v1.58.2

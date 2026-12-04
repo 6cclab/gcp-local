@@ -382,6 +382,23 @@ var examples = []example{
 		listKey:    "workflows",
 		afterApply: checkWorkflows,
 	},
+	{
+		dir: "alloydb", files: []string{"main.tf"}, resources: 4, docker: true,
+		imports: []importCheck{
+			{"google_alloydb_cluster.orders", "projects/my-project/locations/europe-west1/clusters/orders", []string{`"POSTGRES_15"`, `"STANDARD"`, "recovery_window_days = 7"}},
+			{"google_alloydb_instance.primary", "projects/my-project/locations/europe-west1/clusters/orders/instances/orders-primary", []string{`"PRIMARY"`, "cpu_count"}},
+			{"google_alloydb_user.orders_app", "projects/my-project/locations/europe-west1/clusters/orders/users/orders-app", []string{`"ALLOYDB_BUILT_IN"`, `"alloydbsuperuser"`}},
+			{"google_alloydb_backup.release", "projects/my-project/locations/europe-west1/backups/before-release", []string{`"Taken before the release"`}},
+		},
+		// The apply after the imports writes back what an import can't read:
+		// the cluster's deletion policy and the passwords.
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/clusters", base+portIndex("alloydb"))
+		},
+		listKey:    "clusters",
+		afterApply: checkAlloyDB,
+	},
 }
 
 // portIndex is a service's offset from the port base: its place in
@@ -1113,7 +1130,12 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		fmt.Sprintf("TF_VAR_archive_url=http://localhost:%d/upload/storage/v1/b/my-project-order-archive/o?uploadType=media&name=latest.json", s.base+1))
 
 	var active []example
+	// TEST_EXAMPLES=alloydb,sql runs only those examples, while working on one.
+	only := strings.Split(os.Getenv("TEST_EXAMPLES"), ",")
 	for _, ex := range examples {
+		if os.Getenv("TEST_EXAMPLES") != "" && !slices.Contains(only, ex.dir) {
+			continue
+		}
 		if !ex.docker || (os.Getenv("LOCAL_STACK_DOCKER_TESTS") == "1" && tool == "terraform") {
 			active = append(active, ex)
 		}
