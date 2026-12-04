@@ -80,38 +80,16 @@ const pubsubEvent = events.PubSubPublished
 // event they come from.
 var storageEvents = events.StorageNotifications
 
-// firestoreEvents are the Firestore event types functions can take, as
-// Eventarc names them; the emulator delivers them itself.
-var firestoreEvents = func() map[string]bool {
-	m := map[string]bool{}
-	for _, t := range []string{"created", "updated", "deleted", "written"} {
-		m["google.cloud.firestore.document.v1."+t] = true
-		m["google.cloud.firestore.document.v1."+t+".withAuthContext"] = true
-	}
-	return m
-}()
-
-// firestoreTrigger reads a Firestore trigger's filters: database and
-// document (exact, or a pattern with the match-path-pattern operator), and
-// optionally namespace.
+// firestoreTrigger reads a Firestore trigger's filters, and whether failed
+// events are retried.
 func firestoreTrigger(et *functionspb.EventTrigger) (firestore.Trigger, error) {
-	t := firestore.Trigger{EventType: et.GetEventType()}
+	var filters []firestore.Filter
 	for _, f := range et.GetEventFilters() {
-		switch {
-		case f.Attribute == "database" && f.Operator == "":
-			t.Database = f.Value
-		case f.Attribute == "namespace" && f.Operator == "":
-			t.Namespace = f.Value
-		case f.Attribute == "document" && (f.Operator == "" || f.Operator == "match-path-pattern"):
-			t.Document, t.Pattern = f.Value, f.Operator != ""
-		default:
-			return t, status.Errorf(codes.InvalidArgument, "A Firestore trigger takes the event filters database, document (exact, or with the match-path-pattern operator) and namespace, not %s.", f.Attribute)
-		}
+		filters = append(filters, firestore.Filter{Attribute: f.Attribute, Value: f.Value, Operator: f.Operator})
 	}
-	if t.Database == "" || t.Document == "" {
-		return t, status.Error(codes.InvalidArgument, "A Firestore trigger needs the event filters database and document.")
-	}
-	return t, nil
+	t, err := firestore.NewTrigger(et.GetEventType(), filters)
+	t.Retry = et.GetRetryPolicy() == functionspb.EventTrigger_RETRY_POLICY_RETRY
+	return t, err
 }
 
 // triggerBucket returns a Cloud Storage trigger's bucket (its "bucket"
@@ -162,7 +140,7 @@ func validateFunction(f *functionspb.Function) error {
 			if len(et.EventFilters) > 0 {
 				return status.Error(codes.Unimplemented, "local-stack doesn't emulate event filters on Pub/Sub triggers.")
 			}
-		case firestoreEvents[et.EventType]:
+		case firestore.EventType(et.EventType):
 			if _, err := firestoreTrigger(et); err != nil {
 				return err
 			}

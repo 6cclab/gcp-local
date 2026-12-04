@@ -152,6 +152,8 @@ type env struct {
 	emu *fakeEmulator
 	rt  *containerstest.Runtime
 	srv *httptest.Server
+	// waits are the retry delays the service asked for.
+	waits *waitLog
 }
 
 // open starts the service on dir with a fresh fake emulator (an emulator
@@ -164,7 +166,8 @@ func open(t *testing.T, dir string, edit ...func(*fakeEmulator)) *env {
 	}
 	rt := containerstest.New()
 	rt.Handler = emu.handler
-	svc, err := Open(dir, Options{Runtime: rt, FunctionsHost: "host.docker.internal:9003", ExportDelay: time.Hour})
+	waits := newWaitLog()
+	svc, err := Open(dir, Options{Runtime: rt, EventsHost: "host.docker.internal:9007", ExportDelay: time.Hour, Wait: waits.wait})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +180,7 @@ func open(t *testing.T, dir string, edit ...func(*fakeEmulator)) *env {
 	srv.Config.Protocols.SetHTTP1(true)
 	srv.Config.Protocols.SetUnencryptedHTTP2(true)
 	srv.Start()
-	e := &env{t, dir, svc, emu, rt, srv}
+	e := &env{t, dir, svc, emu, rt, srv, waits}
 	t.Cleanup(e.close)
 	return e
 }

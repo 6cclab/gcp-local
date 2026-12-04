@@ -74,10 +74,13 @@ type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
 	Image string
-	// FunctionsHost is where the emulator, from its container, posts trigger
-	// events: local-stack's functions port (host.docker.internal:9003).
-	// Empty means no triggers.
-	FunctionsHost string
+	// EventsHost is where the emulator, from its container, posts trigger
+	// events: this service's own port (host.docker.internal:9007). Empty
+	// means no triggers.
+	EventsHost string
+	// Wait returns a channel that receives after d; nil means time.After.
+	// Tests step retries with it.
+	Wait func(d time.Duration) <-chan time.Time
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// ExportDelay is how soon after a write the data is saved; zero means 5s.
@@ -114,6 +117,8 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	// deliveries counts trigger events being delivered or waiting to retry.
+	deliveries sync.WaitGroup
 }
 
 // Open opens the service. The emulator starts with the first request for
@@ -124,6 +129,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	if opts.Image == "" {
 		opts.Image = DefaultImage
+	}
+	if opts.Wait == nil {
+		opts.Wait = time.After
 	}
 	if opts.ExportDelay == 0 {
 		opts.ExportDelay = 5 * time.Second
@@ -223,6 +231,7 @@ func (s *Service) Close() error {
 	s.cancel()
 	s.mu.Unlock()
 	s.wg.Wait()
+	s.deliveries.Wait()
 	if addr := s.emulatorAddr(); addr != "" {
 		s.exportAll(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -300,8 +309,8 @@ func (s *Service) startEmulator() (string, error) {
 		return "", fmt.Errorf("the emulator image %s couldn't be pulled: %v", s.opts.Image, err)
 	}
 	args := []string{"--host=0.0.0.0", "--port=" + emulatorPort}
-	if s.opts.FunctionsHost != "" {
-		args = append(args, "--functions_emulator="+s.opts.FunctionsHost)
+	if s.opts.EventsHost != "" {
+		args = append(args, "--functions_emulator="+s.opts.EventsHost)
 	}
 	addr, err := rt.Start(s.ctx, containers.Container{
 		Image: s.opts.Image, Name: s.containerName(), Port: emulatorPort,

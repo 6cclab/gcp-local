@@ -9,7 +9,6 @@ package functions
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -611,13 +610,21 @@ func TestFirestoreTrigger(t *testing.T) {
 		t.Fatalf("no trigger: %v", got.EventTrigger)
 	}
 
-	// What the emulator sends: base64 protobuf, and a doubled projects/.
+	// Firestore posts the event to the trigger's target, fixed as Eventarc
+	// sends it.
+	e.fs.mu.Lock()
+	target := e.fs.triggers["my-project/"+id].Target
+	retries := e.fs.triggers["my-project/"+id].Retry
+	e.fs.mu.Unlock()
+	if want := e.srv.URL + "/functions/projects/my-project/triggers/" + id; target != want || retries {
+		t.Errorf("trigger target %q (want %q), retry %v (want false)", target, want, retries)
+	}
 	data := []byte("\x0a\x05alice")
 	post := func(id string) int {
-		req, _ := http.NewRequest("POST", e.srv.URL+"/functions/projects/my-project/triggers/"+id, strings.NewReader(base64.StdEncoding.EncodeToString(data)))
+		req, _ := http.NewRequest("POST", e.srv.URL+"/functions/projects/my-project/triggers/"+id, strings.NewReader(string(data)))
 		req.Header.Set("Content-Type", "application/protobuf")
 		req.Header.Set("ce-type", "google.cloud.firestore.document.v1.written")
-		req.Header.Set("ce-source", "//firestore.googleapis.com/projects/projects/my-project/databases/(default)")
+		req.Header.Set("ce-source", "//firestore.googleapis.com/projects/my-project/databases/(default)")
 		req.Header.Set("ce-subject", "documents/users/alice")
 		req.Header.Set("ce-document", "users/alice")
 		req.Header.Set("ce-location", "us-central1")
@@ -641,7 +648,7 @@ func TestFirestoreTrigger(t *testing.T) {
 		t.Fatal("the Firestore event never reached the function")
 	}
 
-	// An update that keeps the filters keeps the trigger.
+	// An update that keeps the filters and the retry policy keeps the trigger.
 	got.Labels = map[string]string{"team": "web"}
 	op, err := e.client.UpdateFunction(ctx, &functionspb.UpdateFunctionRequest{Function: got})
 	if err != nil {
@@ -651,6 +658,25 @@ func TestFirestoreTrigger(t *testing.T) {
 	e.fs.mu.Lock()
 	if e.fs.sets != 1 || len(e.fs.triggers) != 1 {
 		t.Errorf("after a label change: %d registrations, %v", e.fs.sets, e.fs.triggers)
+	}
+	e.fs.mu.Unlock()
+
+	// A retry policy replaces it with one that retries: Firestore does the
+	// retrying, so its trigger has to know.
+	got.EventTrigger.RetryPolicy = functionspb.EventTrigger_RETRY_POLICY_RETRY
+	op, err = e.client.UpdateFunction(ctx, &functionspb.UpdateFunctionRequest{Function: got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wait(op.Name())
+	e.fs.mu.Lock()
+	if len(e.fs.triggers) != 1 {
+		t.Errorf("after a retry policy change: %v", e.fs.triggers)
+	}
+	for k, tr := range e.fs.triggers {
+		if !tr.Retry {
+			t.Errorf("trigger %s doesn't retry: %+v", k, tr)
+		}
 	}
 	e.fs.mu.Unlock()
 

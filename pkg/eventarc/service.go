@@ -35,6 +35,7 @@ import (
 
 	"local-stack/pkg/delivery"
 	"local-stack/pkg/events"
+	"local-stack/pkg/firestore"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/lro"
 	"local-stack/pkg/rest"
@@ -54,8 +55,27 @@ CREATE TABLE eventarc_triggers (
 // name.
 const pushPath = "/_local-stack/eventarc/"
 
+// firestorePath is where Firestore posts a Firestore trigger's events,
+// followed by the trigger's name.
+const firestorePath = "/_local-stack/eventarc-firestore/"
+
 // maxEvent caps an event's body, as Pub/Sub caps a message.
 const maxEvent = 10 << 20
+
+// wiring is what a trigger set up, so it can be removed: Pub/Sub and Cloud
+// Storage triggers have a transport, Firestore triggers an ID in the
+// emulator's trigger registry.
+type wiring struct {
+	events.Wiring
+	Firestore string `json:"firestore,omitempty"`
+}
+
+// Firestore is what Firestore triggers need: the emulator's trigger
+// registry, which posts each matching change to the trigger's target.
+type Firestore interface {
+	SetTrigger(project, id string, t firestore.Trigger) error
+	RemoveTrigger(project, id string) error
+}
 
 // Run is what delivering to Cloud Run needs: the service, for its URL.
 type Run interface {
@@ -67,6 +87,8 @@ type Options struct {
 	// BaseURL is the Eventarc port's URL, where subscriptions push.
 	BaseURL string
 	Events  events.Plumbing
+	// Firestore sets up Firestore triggers; nil means they can't be used.
+	Firestore Firestore
 	// Run validates Cloud Run destinations and gives their URLs; nil means
 	// they can't be used.
 	Run Run
@@ -145,6 +167,10 @@ func (s *Service) Handler() (http.Handler, error) {
 			s.serveEvent(w, req, name)
 			return
 		}
+		if name, ok := strings.CutPrefix(req.URL.Path, firestorePath); ok && req.Method == http.MethodPost {
+			s.serveFirestoreEvent(w, req, name)
+			return
+		}
 		api.ServeHTTP(w, req)
 	}), nil
 }
@@ -165,36 +191,36 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	return db, nil
 }
 
-func (s *Service) triggerLocked(n triggerName) (*sql.DB, *eventarcpb.Trigger, events.Wiring, error) {
+func (s *Service) triggerLocked(n triggerName) (*sql.DB, *eventarcpb.Trigger, wiring, error) {
 	db, err := s.db(n.Project)
 	if err != nil {
-		return nil, nil, events.Wiring{}, err
+		return nil, nil, wiring{}, err
 	}
-	var spec, wiring string
-	err = db.QueryRow(`SELECT spec, wiring FROM eventarc_triggers WHERE name = ?`, n.String()).Scan(&spec, &wiring)
+	var spec, wiringJSON string
+	err = db.QueryRow(`SELECT spec, wiring FROM eventarc_triggers WHERE name = ?`, n.String()).Scan(&spec, &wiringJSON)
 	if err == sql.ErrNoRows {
-		return db, nil, events.Wiring{}, status.Errorf(codes.NotFound, "Trigger %s not found.", n.ID)
+		return db, nil, wiring{}, status.Errorf(codes.NotFound, "Trigger %s not found.", n.ID)
 	}
 	if err != nil {
-		return nil, nil, events.Wiring{}, err
+		return nil, nil, wiring{}, err
 	}
 	t := &eventarcpb.Trigger{}
 	if err := protojson.Unmarshal([]byte(spec), t); err != nil {
-		return nil, nil, events.Wiring{}, err
+		return nil, nil, wiring{}, err
 	}
-	var w events.Wiring
-	json.Unmarshal([]byte(wiring), &w)
+	var w wiring
+	json.Unmarshal([]byte(wiringJSON), &w)
 	return db, t, w, nil
 }
 
-func saveTrigger(db *sql.DB, t *eventarcpb.Trigger, w events.Wiring) error {
+func saveTrigger(db *sql.DB, t *eventarcpb.Trigger, w wiring) error {
 	spec, err := protojson.Marshal(t)
 	if err != nil {
 		return err
 	}
-	wiring, _ := json.Marshal(w)
+	wiringJSON, _ := json.Marshal(w)
 	_, err = db.Exec(`INSERT INTO eventarc_triggers (name, spec, wiring) VALUES (?, ?, ?)
-		ON CONFLICT (name) DO UPDATE SET spec = excluded.spec, wiring = excluded.wiring`, t.Name, string(spec), string(wiring))
+		ON CONFLICT (name) DO UPDATE SET spec = excluded.spec, wiring = excluded.wiring`, t.Name, string(spec), string(wiringJSON))
 	return err
 }
 
@@ -229,24 +255,50 @@ func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcp
 	if t.ServiceAccount == "" {
 		t.ServiceAccount = localstack.ProjectNumber(n.Project) + "-compute@developer.gserviceaccount.com"
 	}
-	if t.EventDataContentType == "" {
+	switch {
+	case firestore.EventType(src.EventType):
+		if t.EventDataContentType != "" && t.EventDataContentType != "application/protobuf" {
+			return src, status.Error(codes.InvalidArgument, "Firestore events are delivered as application/protobuf; remove event_data_content_type or set it to that.")
+		}
+		t.EventDataContentType = "application/protobuf"
+	case t.EventDataContentType == "":
 		t.EventDataContentType = "application/json"
 	}
 	return src, nil
 }
 
 // connect sets up a trigger's transport and records it in the trigger.
-func (s *Service) connect(n triggerName, t *eventarcpb.Trigger, src source) (events.Wiring, error) {
+func (s *Service) connect(n triggerName, t *eventarcpb.Trigger, src source) (wiring, error) {
+	name := "eventarc-" + n.Location + "-" + n.ID + "-" + randomID()[:3]
+	if firestore.EventType(src.EventType) {
+		if s.opts.Firestore == nil {
+			return wiring{}, status.Error(codes.Unavailable, "Firestore isn't running, so local-stack can't deliver its events.")
+		}
+		ft := src.Firestore
+		ft.Target = strings.TrimSuffix(s.opts.BaseURL, "/") + firestorePath + n.String()
+		if err := s.opts.Firestore.SetTrigger(n.Project, name, ft); err != nil {
+			return wiring{}, status.Errorf(codes.Internal, "Couldn't set up the Firestore trigger: %s", messageOf(err))
+		}
+		return wiring{Firestore: name}, nil
+	}
 	w, err := s.opts.Events.Connect(context.Background(), events.Source{
 		Project: n.Project, EventType: src.EventType, Topic: src.Topic, Bucket: src.Bucket,
-		Name:     "eventarc-" + n.Location + "-" + n.ID + "-" + randomID()[:3],
+		Name:     name,
 		Endpoint: strings.TrimSuffix(s.opts.BaseURL, "/") + pushPath + n.String(),
 	})
 	if err != nil {
-		return w, err
+		return wiring{}, err
 	}
 	t.Transport = &eventarcpb.Transport{Intermediary: &eventarcpb.Transport_Pubsub{Pubsub: &eventarcpb.Pubsub{Topic: w.Topic, Subscription: w.Subscription}}}
-	return w, nil
+	return wiring{Wiring: w}, nil
+}
+
+// disconnect removes what connect set up.
+func (s *Service) disconnect(n triggerName, w wiring) {
+	if w.Firestore != "" && s.opts.Firestore != nil {
+		s.opts.Firestore.RemoveTrigger(n.Project, w.Firestore)
+	}
+	s.opts.Events.Disconnect(context.Background(), w.Wiring)
 }
 
 func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest) (*longrunningpb.Operation, error) {
@@ -287,7 +339,7 @@ func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTrigger
 	now := timestamppb.New(s.opts.Now())
 	t.Uid, t.CreateTime, t.UpdateTime, t.Etag = randomID(), now, now, randomID()
 	if err := saveTrigger(db, t, w); err != nil {
-		s.opts.Events.Disconnect(context.Background(), w)
+		s.disconnect(n, w)
 		return nil, err
 	}
 	return s.operationLocked(db, n, "create", t)
@@ -372,7 +424,7 @@ func (s *Service) UpdateTrigger(ctx context.Context, r *eventarcpb.UpdateTrigger
 			Result: &longrunningpb.Operation_Response{Response: md}}, nil
 	}
 	if src != before {
-		s.opts.Events.Disconnect(context.Background(), w)
+		s.disconnect(n, w)
 		if w, err = s.connect(n, upd, src); err != nil {
 			return nil, err
 		}
@@ -406,7 +458,7 @@ func (s *Service) DeleteTrigger(_ context.Context, r *eventarcpb.DeleteTriggerRe
 		return &longrunningpb.Operation{Name: "projects/" + n.Project + "/locations/" + n.Location + "/operations/validate", Done: true,
 			Result: &longrunningpb.Operation_Response{Response: mustAny(t)}}, nil
 	}
-	s.opts.Events.Disconnect(context.Background(), w)
+	s.disconnect(n, w)
 	if _, err := db.Exec(`DELETE FROM eventarc_triggers WHERE name = ?`, n.String()); err != nil {
 		return nil, err
 	}
@@ -433,7 +485,7 @@ func (s *Service) GetProvider(_ context.Context, r *eventarcpb.GetProviderReques
 			return out, nil
 		}
 	}
-	return nil, status.Errorf(codes.NotFound, "Provider %s isn't emulated: local-stack routes Pub/Sub and Cloud Storage events.", r.GetName()[i+len("/providers/"):])
+	return nil, status.Errorf(codes.NotFound, "Provider %s isn't emulated: local-stack routes Pub/Sub, Cloud Storage and Firestore events.", r.GetName()[i+len("/providers/"):])
 }
 
 func (s *Service) ListProviders(_ context.Context, r *eventarcpb.ListProvidersRequest) (*eventarcpb.ListProvidersResponse, error) {
@@ -491,17 +543,58 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 	code := s.deliver(r.Context(), n, t, headers, body)
-	s.mu.Lock()
-	rec := s.sent[t.Name]
-	rec.Count++
-	rec.Last, rec.Code = s.opts.Now(), code
-	s.sent[t.Name] = rec
-	s.mu.Unlock()
+	s.recordSent(t.Name, code)
 	if (code >= 200 && code < 300) || t.GetRetryPolicy().GetMaxAttempts() == 1 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	w.WriteHeader(http.StatusBadGateway)
+}
+
+// serveFirestoreEvent takes an event Firestore posts for a Firestore trigger
+// and delivers it. Firestore retries when this answers an error and the
+// trigger's retry policy allows more than one attempt.
+func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, name string) {
+	n, err := parseTriggerName(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	s.mu.Lock()
+	_, t, _, err := s.triggerLocked(n)
+	s.mu.Unlock()
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent) // a trigger that's gone: acknowledge
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxEvent))
+	if err != nil {
+		http.Error(w, "Couldn't read the event.", http.StatusBadRequest)
+		return
+	}
+	headers := map[string]string{}
+	for k, v := range r.Header {
+		if strings.HasPrefix(strings.ToLower(k), "ce-") && len(v) > 0 {
+			headers[k] = v[0]
+		}
+	}
+	code := s.deliver(r.Context(), n, t, headers, body)
+	s.recordSent(t.Name, code)
+	if code >= 200 && code < 300 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.WriteHeader(http.StatusBadGateway)
+}
+
+// recordSent notes a delivery for the console.
+func (s *Service) recordSent(trigger string, code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec := s.sent[trigger]
+	rec.Count++
+	rec.Last, rec.Code = s.opts.Now(), code
+	s.sent[trigger] = rec
 }
 
 // deliver sends an event to the trigger's destination and returns the
@@ -601,6 +694,8 @@ func (s *Service) Summaries(project string) []TriggerSummary {
 		switch {
 		case src.Bucket != "":
 			sum.Source = "bucket " + src.Bucket
+		case firestore.EventType(src.EventType):
+			sum.Source = "documents " + src.Firestore.Document
 		default:
 			topic := t.GetTransport().GetPubsub().GetTopic()
 			sum.Source = "topic " + topic[strings.LastIndex(topic, "/")+1:]
@@ -620,4 +715,12 @@ func randomID() string {
 	b := make([]byte, 8)
 	rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// messageOf is an error's message without a gRPC status prefix.
+func messageOf(err error) string {
+	if st, ok := status.FromError(err); ok {
+		return st.Message()
+	}
+	return err.Error()
 }
