@@ -27,8 +27,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
 const loc = "projects/my-project/locations/europe-west1"
@@ -233,7 +233,7 @@ func TestCreateStartsAServer(t *testing.T) {
 	if len(running) != 1 || running[0] != c.Name {
 		t.Errorf("running: %v", running)
 	}
-	// The name works on the host and in containers; local-stack itself
+	// The name works on the host and in containers; gcp-local itself
 	// talks to the server on loopback.
 	_, port, _ := net.SplitHostPort(e.redis.calls[0].addr)
 	if inst.Host != containers.HostName || inst.Port != mustInt(port) || e.redis.calls[0].addr != "127.0.0.1:"+port {
@@ -719,7 +719,7 @@ func TestUpgradeRefusedWhenTheDataCantBeSaved(t *testing.T) {
 }
 
 // TestPersistence: an RDB instance keeps its data across a restart (saved
-// when local-stack stops, since Docker kills the server); one without
+// when gcp-local stops, since Docker kills the server); one without
 // persistence starts empty, as Memorystore's does.
 // TestServerPorts: a new server asks for 6379, takes any free port when
 // that's taken, and keeps its port when it restarts.
@@ -885,7 +885,7 @@ func TestExportImportAndMaintenanceAreNotEmulated(t *testing.T) {
 
 // ---- Restarts ----
 
-func TestInstancesRestartWhenLocalStackStarts(t *testing.T) {
+func TestInstancesRestartWhenGCPLocalStarts(t *testing.T) {
 	e := newEnv(t)
 	first := e.create("cache", &redispb.Instance{MemorySizeGb: 2, AuthEnabled: true, RedisConfigs: map[string]string{"maxmemory-policy": "noeviction"}})
 	auth, _ := e.client.GetInstanceAuthString(e.ctx, &redispb.GetInstanceAuthStringRequest{Name: cacheName})
@@ -977,7 +977,7 @@ func TestDeleteWhileRestartingLeavesNothingRunning(t *testing.T) {
 	}
 }
 
-func TestInstanceStillBeingCreatedWhenLocalStackStoppedIsRemoved(t *testing.T) {
+func TestInstanceStillBeingCreatedWhenGCPLocalStoppedIsRemoved(t *testing.T) {
 	e := newEnv(t)
 	e.rt.Hold = map[string]chan struct{}{"redis:7.2": make(chan struct{})} // never released
 	op, err := e.client.CreateInstance(e.ctx, &redispb.CreateInstanceRequest{Parent: loc, InstanceId: "cache", Instance: &redispb.Instance{MemorySizeGb: 1}})

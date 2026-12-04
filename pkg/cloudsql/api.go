@@ -115,7 +115,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	})
 	for _, method := range []string{"PUT", "PATCH"} {
 		route(method+" "+dbs+"/{database}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-			return nil, &userError{501, "unimplemented", "local-stack can't change a database's charset or collation. Create a new database."}
+			return nil, &userError{501, "unimplemented", "gcp-local can't change a database's charset or collation. Create a new database."}
 		})
 	}
 	route("DELETE "+dbs+"/{database}", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -237,7 +237,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, &userError{501, "unimplemented", "local-stack doesn't emulate this Cloud SQL Admin API method (" + r.Method + " " + r.URL.Path + "). Cloud SQL connectors and the Auth Proxy aren't emulated: connect to the instance's address and port directly."})
+		writeError(w, &userError{501, "unimplemented", "gcp-local doesn't emulate this Cloud SQL Admin API method (" + r.Method + " " + r.URL.Path + "). Cloud SQL connectors and the Auth Proxy aren't emulated: connect to the instance's address and port directly."})
 	})
 	return mux, nil
 }
@@ -265,7 +265,7 @@ func (s *Service) userFrom(r *http.Request, req spec, host, name string) (User, 
 		return User{}, invalid("Invalid request: Missing parameter: user name.")
 	}
 	if t := str(req, "type"); t != "" && t != "BUILT_IN" {
-		return User{}, &userError{501, "unimplemented", "local-stack supports built-in users only. The user type " + t + " isn't emulated."}
+		return User{}, &userError{501, "unimplemented", "gcp-local supports built-in users only. The user type " + t + " isn't emulated."}
 	}
 	s.mu.Lock()
 	row, err := s.getLocked(r.PathValue("project"), r.PathValue("instance"))

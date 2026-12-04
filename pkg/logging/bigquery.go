@@ -59,7 +59,7 @@ func columnName(s string) string {
 
 // entryRow is an entry as a row: its JSON, with names BigQuery takes
 // ("@type" → "_type"). protoPayload is left out: its fields depend on its
-// type, which local-stack has no schemas for.
+// type, which gcp-local has no schemas for.
 func entryRow(e *loggingpb.LogEntry) map[string]any {
 	if e.GetProtoPayload() != nil {
 		e = proto.Clone(e).(*loggingpb.LogEntry)

@@ -1,4 +1,4 @@
-// The catalog (GET /_local-stack/api/v1/catalog) describes every resource
+// The catalog (GET /_gcp-local/api/v1/catalog) describes every resource
 // type the console manages, read from Google's discovery documents. These
 // functions turn it into URLs, identities, table columns and form fields.
 

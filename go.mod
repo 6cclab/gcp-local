@@ -1,4 +1,4 @@
-module local-stack
+module gcp-local
 
 go 1.26.0
 

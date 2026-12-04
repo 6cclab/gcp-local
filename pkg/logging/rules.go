@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -44,13 +44,13 @@ func bucketName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/buckets/" + id
 }
 
-// parseProject reads projects/P, the only parent local-stack has.
+// parseProject reads projects/P, the only parent gcp-local has.
 func parseProject(parent string) (string, error) {
 	p := strings.Split(parent, "/")
 	if len(p) == 2 && (p[0] == "folders" || p[0] == "organizations" || p[0] == "billingAccounts") {
-		return "", status.Errorf(codes.Unimplemented, "local-stack keeps logs for projects; %s aren't emulated.", p[0])
+		return "", status.Errorf(codes.Unimplemented, "gcp-local keeps logs for projects; %s aren't emulated.", p[0])
 	}
-	if len(p) != 2 || p[0] != "projects" || localstack.ValidateProjectID(p[1]) != nil {
+	if len(p) != 2 || p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid resource %q: use projects/PROJECT_ID.", parent)
 	}
 	return p[1], nil
@@ -140,7 +140,7 @@ func parseDestination(d string) (destination, error) {
 			return destination{kind: "bucket", name: name}, nil
 		}
 		if _, err := parseProject(name); err == nil {
-			return destination{}, status.Error(codes.Unimplemented, "local-stack routes to log buckets, Pub/Sub topics and Cloud Storage buckets; sinks to another project aren't emulated.")
+			return destination{}, status.Error(codes.Unimplemented, "gcp-local routes to log buckets, Pub/Sub topics and Cloud Storage buckets; sinks to another project aren't emulated.")
 		}
 	case strings.HasPrefix(d, "pubsub.googleapis.com/"):
 		topic := strings.TrimPrefix(d, "pubsub.googleapis.com/")
@@ -167,7 +167,7 @@ func writerIdentity(project string, d destination) string {
 	if d.kind == "bucket" && strings.HasPrefix(d.name, "projects/"+project+"/") {
 		return ""
 	}
-	return "serviceAccount:service-" + localstack.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"
+	return "serviceAccount:service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"
 }
 
 // storageObjectName is where a Cloud Storage sink writes an entry: one file
@@ -177,7 +177,7 @@ func storageObjectName(id string, e *loggingpb.LogEntry) string {
 	return id + "/" + t.Format("2006/01/02") + "/" + t.Format("15") + ":00:00_" + t.Format("15") + ":59:59_S0.json"
 }
 
-// monitoredResources are the resource types local-stack's services log
+// monitoredResources are the resource types gcp-local's services log
 // against, and global.
 var monitoredResources = []struct{ typ, name string }{
 	{"global", "Global"},

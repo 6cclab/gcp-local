@@ -111,7 +111,7 @@ export function App() {
       </nav>
       {failed ? (
         <main className="main">
-          <p className="err">The console couldn't reach local-stack: {failed}</p>
+          <p className="err">The console couldn't reach gcp-local: {failed}</p>
         </main>
       ) : ctx ? (
         <AppContext.Provider value={ctx}>

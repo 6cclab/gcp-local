@@ -29,7 +29,7 @@ type listener struct {
 // before when it's free.
 func (s *Service) openListener(project string, r *computepb.ForwardingRule) error {
 	if t, ok := parseRef(r.GetTarget()); !ok || (t.Collection != "targetHttpProxies" && t.Collection != "targetHttpsProxies") {
-		return nil // nothing local-stack serves
+		return nil // nothing gcp-local serves
 	}
 	link := r.GetSelfLink()
 	s.lbMu.Lock()
@@ -324,7 +324,7 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 			h, name = s.opts.Backends.Functions, neg.CloudFunction.GetFunction()
 		}
 		if h == nil {
-			lbError(w, http.StatusBadGateway, "The service behind "+neg.GetName()+" isn't running in local-stack.")
+			lbError(w, http.StatusBadGateway, "The service behind "+neg.GetName()+" isn't running in gcp-local.")
 			return
 		}
 		req.URL.Path = "/" + g.Project + "/" + region + "/" + name + req.URL.Path
@@ -345,7 +345,7 @@ func (s *Service) serveBackendBucket(w *headerWriter, req *http.Request, target 
 		return
 	}
 	if s.opts.Backends.Storage == nil {
-		lbError(w, http.StatusBadGateway, "Cloud Storage isn't running in local-stack.")
+		lbError(w, http.StatusBadGateway, "Cloud Storage isn't running in gcp-local.")
 		return
 	}
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {

@@ -1,13 +1,13 @@
 // Package datastore runs Google's Firestore emulator in Datastore mode in
-// Docker behind local-stack's Datastore port, with data that survives
+// Docker behind gcp-local's Datastore port, with data that survives
 // restarts.
 //
 // Entities, queries and transactions are the emulator's own, served over
 // gRPC (what Google's client libraries use, through DATASTORE_EMULATOR_HOST)
-// and REST; local-stack proxies them. The emulator starts with the first
+// and REST; gcp-local proxies them. The emulator starts with the first
 // request, so a stack that doesn't use Datastore doesn't pay for it. Each
 // project's data is exported under its state directory a few seconds after a
-// write and when local-stack stops, and imported when the emulator starts.
+// write and when gcp-local stops, and imported when the emulator starts.
 // This is the same arrangement as the Firestore service.
 package datastore
 
@@ -28,8 +28,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 // DefaultImage is the Cloud SDK image with the Firestore emulator, which
@@ -43,7 +43,7 @@ const (
 	stateMount   = "/state" // where the state directory is mounted in the container
 )
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
@@ -87,12 +87,12 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		seen: map[string]bool{}, dirty: map[string]bool{},
 		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
 		ctx: ctx, cancel: cancel,
 	}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -120,7 +120,7 @@ func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: KindDatastore}
 }
 
-func (s *Service) containerName() string { return "local-stack-datastore-" + s.stateKey }
+func (s *Service) containerName() string { return "gcp-local-datastore-" + s.stateKey }
 
 // Close saves every project's data, then stops the emulator.
 func (s *Service) Close() error {
@@ -155,7 +155,7 @@ func (s *Service) wait(ctx context.Context) (string, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.ctx.Err() != nil { // closing: Close may be waiting on wg
-			s.startErr = errors.New("local-stack is stopping")
+			s.startErr = errors.New("gcp-local is stopping")
 			close(s.ready)
 			return
 		}
@@ -248,8 +248,8 @@ func (s *Service) checkMount(addr string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	if err := s.emulatorCall(addr, "projects/local-stack:export", map[string]string{
-		"database": database("local-stack"), "export_directory": stateMount + "/datastore-check", "export_name": "check",
+	if err := s.emulatorCall(addr, "projects/gcp-local:export", map[string]string{
+		"database": database("gcp-local"), "export_directory": stateMount + "/datastore-check", "export_name": "check",
 	}); err == nil {
 		if _, err := os.Stat(filepath.Join(dir, "check")); err == nil {
 			return nil
@@ -286,10 +286,10 @@ func (s *Service) emulatorCall(addr, path string, body any) error {
 // exportDir is where a project's exports live:
 // projects/{project}/datastore/export-{n}.
 func (s *Service) exportDir(project string) (string, bool) {
-	if localstack.ValidateProjectID(project) != nil {
+	if gcplocal.ValidateProjectID(project) != nil {
 		return "", false
 	}
-	return filepath.Join(localstack.ProjectDir(s.stateDir, project), "datastore"), true
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "datastore"), true
 }
 
 // latestExport returns a project's newest complete export: its metadata

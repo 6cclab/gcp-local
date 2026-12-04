@@ -22,9 +22,9 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
 )
 
 const serviceName = "pubsub"
@@ -166,7 +166,7 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		changed:    make(chan struct{}),
 		shutdown:   make(chan struct{}),
 	}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -334,11 +334,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -706,10 +706,10 @@ func validateSubscription(sub *pubsubpb.Subscription) error {
 		return status.Error(codes.InvalidArgument, "Exactly-once delivery works with pull subscriptions only. Remove the push endpoint or turn exactly-once delivery off.")
 	}
 	if sub.GetPushConfig().GetNoWrapper().GetWriteMetadata() {
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate push_config.no_wrapper.write_metadata.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate push_config.no_wrapper.write_metadata.")
 	}
 	if sub.BigqueryConfig != nil || sub.CloudStorageConfig != nil {
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate BigQuery or Cloud Storage subscriptions.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate BigQuery or Cloud Storage subscriptions.")
 	}
 	return nil
 }

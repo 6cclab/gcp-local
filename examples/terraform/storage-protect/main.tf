@@ -2,13 +2,13 @@
 # a bucket that keeps every object for an hour, puts new objects under an
 # event-based hold, keeps deleted objects for a week (soft delete) and
 # encrypts with your own Cloud KMS key; and a bucket with per-object retention.
-# Nothing in it knows about local-stack.
+# Nothing in it knows about gcp-local.
 #
 # As in Google Cloud, a held or retained object can't be deleted, so destroy
 # only works once the holds are released and the retention policy is removed.
 # And Cloud KMS keys and key rings can't be deleted: apply again on the same
 # stack fails because the key ring exists. Import it, or run
-# `local-stack reset` to start over.
+# `gcp-local reset` to start over.
 
 terraform {
   required_providers {

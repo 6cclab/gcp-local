@@ -4,7 +4,7 @@ package firestore
 // container runtime: it answers the emulator's own API (export, import,
 // triggers, clearing data) and a small part of Firestore's gRPC API, enough
 // for the real client library to pass through the proxy. The real emulator
-// is tested by docker_test.go with LOCAL_STACK_DOCKER_TESTS=1.
+// is tested by docker_test.go with GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -33,11 +33,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
-// fakeEmulator records what local-stack asks of the emulator.
+// fakeEmulator records what gcp-local asks of the emulator.
 type fakeEmulator struct {
 	mu       sync.Mutex
 	docs     map[string]*firestorepb.Document
@@ -214,7 +214,7 @@ func (e *env) adminClient() *admin.FirestoreAdminClient {
 	return c
 }
 
-// Data written through local-stack is exported, and loaded into the next
+// Data written through gcp-local is exported, and loaded into the next
 // emulator.
 func TestProxyAndPersistence(t *testing.T) {
 	ctx := context.Background()
@@ -358,7 +358,7 @@ func TestTriggersRegistered(t *testing.T) {
 func TestEmulatorAuth(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                   "",
-		"Bearer local-stack": "Bearer owner",
+		"Bearer gcp-local":   "Bearer owner",
 		"Bearer owner":       "Bearer owner",
 		"Bearer aaa.bbb.ccc": "Bearer aaa.bbb.ccc",
 		"Basic dXNlcjpwYXNz": "Bearer owner",

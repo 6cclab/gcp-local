@@ -8,10 +8,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"local-stack/pkg/iampolicy"
+	"gcp-local/pkg/iampolicy"
 )
 
-// The emulator has no IAM, so local-stack keeps table and routine policies,
+// The emulator has no IAM, so gcp-local keeps table and routine policies,
 // for Terraform's google_bigquery_table_iam_* resources and the client
 // libraries' Policy calls. They aren't enforced. Dataset IAM needs nothing
 // here: it is the dataset's access list.

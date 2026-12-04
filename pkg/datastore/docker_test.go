@@ -1,7 +1,7 @@
 package datastore
 
 // Against the real emulator in Docker: runs only with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 type order struct {
@@ -27,8 +27,8 @@ type order struct {
 }
 
 func TestRealEmulator(t *testing.T) {
-	if os.Getenv("LOCAL_STACK_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set LOCAL_STACK_DOCKER_TESTS=1")
+	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()

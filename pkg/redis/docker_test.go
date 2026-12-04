@@ -1,7 +1,7 @@
 package redis
 
 // Against real Redis servers in Docker: runs only with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -18,19 +18,19 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 func TestRealServer(t *testing.T) {
-	if os.Getenv("LOCAL_STACK_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set LOCAL_STACK_DOCKER_TESTS=1")
+	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()
 	rt := &containers.Docker{}
 	t.Cleanup(func() {
-		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindRedis, containers.LabelState: localstack.StateKey(dir)})
+		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindRedis, containers.LabelState: gcplocal.StateKey(dir)})
 	})
 
 	start := func() (*Service, *redisapi.CloudRedisClient, func()) {
@@ -112,7 +112,7 @@ func TestRealServer(t *testing.T) {
 		t.Errorf("maxmemory after update: %q", out)
 	}
 
-	// Stopping local-stack saves and stops the server; starting it again brings the data back.
+	// Stopping gcp-local saves and stops the server; starting it again brings the data back.
 	stop()
 	if _, err := do(auth.AuthString, "PING"); err == nil {
 		t.Error("the server kept running after Close")

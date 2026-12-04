@@ -20,12 +20,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"local-stack/pkg/logging"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/rest"
 )
 
 func (s *Service) record() *monitoringpb.MutationRecord {
-	return &monitoringpb.MutationRecord{MutateTime: timestamppb.New(s.opts.Now()), MutatedBy: "local-stack"}
+	return &monitoringpb.MutationRecord{MutateTime: timestamppb.New(s.opts.Now()), MutatedBy: "gcp-local"}
 }
 
 func notFound(what, name string) error {
@@ -226,7 +226,7 @@ func (s *Service) DeleteAlertPolicy(_ context.Context, r *monitoringpb.DeleteAle
 
 // ---- Notification channels ----
 
-// channelTypes are the channel types local-stack knows, with their labels;
+// channelTypes are the channel types gcp-local knows, with their labels;
 // the first label is required.
 var channelTypes = []struct {
 	typ, name string
@@ -298,7 +298,7 @@ func checkChannel(c *monitoringpb.NotificationChannel) error {
 	for i, t := range channelTypes {
 		known[i] = t.typ
 	}
-	return status.Errorf(codes.InvalidArgument, "local-stack doesn't know the notification channel type %q. It knows %s.", c.Type, strings.Join(known, ", "))
+	return status.Errorf(codes.InvalidArgument, "gcp-local doesn't know the notification channel type %q. It knows %s.", c.Type, strings.Join(known, ", "))
 }
 
 func contains(list []string, s string) bool {
@@ -436,7 +436,7 @@ func (s *Service) DeleteNotificationChannel(_ context.Context, r *monitoringpb.D
 	return &emptypb.Empty{}, s.deleteLocked(project, kindChannel, r.Name)
 }
 
-// verificationCode is the code local-stack "sends": there's no email or
+// verificationCode is the code gcp-local "sends": there's no email or
 // SMS, so GetNotificationChannelVerificationCode hands it over.
 const verificationCode = "G-000000"
 
@@ -464,7 +464,7 @@ func (s *Service) VerifyNotificationChannel(_ context.Context, r *monitoringpb.V
 		return nil, err
 	}
 	if r.Code != verificationCode {
-		return nil, status.Error(codes.InvalidArgument, "That verification code is wrong. local-stack's code is "+verificationCode+".")
+		return nil, status.Error(codes.InvalidArgument, "That verification code is wrong. gcp-local's code is "+verificationCode+".")
 	}
 	c.VerificationStatus = monitoringpb.NotificationChannel_VERIFIED
 	return c, s.putLocked(project, kindChannel, c.Name, c)
@@ -825,7 +825,7 @@ func (s *Service) DeleteUptimeCheckConfig(_ context.Context, r *monitoringpb.Del
 
 func (s *Service) ListUptimeCheckIps(context.Context, *monitoringpb.ListUptimeCheckIpsRequest) (*monitoringpb.ListUptimeCheckIpsResponse, error) {
 	return &monitoringpb.ListUptimeCheckIpsResponse{UptimeCheckIps: []*monitoringpb.UptimeCheckIp{
-		{Region: monitoringpb.UptimeCheckRegion_EUROPE, Location: "local-stack", IpAddress: "127.0.0.1"},
+		{Region: monitoringpb.UptimeCheckRegion_EUROPE, Location: "gcp-local", IpAddress: "127.0.0.1"},
 	}}, nil
 }
 

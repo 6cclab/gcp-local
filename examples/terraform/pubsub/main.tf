@@ -1,5 +1,5 @@
-# An ordinary GCP Pub/Sub config: nothing in it knows about local-stack.
-# `local-stack terraform apply` provisions it into the emulator.
+# An ordinary GCP Pub/Sub config: nothing in it knows about gcp-local.
+# `gcp-local terraform apply` provisions it into the emulator.
 
 terraform {
   required_providers {
@@ -59,7 +59,7 @@ resource "google_pubsub_subscription" "fulfilment" {
   }
 }
 
-# A push subscription: local-stack POSTs each message to the endpoint.
+# A push subscription: gcp-local POSTs each message to the endpoint.
 resource "google_pubsub_subscription" "webhook" {
   name  = "orders-webhook"
   topic = google_pubsub_topic.orders.id

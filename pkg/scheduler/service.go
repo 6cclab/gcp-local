@@ -1,6 +1,6 @@
 // Package scheduler emulates Cloud Scheduler: jobs that run on a cron
 // schedule, in their time zone, and call an HTTP URL or publish to a Pub/Sub
-// topic in local-stack, with Cloud Scheduler's retries.
+// topic in gcp-local, with Cloud Scheduler's retries.
 package scheduler
 
 import (
@@ -26,9 +26,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/delivery"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/delivery"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "scheduler"
@@ -40,7 +40,7 @@ CREATE TABLE scheduler_jobs (
 );
 `}
 
-// Publisher publishes Pub/Sub messages: local-stack's Pub/Sub.
+// Publisher publishes Pub/Sub messages: gcp-local's Pub/Sub.
 type Publisher interface {
 	Publish(context.Context, *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error)
 }
@@ -82,7 +82,7 @@ type jobState struct {
 }
 
 // Open loads the jobs in stateDir and starts scheduling. Runs missed while
-// local-stack was stopped are skipped, as a paused job's are.
+// gcp-local was stopped are skipped, as a paused job's are.
 func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -93,7 +93,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{stateDir: stateDir, opts: opts, dbs: map[string]*sql.DB{}, jobs: map[string]*jobState{},
 		changed: make(chan struct{}), ctx: ctx, cancel: cancel}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -166,11 +166,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -552,7 +552,7 @@ func (s *Service) sendHTTP(j *schedulerpb.Job, scheduledFor, now time.Time) *sta
 
 func (s *Service) publish(j *schedulerpb.Job) *statuspb.Status {
 	if s.opts.PubSub == nil {
-		return &statuspb.Status{Code: int32(codes.FailedPrecondition), Message: "Pub/Sub isn't running in local-stack."}
+		return &statuspb.Status{Code: int32(codes.FailedPrecondition), Message: "Pub/Sub isn't running in gcp-local."}
 	}
 	pt := j.GetPubsubTarget()
 	_, err := s.opts.PubSub.Publish(s.ctx, &pubsubpb.PublishRequest{Topic: pt.GetTopicName(),

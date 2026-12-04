@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 func binding(role string, members ...string) *iampb.Binding {
@@ -84,7 +84,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestStore(t *testing.T) {
-	db, err := localstack.OpenProjectDB(t.TempDir(), "my-project")
+	db, err := gcplocal.OpenProjectDB(t.TempDir(), "my-project")
 	if err != nil {
 		t.Fatal(err)
 	}

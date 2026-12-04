@@ -1,11 +1,11 @@
 # An ordinary GCP config for Cloud KMS: a key ring with a rotating
 # encryption key, a signing key, an IAM binding, and a value encrypted with
-# the key at apply time. Nothing in it knows about local-stack.
+# the key at apply time. Nothing in it knows about gcp-local.
 #
 # As in Google Cloud, key rings and keys can't be deleted: destroy removes
 # them from the state and schedules every key version for destruction, and
 # applying again fails because the key ring exists. Import it, or run
-# `local-stack reset` to start over.
+# `gcp-local reset` to start over.
 
 terraform {
   required_providers {

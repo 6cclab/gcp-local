@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -39,7 +39,7 @@ func (r repoName) host() string { return r.Location + "-docker.pkg.dev" }
 
 func parseLocation(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -123,7 +123,7 @@ func parseRegistryPath(path string) (registryPath, bool) {
 			continue
 		}
 		parts := strings.SplitN(m[1], "/", 3)
-		if len(parts) != 3 || localstack.ValidateProjectID(parts[0]) != nil || !repoIDPattern.MatchString(parts[1]) || !imagePattern.MatchString(parts[2]) {
+		if len(parts) != 3 || gcplocal.ValidateProjectID(parts[0]) != nil || !repoIDPattern.MatchString(parts[1]) || !imagePattern.MatchString(parts[2]) {
 			return registryPath{}, false
 		}
 		out := registryPath{Project: parts[0], Repo: parts[1], Image: parts[2], Kind: rt.kind}
@@ -201,7 +201,7 @@ func parseManifest(body []byte, contentType string) (manifest, string, error) {
 			}
 		}
 	default:
-		return manifest{}, "", errInvalidManifest("local-stack stores Docker and OCI image manifests and indexes, not " + mt)
+		return manifest{}, "", errInvalidManifest("gcp-local stores Docker and OCI image manifests and indexes, not " + mt)
 	}
 	return m, mt, nil
 }

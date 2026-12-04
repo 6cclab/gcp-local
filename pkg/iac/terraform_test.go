@@ -74,10 +74,10 @@ func TestOverride(t *testing.T) {
 	got := strings.Join(strings.Fields(string(Override(providers, services))), " ")
 	for _, want := range []string{
 		`backend "local"`,
-		`path = "local-stack.tfstate"`,
+		`path = "gcp-local.tfstate"`,
 		`provider "google" {`,
 		`provider "google-beta" {`,
-		`access_token = "local-stack"`,
+		`access_token = "gcp-local"`,
 		`credentials = null`,
 		`storage_custom_endpoint = "http://localhost:9001/storage/v1/"`,
 		`compute_custom_endpoint = "http://localhost:9000/compute/v1/"`,

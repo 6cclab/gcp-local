@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"local-stack/pkg/delivery"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/delivery"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -32,7 +32,7 @@ type jobName struct{ Project, Location, ID string }
 
 func parseParent(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -99,7 +99,7 @@ func checkJob(j *schedulerpb.Job) error {
 	}
 	switch {
 	case j.GetAppEngineHttpTarget() != nil:
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate App Engine: use an HTTP or Pub/Sub target.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate App Engine: use an HTTP or Pub/Sub target.")
 	case j.GetHttpTarget() != nil:
 		ht := j.GetHttpTarget()
 		u, err := url.Parse(ht.GetUri())

@@ -1,7 +1,7 @@
 package workflows
 
 // Connectors: googleapis.<service>.<version>.<resource>.<method> calls
-// that a workflow makes to Google APIs, sent here to the local-stack
+// that a workflow makes to Google APIs, sent here to the gcp-local
 // service that serves the API. Each connector is a row in routes: the HTTP
 // method and path of the REST call it stands for.
 
@@ -19,7 +19,7 @@ import (
 // argument of that name, escaped; {+name} keeps its slashes (a resource
 // name). The other arguments go in the query, and body is the request body.
 type route struct {
-	service string // local-stack service that serves it
+	service string // gcp-local service that serves it
 	method  string
 	path    string
 	raw     bool // a string body is sent as it is, as an upload
@@ -83,9 +83,9 @@ var routes = map[string]route{
 	"workflows.v1.projects.locations.workflows.list": {"workflows", "GET", "/v1/{+parent}/workflows", false},
 }
 
-// Connectors sends connector calls to local-stack's services.
+// Connectors sends connector calls to gcp-local's services.
 type Connectors struct {
-	// Endpoints maps a local-stack service name to its base URL
+	// Endpoints maps a gcp-local service name to its base URL
 	// (http://localhost:9023).
 	Endpoints map[string]string
 	Client    *http.Client
@@ -94,7 +94,7 @@ type Connectors struct {
 }
 
 func notEmulated(name string) *wfError {
-	return newErr("NotImplementedError", "the connector %s isn't emulated by local-stack. It handles Pub/Sub, Secret Manager, Cloud Storage, Firestore, Cloud Tasks and Workflows executions; call other APIs with http.post and a URL", name)
+	return newErr("NotImplementedError", "the connector %s isn't emulated by gcp-local. It handles Pub/Sub, Secret Manager, Cloud Storage, Firestore, Cloud Tasks and Workflows executions; call other APIs with http.post and a URL", name)
 }
 
 // Call runs a connector.
@@ -113,7 +113,7 @@ func (c *Connectors) Call(ctx context.Context, name string, args map[string]any)
 func (c *Connectors) send(ctx context.Context, name string, r route, args map[string]any) (any, error) {
 	base := c.Endpoints[r.service]
 	if base == "" {
-		return nil, newErr("ConnectionError", "%s needs the %s service, which isn't running in local-stack. Enable it in the config and start again", name, r.service)
+		return nil, newErr("ConnectionError", "%s needs the %s service, which isn't running in gcp-local. Enable it in the config and start again", name, r.service)
 	}
 	used := map[string]bool{"body": true, "connector_params": true, "timeout": true, "skip_polling": true}
 	var path strings.Builder
@@ -205,7 +205,7 @@ func (c *Connectors) send(ctx context.Context, name string, r route, args map[st
 		if ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, ctx.Err()
 		}
-		return nil, &wfError{val: map[string]any{"message": "ConnectionError: " + name + " couldn't reach local-stack: " + err.Error(), "tags": []any{"ConnectionError"}}}
+		return nil, &wfError{val: map[string]any{"message": "ConnectionError: " + name + " couldn't reach gcp-local: " + err.Error(), "tags": []any{"ConnectionError"}}}
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, maxHTTPBody))

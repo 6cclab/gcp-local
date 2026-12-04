@@ -1,6 +1,6 @@
 package bigquery
 
-// The proxy against a fake emulator, in-process: what local-stack keeps
+// The proxy against a fake emulator, in-process: what gcp-local keeps
 // beside the emulator, what it sends it, and how it starts one per project.
 // The real emulator is in docker_test.go.
 
@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
+	"gcp-local/pkg/gcplocal"
 )
 
 // fakeEmulator is just enough of goccy/bigquery-emulator: datasets and
@@ -344,7 +344,7 @@ func TestDatasets(t *testing.T) {
 		t.Errorf("insert: access = %s", b)
 	}
 
-	// The emulator ignores a new access list; local-stack keeps it.
+	// The emulator ignores a new access list; gcp-local keeps it.
 	f.step(time.Second)
 	access := `[{"role":"READER","userByEmail":"ana@example.com"}]`
 	if code, out := f.do("PATCH", base+"/d", `{"access":`+access+`,"description":"Shop"}`); code != http.StatusOK || out["description"] != "Shop" {
@@ -361,7 +361,7 @@ func TestDatasets(t *testing.T) {
 		t.Error("etag didn't change with the patch")
 	}
 
-	// A dataset local-stack didn't create (a CREATE SCHEMA query) gets the defaults.
+	// A dataset gcp-local didn't create (a CREATE SCHEMA query) gets the defaults.
 	em.mu.Lock()
 	em.datasets["made"] = map[string]any{"datasetReference": map[string]any{"projectId": "shop-one", "datasetId": "made"}, "id": "made"}
 	em.mu.Unlock()
@@ -379,7 +379,7 @@ func TestDatasets(t *testing.T) {
 		}
 	}
 
-	// A delete answers 204, and what local-stack kept goes with the dataset.
+	// A delete answers 204, and what gcp-local kept goes with the dataset.
 	if code, _ := f.do("DELETE", base+"/d", ""); code != http.StatusNoContent {
 		t.Errorf("delete: %d", code)
 	}
@@ -413,7 +413,7 @@ func TestTables(t *testing.T) {
 		t.Errorf("insertAll reached the emulator as %s", sent)
 	}
 
-	// Policies are local-stack's, on tables that exist.
+	// Policies are gcp-local's, on tables that exist.
 	policy := `{"policy":{"bindings":[{"role":"roles/bigquery.dataViewer","members":["user:ana@example.com"]}]}}`
 	if code, out := f.do("POST", ds+"/tables/t:setIamPolicy", policy); code != http.StatusOK || out["etag"] == nil {
 		t.Fatalf("setIamPolicy: %d %v", code, out)
@@ -458,7 +458,7 @@ func TestEmulatorPerProject(t *testing.T) {
 	}
 	for i, p := range []string{"shop-one", "shop-two"} {
 		c := started[i]
-		dir := filepath.Join(localstack.ProjectDir(f.dir, p), "bigquery")
+		dir := filepath.Join(gcplocal.ProjectDir(f.dir, p), "bigquery")
 		if c.Name != f.svc.containerName(p) || c.Mounts[dir] != dataMount || c.Env["STORAGE_EMULATOR_HOST"] == "" ||
 			!strings.Contains(strings.Join(c.Args, " "), "--project="+p+" ") || c.Labels[containers.LabelKind] != KindBigQuery {
 			t.Errorf("container %d: %+v", i, c)
@@ -550,7 +550,7 @@ func TestPathsAndUploads(t *testing.T) {
 	if last := em.got[len(em.got)-1]; last != "POST /upload/bigquery/v2/projects/shop-one/jobs --b\r\n..." || em.ctypes[len(em.ctypes)-1] != "multipart/related; boundary=b" {
 		t.Errorf("upload reached the emulator as %q (%s)", last, em.ctypes[len(em.ctypes)-1])
 	}
-	// Self links name local-stack, not the container.
+	// Self links name gcp-local, not the container.
 	if !strings.Contains(string(b), f.srv.URL+"/upload/bigquery/v2/projects/shop-one/jobs") {
 		t.Errorf("upload answer: %s", b)
 	}
@@ -559,8 +559,8 @@ func TestPathsAndUploads(t *testing.T) {
 	if last := em.got[len(em.got)-1]; !strings.Contains(last, `"sourceFormat":"CSV"`) {
 		t.Errorf("load job reached the emulator as %s", last)
 	}
-	// What the emulator lacks answers as every API local-stack doesn't emulate.
-	if code, out := f.do("GET", "/bigquery/v2/projects/shop-one/datasets/d/routines", ""); code != http.StatusNotImplemented || !strings.Contains(toJSON(out), "local-stack doesn't emulate GET") {
+	// What the emulator lacks answers as every API gcp-local doesn't emulate.
+	if code, out := f.do("GET", "/bigquery/v2/projects/shop-one/datasets/d/routines", ""); code != http.StatusNotImplemented || !strings.Contains(toJSON(out), "gcp-local doesn't emulate GET") {
 		t.Errorf("routines: %d %v", code, out)
 	}
 	if code, _ := f.do("GET", "/other", ""); code != http.StatusNotFound {
@@ -578,7 +578,7 @@ func TestProjectsAndServiceAccount(t *testing.T) {
 		t.Errorf("projects: %v", out)
 	}
 	_, out := f.do("GET", "/bigquery/v2/projects/shop-one/serviceAccount", "")
-	if want := "bq-" + localstack.ProjectNumber("shop-one") + "@bigquery-encryption.iam.gserviceaccount.com"; out["email"] != want {
+	if want := "bq-" + gcplocal.ProjectNumber("shop-one") + "@bigquery-encryption.iam.gserviceaccount.com"; out["email"] != want {
 		t.Errorf("service account: %v, want %s", out["email"], want)
 	}
 	f.rt.Mu.Lock()
@@ -589,7 +589,7 @@ func TestProjectsAndServiceAccount(t *testing.T) {
 	}
 }
 
-// fakeStorage is local-stack's Cloud Storage, for load and extract jobs.
+// fakeStorage is gcp-local's Cloud Storage, for load and extract jobs.
 func fakeStorage(t *testing.T, objects map[string]string) (*httptest.Server, *[]string) {
 	var got []string
 	var mu sync.Mutex
@@ -597,7 +597,7 @@ func fakeStorage(t *testing.T, objects map[string]string) (*httptest.Server, *[]
 		mu.Lock()
 		got = append(got, r.Method+" "+r.URL.EscapedPath())
 		mu.Unlock()
-		// As local-stack's: the object is one escaped path segment.
+		// As gcp-local's: the object is one escaped path segment.
 		const prefix = "/storage/v1/b/real-bucket/o/"
 		seg, isObject := strings.CutPrefix(r.URL.EscapedPath(), prefix)
 		if name, err := url.PathUnescape(seg); err == nil && isObject && !strings.Contains(seg, "/") {

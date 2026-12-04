@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/cloudsql"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/cloudsql"
+	"gcp-local/pkg/rest"
 )
 
 // regionOf parses the parent of a create call: a region, not "-".
@@ -222,7 +222,7 @@ func (s *Service) RestoreCluster(_ context.Context, r *alloydbpb.RestoreClusterR
 		return nil, err
 	}
 	if r.GetContinuousBackupSource() != nil || r.GetBackupSource() == nil {
-		return nil, status.Error(codes.InvalidArgument, "local-stack restores a cluster from a backup (backup_source). Restoring to a point in time isn't supported.")
+		return nil, status.Error(codes.InvalidArgument, "gcp-local restores a cluster from a backup (backup_source). Restoring to a point in time isn't supported.")
 	}
 	bn, err := parseBackup(r.GetBackupSource().GetBackupName())
 	if err != nil {
@@ -302,7 +302,7 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return nil, status.Error(codes.Unavailable, "local-stack is stopping.")
+		return nil, status.Error(codes.Unavailable, "gcp-local is stopping.")
 	}
 	row, err := s.loadClusterLocked(cn)
 	if err != nil {
@@ -355,7 +355,7 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 // removes it when the server couldn't start.
 func (s *Service) finishCreate(cn clusterName, name string, op *longrunningpb.Operation, upErr error) {
 	if s.ctx.Err() != nil {
-		return // local-stack is stopping; the next start removes the half-made instance
+		return // gcp-local is stopping; the next start removes the half-made instance
 	}
 	if upErr != nil {
 		s.stopServer(cn)
@@ -537,7 +537,7 @@ func (s *Service) DeleteInstance(_ context.Context, r *alloydbpb.DeleteInstanceR
 }
 
 // readyInstance runs an operation on a READY instance that changes nothing in
-// local-stack: its server keeps running, and the operation is done at once.
+// gcp-local: its server keeps running, and the operation is done at once.
 func (s *Service) readyInstance(name, verb, primaryOnly string) (*longrunningpb.Operation, error) {
 	cn, id, err := parseChild(name, "instances")
 	if err != nil {
@@ -817,7 +817,7 @@ func (s *Service) CreateBackup(_ context.Context, r *alloydbpb.CreateBackupReque
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return nil, status.Error(codes.Unavailable, "local-stack is stopping.")
+		return nil, status.Error(codes.Unavailable, "gcp-local is stopping.")
 	}
 	row, err := s.loadClusterLocked(cn)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Summary is a function as the console shows it.
@@ -19,7 +19,7 @@ type Summary struct {
 
 // Summaries returns a project's functions, in name order.
 func (s *Service) Summaries(project string) ([]Summary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -54,7 +54,7 @@ func (s *Service) buildLogPath(n functionName) string {
 }
 
 func (s *Service) functionDir(n functionName) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, n.Project), "functions", n.Location+"-"+n.ID)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, n.Project), "functions", n.Location+"-"+n.ID)
 }
 
 // BuildLog returns the path of a function's last build log, given its name

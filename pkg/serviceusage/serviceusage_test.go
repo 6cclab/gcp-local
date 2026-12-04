@@ -12,7 +12,7 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 func TestServiceStates(t *testing.T) {
@@ -32,7 +32,7 @@ func TestServiceStates(t *testing.T) {
 		return s, c, func() { c.Close(); srv.Close(); s.Close() }
 	}
 	_, c, closeAll := open()
-	number := localstack.ProjectNumber("my-project")
+	number := gcplocal.ProjectNumber("my-project")
 
 	// A service is disabled until enabled.
 	svc, err := c.GetService(ctx, &serviceusagepb.GetServiceRequest{Name: "projects/my-project/services/run.googleapis.com"})

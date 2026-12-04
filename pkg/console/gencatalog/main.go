@@ -1,7 +1,7 @@
 // Command gencatalog writes pkg/console/catalog.json: the resource types the
 // console manages, read from the Google discovery documents that ship with
 // google.golang.org/api, kept to the collections listed in collections.txt
-// (the ones local-stack serves; `go run ./pkg/console/gencatalog -all` lists
+// (the ones gcp-local serves; `go run ./pkg/console/gencatalog -all` lists
 // every candidate instead). Run it from the repository root:
 //
 //	go run ./pkg/console/gencatalog
@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-// apis are the discovery documents, by local-stack service.
+// apis are the discovery documents, by gcp-local service.
 var apis = []struct{ service, title, doc string }{
 	{"storage", "Cloud Storage", "storage/v1"},
 	{"pubsub", "Pub/Sub", "pubsub/v1"},

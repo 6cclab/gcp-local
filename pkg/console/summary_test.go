@@ -19,30 +19,30 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
-	"local-stack/pkg/artifactregistry"
-	"local-stack/pkg/bigquery"
-	"local-stack/pkg/bigtable"
-	"local-stack/pkg/cloudsql"
-	"local-stack/pkg/compute"
-	"local-stack/pkg/containers/containerstest"
-	"local-stack/pkg/datastore"
-	"local-stack/pkg/dns"
-	"local-stack/pkg/eventarc"
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/iam"
-	"local-stack/pkg/kms"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
-	"local-stack/pkg/monitoring"
-	"local-stack/pkg/pubsub"
-	"local-stack/pkg/redis"
-	"local-stack/pkg/run"
-	"local-stack/pkg/scheduler"
-	"local-stack/pkg/secretmanager"
-	"local-stack/pkg/spanner"
-	"local-stack/pkg/storage"
-	"local-stack/pkg/tasks"
+	"gcp-local/pkg/artifactregistry"
+	"gcp-local/pkg/bigquery"
+	"gcp-local/pkg/bigtable"
+	"gcp-local/pkg/cloudsql"
+	"gcp-local/pkg/compute"
+	"gcp-local/pkg/containers/containerstest"
+	"gcp-local/pkg/datastore"
+	"gcp-local/pkg/dns"
+	"gcp-local/pkg/eventarc"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iam"
+	"gcp-local/pkg/kms"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/monitoring"
+	"gcp-local/pkg/pubsub"
+	"gcp-local/pkg/redis"
+	"gcp-local/pkg/run"
+	"gcp-local/pkg/scheduler"
+	"gcp-local/pkg/secretmanager"
+	"gcp-local/pkg/spanner"
+	"gcp-local/pkg/storage"
+	"gcp-local/pkg/tasks"
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
@@ -366,7 +366,7 @@ func TestSummary(t *testing.T) {
 	if _, err := sp.Summaries("my-project"); err != nil {
 		t.Fatal(err)
 	}
-	spdb, err := localstack.OpenProjectDB(dir, "my-project")
+	spdb, err := gcplocal.OpenProjectDB(dir, "my-project")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestSummary(t *testing.T) {
 
 	// Every section the old dashboard showed, as data: what each service
 	// holds, with the facts the GCP APIs don't return.
-	code, body := get(t, h, "GET", "/_local-stack/api/v1/projects/my-project/summary")
+	code, body := get(t, h, "GET", "/_gcp-local/api/v1/projects/my-project/summary")
 	if code != 200 {
 		t.Fatalf("summary: %d %s", code, body)
 	}
@@ -424,7 +424,7 @@ func TestSummary(t *testing.T) {
 		`"ID":"run.googleapis.com/stderr","Entries":1`,
 		`"Type":"custom.googleapis.com/queue_depth","Series":1`, `"Alerting":{"Policies":0,"Channels":1,"Uptime":0,"Dashboards":0}`,
 		`"Name":"example-com","DNSName":"example.com.","Visibility":"public","RecordSets":3`, // NS, SOA and the A record
-		`"ID":"sessions","Location":"europe-west1","Version":"REDIS_7_0","Tier":"STANDARD_HA","Address":"local-stack.localhost:`, `"MemoryGB":2`,
+		`"ID":"sessions","Location":"europe-west1","Version":"REDIS_7_0","Tier":"STANDARD_HA","Address":"gcp-local.localhost:`, `"MemoryGB":2`,
 		`"ID":"orders-db","Region":"europe-west1","Version":"POSTGRES_16","State":"RUNNABLE","Address":"127.0.0.1:`,
 		`"ID":"main","Config":"regional-europe-west1","Capacity":"2 nodes","Databases":[{"ID":"shop","Dialect":"GoogleSQL","Tables":2}]`,
 		`"BigQuery":{"Running":true,"Err":"","Rows":[{"ID":"analytics","Access":2,"Created":"2026-12-04T15:20:16Z"}]`,
@@ -437,30 +437,30 @@ func TestSummary(t *testing.T) {
 		t.Error("the summary shows a secret's value")
 	}
 	// An empty project has every section, empty.
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/projects/other-project/summary"); code != 200 || !strings.Contains(body, `"Buckets":{"Running":true,"Err":"","Rows":null}`) || !strings.Contains(body, `"SQL":{"Running":true,"Err":"","Rows":null}`) {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/projects/other-project/summary"); code != 200 || !strings.Contains(body, `"Buckets":{"Running":true,"Err":"","Rows":null}`) || !strings.Contains(body, `"SQL":{"Running":true,"Err":"","Rows":null}`) {
 		t.Errorf("empty project: %d %s", code, body)
 	}
-	if code, _ := get(t, h, "GET", "/_local-stack/api/v1/projects/Not_Valid/summary"); code != 404 {
+	if code, _ := get(t, h, "GET", "/_gcp-local/api/v1/projects/Not_Valid/summary"); code != 404 {
 		t.Errorf("invalid project: %d", code)
 	}
 
 	// The locations the project's resources are in, for listing each.
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/projects/my-project/locations"); code != 200 || strings.TrimSpace(body) != `["europe-west1"]` {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/projects/my-project/locations"); code != 200 || strings.TrimSpace(body) != `["europe-west1"]` {
 		t.Errorf("locations: %d %s", code, body)
 	}
 
 	// Build and task logs.
 	task := execution.Name + "/tasks/" + execution.Name[strings.LastIndex(execution.Name, "/")+1:] + "-task1"
-	if code, log := get(t, h, "GET", "/_local-stack/api/v1/task-log?task="+task); code != 200 || log != "--- attempt 1 ---\nran example.com/reindex:1\n" {
+	if code, log := get(t, h, "GET", "/_gcp-local/api/v1/task-log?task="+task); code != 200 || log != "--- attempt 1 ---\nran example.com/reindex:1\n" {
 		t.Errorf("task log: %d %q", code, log)
 	}
-	if code, _ := get(t, h, "GET", "/_local-stack/api/v1/task-log?task=nonsense"); code != 404 {
+	if code, _ := get(t, h, "GET", "/_gcp-local/api/v1/task-log?task=nonsense"); code != 404 {
 		t.Errorf("bad task log: %d", code)
 	}
-	if code, _ := get(t, h, "GET", "/_local-stack/api/v1/build-log?function=projects/my-project/locations/europe-west1/functions/x"); code != 404 {
+	if code, _ := get(t, h, "GET", "/_gcp-local/api/v1/build-log?function=projects/my-project/locations/europe-west1/functions/x"); code != 404 {
 		t.Errorf("build log without functions: %d", code)
 	}
-	if code, _ := get(t, h, "POST", "/_local-stack/api/v1/projects/my-project/summary"); code != http.StatusMethodNotAllowed {
+	if code, _ := get(t, h, "POST", "/_gcp-local/api/v1/projects/my-project/summary"); code != http.StatusMethodNotAllowed {
 		t.Errorf("POST to a read-only endpoint: %d", code)
 	}
 	if code, _ := get(t, h, "GET", "/storage/v1/b"); code != http.StatusTeapot {

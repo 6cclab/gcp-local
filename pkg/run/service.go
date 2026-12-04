@@ -29,12 +29,12 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "run"
@@ -73,14 +73,14 @@ type Secrets interface {
 	AccessSecretVersion(context.Context, *secretmanagerpb.AccessSecretVersionRequest) (*secretmanagerpb.AccessSecretVersionResponse, error)
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	// BaseURL is the run port's URL, which service URLs start with.
 	BaseURL string
 	Runtime containers.Runtime
 	Secrets Secrets
 	// ContainerEnv is added to every container's environment: where
-	// local-stack's services are, as seen from a container.
+	// gcp-local's services are, as seen from a container.
 	ContainerEnv map[string]string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
@@ -89,7 +89,7 @@ type Options struct {
 	// After is the clock for task timeouts; nil means time.After.
 	After func(time.Duration) <-chan time.Time
 	// Images maps a service's image to the one to pull and run: Artifact
-	// Registry images come from local-stack's registry. Nil leaves images
+	// Registry images come from gcp-local's registry. Nil leaves images
 	// as they are.
 	Images func(image string) string
 	// Logs receives what containers print and a request log per request;
@@ -129,12 +129,12 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, executions: map[string]*running{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "run_operations", Lock: &s.mu, DB: s.db}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -152,12 +152,12 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	return s, nil
 }
 
-// containerLabels select the Cloud Run containers of this local-stack home.
+// containerLabels select the Cloud Run containers of this gcp-local home.
 func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun}
 }
 
-const stoppedMessage = "local-stack stopped before the deploy finished. Deploy again."
+const stoppedMessage = "gcp-local stopped before the deploy finished. Deploy again."
 
 func (s *Service) recoverLocked(project string) error {
 	db, err := s.db(project)
@@ -215,11 +215,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -555,7 +555,7 @@ func (s *Service) deploy(n serviceName, svc *runpb.Service, op *longrunningpb.Op
 		failure = s.pull(svc.Template.Containers[0].Image)
 	}
 	if s.ctx.Err() != nil {
-		return // local-stack is stopping; the next start fails the operation
+		return // gcp-local is stopping; the next start fails the operation
 	}
 
 	s.mu.Lock()
@@ -600,7 +600,7 @@ func (s *Service) deploy(n serviceName, svc *runpb.Service, op *longrunningpb.Op
 // deploys.
 func (s *Service) pull(image string) error {
 	if s.opts.Runtime == nil {
-		return status.Error(codes.Unavailable, "local-stack can't run Cloud Run services: no container runtime is set up.")
+		return status.Error(codes.Unavailable, "gcp-local can't run Cloud Run services: no container runtime is set up.")
 	}
 	var log bytes.Buffer
 	if err := s.opts.Runtime.Pull(s.ctx, s.localImage(image), &log); err != nil {

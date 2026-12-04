@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"sync"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 // Runtime is the fake. Lock Mu to read its fields while containers run.

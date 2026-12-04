@@ -26,7 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // adminServer implements the Admin API for its Service.
@@ -48,7 +48,7 @@ func parseDatabase(name string) (string, error) {
 	if len(p) != 4 || p[0] != "projects" || p[2] != "databases" {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid database name %q: use projects/PROJECT_ID/databases/DATABASE_ID.", name)
 	}
-	if err := localstack.ValidateProjectID(p[1]); err != nil {
+	if err := gcplocal.ValidateProjectID(p[1]); err != nil {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
 	}
 	if !validDatabaseID(p[3]) {
@@ -244,7 +244,7 @@ func (a *adminServer) GetDatabase(_ context.Context, r *adminpb.GetDatabaseReque
 
 func (a *adminServer) ListDatabases(_ context.Context, r *adminpb.ListDatabasesRequest) (*adminpb.ListDatabasesResponse, error) {
 	project := strings.TrimPrefix(r.GetParent(), "projects/")
-	if localstack.ValidateProjectID(project) != nil || strings.Contains(project, "/") {
+	if gcplocal.ValidateProjectID(project) != nil || strings.Contains(project, "/") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID.", r.GetParent())
 	}
 	a.s.mu.Lock()

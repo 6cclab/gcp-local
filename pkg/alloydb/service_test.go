@@ -24,9 +24,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/cloudsql"
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/cloudsql"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
 const (

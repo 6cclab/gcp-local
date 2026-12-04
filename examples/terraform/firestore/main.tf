@@ -1,7 +1,7 @@
 # An ordinary GCP config for a Firestore database, a function that runs when
 # an order is created, and an Eventarc trigger that sends every order write to
-# a Cloud Run service: nothing in it knows about local-stack.
-# `local-stack terraform apply` creates them in the emulator (with Docker).
+# a Cloud Run service: nothing in it knows about gcp-local.
+# `gcp-local terraform apply` creates them in the emulator (with Docker).
 
 terraform {
   required_providers {

@@ -1,7 +1,7 @@
 # An ordinary GCP config for BigQuery: a dataset, a partitioned table, a view
 # on it, IAM on the dataset and the table, and a log sink that writes the
 # app's logs into the dataset. Nothing in it knows about
-# local-stack, which runs goccy/bigquery-emulator for the data and queries.
+# gcp-local, which runs goccy/bigquery-emulator for the data and queries.
 
 terraform {
   required_providers {

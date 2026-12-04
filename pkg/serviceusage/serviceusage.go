@@ -1,6 +1,6 @@
 // Package serviceusage emulates the Service Usage API's service states:
 // which APIs a project has enabled, as google_project_service manages them.
-// States are stored per project; nothing else in local-stack checks them, so
+// States are stored per project; nothing else in gcp-local checks them, so
 // every emulated API works whether it's enabled or not.
 package serviceusage
 
@@ -23,8 +23,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "serviceusage"
@@ -85,11 +85,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func (s *Service) parent(p string) (string, error) {
 	if !ok || kind != "projects" {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID or projects/PROJECT_NUMBER.", p)
 	}
-	project, ok := localstack.ResolveProject(s.stateDir, id)
+	project, ok := gcplocal.ResolveProject(s.stateDir, id)
 	if !ok {
 		return "", status.Errorf(codes.PermissionDenied, "Project %q not found or permission denied.", id)
 	}
@@ -131,7 +131,7 @@ func (s *Service) splitName(name string) (project, service string, err error) {
 // service is a service's resource, named with the project number as the
 // API names it.
 func service(project, name string, enabled bool) *serviceusagepb.Service {
-	parent := "projects/" + localstack.ProjectNumber(project)
+	parent := "projects/" + gcplocal.ProjectNumber(project)
 	st := serviceusagepb.State_DISABLED
 	if enabled {
 		st = serviceusagepb.State_ENABLED
@@ -172,7 +172,7 @@ func (s *Service) doneLocked(res proto.Message) (*longrunningpb.Operation, error
 	}
 	b := make([]byte, 8)
 	rand.Read(b)
-	op := &longrunningpb.Operation{Name: "operations/acat.local-stack-" + hex.EncodeToString(b), Done: true,
+	op := &longrunningpb.Operation{Name: "operations/acat.gcp-local-" + hex.EncodeToString(b), Done: true,
 		Result: &longrunningpb.Operation_Response{Response: any}}
 	s.ops[op.Name] = op
 	s.opOrder = append(s.opOrder, op.Name)

@@ -4,7 +4,7 @@ package bigtable
 // runtime serves the emulator's own code (bttest), so Google's client
 // libraries pass through the proxy to a real Bigtable implementation. The
 // real emulator in Docker is tested by docker_test.go with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -26,8 +26,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
 const project = "my-project"

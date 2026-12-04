@@ -20,7 +20,7 @@ const (
 	stateRunnable = "RUNNABLE"
 	stateFailed   = "FAILED"
 	// stateRestarting is what a stored RUNNABLE instance reports while its
-	// server isn't up yet (after local-stack starts, or a restart).
+	// server isn't up yet (after gcp-local starts, or a restart).
 	stateRestarting = "MAINTENANCE"
 )
 
@@ -126,10 +126,10 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 		version = "MYSQL_8_0"
 	}
 	if _, ok := versions[version]; !ok {
-		return nil, "", &userError{501, "unimplemented", fmt.Sprintf("local-stack runs %s. databaseVersion %q isn't one of them.", supportedVersions, version)}
+		return nil, "", &userError{501, "unimplemented", fmt.Sprintf("gcp-local runs %s. databaseVersion %q isn't one of them.", supportedVersions, version)}
 	}
 	if str(req, "masterInstanceName") != "" || path(req, "replicaConfiguration") != nil {
-		return nil, "", &userError{501, "unimplemented", "local-stack doesn't run read replicas."}
+		return nil, "", &userError{501, "unimplemented", "gcp-local doesn't run read replicas."}
 	}
 	settings := defaultSettings()
 	if s, ok := req["settings"].(spec); ok {
@@ -174,7 +174,7 @@ func serviceAccount(project, name string) string {
 // request names one, and goes up by one.
 func update(cur, req spec, replace bool) (spec, error) {
 	if v := str(req, "databaseVersion"); v != "" && v != str(cur, "databaseVersion") {
-		return nil, &userError{501, "unimplemented", "local-stack can't change an instance's databaseVersion. Create a new instance with the version you want."}
+		return nil, &userError{501, "unimplemented", "gcp-local can't change an instance's databaseVersion. Create a new instance with the version you want."}
 	}
 	req = clone(req)
 	delete(req, "rootPassword")
@@ -223,18 +223,18 @@ func render(s spec, state, base string, port int) spec {
 	out["etag"] = hex.EncodeToString(sum[:16])
 	if port != 0 {
 		// Not part of Cloud SQL: where clients connect, with ipAddresses.
-		out["localStackPort"] = port
+		out["gcpLocalPort"] = port
 	}
 	return out
 }
 
 // containerName is the Docker name of an instance's server.
 func containerName(stateKey, project, name string) string {
-	return "local-stack-sql-" + stateKey + "-" + project + "-" + name
+	return "gcp-local-sql-" + stateKey + "-" + project + "-" + name
 }
 
 // initSQL is what a new server runs once, as it is created, to set up the
-// accounts Cloud SQL has. The admin account is local-stack's own.
+// accounts Cloud SQL has. The admin account is gcp-local's own.
 func initSQL(e engine, adminPassword, rootPassword string) string {
 	if e.name == "mysql" {
 		// The root password goes here, not in MYSQL_ROOT_PASSWORD: the

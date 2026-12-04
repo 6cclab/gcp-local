@@ -1,7 +1,7 @@
 # An ordinary GCP config for a VPC: a custom-mode network with a subnet for
 # workloads, firewall rules, Cloud NAT, a reserved internal address, a range
 # for private services, and a peering to a shared network. Nothing in it
-# knows about local-stack. local-stack stores these resources (nothing
+# knows about gcp-local. gcp-local stores these resources (nothing
 # carries traffic), so a config that builds a network applies, plans
 # cleanly, and destroys as it would in Google Cloud.
 

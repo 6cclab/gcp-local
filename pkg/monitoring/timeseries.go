@@ -19,7 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/logging"
+	"gcp-local/pkg/logging"
 )
 
 // ---- Metric descriptors ----
@@ -172,7 +172,7 @@ func (s *Service) DeleteMetricDescriptor(_ context.Context, r *monitoringpb.Dele
 }
 
 // monitoredResources are the resource types listed: global, and those
-// local-stack's services and common clients write against.
+// gcp-local's services and common clients write against.
 var monitoredResources = []struct {
 	typ, name string
 	labels    []string
@@ -219,7 +219,7 @@ func (s *Service) GetMonitoredResourceDescriptor(_ context.Context, r *monitorin
 			return resourceDescriptor(project, i), nil
 		}
 	}
-	return nil, status.Errorf(codes.NotFound, "Monitored resource type %s isn't known to local-stack.", typ)
+	return nil, status.Errorf(codes.NotFound, "Monitored resource type %s isn't known to gcp-local.", typ)
 }
 
 // ---- Writing ----
@@ -555,5 +555,5 @@ func (s *Service) logSeries(project, raw string, f logging.Filter, start, end ti
 }
 
 func (s *Service) QueryTimeSeries(context.Context, *monitoringpb.QueryTimeSeriesRequest) (*monitoringpb.QueryTimeSeriesResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "local-stack doesn't run Monitoring Query Language (MQL) queries. Use ListTimeSeries with a filter and an aggregation.")
+	return nil, status.Error(codes.Unimplemented, "gcp-local doesn't run Monitoring Query Language (MQL) queries. Use ListTimeSeries with a filter and an aggregation.")
 }

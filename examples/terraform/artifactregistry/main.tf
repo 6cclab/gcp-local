@@ -1,14 +1,14 @@
 # An ordinary GCP config for Artifact Registry: Docker repositories (one
 # with immutable tags), an npm repository, a remote repository for Docker
 # Hub, and read access for a service account. Nothing in it knows about
-# local-stack.
+# gcp-local.
 #
 # Locally, push to localhost:9012/PROJECT/REPOSITORY/IMAGE:
 #
 #   docker tag my-app localhost:9012/my-project/containers/my-app:1
 #   docker push localhost:9012/my-project/containers/my-app:1
 #
-# A Cloud Run service in local-stack whose image is
+# A Cloud Run service in gcp-local whose image is
 # europe-west1-docker.pkg.dev/my-project/containers/my-app:1 then runs it.
 
 terraform {

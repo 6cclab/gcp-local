@@ -1,6 +1,6 @@
 # An ordinary GCP config for AlloyDB: a cluster with a primary instance, a
 # database user for the orders service, and a backup taken before a release.
-# Nothing in it knows about local-stack, which runs the PostgreSQL server in
+# Nothing in it knows about gcp-local, which runs the PostgreSQL server in
 # Docker and reports its host and port as the instance's ip_address.
 
 terraform {
@@ -76,7 +76,7 @@ resource "google_alloydb_backup" "release" {
   depends_on = [google_alloydb_instance.primary]
 }
 
-# Where clients connect: local-stack reports the host and the port.
+# Where clients connect: gcp-local reports the host and the port.
 output "primary_address" {
   value = google_alloydb_instance.primary.ip_address
 }

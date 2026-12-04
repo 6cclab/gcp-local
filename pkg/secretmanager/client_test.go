@@ -1,7 +1,7 @@
 package secretmanager
 
 // These tests drive the emulator with the real Go client, over gRPC and over
-// REST, against one server, the way local-stack serves it.
+// REST, against one server, the way gcp-local serves it.
 
 import (
 	"bytes"
@@ -33,7 +33,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 const parent = "projects/my-project"
@@ -265,7 +265,7 @@ func TestEncryptedAtRestAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err := sql.Open("sqlite3", filepath.Join(localstack.ProjectDir(dir, "my-project"), localstack.ProjectDBFile))
+	db, err := sql.Open("sqlite3", filepath.Join(gcplocal.ProjectDir(dir, "my-project"), gcplocal.ProjectDBFile))
 	if err != nil {
 		t.Fatal(err)
 	}

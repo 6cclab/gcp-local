@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // startWait caps how long a request waits for the emulator to start.
@@ -148,7 +148,7 @@ type Summary struct {
 
 // Summary reports the emulator's state and a project's kinds.
 func (s *Service) Summary(ctx context.Context, project string) (Summary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return Summary{}, err
 	}
 	var sum Summary

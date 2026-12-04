@@ -26,8 +26,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "compute"
@@ -54,7 +54,7 @@ CREATE TABLE compute_ports (
 );
 `}
 
-// Backends are the local-stack services a load balancer sends requests to.
+// Backends are the gcp-local services a load balancer sends requests to.
 // Each serves its resources at /{project}/{region}/{name}/..., and Cloud
 // Storage at /{bucket}/{object}. A nil one isn't running.
 type Backends struct {
@@ -63,7 +63,7 @@ type Backends struct {
 	Website func(bucket string) (mainPage, notFound string, err error)
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Backends Backends
 	// ListenHost is the interface load balancer ports listen on.
@@ -130,7 +130,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s.routes = collection[*computepb.Route]{s, "routes", "compute#route", "route", func() *computepb.Route { return &computepb.Route{} }, prepareRoute}
 	s.regionAddrs = collection[*computepb.Address]{s, "addresses", "compute#address", "address", func() *computepb.Address { return &computepb.Address{} }, s.prepareRegionalAddress}
 
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -173,11 +173,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path == "/_local-stack/load-balancers" {
+		if req.URL.Path == "/_gcp-local/load-balancers" {
 			s.serveLoadBalancers(w, req)
 			return
 		}
@@ -248,7 +248,7 @@ func (s *Service) prepareRule(project, _ string, r *computepb.ForwardingRule) er
 		return status.Error(codes.InvalidArgument, "The forwarding rule needs a target: a target HTTP or HTTPS proxy.")
 	}
 	if t, ok := parseRef(r.GetTarget()); ok && t.Collection != "targetHttpProxies" && t.Collection != "targetHttpsProxies" {
-		return status.Errorf(codes.Unimplemented, "local-stack's load balancers take target HTTP and HTTPS proxies, not %s.", t.Collection)
+		return status.Errorf(codes.Unimplemented, "gcp-local's load balancers take target HTTP and HTTPS proxies, not %s.", t.Collection)
 	}
 	def(&r.IPProtocol, "TCP")
 	def(&r.LoadBalancingScheme, "EXTERNAL")
@@ -325,7 +325,7 @@ func prepareURLMap(_, _ string, m *computepb.UrlMap) error {
 					}
 				}
 				if mr.PathTemplateMatch != nil {
-					return status.Error(codes.Unimplemented, "local-stack doesn't match path templates (path_template_match) in route rules.")
+					return status.Error(codes.Unimplemented, "gcp-local doesn't match path templates (path_template_match) in route rules.")
 				}
 			}
 		}
@@ -351,7 +351,7 @@ func prepareBackendService(_, _ string, b *computepb.BackendService) error {
 	}
 	for _, be := range b.Backends {
 		if g, ok := parseRef(be.GetGroup()); ok && g.Collection != "networkEndpointGroups" {
-			return status.Errorf(codes.Unimplemented, "local-stack's backend services take serverless network endpoint groups, not %s.", g.Collection)
+			return status.Errorf(codes.Unimplemented, "gcp-local's backend services take serverless network endpoint groups, not %s.", g.Collection)
 		}
 		def(&be.BalancingMode, "UTILIZATION")
 		if be.CapacityScaler == nil {
@@ -370,18 +370,18 @@ func prepareBackendBucket(_, _ string, b *computepb.BackendBucket) error {
 
 func prepareNEG(_, scope string, n *computepb.NetworkEndpointGroup) error {
 	if !strings.HasPrefix(scope, "regions/") {
-		return status.Error(codes.Unimplemented, "local-stack emulates regional serverless network endpoint groups only.")
+		return status.Error(codes.Unimplemented, "gcp-local emulates regional serverless network endpoint groups only.")
 	}
 	def(&n.NetworkEndpointType, "SERVERLESS")
 	switch {
 	case n.GetNetworkEndpointType() != "SERVERLESS":
-		return status.Errorf(codes.Unimplemented, "local-stack routes to serverless network endpoint groups (Cloud Run, functions), not %s.", n.GetNetworkEndpointType())
+		return status.Errorf(codes.Unimplemented, "gcp-local routes to serverless network endpoint groups (Cloud Run, functions), not %s.", n.GetNetworkEndpointType())
 	case n.CloudRun != nil && n.CloudRun.GetService() != "":
 	case n.CloudFunction != nil && n.CloudFunction.GetFunction() != "":
 	case n.CloudRun != nil || n.CloudFunction != nil:
-		return status.Error(codes.Unimplemented, "local-stack routes serverless network endpoint groups to a named Cloud Run service or function, not by URL mask.")
+		return status.Error(codes.Unimplemented, "gcp-local routes serverless network endpoint groups to a named Cloud Run service or function, not by URL mask.")
 	case n.AppEngine != nil:
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate App Engine.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate App Engine.")
 	default:
 		return status.Error(codes.InvalidArgument, "A serverless network endpoint group needs cloud_run or cloud_function.")
 	}

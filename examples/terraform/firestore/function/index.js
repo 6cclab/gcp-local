@@ -1,7 +1,7 @@
 const functions = require('@google-cloud/functions-framework');
 const { Firestore } = require('@google-cloud/firestore');
 
-// FIRESTORE_EMULATOR_HOST, set by local-stack, points the client at it.
+// FIRESTORE_EMULATOR_HOST, set by gcp-local, points the client at it.
 const db = new Firestore();
 
 // Runs for each new document in orders: writes receipts/{orderId}. The

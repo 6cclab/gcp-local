@@ -1,6 +1,6 @@
 # An ordinary GCP config for Cloud Workflows: a workflow that archives an
 # order with an HTTP call and announces it on a Pub/Sub topic. Nothing in it
-# knows about local-stack, which runs each execution in the background.
+# knows about gcp-local, which runs each execution in the background.
 #
 # Run it with the Executions API (gcloud workflows run process-order
 # --data='{"id": 7}', or the client libraries) and read the result.
@@ -18,7 +18,7 @@ variable "project" {
   default = "my-project"
 }
 
-# Where the workflow posts each order. Locally, this is local-stack's Cloud
+# Where the workflow posts each order. Locally, this is gcp-local's Cloud
 # Storage upload URL, so each run leaves an object behind; in Google Cloud it
 # would be your archive service's URL.
 variable "archive_url" {

@@ -158,7 +158,7 @@ func TestRoleChanges(t *testing.T) {
 func TestCheckNewUser(t *testing.T) {
 	for id, ok := range map[string]bool{
 		"app": true, "App_1": true, "a.b-c": true, "_x": true, strings.Repeat("a", 63): true,
-		"": false, "1app": false, "pg_monitor": false, "local_stack_admin": false, "has space": false, `quo"te`: false, strings.Repeat("a", 64): false,
+		"": false, "1app": false, "pg_monitor": false, "gcp_local_admin": false, "has space": false, `quo"te`: false, strings.Repeat("a", 64): false,
 	} {
 		err := checkNewUser(id, &alloydbpb.User{})
 		if (err == nil) != ok {

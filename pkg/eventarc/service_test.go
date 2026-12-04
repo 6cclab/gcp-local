@@ -22,10 +22,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/pubsub"
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/pubsub"
+	"gcp-local/pkg/storage"
 )
 
 const loc = "projects/my-project/locations/europe-west1"

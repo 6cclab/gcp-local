@@ -1,6 +1,6 @@
 # Cloud Run functions with Terraform
 
-`main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to local-stack.
+`main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to gcp-local.
 It zips `function/`, uploads it to a bucket and deploys three functions from it:
 
 - `hello`, an HTTP function anyone can call.
@@ -9,19 +9,19 @@ It zips `function/`, uploads it to a bucket and deploys three functions from it:
 - `audit-order`, which runs for each new object in `my-project-orders` and writes an audit entry
   to `my-project-audit`.
 
-The IaC acceptance test (`cmd/local-stack/terraform_test.go`) runs it with Terraform when
-`LOCAL_STACK_DOCKER_TESTS=1` is set.
+The IaC acceptance test (`cmd/gcp-local/terraform_test.go`) runs it with Terraform when
+`GCP_LOCAL_DOCKER_TESTS=1` is set.
 
 ## Run it
 
-local-stack builds functions with Google's buildpacks and runs them in containers, so Docker has to
+gcp-local builds functions with Google's buildpacks and runs them in containers, so Docker has to
 be running.
 
 ```sh
-local-stack start                 # in another terminal
-local-stack terraform init        # once
-local-stack terraform apply
-curl "$(local-stack terraform output -raw hello_url)?name=you"
+gcp-local start                 # in another terminal
+gcp-local terraform init        # once
+gcp-local terraform apply
+curl "$(gcp-local terraform output -raw hello_url)?name=you"
 ```
 
 Publish an order. It shows up in the `my-project-orders` bucket, and then its audit entry in
@@ -35,7 +35,7 @@ curl 'localhost:9001/storage/v1/b/my-project-orders/o?prefix=orders/'
 curl 'localhost:9001/storage/v1/b/my-project-audit/o?prefix=audit/'
 ```
 
-Then `local-stack terraform destroy`.
+Then `gcp-local terraform destroy`.
 
 ## How long it takes
 
@@ -46,7 +46,7 @@ or memory restarts it without a rebuild. A function's first call after a deploy 
 container, which takes a second or two.
 
 If a build fails, `apply` shows the end of the build output, and the dashboard
-(`http://localhost:9000/_local-stack/`) links to the full log.
+(`http://localhost:9000/_gcp-local/`) links to the full log.
 
 ## What's different from Google Cloud
 
@@ -56,7 +56,7 @@ If a build fails, `apply` shows the end of the build output, and the dashboard
   filter, `bucket`.
 - Each function runs in one container. Memory, CPU, instance and concurrency settings are stored
   and returned but have no effect, and nothing checks the invoker role.
-- Inside the container, `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` point at local-stack, so
+- Inside the container, `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` point at gcp-local, so
   the client libraries use it without changes.
 
 The override file, state file and `.gitignore` lines are the same as in the

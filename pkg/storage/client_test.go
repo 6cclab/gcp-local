@@ -1,7 +1,7 @@
 package storage
 
 // These tests drive the emulator with the real Go client library, configured
-// only through STORAGE_EMULATOR_HOST, the way local-stack users will run it.
+// only through STORAGE_EMULATOR_HOST, the way gcp-local users will run it.
 
 import (
 	"bytes"
@@ -27,7 +27,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 const testProject = "my-project"
@@ -591,7 +591,7 @@ func TestClientSignedURLs(t *testing.T) {
 
 	for _, scheme := range []gcs.SigningScheme{gcs.SigningSchemeV4, gcs.SigningSchemeV2} {
 		// The client's V2 signer always writes https and ignores Insecure
-		// (storage.go signedURLV2), so V2 users against local-stack swap the scheme.
+		// (storage.go signedURLV2), so V2 users against gcp-local swap the scheme.
 		getURL := strings.Replace(sign(http.MethodGet, scheme), "https://", "http://", 1)
 		res, err := http.Get(getURL)
 		if err != nil {
@@ -670,11 +670,11 @@ func TestClientObjectNamesStayInsideStateDir(t *testing.T) {
 // A state database from before migration 2 (no extra columns) opens and works.
 func TestOpenUpgradesOlderSchema(t *testing.T) {
 	dir := t.TempDir()
-	db, err := localstack.OpenProjectDB(dir, testProject)
+	db, err := gcplocal.OpenProjectDB(dir, testProject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := localstack.Migrate(db, serviceName, migrations[:1]); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations[:1]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO buckets (name, location, storage_class, metageneration, created_at, updated_at) VALUES ('old-bucket', 'US', 'STANDARD', 1, 0, 0)`); err != nil {

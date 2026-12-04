@@ -1,7 +1,7 @@
 # An ordinary GCP config for Cloud SQL: a PostgreSQL instance for the orders
 # service and a MySQL instance for reports, each with a database and a login,
 # and a Cloud Run job that connects to orders through its socket.
-# Nothing in it knows about local-stack, which runs the servers in Docker.
+# Nothing in it knows about gcp-local, which runs the servers in Docker.
 
 terraform {
   required_providers {

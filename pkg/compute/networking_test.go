@@ -10,7 +10,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/iterator"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // call sends a JSON request to the Compute API and decodes the answer.
@@ -197,10 +197,10 @@ func TestRegionsZonesAndProject(t *testing.T) {
 	p := e.mustCall("GET", "", "")
 	// Reading it gives the project state, so its number resolves (for the
 	// default service account's lookup in IAM).
-	if id, ok := localstack.ResolveProject(e.dir, localstack.ProjectNumber(project)); !ok || id != project {
+	if id, ok := gcplocal.ResolveProject(e.dir, gcplocal.ProjectNumber(project)); !ok || id != project {
 		t.Errorf("after reading the project, its number resolves to %q %v", id, ok)
 	}
-	if p["defaultServiceAccount"] != localstack.ProjectNumber(project)+"-compute@developer.gserviceaccount.com" {
+	if p["defaultServiceAccount"] != gcplocal.ProjectNumber(project)+"-compute@developer.gserviceaccount.com" {
 		t.Errorf("project: %v", p)
 	}
 }

@@ -9,8 +9,8 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"gcp-local/pkg/gcplocal"
 	"io"
-	"local-stack/pkg/localstack"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,7 +240,7 @@ func TestCustomRolesNotEmulated(t *testing.T) {
 func TestDefaultAccounts(t *testing.T) {
 	ctx := context.Background()
 	e := startEmulator(t, t.TempDir())
-	number := localstack.ProjectNumber("my-project")
+	number := gcplocal.ProjectNumber("my-project")
 	// The project has state, so its number resolves.
 	if _, err := e.client.CreateServiceAccount(ctx, &adminpb.CreateServiceAccountRequest{Name: project, AccountId: "app-runner"}); err != nil {
 		t.Fatal(err)

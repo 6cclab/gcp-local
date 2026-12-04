@@ -1,4 +1,4 @@
-// The console's core flows against a real local-stack, one test each. They
+// The console's core flows against a real gcp-local, one test each. They
 // check the parts are wired together; the rules are in the unit tests.
 // Every wait is for something to appear.
 import { expect, test, type Page } from "@playwright/test";

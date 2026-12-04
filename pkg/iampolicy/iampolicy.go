@@ -1,8 +1,8 @@
-// Package iampolicy stores the IAM policies of local-stack's resources
+// Package iampolicy stores the IAM policies of gcp-local's resources
 // (buckets, topics, subscriptions, secrets, service accounts, projects). Each
 // service keeps its resources' policies in its project's database through
 // this package, so the rules (etags, update masks, validation) are the same
-// everywhere. Policies are stored and returned, never enforced: local-stack
+// everywhere. Policies are stored and returned, never enforced: gcp-local
 // doesn't check credentials.
 package iampolicy
 
@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var migrations = []string{`
@@ -34,7 +34,7 @@ CREATE TABLE iam_policies (
 // stores policies calls it when it opens a database; it's safe to call from
 // several at once.
 func Migrate(db *sql.DB) error {
-	return localstack.Migrate(db, "iampolicy", migrations)
+	return gcplocal.Migrate(db, "iampolicy", migrations)
 }
 
 // Get returns a resource's policy, or def (an empty policy if nil) when none
@@ -107,7 +107,7 @@ func Delete(db *sql.DB, resource string) error {
 	return err
 }
 
-// Test answers testIamPermissions: local-stack allows everything.
+// Test answers testIamPermissions: gcp-local allows everything.
 func Test(permissions []string) *iampb.TestIamPermissionsResponse {
 	return &iampb.TestIamPermissionsResponse{Permissions: permissions}
 }

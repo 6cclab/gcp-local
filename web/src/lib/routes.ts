@@ -1,8 +1,8 @@
 // The console's routes. A new resource's page is ".../TYPE/:new" (no GCP id
-// has a colon). Every page is under /_local-stack/projects/P/, so
+// has a colon). Every page is under /_gcp-local/projects/P/, so
 // a link names its project; "/" goes to the default project's overview.
 
-export const base = "/_local-stack";
+export const base = "/_gcp-local";
 
 export type Route =
   | { page: "home" }

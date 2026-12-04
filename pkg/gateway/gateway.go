@@ -1,5 +1,5 @@
-// Package gateway answers the Google APIs local-stack doesn't run as a full
-// service. `local-stack terraform` points every such API at
+// Package gateway answers the Google APIs gcp-local doesn't run as a full
+// service. `gcp-local terraform` points every such API at
 // http://<gateway>/<api>/v1/, where <api> is the provider setting's name
 // without "_custom_endpoint". The gateway serves read-only project lookups
 // (Resource Manager projects.get and Cloud Billing billingInfo, which
@@ -28,8 +28,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
 )
 
 // Gateway serves the gateway port.
@@ -40,7 +40,7 @@ type Gateway struct {
 	mounted  map[string]http.Handler
 }
 
-// Mount serves an API at /<api>/, the path `local-stack terraform` points
+// Mount serves an API at /<api>/, the path `gcp-local terraform` points
 // its endpoint setting at, with the /<api> prefix removed: an API small
 // enough not to need a port of its own.
 func (g *Gateway) Mount(api string, h http.Handler) {
@@ -103,7 +103,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		setting = "endpoint setting " + api + "_custom_endpoint"
 	}
 	writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED",
-		fmt.Sprintf("local-stack doesn't emulate this API: %s %s (%s).", r.Method, r.URL.Path, setting))
+		fmt.Sprintf("gcp-local doesn't emulate this API: %s %s (%s).", r.Method, r.URL.Path, setting))
 }
 
 // projectPolicyPath matches "<version>/projects/{id}:getIamPolicy" (or
@@ -124,7 +124,7 @@ func projectPolicyPath(rest string) (id, verb string, ok bool) {
 // serveProjectPolicy answers a project's IAM policy calls. Policies are
 // stored, not enforced.
 func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idOrNumber, verb string) {
-	id, ok := localstack.ResolveProject(g.stateDir, idOrNumber)
+	id, ok := gcplocal.ResolveProject(g.stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))
@@ -197,7 +197,7 @@ func (g *Gateway) db(project string) (*sql.DB, error) {
 	if db, ok := g.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(g.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(g.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (g *Gateway) db(project string) (*sql.DB, error) {
 }
 
 // refuseProxy answers a request sent to the gateway as an HTTP proxy.
-// `local-stack terraform` sets HTTPS_PROXY to the gateway, so any call that
+// `gcp-local terraform` sets HTTPS_PROXY to the gateway, so any call that
 // would leave the machine (an aliased provider block the override doesn't
 // reach, a token exchange, a remote state read) fails here instead of reaching
 // real Google Cloud. Go reports a refused CONNECT by its status text, so the
@@ -222,7 +222,7 @@ func refuseProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		return c
 	}, r.Host)
-	msg := fmt.Sprintf("local-stack blocked a call to %s: local runs can only reach local-stack", host)
+	msg := fmt.Sprintf("gcp-local blocked a call to %s: local runs can only reach gcp-local", host)
 	if r.Method != http.MethodConnect {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED", msg+".")
 		return
@@ -254,13 +254,13 @@ func projectPath(rest string) (version, id string, ok bool) {
 }
 
 func serveProject(w http.ResponseWriter, stateDir, version, idOrNumber string) {
-	id, ok := localstack.ResolveProject(stateDir, idOrNumber)
+	id, ok := gcplocal.ResolveProject(stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))
 		return
 	}
-	number := localstack.ProjectNumber(id)
+	number := gcplocal.ProjectNumber(id)
 	var body any
 	if version != "v3" {
 		body = map[string]any{
@@ -292,7 +292,7 @@ func billingInfoPath(rest string) (string, bool) {
 // serveBillingInfo answers a project's billing lookup (data "google_project"
 // reads it): local projects have no billing account.
 func serveBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
-	id, ok := localstack.ResolveProject(stateDir, idOrNumber)
+	id, ok := gcplocal.ResolveProject(stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))

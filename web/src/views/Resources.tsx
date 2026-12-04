@@ -292,7 +292,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
       {confirm && (
         <Dialog title={selected.length === 1 ? `Delete ${displayName(selected[0].item)}?` : `Delete ${selected.length} ${typeTitle(t)}?`} onClose={() => setConfirm(false)}>
           <p>
-            This deletes {selected.map((r) => displayName(r.item)).join(", ")} from local-stack. It can't be undone.
+            This deletes {selected.map((r) => displayName(r.item)).join(", ")} from gcp-local. It can't be undone.
             {selected.some((r) => r.tf) && " Terraform still has it in its state: the next apply creates it again."}
           </p>
           <div className="acts">

@@ -20,20 +20,20 @@ import (
 
 // IDToken is an OIDC ID token for a service account, for audience, with
 // Google's claims. It isn't signed by Google, so an app that verifies tokens
-// has to skip that check against local-stack.
+// has to skip that check against gcp-local.
 func IDToken(email, audience string, now time.Time) string {
 	enc := base64.RawURLEncoding
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "local-stack"})
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "gcp-local"})
 	sum := sha256.Sum256([]byte(email))
 	claims, _ := json.Marshal(map[string]any{
 		"iss": "https://accounts.google.com", "aud": audience, "azp": email, "email": email, "email_verified": true,
 		"sub": fmt.Sprintf("1%020d", binary.BigEndian.Uint64(sum[:8])), "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 	})
-	return enc.EncodeToString(header) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("local-stack"))
+	return enc.EncodeToString(header) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("gcp-local"))
 }
 
 // AccessToken is what a request with an OAuth token carries.
-const AccessToken = "local-stack-oauth-token"
+const AccessToken = "gcp-local-oauth-token"
 
 // Backoff is how long to wait before retry number n (1 for the first retry),
 // as Cloud Tasks and Cloud Scheduler document it: minB doubled doublings

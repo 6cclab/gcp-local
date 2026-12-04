@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 func (e *env) createJob(id string, j *runpb.Job) *runpb.Job {
@@ -326,7 +326,7 @@ func TestJobCancelDeleteAndRestart(t *testing.T) {
 		t.Error("an execution of a deleted job remains")
 	}
 
-	// local-stack stopping in the middle of an execution fails its tasks.
+	// gcp-local stopping in the middle of an execution fails its tasks.
 	job = e.createJob("export", j)
 	op, exec = e.runJob(job.Name, nil)
 	g.next(t)
@@ -377,7 +377,7 @@ func TestJobExecutionToken(t *testing.T) {
 	}
 }
 
-// An execution local-stack was killed in the middle of (no clean stop) is
+// An execution gcp-local was killed in the middle of (no clean stop) is
 // failed when it starts again.
 func TestJobRecoverAfterCrash(t *testing.T) {
 	e := newEnv(t)

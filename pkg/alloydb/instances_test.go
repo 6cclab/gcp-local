@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 func TestClusterRejects(t *testing.T) {
@@ -27,7 +27,7 @@ func TestClusterRejects(t *testing.T) {
 		{"postgres 13", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_13}}, codes.InvalidArgument, "POSTGRES_14, POSTGRES_15 and POSTGRES_16"},
 		{"secondary", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{ClusterType: alloydbpb.Cluster_SECONDARY}}, codes.InvalidArgument, "secondary clusters"},
 		{"backup source", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{Source: &alloydbpb.Cluster_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: "x"}}}}, codes.InvalidArgument, "RestoreCluster"},
-		{"initial user is the admin", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{InitialUser: &alloydbpb.UserPassword{User: "local_stack_admin"}}}, codes.InvalidArgument, "Invalid initial_user"},
+		{"initial user is the admin", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{InitialUser: &alloydbpb.UserPassword{User: "gcp_local_admin"}}}, codes.InvalidArgument, "Invalid initial_user"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := e.client.CreateCluster(e.ctx, tt.req)
@@ -94,20 +94,20 @@ func TestPrimaryInstanceRunsAServer(t *testing.T) {
 	if c.Labels[containers.LabelKind] != "alloydb" || c.Labels[containers.LabelState] == "" {
 		t.Errorf("labels: %v", c.Labels)
 	}
-	if c.Env["POSTGRES_USER"] != "local_stack_admin" || len(c.Env["POSTGRES_PASSWORD"]) < 8 {
+	if c.Env["POSTGRES_USER"] != "gcp_local_admin" || len(c.Env["POSTGRES_PASSWORD"]) < 8 {
 		t.Errorf("admin: %v", c.Env)
 	}
 
 	// The setup script makes the role users belong to and the initial user.
 	want := "CREATE ROLE alloydbsuperuser NOLOGIN CREATEDB CREATEROLE;\nALTER DATABASE postgres OWNER TO alloydbsuperuser;\nCREATE ROLE \"app\" LOGIN CREATEDB CREATEROLE IN ROLE alloydbsuperuser PASSWORD 'pa''ss';\n"
-	if setup := e.files[c.Name]["00-local-stack.sql"]; setup != want {
+	if setup := e.files[c.Name]["00-gcp-local.sql"]; setup != want {
 		t.Errorf("setup script:\n%s\nwant:\n%s", setup, want)
 	}
 	if _, err := os.Stat(filepath.Join(wantDir, "init")); !os.IsNotExist(err) {
 		t.Errorf("the setup script, which holds a password, is still on disk: %v", err)
 	}
 
-	// Once the server has the initial password, local-stack forgets it, and
+	// Once the server has the initial password, gcp-local forgets it, and
 	// remembers the port the server got.
 	e.svc.mu.Lock()
 	row, err := e.svc.loadClusterLocked(clusterName{"my-project", "europe-west1", "orders"})
@@ -245,7 +245,7 @@ func TestDeletingThePrimaryKeepsTheClustersData(t *testing.T) {
 	e.primary("orders")
 	first := e.started()[0]
 	dir := filepath.Join(e.dir, "projects", "my-project", "alloydb", "europe-west1", "orders")
-	if _, ok := e.files[first.Name]["00-local-stack.sql"]; !ok {
+	if _, ok := e.files[first.Name]["00-gcp-local.sql"]; !ok {
 		t.Error("a new server wasn't given its setup script")
 	}
 
@@ -273,7 +273,7 @@ func TestDeletingThePrimaryKeepsTheClustersData(t *testing.T) {
 	if len(started) != 2 {
 		t.Fatalf("started %d containers", len(started))
 	}
-	if _, ok := e.files[started[1].Name]["00-local-stack.sql"]; ok {
+	if _, ok := e.files[started[1].Name]["00-gcp-local.sql"]; ok {
 		t.Error("a server with data was set up again")
 	}
 

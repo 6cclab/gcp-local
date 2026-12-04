@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/kms"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/kms"
 )
 
 const serviceName = "storage"
@@ -76,7 +76,7 @@ CREATE TABLE uploads (
 	created_at INTEGER NOT NULL
 );
 `, `
--- Fields local-stack stores as sent without modelling them (see extraFields).
+-- Fields gcp-local stores as sent without modelling them (see extraFields).
 ALTER TABLE buckets ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE objects ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 `, `
@@ -175,7 +175,7 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		dbs:      map[string]*sql.DB{},
 		buckets:  map[string]string{},
 	}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -237,11 +237,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -322,7 +322,7 @@ func (s *Service) rulesLocked(db *sql.DB, bucket string) (bucketRules, error) {
 }
 
 func (s *Service) storageDir(project string) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, project), "storage")
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "storage")
 }
 
 func (s *Service) bucketDir(project, bucket string) string {
@@ -388,7 +388,7 @@ type bucketInsert struct {
 
 // InsertBucket creates a bucket in a project.
 func (s *Service) InsertBucket(project string, in bucketInsert) (*bucketRecord, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, badRequest("invalid", fmt.Sprintf("Invalid project: %q.", project))
 	}
 	if err := validateBucketName(in.Name); err != nil {
@@ -517,7 +517,7 @@ func (s *Service) getBucketLocked(name string) (*bucketRecord, error) {
 
 // ListBuckets returns a project's buckets sorted by name, without ACLs.
 func (s *Service) ListBuckets(project string) ([]*bucketRecord, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, badRequest("invalid", fmt.Sprintf("Invalid project: %q.", project))
 	}
 	s.mu.Lock()

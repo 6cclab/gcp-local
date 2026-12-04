@@ -19,18 +19,18 @@ import (
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
 
-	"local-stack/pkg/localstack"
-	lspubsub "local-stack/pkg/pubsub"
-	lssecrets "local-stack/pkg/secretmanager"
-	lsstorage "local-stack/pkg/storage"
+	"gcp-local/pkg/gcplocal"
+	lspubsub "gcp-local/pkg/pubsub"
+	lssecrets "gcp-local/pkg/secretmanager"
+	lsstorage "gcp-local/pkg/storage"
 )
 
-// serve runs h like `local-stack start` does: HTTP/1 and unencrypted HTTP/2
+// serve runs h like `gcp-local start` does: HTTP/1 and unencrypted HTTP/2
 // on one port, with the health check answering this process's pid.
 func serve(t *testing.T, h http.Handler) string {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == localstack.HealthPath {
-			json.NewEncoder(w).Encode(localstack.Health{Status: "ok", PID: os.Getpid()})
+		if r.URL.Path == gcplocal.HealthPath {
+			json.NewEncoder(w).Encode(gcplocal.Health{Status: "ok", PID: os.Getpid()})
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -44,10 +44,10 @@ func serve(t *testing.T, h http.Handler) string {
 }
 
 // startStack runs Storage, Pub/Sub and Secret Manager in-process and records
-// them in a run state under pid, as `local-stack start` would.
+// them in a run state under pid, as `gcp-local start` would.
 func startStack(t *testing.T, pid int) {
 	dir := t.TempDir()
-	t.Setenv("LOCAL_STACK_HOME", t.TempDir())
+	t.Setenv("GCP_LOCAL_HOME", t.TempDir())
 	for _, v := range []string{"STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT"} {
 		t.Setenv(v, "") // restored after the test; SetEndpoints sets them
 	}
@@ -80,13 +80,13 @@ func startStack(t *testing.T, pid int) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"kind":"bigquery#datasetList"}`))
 	})
-	rs := localstack.RunState{PID: pid, Services: []localstack.RunningService{
+	rs := gcplocal.RunState{PID: pid, Services: []gcplocal.RunningService{
 		{Name: "bigquery", URL: serve(t, bq)},
 		{Name: "storage", URL: serve(t, st.Handler())},
 		{Name: "pubsub", URL: serve(t, psH)},
 		{Name: "secretmanager", URL: serve(t, smH)},
 	}}
-	if err := localstack.WriteRunState(rs); err != nil {
+	if err := gcplocal.WriteRunState(rs); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -164,11 +164,11 @@ func TestSetEndpoints(t *testing.T) {
 }
 
 func TestSetEndpointsNotRunning(t *testing.T) {
-	t.Setenv("LOCAL_STACK_HOME", t.TempDir())
+	t.Setenv("GCP_LOCAL_HOME", t.TempDir())
 	if _, err := SetEndpoints("my-project"); err != errNotRunning {
 		t.Errorf("no run state: %v", err)
 	}
-	// A run state left by a local-stack that's gone (its pid answers nowhere).
+	// A run state left by a gcp-local that's gone (its pid answers nowhere).
 	startStack(t, os.Getpid()+1)
 	if _, err := SetEndpoints("my-project"); err != errNotRunning {
 		t.Errorf("stale run state: %v", err)
@@ -181,17 +181,17 @@ func TestSetEndpointsNotRunning(t *testing.T) {
 // A run state that puts a service anywhere but this machine is refused, and
 // no variable is set, so a client can't reach Google Cloud through it.
 func TestSetEndpointsRefusesAServiceThatIsNotLocal(t *testing.T) {
-	t.Setenv("LOCAL_STACK_HOME", t.TempDir())
+	t.Setenv("GCP_LOCAL_HOME", t.TempDir())
 	for _, v := range []string{"STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT"} {
 		t.Setenv(v, "")
 	}
 	up := serve(t, http.NotFoundHandler())
 	for name, bad := range map[string]string{"Google": "https://pubsub.googleapis.com", "missing": ""} {
-		rs := localstack.RunState{PID: os.Getpid(), Services: []localstack.RunningService{
+		rs := gcplocal.RunState{PID: os.Getpid(), Services: []gcplocal.RunningService{
 			{Name: "storage", URL: up},
 			{Name: "pubsub", URL: bad},
 		}}
-		if err := localstack.WriteRunState(rs); err != nil {
+		if err := gcplocal.WriteRunState(rs); err != nil {
 			t.Fatal(err)
 		}
 		ep, err := SetEndpoints("my-project")

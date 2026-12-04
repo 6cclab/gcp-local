@@ -3,11 +3,11 @@ package functions
 import (
 	"context"
 	"fmt"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/logging"
 	"io"
-	"local-stack/pkg/containers"
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/logging"
 	"net"
 	"net/http"
 	"strconv"
@@ -206,7 +206,7 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 			}
 			c := containers.Container{
 				Image: rec.image, Name: containerName(s.stateKey, n), Env: env,
-				Labels:   map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction, "local-stack.function": n.String()},
+				Labels:   map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction, "gcp-local.function": n.String()},
 				Platform: "linux/amd64", // the buildpacks builder only makes amd64 images
 			}
 			if s.opts.Logs != nil {
@@ -254,7 +254,7 @@ func firstMessage(f *functionspb.Function) string {
 	return "no details"
 }
 
-// containerEnv is a function's environment: what Cloud Run sets, local-stack's
+// containerEnv is a function's environment: what Cloud Run sets, gcp-local's
 // service addresses, the function's own variables, and its secrets.
 func (s *Service) containerEnv(ctx context.Context, n functionName, f *functionspb.Function) (map[string]string, error) {
 	env := map[string]string{}

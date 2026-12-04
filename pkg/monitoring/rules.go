@@ -19,16 +19,16 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // parseProject reads projects/P (Cloud Monitoring also takes the
-// project's number there; local-stack keeps projects by ID).
+// project's number there; gcp-local keeps projects by ID).
 func parseProject(name string) (string, error) {
 	p := strings.Split(name, "/")
-	if len(p) != 2 || p[0] != "projects" || localstack.ValidateProjectID(p[1]) != nil {
+	if len(p) != 2 || p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
 		if len(p) == 2 && (p[0] == "folders" || p[0] == "organizations") {
-			return "", status.Errorf(codes.Unimplemented, "local-stack monitors projects; %s aren't emulated.", p[0])
+			return "", status.Errorf(codes.Unimplemented, "gcp-local monitors projects; %s aren't emulated.", p[0])
 		}
 		return "", status.Errorf(codes.InvalidArgument, "Invalid name %q: use projects/PROJECT_ID.", name)
 	}
@@ -201,10 +201,10 @@ func checkAggregation(a *monitoringpb.Aggregation) (time.Duration, error) {
 		return 0, nil
 	}
 	if a.PerSeriesAligner != monitoringpb.Aggregation_ALIGN_NONE && !aligners[a.PerSeriesAligner] {
-		return 0, status.Errorf(codes.Unimplemented, "local-stack aligns with DELTA, RATE, MIN, MAX, MEAN, COUNT, SUM and NEXT_OLDER; %s isn't emulated.", a.PerSeriesAligner)
+		return 0, status.Errorf(codes.Unimplemented, "gcp-local aligns with DELTA, RATE, MIN, MAX, MEAN, COUNT, SUM and NEXT_OLDER; %s isn't emulated.", a.PerSeriesAligner)
 	}
 	if a.CrossSeriesReducer != monitoringpb.Aggregation_REDUCE_NONE && !reducers[a.CrossSeriesReducer] {
-		return 0, status.Errorf(codes.Unimplemented, "local-stack reduces with SUM, MEAN, MIN, MAX and COUNT; %s isn't emulated.", a.CrossSeriesReducer)
+		return 0, status.Errorf(codes.Unimplemented, "gcp-local reduces with SUM, MEAN, MIN, MAX and COUNT; %s isn't emulated.", a.CrossSeriesReducer)
 	}
 	if a.CrossSeriesReducer != monitoringpb.Aggregation_REDUCE_NONE && a.PerSeriesAligner == monitoringpb.Aggregation_ALIGN_NONE {
 		return 0, status.Error(codes.InvalidArgument, "A cross-series reducer needs a per-series aligner.")

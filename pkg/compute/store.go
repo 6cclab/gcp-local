@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // linkPrefix starts every self link, as in Compute.
@@ -100,7 +100,7 @@ func notFound(project, scope, coll, name string) error {
 var namePattern = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 func checkProject(project string) error {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return status.Errorf(codes.InvalidArgument, "Invalid project ID %q.", project)
 	}
 	return nil
@@ -435,7 +435,7 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 	})
 }
 
-// managed lists the collections local-stack stores, whose references it
+// managed lists the collections gcp-local stores, whose references it
 // can check.
 var managed = map[string]bool{
 	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
@@ -444,7 +444,7 @@ var managed = map[string]bool{
 }
 
 // checkRefsLocked makes sure a resource's references to other resources
-// local-stack stores point at ones that exist.
+// gcp-local stores point at ones that exist.
 func (s *Service) checkRefsLocked(project string, m proto.Message) error {
 	var missing string
 	walkRefs(m.ProtoReflect(), func(get func() string, _ func(string)) {
@@ -545,7 +545,7 @@ func (s *Service) opLocked(db *sql.DB, project, region, opType, target string, t
 	op := &computepb.Operation{
 		Kind: proto.String("compute#operation"), Id: proto.Uint64(s.newID()), Name: proto.String(name),
 		OperationType: proto.String(opType), TargetLink: proto.String(target), TargetId: proto.Uint64(targetID),
-		Status: computepb.Operation_DONE.Enum(), Progress: proto.Int32(100), User: proto.String("local-stack"),
+		Status: computepb.Operation_DONE.Enum(), Progress: proto.Int32(100), User: proto.String("gcp-local"),
 		InsertTime: proto.String(now), StartTime: proto.String(now), EndTime: proto.String(now),
 		SelfLink: proto.String(selfLink(project, scope, "operations", name)),
 	}

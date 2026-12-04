@@ -1,5 +1,5 @@
 // Package logging emulates Cloud Logging: entries written by clients and by
-// local-stack's own services, read back with the Logging query language,
+// gcp-local's own services, read back with the Logging query language,
 // and routed by sinks to log buckets, Pub/Sub topics and Cloud Storage. Log
 // buckets, views, exclusions and log-based metrics are kept as Cloud
 // Logging keeps them.
@@ -30,9 +30,9 @@ import (
 	// Payload types entries commonly carry, so they decode.
 	_ "google.golang.org/genproto/googleapis/cloud/audit"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "logging"
@@ -66,7 +66,7 @@ type Storage interface {
 	WriteObject(bucket, name, contentType string, r io.Reader) error
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	PubSub   PubSub   // nil: sinks to Pub/Sub deliver nothing
 	Storage  Storage  // nil: sinks to Cloud Storage deliver nothing
@@ -151,11 +151,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

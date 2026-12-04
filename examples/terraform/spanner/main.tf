@@ -1,6 +1,6 @@
 # An ordinary GCP config for Cloud Spanner: an instance, a database with its
 # tables and an index, and IAM bindings on both. Nothing in it knows about
-# local-stack, which runs Google's Spanner emulator for the data.
+# gcp-local, which runs Google's Spanner emulator for the data.
 
 terraform {
   required_providers {

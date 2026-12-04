@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // ---- Names ----
@@ -324,7 +324,7 @@ const v4DateFormat = "20060102T150405Z"
 
 // signedURLExpiry reads the expiry from a V4 (X-Goog-Date + X-Goog-Expires) or V2
 // (Expires, with GoogleAccessId or Signature) signed URL. signed is false when the
-// query isn't a signed URL. The signature itself is not checked: local-stack has
+// query isn't a signed URL. The signature itself is not checked: gcp-local has
 // no credentials to check it against.
 func signedURLExpiry(q url.Values) (expires time.Time, signed bool, err error) {
 	if date := q.Get("X-Goog-Date"); date != "" || q.Get("X-Goog-Signature") != "" {
@@ -348,14 +348,14 @@ func signedURLExpiry(q url.Values) (expires time.Time, signed bool, err error) {
 // ---- ACLs ----
 
 // ACLRule is one access control entry. Entries are stored and returned, not
-// enforced: local-stack has no auth.
+// enforced: gcp-local has no auth.
 type ACLRule struct {
 	Entity string `json:"entity"`
 	Role   string `json:"role"`
 }
 
-// projectNumber is the shared local-stack project number.
-var projectNumber = localstack.ProjectNumber
+// projectNumber is the shared gcp-local project number.
+var projectNumber = gcplocal.ProjectNumber
 
 // predefinedBucketACL expands a bucket predefinedAcl value.
 // "" means the GCS default, projectPrivate.
@@ -409,9 +409,9 @@ func validateRole(role string, bucketScope bool) error {
 	return badRequest("invalid", fmt.Sprintf("Invalid ACL role: %q.", role))
 }
 
-// ---- Fields local-stack stores without modelling ----
+// ---- Fields gcp-local stores without modelling ----
 
-// Fields of a bucket or object that local-stack doesn't model (lifecycle, cors,
+// Fields of a bucket or object that gcp-local doesn't model (lifecycle, cors,
 // website, logging, customTime, …) are stored as sent and returned unchanged,
 // so tools that write them, like Terraform, read back what they wrote.
 // Server-managed fields are never taken from the client.

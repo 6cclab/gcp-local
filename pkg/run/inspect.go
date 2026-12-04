@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Summary is a service as the console shows it.
@@ -17,7 +17,7 @@ type Summary struct {
 
 // Summaries returns a project's services, in name order.
 func (s *Service) Summaries(project string) ([]Summary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -58,7 +58,7 @@ type TaskSummary struct {
 
 // JobSummaries lists a project's jobs.
 func (s *Service) JobSummaries(project string) ([]JobSummary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

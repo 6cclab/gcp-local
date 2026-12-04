@@ -19,8 +19,8 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/kms"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/kms"
 )
 
 // noSoftDelete turns soft delete off, so a test sees a delete as a delete.
@@ -534,7 +534,7 @@ func withKMS(t *testing.T, e *emulator, shared bool) keyEnv {
 		t.Fatal(err)
 	}
 	if shared {
-		agent := "serviceAccount:service-" + localstack.ProjectNumber(testProject) + "@gs-project-accounts.iam.gserviceaccount.com"
+		agent := "serviceAccount:service-" + gcplocal.ProjectNumber(testProject) + "@gs-project-accounts.iam.gserviceaccount.com"
 		if _, err := k.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: key.Name,
 			Policy: &iampb.Policy{Bindings: []*iampb.Binding{{Role: kms.EncrypterRole, Members: []string{agent}}}}}); err != nil {
 			t.Fatal(err)
@@ -627,7 +627,7 @@ func TestClientCMEKNeedsAKeyThatExistsAndIsShared(t *testing.T) {
 	wantForbidden(t, err, "Permission denied on Cloud KMS key")
 
 	// Sharing it fixes that.
-	agent := "serviceAccount:service-" + localstack.ProjectNumber(testProject) + "@gs-project-accounts.iam.gserviceaccount.com"
+	agent := "serviceAccount:service-" + gcplocal.ProjectNumber(testProject) + "@gs-project-accounts.iam.gserviceaccount.com"
 	if _, err := k.kms.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: k.key,
 		Policy: &iampb.Policy{Bindings: []*iampb.Binding{{Role: kms.EncrypterRole, Members: []string{agent}}}}}); err != nil {
 		t.Fatal(err)
@@ -713,7 +713,7 @@ func TestClientProtectionSurvivesRestart(t *testing.T) {
 	}
 }
 
-// local-stack's own writes (a log sink's hourly file, written again for each
+// gcp-local's own writes (a log sink's hourly file, written again for each
 // entry) replace the object without keeping a copy, soft-deleted or
 // noncurrent, so a busy log doesn't fill the disk with copies.
 func TestWriteObjectKeepsNoCopies(t *testing.T) {

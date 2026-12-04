@@ -1,15 +1,15 @@
-# Console: a management UI for local-stack
+# Console: a management UI for gcp-local
 
-Status: built (Phase 23 in BRIEF.md). Design: studio project `local-stack`, page Screens (file `Console`).
+Status: built (Phase 23 in BRIEF.md). Design: studio project `gcp-local`, page Screens (file `Console`).
 
 ## Goal
 
 Browse, create, edit and delete the resources of every emulated service from a browser, and run the
 actions people test by hand (upload an object, publish and pull messages, add a secret version, run a
-job, invoke a function, query logs), without breaking the Terraform workflow local-stack is built for.
+job, invoke a function, query logs), without breaking the Terraform workflow gcp-local is built for.
 
 It replaced the read-only dashboard (`pkg/dashboard`) at the same address,
-`http://localhost:9000/_local-stack/`.
+`http://localhost:9000/_gcp-local/`.
 
 ## Architecture
 
@@ -17,19 +17,19 @@ A single-page app talking to an API, both served by the gateway (port 9000), so 
 one origin.
 
 ```
-browser ── /_local-stack/            SPA (static files embedded in the binary)
-        ── /_local-stack/api/v1/...  console API (gateway)
+browser ── /_gcp-local/            SPA (static files embedded in the binary)
+        ── /_gcp-local/api/v1/...  console API (gateway)
               ├── services, projects, catalog, terraform, metrics, summary, locations, logs
               └── proxy/<service>/...  ──>  the service's own GCP REST API (unchanged)
 ```
 
-- **Resource reads and writes go through the GCP APIs local-stack already serves.** The console API
-  proxies `/_local-stack/api/v1/proxy/<service>/<path>` to that service's port, so create, patch and
+- **Resource reads and writes go through the GCP APIs gcp-local already serves.** The console API
+  proxies `/_gcp-local/api/v1/proxy/<service>/<path>` to that service's port, so create, patch and
   delete run the same code Terraform and the client libraries use: no second implementation of any
   rule, and nothing the UI does can put a resource in a state the API couldn't.
 - **The API adds only what GCP's APIs don't have:**
   - `GET services`: name, port, URL and status of each running service (from the run state and each
-    server's health endpoint, as `local-stack status` does).
+    server's health endpoint, as `gcp-local status` does).
   - `GET projects`: the projects that have state, and the default one.
   - `GET projects/P/summary`: what each service holds for a project, with the facts its API
     doesn't return (a subscription's backlog, a trigger's deliveries, a SQL instance's address): the
@@ -38,7 +38,7 @@ browser ── /_local-stack/            SPA (static files embedded in the binar
     summary. Lists that take a location ask each one, since not every API accepts `-`.
   - `GET build-log?function=NAME`, `GET task-log?task=NAME`: a function's build output, a job
     task's output.
-  - `GET metrics`: the containers local-stack started, with memory from `docker stats --no-stream`,
+  - `GET metrics`: the containers gcp-local started, with memory from `docker stats --no-stream`,
     and the state directory's size, with its size at start, sampled every 15 seconds since start
     (a day at most) for the sparklines. The overview's errors card needs no endpoint: it counts `severity>=ERROR` entries
     through the Logging API.
@@ -46,15 +46,15 @@ browser ── /_local-stack/            SPA (static files embedded in the binar
     patch, update and delete methods with their HTTP bindings, its parent type, and the schemas of
     its fields with their docs. Generated from Google's discovery documents (`go run
     ./pkg/console/gencatalog`, which ship with `google.golang.org/api`) for every service, kept to
-    the collections in `pkg/console/collections.txt`: the ones local-stack serves, checked by
+    the collections in `pkg/console/collections.txt`: the ones gcp-local serves, checked by
     `TestConsoleCatalogListsAreServed` against a running stack. The discovery documents have the
     field docs the proto descriptors lack, and one source serves every API, hand-written or not.
   - `GET terraform`: which resources Terraform manages, with their address
-    (`google_pubsub_subscription.fulfilment`) and config directory. `local-stack terraform` and
-    `tofu` record each directory they run in (`~/.local-stack/terraform-dirs.json`); the API reads
-    `local-stack.tfstate` in each and matches resources by their GCP id.
+    (`google_pubsub_subscription.fulfilment`) and config directory. `gcp-local terraform` and
+    `tofu` record each directory they run in (`~/.gcp-local/terraform-dirs.json`); the API reads
+    `gcp-local.tfstate` in each and matches resources by their GCP id.
   - Invoking needs no endpoint of its own: an event goes, through the proxy, to the function's
-    event endpoint (`/_eventarc/NAME` on the functions port) as the Pub/Sub push local-stack's
+    event endpoint (`/_eventarc/NAME` on the functions port) as the Pub/Sub push gcp-local's
     Eventarc plumbing receives, so the function gets the CloudEvent a real delivery makes and nothing
     is published. That endpoint now returns the function's own status in
     `X-Local-Stack-Function-Status`. An HTTP call goes to the function's or service's URL.
@@ -107,7 +107,7 @@ At the lowest level that catches each bug (`rules/testing.md`):
   them.
 - **SPA unit tests** (Vitest): pure logic only: catalog to table columns, schema validation, the
   Terraform diff and HCL snippet, filter building.
-- **Browser tests** (Playwright, against a real `local-stack start`): one per core flow, checking the
+- **Browser tests** (Playwright, against a real `gcp-local start`): one per core flow, checking the
   parts are wired together: open a resource list and a resource; edit and save through the generic
   editor, including the Terraform warning; create a bucket and upload an object; invoke a function and
   see its log entry. Waits are on what appears, never on time.
@@ -116,6 +116,6 @@ At the lowest level that catches each bug (`rules/testing.md`):
 
 1. **Committed build.** The build is committed (`pkg/console/dist`), so `go build` and `go install`
    work with no Node. Rebuild with `npm run build` in `web/` after changing the app.
-2. **Write access.** The console is unauthenticated, like every local-stack API. Services listen on
+2. **Write access.** The console is unauthenticated, like every gcp-local API. Services listen on
    `localhost` unless the config sets another address; anyone who can reach the gateway can then
    change resources. The README says so.

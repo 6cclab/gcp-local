@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -36,7 +36,7 @@ func (n clusterName) String() string {
 
 func parseLocation(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || (p[3] != "-" && !locationPattern.MatchString(p[3])) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || (p[3] != "-" && !locationPattern.MatchString(p[3])) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/REGION.", parent)
 	}
 	return p[1], p[3], nil
@@ -114,7 +114,7 @@ func parseBackup(name string) (backupName, error) {
 
 // ---- Versions ----
 
-// versions maps each database version local-stack runs to its image.
+// versions maps each database version gcp-local runs to its image.
 var versions = []struct {
 	Version alloydbpb.DatabaseVersion
 	Image   string
@@ -125,10 +125,10 @@ var versions = []struct {
 }
 
 // defaultVersion is what a cluster runs when database_version is empty: the
-// newest local-stack has an image for.
+// newest gcp-local has an image for.
 const defaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
 
-// PullImages are the images `local-stack pull` fetches ahead of time.
+// PullImages are the images `gcp-local pull` fetches ahead of time.
 var PullImages = func() []string {
 	var out []string
 	for _, v := range versions {
@@ -168,19 +168,19 @@ func newCluster(n clusterName, in *alloydbpb.Cluster, now time.Time, uid string)
 		c = cloneCluster(in)
 	}
 	if c.GetMigrationSource() != nil || c.GetCloudsqlBackupRunSource() != nil {
-		return nil, "", status.Error(codes.InvalidArgument, "local-stack can't create a cluster from a migration or a Cloud SQL backup. Restore a cluster from an AlloyDB backup, or create an empty one.")
+		return nil, "", status.Error(codes.InvalidArgument, "gcp-local can't create a cluster from a migration or a Cloud SQL backup. Restore a cluster from an AlloyDB backup, or create an empty one.")
 	}
 	if c.GetBackupSource() != nil {
 		return nil, "", status.Error(codes.InvalidArgument, "To create a cluster from a backup, call RestoreCluster (restore_backup_source in Terraform), not CreateCluster.")
 	}
 	if c.ClusterType == alloydbpb.Cluster_SECONDARY || c.SecondaryConfig != nil {
-		return nil, "", status.Error(codes.InvalidArgument, "local-stack doesn't run secondary clusters. Create a primary cluster.")
+		return nil, "", status.Error(codes.InvalidArgument, "gcp-local doesn't run secondary clusters. Create a primary cluster.")
 	}
 	if c.DatabaseVersion == alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED {
 		c.DatabaseVersion = defaultVersion
 	}
 	if imageFor(c.DatabaseVersion) == "" {
-		return nil, "", status.Errorf(codes.InvalidArgument, "local-stack runs %s. database_version %v isn't one of them.", versionNames(), c.DatabaseVersion)
+		return nil, "", status.Errorf(codes.InvalidArgument, "gcp-local runs %s. database_version %v isn't one of them.", versionNames(), c.DatabaseVersion)
 	}
 	password := c.GetInitialUser().GetPassword()
 	user := c.GetInitialUser().GetUser()
@@ -294,7 +294,7 @@ func newInstance(c clusterName, id string, in *alloydbpb.Instance, now time.Time
 			inst.MachineConfig.CpuCount = 2
 		}
 	case alloydbpb.Instance_SECONDARY:
-		return nil, status.Error(codes.InvalidArgument, "local-stack doesn't run secondary instances. Create a PRIMARY or READ_POOL instance.")
+		return nil, status.Error(codes.InvalidArgument, "gcp-local doesn't run secondary instances. Create a PRIMARY or READ_POOL instance.")
 	default:
 		return nil, status.Error(codes.InvalidArgument, "instance_type is required: use PRIMARY or READ_POOL.")
 	}
@@ -311,7 +311,7 @@ func newInstance(c clusterName, id string, in *alloydbpb.Instance, now time.Time
 
 // address is where clients connect: the host and the port the server
 // publishes. AlloyDB's ip_address is an IP alone; the port has nowhere else to
-// go in the API, so local-stack puts it after the IP.
+// go in the API, so gcp-local puts it after the IP.
 func address(port int) string {
 	if port == 0 {
 		return ""
@@ -321,9 +321,9 @@ func address(port int) string {
 
 // ---- Users ----
 
-// localAdmin is the account local-stack manages the server with. It is never
+// localAdmin is the account gcp-local manages the server with. It is never
 // listed as a user.
-const localAdmin = "local_stack_admin"
+const localAdmin = "gcp_local_admin"
 
 // superRole is the role AlloyDB's initial user belongs to.
 const superRole = "alloydbsuperuser"
@@ -338,7 +338,7 @@ func checkNewUser(id string, in *alloydbpb.User) error {
 
 func checkUserType(in *alloydbpb.User) error {
 	if in.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
-		return status.Error(codes.InvalidArgument, "local-stack doesn't run IAM database users. Use user_type ALLOYDB_BUILT_IN with a password.")
+		return status.Error(codes.InvalidArgument, "gcp-local doesn't run IAM database users. Use user_type ALLOYDB_BUILT_IN with a password.")
 	}
 	return nil
 }
@@ -373,7 +373,7 @@ func newBackup(n backupName, in *alloydbpb.Backup, cluster *alloydbpb.Cluster, n
 		return nil, status.Error(codes.InvalidArgument, "cluster_name is required: name the cluster to back up.")
 	}
 	if b.Type != alloydbpb.Backup_TYPE_UNSPECIFIED && b.Type != alloydbpb.Backup_ON_DEMAND {
-		return nil, status.Errorf(codes.InvalidArgument, "local-stack takes ON_DEMAND backups. Backup type %v isn't supported.", b.Type)
+		return nil, status.Errorf(codes.InvalidArgument, "gcp-local takes ON_DEMAND backups. Backup type %v isn't supported.", b.Type)
 	}
 	b.Name, b.Uid = n.String(), uid
 	b.Type, b.State, b.Reconciling = alloydbpb.Backup_ON_DEMAND, alloydbpb.Backup_CREATING, false

@@ -45,7 +45,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
   const isFunction = service === "functions";
   const kind = isFunction ? triggerKind(item as { eventTrigger?: never }) : "http";
   const url = String((isFunction ? item.url ?? (item.serviceConfig as Obj | undefined)?.uri : item.uri) ?? "");
-  const key = `local-stack.calls.${name}`;
+  const key = `gcp-local.calls.${name}`;
   const [data, setData] = useState(kind === "storage" ? "uploads/example.txt" : '{\n  "hello": "world"\n}');
   const [attrs, setAttrs] = useState("");
   const [method, setMethod] = useState("POST");

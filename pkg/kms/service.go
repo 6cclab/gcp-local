@@ -37,10 +37,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
-	"local-stack/pkg/seal"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
+	"gcp-local/pkg/seal"
 )
 
 // KeyFile seals KMS key material, in the state directory.
@@ -149,11 +149,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func (r ringName) String() string {
 
 func parseLocation(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -541,7 +541,7 @@ func fillKeyDefaults(k *kmspb.CryptoKey) error {
 	case kmspb.CryptoKey_CRYPTO_KEY_PURPOSE_UNSPECIFIED:
 		return status.Error(codes.InvalidArgument, "The key needs a purpose: ENCRYPT_DECRYPT, ASYMMETRIC_SIGN, ASYMMETRIC_DECRYPT or MAC.")
 	default:
-		return status.Errorf(codes.Unimplemented, "local-stack doesn't emulate %s keys.", k.Purpose)
+		return status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s keys.", k.Purpose)
 	}
 	if k.VersionTemplate == nil {
 		k.VersionTemplate = &kmspb.CryptoKeyVersionTemplate{}
@@ -551,7 +551,7 @@ func fillKeyDefaults(k *kmspb.CryptoKey) error {
 		t.ProtectionLevel = kmspb.ProtectionLevel_SOFTWARE
 	}
 	if t.ProtectionLevel != kmspb.ProtectionLevel_SOFTWARE && t.ProtectionLevel != kmspb.ProtectionLevel_HSM {
-		return status.Errorf(codes.Unimplemented, "local-stack emulates SOFTWARE and HSM keys, not %s.", t.ProtectionLevel)
+		return status.Errorf(codes.Unimplemented, "gcp-local emulates SOFTWARE and HSM keys, not %s.", t.ProtectionLevel)
 	}
 	if t.Algorithm == kmspb.CryptoKeyVersion_CRYPTO_KEY_VERSION_ALGORITHM_UNSPECIFIED {
 		if k.Purpose != encrypt {
@@ -561,7 +561,7 @@ func fillKeyDefaults(k *kmspb.CryptoKey) error {
 	}
 	a, ok := algorithms[t.Algorithm]
 	if !ok {
-		return status.Errorf(codes.Unimplemented, "local-stack doesn't emulate the %s algorithm.", t.Algorithm)
+		return status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate the %s algorithm.", t.Algorithm)
 	}
 	if a.purpose != k.Purpose {
 		return status.Errorf(codes.InvalidArgument, "The %s algorithm isn't for %s keys.", t.Algorithm, k.Purpose)
@@ -755,7 +755,7 @@ func (s *Service) ListCryptoKeyVersions(_ context.Context, r *kmspb.ListCryptoKe
 			states[m[1]] = true
 		}
 		if len(states) == 0 {
-			return nil, status.Errorf(codes.InvalidArgument, "Invalid filter %q: local-stack filters versions by state, like state:ENABLED OR state:DISABLED.", f)
+			return nil, status.Errorf(codes.InvalidArgument, "Invalid filter %q: gcp-local filters versions by state, like state:ENABLED OR state:DISABLED.", f)
 		}
 	}
 	s.mu.Lock()

@@ -27,10 +27,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
-	"local-stack/pkg/seal"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
+	"gcp-local/pkg/seal"
 )
 
 const serviceName = "secretmanager"
@@ -111,11 +111,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func (s *Service) CreateSecret(_ context.Context, r *secretmanagerpb.CreateSecre
 }
 
 // applyTTL turns the input-only ttl into expire_time, as the API does.
-// Expiry is recorded but not acted on: secrets don't expire in local-stack.
+// Expiry is recorded but not acted on: secrets don't expire in gcp-local.
 func (s *Service) applyTTL(sec *secretmanagerpb.Secret) {
 	if ttl := sec.GetTtl(); ttl != nil {
 		sec.Expiration = &secretmanagerpb.Secret_ExpireTime{ExpireTime: timestamppb.New(s.now().Add(ttl.AsDuration()))}
@@ -264,7 +264,7 @@ func (s *Service) ListSecrets(_ context.Context, r *secretmanagerpb.ListSecretsR
 		return nil, err
 	}
 	if r.GetFilter() != "" {
-		return nil, status.Error(codes.Unimplemented, "local-stack doesn't emulate filters on ListSecrets.")
+		return nil, status.Error(codes.Unimplemented, "gcp-local doesn't emulate filters on ListSecrets.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -461,7 +461,7 @@ func (s *Service) GetSecretVersion(_ context.Context, r *secretmanagerpb.GetSecr
 
 func (s *Service) ListSecretVersions(_ context.Context, r *secretmanagerpb.ListSecretVersionsRequest) (*secretmanagerpb.ListSecretVersionsResponse, error) {
 	if r.GetFilter() != "" {
-		return nil, status.Error(codes.Unimplemented, "local-stack doesn't emulate filters on ListSecretVersions.")
+		return nil, status.Error(codes.Unimplemented, "gcp-local doesn't emulate filters on ListSecretVersions.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

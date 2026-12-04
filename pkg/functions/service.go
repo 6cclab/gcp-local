@@ -38,14 +38,14 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
+	"gcp-local/pkg/storage"
 )
 
 const serviceName = "functions"
@@ -91,7 +91,7 @@ type Secrets interface {
 	AccessSecretVersion(context.Context, *secretmanagerpb.AccessSecretVersionRequest) (*secretmanagerpb.AccessSecretVersionResponse, error)
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 // Firestore is what Firestore triggers need: the emulator posts matching
 // changes to the functions port.
 type Firestore interface {
@@ -110,7 +110,7 @@ type Options struct {
 	Firestore  Firestore
 	Secrets    Secrets
 	// ContainerEnv is added to every function's environment: where
-	// local-stack's services are, as seen from a container.
+	// gcp-local's services are, as seen from a container.
 	ContainerEnv map[string]string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
@@ -150,12 +150,12 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "fn_operations", Lock: &s.mu, DB: s.db}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) recoverLocked(project string) error {
 		return err
 	}
 	for _, op := range open {
-		s.finishOpLocked(db, op, nil, status.New(codes.Aborted, "local-stack stopped before this operation finished. Deploy again."))
+		s.finishOpLocked(db, op, nil, status.New(codes.Aborted, "gcp-local stopped before this operation finished. Deploy again."))
 	}
 	fns, err := s.listLocked(db, "")
 	if err != nil {
@@ -194,7 +194,7 @@ func (s *Service) recoverLocked(project string) error {
 		switch r.fn.State {
 		case functionspb.Function_DEPLOYING:
 			r.fn.State = functionspb.Function_FAILED
-			r.fn.StateMessages = []*functionspb.StateMessage{{Severity: functionspb.StateMessage_ERROR, Type: "Deploy", Message: "local-stack stopped before the deploy finished. Deploy again."}}
+			r.fn.StateMessages = []*functionspb.StateMessage{{Severity: functionspb.StateMessage_ERROR, Type: "Deploy", Message: "gcp-local stopped before the deploy finished. Deploy again."}}
 			if err := s.saveLocked(db, r); err != nil {
 				return err
 			}
@@ -234,11 +234,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -437,7 +437,7 @@ func (s *Service) ListFunctions(_ context.Context, r *functionspb.ListFunctionsR
 		return nil, err
 	}
 	if r.GetFilter() != "" {
-		return nil, status.Error(codes.Unimplemented, "local-stack doesn't emulate filters on ListFunctions.")
+		return nil, status.Error(codes.Unimplemented, "gcp-local doesn't emulate filters on ListFunctions.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -603,9 +603,9 @@ func (s *Service) GenerateUploadUrl(_ context.Context, r *functionspb.GenerateUp
 		return nil, err
 	}
 	if s.opts.Storage == nil || s.opts.StorageURL == "" {
-		return nil, status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't take function uploads.")
+		return nil, status.Error(codes.Unavailable, "Cloud Storage isn't running, so gcp-local can't take function uploads.")
 	}
-	bucket := "gcf-v2-uploads-" + localstack.ProjectNumber(project) + "-" + location
+	bucket := "gcf-v2-uploads-" + gcplocal.ProjectNumber(project) + "-" + location
 	if err := s.opts.Storage.EnsureBucket(project, bucket, strings.ToUpper(location)); err != nil {
 		return nil, err
 	}
@@ -616,7 +616,7 @@ func (s *Service) GenerateUploadUrl(_ context.Context, r *functionspb.GenerateUp
 	}, nil
 }
 
-// runtimes local-stack lists; any runtime the buildpacks support builds.
+// runtimes gcp-local lists; any runtime the buildpacks support builds.
 var runtimes = []struct{ name, display string }{
 	{"nodejs22", "Node.js 22"}, {"nodejs20", "Node.js 20"},
 	{"python313", "Python 3.13"}, {"python312", "Python 3.12"},
@@ -705,11 +705,11 @@ func (s *Service) deploy(n functionName, op *longrunningpb.Operation, rebuild bo
 // build fetches the source archive and builds it into image.
 func (s *Service) build(n functionName, f *functionspb.Function, image string, log *bytes.Buffer) error {
 	if s.opts.Runtime == nil {
-		return status.Error(codes.Unavailable, "local-stack can't build functions: no container runtime is set up.")
+		return status.Error(codes.Unavailable, "gcp-local can't build functions: no container runtime is set up.")
 	}
 	ss := f.BuildConfig.Source.GetStorageSource()
 	if s.opts.Storage == nil {
-		return status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't read the function's source.")
+		return status.Error(codes.Unavailable, "Cloud Storage isn't running, so gcp-local can't read the function's source.")
 	}
 	rc, gen, err := s.opts.Storage.ReadObject(ss.Bucket, ss.Object, ss.Generation)
 	if err != nil {
@@ -721,7 +721,7 @@ func (s *Service) build(n functionName, f *functionspb.Function, image string, l
 		return err
 	}
 	f.BuildConfig.SourceProvenance = &functionspb.SourceProvenance{ResolvedStorageSource: &functionspb.StorageSource{Bucket: ss.Bucket, Object: ss.Object, Generation: gen}}
-	f.BuildConfig.Build = "projects/" + localstack.ProjectNumber(n.Project) + "/locations/" + n.Location + "/builds/" + randomHex(16)
+	f.BuildConfig.Build = "projects/" + gcplocal.ProjectNumber(n.Project) + "/locations/" + n.Location + "/builds/" + randomHex(16)
 
 	dir := s.functionDir(n)
 	src := filepath.Join(dir, "source")
@@ -787,7 +787,7 @@ func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissi
 	return iampolicy.Test(r.GetPermissions()), nil
 }
 
-// containerLabels select the function containers of this local-stack home.
+// containerLabels select the function containers of this gcp-local home.
 func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction}
 }

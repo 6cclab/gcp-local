@@ -3,12 +3,12 @@ package functions
 import (
 	"context"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 // RemoveImages deletes the function images of a project under stateDir, or
-// of every project when project is "". `local-stack reset` calls it.
+// of every project when project is "". `gcp-local reset` calls it.
 func RemoveImages(ctx context.Context, rt containers.Runtime, stateDir, project string) (int, error) {
-	return rt.RemoveImages(ctx, imagePrefix(localstack.StateKey(stateDir), project))
+	return rt.RemoveImages(ctx, imagePrefix(gcplocal.StateKey(stateDir), project))
 }

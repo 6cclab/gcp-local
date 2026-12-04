@@ -1,5 +1,5 @@
 // The requests the Invoke tab sends. Events go to the function's event
-// endpoint as the Pub/Sub push local-stack's Eventarc plumbing receives, so
+// endpoint as the Pub/Sub push gcp-local's Eventarc plumbing receives, so
 // the function gets exactly the CloudEvent a real delivery makes; HTTP
 // calls go to the function's or service's URL.
 
@@ -55,7 +55,7 @@ export function eventCall(fnName: string, fn: { eventTrigger?: EventTrigger }, d
     path: `/_eventarc/${fnName}`,
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, subscription: `${fnName.split("/locations/")[0]}/subscriptions/local-stack-console` }),
+    body: JSON.stringify({ message, subscription: `${fnName.split("/locations/")[0]}/subscriptions/gcp-local-console` }),
   };
 }
 

@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
 
-	"local-stack/pkg/iampolicy"
+	"gcp-local/pkg/iampolicy"
 )
 
 // Why a key can't be used for encryption.

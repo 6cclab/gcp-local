@@ -19,7 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Schema creates an operations table; add it to the service's migrations.
@@ -74,7 +74,7 @@ func (st *Store) FinishLocked(db *sql.DB, op *longrunningpb.Operation, res proto
 }
 
 // UnfinishedLocked returns a project's operations that aren't done: after a
-// restart, the ones local-stack stopped in the middle of.
+// restart, the ones gcp-local stopped in the middle of.
 func (st *Store) UnfinishedLocked(db *sql.DB) ([]*longrunningpb.Operation, error) {
 	ops, err := st.listLocked(db, "")
 	var open []*longrunningpb.Operation
@@ -114,7 +114,7 @@ func (st *Store) projectDB(name string, parts int) (*sql.DB, error) {
 	if len(p) != parts || p[0] != "projects" || p[2] == "" || p[3] == "" || (parts == 6 && p[4] != "operations") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid name %q.", name)
 	}
-	if localstack.ValidateProjectID(p[1]) != nil {
+	if gcplocal.ValidateProjectID(p[1]) != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
 	}
 	return st.DB(p[1])

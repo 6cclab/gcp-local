@@ -4,7 +4,7 @@ package functions
 // uses it) against the real Storage, Pub/Sub and Secret Manager services, with
 // a fake container runtime: "containers" are in-process HTTP servers that
 // echo what they receive. The Docker runtime itself is tested by the
-// Terraform acceptance test (cmd/local-stack) when LOCAL_STACK_DOCKER_TESTS=1.
+// Terraform acceptance test (cmd/gcp-local) when GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"bytes"
@@ -29,11 +29,11 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers/containerstest"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/pubsub"
-	"local-stack/pkg/secretmanager"
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/containers/containerstest"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/pubsub"
+	"gcp-local/pkg/secretmanager"
+	"gcp-local/pkg/storage"
 )
 
 const parent = "projects/my-project/locations/europe-west1"
@@ -220,7 +220,7 @@ func (e *env) call(method, path, body string) (int, containerstest.Echo) {
 	raw, _ := io.ReadAll(res.Body)
 	var out containerstest.Echo
 	if json.Unmarshal(raw, &out) != nil {
-		out.Body = string(raw) // an error from local-stack, not the function's echo
+		out.Body = string(raw) // an error from gcp-local, not the function's echo
 	}
 	return res.StatusCode, out
 }

@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-// Helpers for other local-stack services (Cloud Functions reads source
+// Helpers for other gcp-local services (Cloud Functions reads source
 // archives from buckets) that don't go through HTTP.
 
 // ErrNotFound is returned by ReadObject when the bucket or object doesn't exist.

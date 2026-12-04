@@ -1,6 +1,6 @@
 # An ordinary GCP config for Eventarc: a Cloud Run service that gets orders
 # published to Pub/Sub, and files finalized in a bucket, as CloudEvents.
-# Nothing in it knows about local-stack, which delivers both kinds of event
+# Nothing in it knows about gcp-local, which delivers both kinds of event
 # to the service running in Docker.
 
 terraform {

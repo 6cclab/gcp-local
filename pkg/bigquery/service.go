@@ -1,11 +1,11 @@
 // Package bigquery runs goccy/bigquery-emulator (BigQuery's REST API, with
-// GoogleSQL run on SQLite) in Docker behind local-stack's BigQuery port, and
+// GoogleSQL run on SQLite) in Docker behind gcp-local's BigQuery port, and
 // mends what it gets wrong for client libraries and Terraform.
 //
 // The emulator serves one project, so each project gets its own container,
 // started by the project's first request, with its database in the
 // project's state directory: datasets, tables, rows and jobs survive a
-// restart. local-stack adds what the emulator drops or lacks:
+// restart. gcp-local adds what the emulator drops or lacks:
 //
 //   - a dataset's access list (dataset IAM is built on it; the emulator
 //     ignores changes to it), its times, full id, self link and etag;
@@ -35,9 +35,9 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
 )
 
 // DefaultImage is the emulator image, pinned so every run uses the same
@@ -70,7 +70,7 @@ CREATE TABLE bigquery_loads (
 );
 `}
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
@@ -83,7 +83,7 @@ type Options struct {
 	Now func() time.Time
 }
 
-// Service is the emulators and what local-stack adds to them.
+// Service is the emulators and what gcp-local adds to them.
 type Service struct {
 	opts     Options
 	stateDir string
@@ -93,7 +93,7 @@ type Service struct {
 	mu         sync.Mutex
 	dbs        map[string]*sql.DB
 	emulators  map[string]*emulator  // by project
-	storageURL string                // local-stack's Cloud Storage
+	storageURL string                // gcp-local's Cloud Storage
 	loads      map[string]loadSource // by one-off bucket, while their load runs
 	uploads    map[string]*upload    // resumable uploads, by id
 
@@ -122,7 +122,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		// Queries can run long; a request's own context bounds it too.
 		client: &http.Client{Timeout: 10 * time.Minute},
 		dbs:    map[string]*sql.DB{}, emulators: map[string]*emulator{}, loads: map[string]loadSource{}, uploads: map[string]*upload{},
@@ -139,7 +139,7 @@ func (s *Service) containerLabels() map[string]string {
 }
 
 func (s *Service) containerName(project string) string {
-	return "local-stack-bigquery-" + s.stateKey + "-" + project
+	return "gcp-local-bigquery-" + s.stateKey + "-" + project
 }
 
 // Close stops the emulators.
@@ -170,11 +170,11 @@ func (s *Service) projectDB(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (s *Service) emulatorFor(ctx context.Context, project string) (*emulator, e
 	if !ok {
 		if s.ctx.Err() != nil { // closing: Close may be waiting on wg
 			s.mu.Unlock()
-			return nil, errors.New("local-stack is stopping")
+			return nil, errors.New("gcp-local is stopping")
 		}
 		em = &emulator{ready: make(chan struct{})}
 		s.emulators[project] = em
@@ -237,7 +237,7 @@ func (s *Service) start(project string) (string, error) {
 	if err := rt.Pull(s.ctx, s.opts.Image, &pullLog); err != nil {
 		return "", fmt.Errorf("the emulator image %s couldn't be pulled: %v", s.opts.Image, err)
 	}
-	dir := filepath.Join(localstack.ProjectDir(s.stateDir, project), "bigquery")
+	dir := filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "bigquery")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -327,7 +327,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, prefix)
 	rt, ok := parseRoute(path)
 	if !ok {
-		writeError(w, notFound("local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+		writeError(w, notFound("gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 		return
 	}
 	base := "http://" + r.Host
@@ -335,14 +335,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.listProjects(w, r)
 		return
 	}
-	if err := localstack.ValidateProjectID(rt.project); err != nil {
+	if err := gcplocal.ValidateProjectID(rt.project); err != nil {
 		writeError(w, &apiError{http.StatusBadRequest, "invalid", err.Error()})
 		return
 	}
 	if rt.kind == kindServiceAccount {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"kind":  "bigquery#getServiceAccountResponse",
-			"email": "bq-" + localstack.ProjectNumber(rt.project) + "@bigquery-encryption.iam.gserviceaccount.com",
+			"email": "bq-" + gcplocal.ProjectNumber(rt.project) + "@bigquery-encryption.iam.gserviceaccount.com",
 		})
 		return
 	}
@@ -423,7 +423,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.status == http.StatusInternalServerError && bytes.Contains(res.body, []byte(`"unsupported bigquery.`)) {
 		// The emulator lacks the method (routines, row access policies).
-		writeError(w, &apiError{http.StatusNotImplemented, "notImplemented", fmt.Sprintf("local-stack doesn't emulate %s %s.", r.Method, r.URL.Path)})
+		writeError(w, &apiError{http.StatusNotImplemented, "notImplemented", fmt.Sprintf("gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path)})
 		return
 	}
 	if r.Method == http.MethodDelete && res.status == http.StatusOK && len(bytes.TrimSpace(res.body)) == 0 {
@@ -439,7 +439,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) listProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := localstack.ListProjects(s.stateDir)
+	projects, err := gcplocal.ListProjects(s.stateDir)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -447,7 +447,7 @@ func (s *Service) listProjects(w http.ResponseWriter, r *http.Request) {
 	list := []map[string]any{}
 	for _, p := range projects {
 		list = append(list, map[string]any{
-			"kind": "bigquery#project", "id": p, "numericId": localstack.ProjectNumber(p),
+			"kind": "bigquery#project", "id": p, "numericId": gcplocal.ProjectNumber(p),
 			"projectReference": map[string]any{"projectId": p}, "friendlyName": p,
 		})
 	}
@@ -628,7 +628,7 @@ func tableResource(project, dataset, table string) string {
 	return "projects/" + project + "/datasets/" + dataset + "/tables/" + table
 }
 
-// withDataset fills the emulator's dataset with what local-stack keeps.
+// withDataset fills the emulator's dataset with what gcp-local keeps.
 func (h *handler) withDataset(res *reply, dataset string, meta datasetMeta) (*reply, error) {
 	var ds map[string]any
 	if err := json.Unmarshal(res.body, &ds); err != nil {
@@ -639,7 +639,7 @@ func (h *handler) withDataset(res *reply, dataset string, meta datasetMeta) (*re
 	return res, nil
 }
 
-// meta returns what local-stack keeps of a dataset. A dataset it hasn't
+// meta returns what gcp-local keeps of a dataset. A dataset it hasn't
 // seen (made with a CREATE SCHEMA query) gets the default access list,
 // recorded now.
 func (h *handler) meta(dataset string) (datasetMeta, error) {
@@ -704,14 +704,14 @@ func writeError(w http.ResponseWriter, err error) {
 
 // ---- Summaries, for the console ----
 
-// DatasetSummary is a dataset, as local-stack recorded it.
+// DatasetSummary is a dataset, as gcp-local recorded it.
 type DatasetSummary struct {
 	ID      string
 	Access  int // entries in its access list
 	Created time.Time
 }
 
-// Summaries lists the datasets local-stack has recorded for a project,
+// Summaries lists the datasets gcp-local has recorded for a project,
 // without starting its emulator: those made through the API, and any made
 // by a query once read through it.
 func (s *Service) Summaries(project string) ([]DatasetSummary, error) {

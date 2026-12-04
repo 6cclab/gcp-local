@@ -14,8 +14,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/rest"
 )
 
 // ---- Sinks ----
@@ -447,7 +447,7 @@ func (s *Service) DeleteBucket(_ context.Context, r *loggingpb.DeleteBucketReque
 }
 
 func (s *Service) UndeleteBucket(context.Context, *loggingpb.UndeleteBucketRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.FailedPrecondition, "local-stack deletes log buckets at once, so there's nothing to undelete.")
+	return nil, status.Error(codes.FailedPrecondition, "gcp-local deletes log buckets at once, so there's nothing to undelete.")
 }
 
 // ---- Views ----
@@ -586,7 +586,7 @@ func (s *Service) GetSettings(_ context.Context, r *loggingpb.GetSettingsRequest
 		return nil, err
 	}
 	return &loggingpb.Settings{Name: "projects/" + project + "/settings",
-		KmsServiceAccountId: "service-" + localstack.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
+		KmsServiceAccountId: "service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
 }
 
 func (s *Service) GetCmekSettings(_ context.Context, r *loggingpb.GetCmekSettingsRequest) (*loggingpb.CmekSettings, error) {
@@ -595,7 +595,7 @@ func (s *Service) GetCmekSettings(_ context.Context, r *loggingpb.GetCmekSetting
 		return nil, err
 	}
 	return &loggingpb.CmekSettings{Name: "projects/" + project + "/cmekSettings",
-		ServiceAccountId: "service-" + localstack.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
+		ServiceAccountId: "service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
 }
 
 // ---- Log-based metrics ----

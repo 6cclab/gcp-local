@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// One real local-stack for the run (e2e/setup.ts), on ports from
+// One real gcp-local for the run (e2e/setup.ts), on ports from
 // 40000 + 1000 × TEST_PORT_OFFSET, so two runs can share a machine.
 export default defineConfig({
   testDir: "e2e",

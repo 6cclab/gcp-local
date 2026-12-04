@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, map[string]any) {
@@ -24,14 +24,14 @@ func get(t *testing.T, h http.Handler, method, path string) (int, map[string]any
 
 func TestProjectLookup(t *testing.T) {
 	stateDir := t.TempDir()
-	db, err := localstack.OpenProjectDB(stateDir, "known-project")
+	db, err := gcplocal.OpenProjectDB(stateDir, "known-project")
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
 	h := New(stateDir)
 	t.Cleanup(func() { h.Close() })
-	number := localstack.ProjectNumber("my-project")
+	number := gcplocal.ProjectNumber("my-project")
 
 	code, v1 := get(t, h, "GET", "/resource_manager/v1/projects/my-project")
 	if code != 200 || v1["projectId"] != "my-project" || v1["projectNumber"] != number || v1["lifecycleState"] != "ACTIVE" {
@@ -47,7 +47,7 @@ func TestProjectLookup(t *testing.T) {
 	}
 
 	// A number resolves when a project with that number has state.
-	code, byNumber := get(t, h, "GET", "/resource_manager_v3/v3/projects/"+localstack.ProjectNumber("known-project"))
+	code, byNumber := get(t, h, "GET", "/resource_manager_v3/v3/projects/"+gcplocal.ProjectNumber("known-project"))
 	if code != 200 || byNumber["projectId"] != "known-project" {
 		t.Errorf("by number: %d %v", code, byNumber)
 	}
@@ -87,7 +87,7 @@ func TestUnemulatedAPIsAnswer501(t *testing.T) {
 
 // Used as a proxy, the gateway fails a call to a real host with an error that
 // names the host. (Loopback calls bypass HTTPS_PROXY in Go's
-// ProxyFromEnvironment, so local-stack endpoints never reach this path.)
+// ProxyFromEnvironment, so gcp-local endpoints never reach this path.)
 func TestRefusesProxiedCalls(t *testing.T) {
 	gwh := New(t.TempDir())
 	t.Cleanup(func() { gwh.Close() })
@@ -97,7 +97,7 @@ func TestRefusesProxiedCalls(t *testing.T) {
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
 
 	_, err := client.Get("https://oauth2.googleapis.com/token")
-	if err == nil || !strings.Contains(err.Error(), "local-stack blocked a call to oauth2.googleapis.com:443") {
+	if err == nil || !strings.Contains(err.Error(), "gcp-local blocked a call to oauth2.googleapis.com:443") {
 		t.Errorf("HTTPS through proxy: %v", err)
 	}
 
@@ -132,7 +132,7 @@ func TestProjectIAMPolicy(t *testing.T) {
 		t.Fatalf("set: %d %v", code, p)
 	}
 	// v3 reads the same policy, by project number too.
-	code, p = call("/resource_manager3/v3/projects/"+localstack.ProjectNumber("my-project")+":getIamPolicy", ``)
+	code, p = call("/resource_manager3/v3/projects/"+gcplocal.ProjectNumber("my-project")+":getIamPolicy", ``)
 	if code != 200 || len(p["bindings"].([]any)) != 1 {
 		t.Errorf("v3 by number: %d %v", code, p)
 	}

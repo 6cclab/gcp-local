@@ -9,13 +9,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Trigger is an Eventarc trigger on Firestore documents, as a Cloud Run
 // function or an Eventarc trigger declares it. The emulator posts each
 // matching change, as a CloudEvent, to the Firestore port at
-// /functions/projects/{project}/triggers/{id}, and local-stack passes it to
+// /functions/projects/{project}/triggers/{id}, and gcp-local passes it to
 // Target.
 type Trigger struct {
 	EventType string `json:"eventType"` // google.cloud.firestore.document.v1.written, …
@@ -91,7 +91,7 @@ const EventPathPrefix = "/functions/projects/"
 // SetTrigger adds or replaces a trigger. It's kept, and registered with the
 // emulator each time it starts.
 func (s *Service) SetTrigger(project, id string, t Trigger) error {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return err
 	}
 	if t.Namespace == "" {
@@ -118,7 +118,7 @@ func (s *Service) SetTrigger(project, id string, t Trigger) error {
 // it keeps posting until it restarts; the functions port ignores events for
 // triggers no function has.
 func (s *Service) RemoveTrigger(project, id string) error {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -148,7 +148,7 @@ func (s *Service) register(addr, project, id string, t Trigger) error {
 
 // registerAll registers every kept trigger with a just-started emulator.
 func (s *Service) registerAll(addr string) {
-	projects, err := localstack.ListProjects(s.stateDir)
+	projects, err := gcplocal.ListProjects(s.stateDir)
 	if err != nil {
 		return
 	}

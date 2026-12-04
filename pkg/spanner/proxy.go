@@ -21,8 +21,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/rest"
 )
 
 // startWait caps how long a request waits for the emulator to start.
@@ -88,7 +88,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		ErrorLog:      log.New(io.Discard, "", 0),
 		FlushInterval: -1, // stream responses as they come
 		// An admin write changes what's recorded. It's saved before the
-		// client sees the answer, so a client that stops local-stack right
+		// client sees the answer, so a client that stops gcp-local right
 		// after the call doesn't lose it.
 		ModifyResponse: func(res *http.Response) error {
 			if !isAdminWrite(res.Request) {
@@ -98,7 +98,7 @@ func (s *Service) Handler() (http.Handler, error) {
 			defer cancel()
 			projects := []string{requestProject(res.Request)}
 			if projects[0] == "" {
-				projects, _ = localstack.ListProjects(s.stateDir)
+				projects, _ = gcplocal.ListProjects(s.stateDir)
 			}
 			for _, project := range projects {
 				if err := s.record(ctx, project); err != nil {
@@ -132,7 +132,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	}), nil
 }
 
-// localGRPC are the gRPC methods local-stack serves itself.
+// localGRPC are the gRPC methods gcp-local serves itself.
 var localGRPC = map[string]bool{
 	"/google.spanner.admin.instance.v1.InstanceAdmin/GetInstance":    true,
 	"/google.spanner.admin.instance.v1.InstanceAdmin/ListInstances":  true,
@@ -140,7 +140,7 @@ var localGRPC = map[string]bool{
 	"/google.longrunning.Operations/GetOperation":                    true,
 }
 
-// isInstanceCall reports whether a REST request is one local-stack serves:
+// isInstanceCall reports whether a REST request is one gcp-local serves:
 // listing instances, getting or updating one, or getting one of their
 // operations.
 func isInstanceCall(r *http.Request) bool {
@@ -215,7 +215,7 @@ func requestProject(r *http.Request) string {
 // projectOf reads P from a name that starts projects/P.
 func projectOf(name string) string {
 	p := strings.SplitN(name, "/", 3)
-	if len(p) < 2 || p[0] != "projects" || localstack.ValidateProjectID(p[1]) != nil {
+	if len(p) < 2 || p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
 		return ""
 	}
 	return p[1]

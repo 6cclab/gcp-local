@@ -47,7 +47,7 @@ func (s *Service) serveRegistry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/v2/_catalog" {
-		registryError(w, http.StatusNotFound, "UNSUPPORTED", "local-stack lists images through the Artifact Registry API, not the catalog.")
+		registryError(w, http.StatusNotFound, "UNSUPPORTED", "gcp-local lists images through the Artifact Registry API, not the catalog.")
 		return
 	}
 	p, ok := parseRegistryPath(r.URL.Path)
@@ -101,14 +101,14 @@ func (s *Service) dockerRepo(p registryPath) (repoName, error) {
 		return repoName{}, status.Errorf(codes.NotFound, "Repository %s isn't in project %s: create it first (format DOCKER).", p.Repo, p.Project)
 	case 1:
 	default:
-		return repoName{}, status.Errorf(codes.NotFound, "Project %s has a repository %s in more than one location; local-stack can't tell which one you mean.", p.Project, p.Repo)
+		return repoName{}, status.Errorf(codes.NotFound, "Project %s has a repository %s in more than one location; gcp-local can't tell which one you mean.", p.Project, p.Repo)
 	}
 	repo := found[0]
 	if repo.Format != artifactregistrypb.Repository_DOCKER {
 		return repoName{}, status.Errorf(codes.NotFound, "Repository %s is a %s repository, not DOCKER.", p.Repo, repo.Format)
 	}
 	if repo.Mode != artifactregistrypb.Repository_STANDARD_REPOSITORY {
-		return repoName{}, status.Errorf(codes.NotFound, "Repository %s is a %s: local-stack's registry serves standard repositories only.", p.Repo, repo.Mode)
+		return repoName{}, status.Errorf(codes.NotFound, "Repository %s is a %s: gcp-local's registry serves standard repositories only.", p.Repo, repo.Mode)
 	}
 	return parseRepo(repo.Name)
 }
@@ -172,7 +172,7 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request, p registry
 	path := s.uploadPath(p.Project, p.Ref)
 	info, err := os.Stat(path)
 	if err != nil {
-		registryError(w, http.StatusNotFound, "BLOB_UPLOAD_UNKNOWN", "No such upload: it finished, was cancelled, or local-stack restarted.")
+		registryError(w, http.StatusNotFound, "BLOB_UPLOAD_UNKNOWN", "No such upload: it finished, was cancelled, or gcp-local restarted.")
 		return
 	}
 	switch r.Method {

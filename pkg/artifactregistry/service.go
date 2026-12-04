@@ -2,7 +2,7 @@
 // Docker registry that docker push and pull work against. Images pushed to
 // localhost:PORT/PROJECT/REPOSITORY/IMAGE are the ones Google Cloud would
 // hold at LOCATION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE, and Cloud Run
-// in local-stack deploys them from there.
+// in gcp-local deploys them from there.
 package artifactregistry
 
 import (
@@ -30,10 +30,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "artifactregistry"
@@ -136,11 +136,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 
 // blobDir holds a project's blobs, by digest, and its uploads in progress.
 func (s *Service) blobDir(project string) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, project), "artifactregistry")
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "artifactregistry")
 }
 
 func (s *Service) blobPath(project, digest string) string {
@@ -941,7 +941,7 @@ func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissi
 	return iampolicy.Test(r.GetPermissions()), nil
 }
 
-// LocalImage maps an image in one of local-stack's Docker repositories
+// LocalImage maps an image in one of gcp-local's Docker repositories
 // (LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE[:TAG|@DIGEST]) to the same
 // image in the local registry at registryHost. Other references, such as
 // Google's public images, are returned unchanged.

@@ -1,4 +1,4 @@
-/local-stack
+/gcp-local
 *.test
 *.out
 coverage*

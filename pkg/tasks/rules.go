@@ -16,8 +16,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"local-stack/pkg/delivery"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/delivery"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -35,7 +35,7 @@ func (q queueName) String() string {
 
 func parseParent(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -91,7 +91,7 @@ var (
 // fillQueueDefaults fills what Cloud Tasks fills in, and checks the limits.
 func fillQueueDefaults(q *cloudtaskspb.Queue) error {
 	if q.AppEngineRoutingOverride != nil {
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate App Engine, so queues can't route to it.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate App Engine, so queues can't route to it.")
 	}
 	if q.RateLimits == nil {
 		q.RateLimits = &cloudtaskspb.RateLimits{}
@@ -213,7 +213,7 @@ func (b *bucket) take(now time.Time, rate float64, burst int32) (bool, time.Dura
 func checkTask(t *cloudtaskspb.Task, now time.Time, target *cloudtaskspb.HttpTarget) error {
 	switch {
 	case t.GetAppEngineHttpRequest() != nil:
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate App Engine: use an HTTP task.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate App Engine: use an HTTP task.")
 	case t.GetHttpRequest() == nil:
 		return status.Error(codes.InvalidArgument, "The task needs an http_request.")
 	}

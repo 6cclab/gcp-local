@@ -58,7 +58,7 @@ describe("logs", () => {
     expect(withSince("severity>=ERROR OR x", since)).toBe('(severity>=ERROR OR x) AND timestamp>="2026-12-04T14:00:00.000Z"');
     expect(topSource([e, e, { logName: "projects/p/logs/a" }])).toBe("record-order");
   });
-  it("filters a resource's entries by the labels local-stack writes", () => {
+  it("filters a resource's entries by the labels gcp-local writes", () => {
     expect(resourceFilter("functions", "functions", "hello")).toBe('resource.labels.service_name="hello"');
     expect(resourceFilter("run", "jobs", "reindex")).toBe('resource.labels.job_name="reindex"');
     expect(resourceFilter("pubsub", "topics", "t")).toBe("");
@@ -94,9 +94,9 @@ describe("overview", () => {
     expect(c).toMatchObject({ storage: 2, pubsub: 3, datastore: 1, sql: 0, redis: 0 });
   });
   it("names containers by what they run", () => {
-    expect(containerLabel({ name: "local-stack-fn-aeaa39ad-p-eu-f", kind: "function", labels: { "local-stack.function": "projects/p/locations/eu/functions/record-order" }, memoryMB: 1 })).toBe("record-order");
-    expect(containerLabel({ name: "local-stack-firestore-aeaa39ad", kind: "firestore", memoryMB: 1 })).toBe("firestore");
-    expect(containerLabel({ name: "local-stack-sql-aeaa39ad-p-orders-db", kind: "sql", memoryMB: 1 })).toBe("p-orders-db");
+    expect(containerLabel({ name: "gcp-local-fn-aeaa39ad-p-eu-f", kind: "function", labels: { "gcp-local.function": "projects/p/locations/eu/functions/record-order" }, memoryMB: 1 })).toBe("record-order");
+    expect(containerLabel({ name: "gcp-local-firestore-aeaa39ad", kind: "firestore", memoryMB: 1 })).toBe("firestore");
+    expect(containerLabel({ name: "gcp-local-sql-aeaa39ad-p-orders-db", kind: "sql", memoryMB: 1 })).toBe("p-orders-db");
   });
 });
 
@@ -119,8 +119,8 @@ describe("routes", () => {
     }
   });
   it("sends anything else to home or not found", () => {
-    expect(parse("/_local-stack/", "")).toEqual({ page: "home" });
-    expect(parse("/_local-stack/nope", "")).toEqual({ page: "notfound" });
+    expect(parse("/_gcp-local/", "")).toEqual({ page: "home" });
+    expect(parse("/_gcp-local/nope", "")).toEqual({ page: "notfound" });
   });
 });
 
@@ -147,7 +147,7 @@ describe("invoke", () => {
     const c = eventCall(name, { eventTrigger: { pubsubTopic: "projects/p/topics/orders" } }, '{"a":1}', "region=eu", "15", now);
     expect(c.path).toBe(`/_eventarc/${name}`);
     const body = JSON.parse(c.body);
-    expect(body.subscription).toBe("projects/p/subscriptions/local-stack-console");
+    expect(body.subscription).toBe("projects/p/subscriptions/gcp-local-console");
     expect(body.message).toEqual({ messageId: "15", publishTime: "2026-12-04T14:33:10.000Z", data: encodeText('{"a":1}'), attributes: { region: "eu" } });
   });
   it("sends a Cloud Storage event as a bucket notification", () => {

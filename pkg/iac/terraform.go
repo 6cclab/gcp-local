@@ -1,5 +1,5 @@
 // Package iac renders the Terraform/OpenTofu override that points a config at
-// local-stack. The command that runs Terraform with it is `local-stack terraform`.
+// gcp-local. The command that runs Terraform with it is `gcp-local terraform`.
 package iac
 
 import (
@@ -11,11 +11,11 @@ import (
 
 // OverrideFile is the override file name. Terraform and OpenTofu merge any
 // *_override.tf file into the configuration.
-const OverrideFile = "local_stack_override.tf"
+const OverrideFile = "gcp_local_override.tf"
 
 // StateFile is where local runs keep Terraform state, through the local backend
 // the override forces. It never shares a file with the real state.
-const StateFile = "local-stack.tfstate"
+const StateFile = "gcp-local.tfstate"
 
 // endpointSuffix ends every per-API endpoint setting of the Google provider.
 const endpointSuffix = "_custom_endpoint"
@@ -26,7 +26,7 @@ type Provider struct {
 	EndpointSettings []string // e.g. "storage_custom_endpoint", sorted
 }
 
-// emulated maps an endpoint setting to the local-stack service that serves it
+// emulated maps an endpoint setting to the gcp-local service that serves it
 // and the path the provider expects under that service's URL.
 var emulated = map[string]struct{ service, path string }{
 	"storage_custom_endpoint":           {"storage", "/storage/v1/"},
@@ -115,8 +115,8 @@ func Endpoint(setting string, services map[string]string) string {
 // installed any), it only forces the local backend.
 func Override(providers []Provider, services map[string]string) []byte {
 	var b strings.Builder
-	b.WriteString(`# Written by local-stack for the length of one Terraform command, then removed.
-# It keeps state in a local file and sends every Google API call to local-stack.
+	b.WriteString(`# Written by gcp-local for the length of one Terraform command, then removed.
+# It keeps state in a local file and sends every Google API call to gcp-local.
 
 terraform {
   backend "local" {
@@ -130,7 +130,7 @@ terraform {
 			width = max(width, len(s))
 		}
 		fmt.Fprintf(&b, "\nprovider %q {\n", p.LocalName)
-		fmt.Fprintf(&b, "  %-*s = %q\n", width, "access_token", "local-stack")
+		fmt.Fprintf(&b, "  %-*s = %q\n", width, "access_token", "gcp-local")
 		fmt.Fprintf(&b, "  %-*s = null\n", width, "credentials")
 		fmt.Fprintf(&b, "  %-*s = null\n", width, "impersonate_service_account")
 		for _, s := range p.EndpointSettings {
@@ -142,7 +142,7 @@ terraform {
 }
 
 // EmulatedCount reports how many of a provider's endpoint settings are served
-// by a running local-stack service rather than the gateway.
+// by a running gcp-local service rather than the gateway.
 func EmulatedCount(p Provider, services map[string]string) int {
 	n := 0
 	for _, s := range p.EndpointSettings {

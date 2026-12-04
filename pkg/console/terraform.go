@@ -9,11 +9,11 @@ import (
 	"sort"
 	"strings"
 
-	"local-stack/pkg/iac"
+	"gcp-local/pkg/iac"
 )
 
-// terraformDirsFile, in local-stack's home, lists the configuration
-// directories `local-stack terraform` and `tofu` have run in.
+// terraformDirsFile, in gcp-local's home, lists the configuration
+// directories `gcp-local terraform` and `tofu` have run in.
 const terraformDirsFile = "terraform-dirs.json"
 
 // RecordTerraformDir adds a configuration directory to the list the console

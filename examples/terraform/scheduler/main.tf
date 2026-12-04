@@ -1,6 +1,6 @@
 # An ordinary GCP config for Cloud Scheduler: a nightly job that publishes
 # to Pub/Sub, an hourly job that calls an HTTP endpoint with an OIDC token
-# and retries, and a paused job. Nothing in it knows about local-stack,
+# and retries, and a paused job. Nothing in it knows about gcp-local,
 # which runs each job on its schedule, in its time zone.
 
 terraform {
@@ -16,7 +16,7 @@ variable "project" {
   default = "my-project"
 }
 
-# Where the hourly job posts. Locally, this is local-stack's Cloud Storage
+# Where the hourly job posts. Locally, this is gcp-local's Cloud Storage
 # upload URL, so each run leaves an object behind; in Google Cloud it would
 # be your service's URL.
 variable "report_url" {

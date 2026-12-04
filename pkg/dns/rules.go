@@ -155,7 +155,7 @@ func parseRRs(r RRSet) ([]mdns.RR, error) {
 // and defaulting its TTL. field names it in errors.
 func normalizeAddition(zone, field string, r *RRSet) error {
 	if len(r.RoutingPolicy) > 0 {
-		return notImplemented("Routing policies aren't supported by local-stack.")
+		return notImplemented("Routing policies aren't supported by gcp-local.")
 	}
 	name, ok := normalizeDomain(r.Name)
 	if !ok {

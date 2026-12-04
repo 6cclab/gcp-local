@@ -17,12 +17,12 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/rest"
 )
 
 // The emulator can't update an instance ("does not support updating
 // instances"), and Terraform does it for any change to a label, a display
-// name or a node count. So the instances that local-stack records are the
+// name or a node count. So the instances that gcp-local records are the
 // source of truth for what the instance admin API reads (GetInstance,
 // ListInstances) and UpdateInstance changes. The emulator keeps its own copy,
 // only so that databases and sessions have an instance to live in. Creating
@@ -35,7 +35,7 @@ type instanceAdmin struct {
 	s *Service
 }
 
-// operations serves GetOperation for the operations local-stack makes
+// operations serves GetOperation for the operations gcp-local makes
 // (UpdateInstance's), and for any other, the emulator's.
 type operations struct {
 	longrunningpb.UnimplementedOperationsServer
@@ -74,7 +74,7 @@ func (a *instanceAdmin) ListInstances(_ context.Context, r *instancepb.ListInsta
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid parent %q: want projects/PROJECT.", r.GetParent())
 	}
 	if r.GetFilter() != "" {
-		return nil, status.Error(codes.Unimplemented, "local-stack lists all the instances of a project and doesn't apply a filter. Leave the filter out and filter the list in your code.")
+		return nil, status.Error(codes.Unimplemented, "gcp-local lists all the instances of a project and doesn't apply a filter. Leave the filter out and filter the list in your code.")
 	}
 	db, err := a.s.projectDB(project)
 	if err != nil {

@@ -1,7 +1,7 @@
 package firestore
 
 // Trigger events: the emulator posts each document change, as a CloudEvent,
-// to the Firestore port (its --functions_emulator setting). local-stack
+// to the Firestore port (its --functions_emulator setting). gcp-local
 // fixes what differs from Eventarc's events and passes each one to the URL
 // its trigger names, retrying when the trigger asks for it.
 
@@ -21,7 +21,7 @@ import (
 	"github.com/googleapis/google-cloudevents-go/cloud/firestoredata"
 	"google.golang.org/protobuf/proto"
 
-	"local-stack/pkg/delivery"
+	"gcp-local/pkg/delivery"
 )
 
 // maxEvent caps an event's body.

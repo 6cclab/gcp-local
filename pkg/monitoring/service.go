@@ -24,9 +24,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "monitoring"
@@ -63,7 +63,7 @@ type LogMetrics interface {
 	MetricSamples(project, name string, start, end time.Time) (*loggingpb.LogMetric, []logging.Sample, error)
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	// Logs gives log-based metrics; nil means there are none.
 	Logs LogMetrics
@@ -151,11 +151,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

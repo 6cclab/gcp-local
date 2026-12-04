@@ -6,7 +6,7 @@
 //
 // The functions copy files and know nothing of running services. Copying the
 // directory of a running stack would catch SQLite and the emulators halfway
-// through a write, so `local-stack snapshot` has a running stack stop its
+// through a write, so `gcp-local snapshot` has a running stack stop its
 // services first (they flush on stop), then calls these.
 package snapshot
 
@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 const (
@@ -59,7 +59,7 @@ func ValidateName(name string) error {
 type NotFoundError struct{ Name string }
 
 func (e *NotFoundError) Error() string {
-	return fmt.Sprintf("Snapshot %s not found. List them with `local-stack snapshot list`.", e.Name)
+	return fmt.Sprintf("Snapshot %s not found. List them with `gcp-local snapshot list`.", e.Name)
 }
 
 // Save copies a project's state directory into snapshot name, replacing a
@@ -68,10 +68,10 @@ func Save(home, stateDir, project, name string, now time.Time) (Info, error) {
 	if err := ValidateName(name); err != nil {
 		return Info{}, err
 	}
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return Info{}, err
 	}
-	src := localstack.ProjectDir(stateDir, project)
+	src := gcplocal.ProjectDir(stateDir, project)
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return Info{}, fmt.Errorf("Project %s has no stored state. Create a resource in it first.", project)
 	}
@@ -111,7 +111,7 @@ func Restore(home, stateDir, name, project string) (Info, error) {
 	if project != "" && project != info.Project {
 		return Info{}, fmt.Errorf("Snapshot %s is of project %s, not %s. Restore it into %s, or save a snapshot of %s.", name, info.Project, project, info.Project, project)
 	}
-	projects := localstack.ProjectsDir(stateDir)
+	projects := gcplocal.ProjectsDir(stateDir)
 	if err := os.MkdirAll(projects, 0o755); err != nil {
 		return Info{}, err
 	}
@@ -125,7 +125,7 @@ func Restore(home, stateDir, name, project string) (Info, error) {
 	if _, _, err := copyTree(filepath.Join(Dir(home), name, dataDir), staged); err != nil {
 		return Info{}, err
 	}
-	if err := swap(staged, localstack.ProjectDir(stateDir, info.Project)); err != nil {
+	if err := swap(staged, gcplocal.ProjectDir(stateDir, info.Project)); err != nil {
 		return Info{}, err
 	}
 	return info, nil

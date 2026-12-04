@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 const serviceName = "dns"
@@ -61,7 +61,7 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		now = time.Now
 	}
 	s := &Service{stateDir: stateDir, now: now, dbs: map[string]*sql.DB{}}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -98,11 +98,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func timestamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.
 
 // ---- Documents ----
 
-// doc is a resource as JSON. Fields local-stack doesn't model are kept as sent.
+// doc is a resource as JSON. Fields gcp-local doesn't model are kept as sent.
 type doc = map[string]any
 
 type execer interface {

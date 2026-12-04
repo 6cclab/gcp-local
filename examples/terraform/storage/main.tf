@@ -1,6 +1,6 @@
-# A plain Cloud Storage setup, written for real GCP. local-stack reaches it
-# through local_stack_override.tf (written by `local-stack terraform`), so this
-# file has nothing local-stack specific in it.
+# A plain Cloud Storage setup, written for real GCP. gcp-local reaches it
+# through gcp_local_override.tf (written by `gcp-local terraform`), so this
+# file has nothing gcp-local specific in it.
 
 terraform {
   required_providers {

@@ -15,9 +15,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iac"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iac"
 )
 
 func TestTerraformState(t *testing.T) {
@@ -128,7 +128,7 @@ func TestProxy(t *testing.T) {
 	}))
 	defer svc.Close()
 	c := &Console{URLs: map[string]string{"storage": svc.URL}}
-	req := httptest.NewRequest("POST", "/_local-stack/api/v1/proxy/storage/storage/v1/b/bk/o/a%2Fb.txt?alt=media&x=1", strings.NewReader("hi"))
+	req := httptest.NewRequest("POST", "/_gcp-local/api/v1/proxy/storage/storage/v1/b/bk/o/a%2Fb.txt?alt=media&x=1", strings.NewReader("hi"))
 	rec := httptest.NewRecorder()
 	c.ServeHTTP(rec, req)
 	if rec.Code != 201 || rec.Header().Get("X-Local-Stack-Function-Status") != "500" {
@@ -138,7 +138,7 @@ func TestProxy(t *testing.T) {
 		t.Errorf("the service got %+v", got)
 	}
 	rec = httptest.NewRecorder()
-	c.ServeHTTP(rec, httptest.NewRequest("GET", "/_local-stack/api/v1/proxy/redis/v1/x", nil))
+	c.ServeHTTP(rec, httptest.NewRequest("GET", "/_gcp-local/api/v1/proxy/redis/v1/x", nil))
 	if rec.Code != 404 || !strings.Contains(rec.Body.String(), `"message":"redis isn't running."`) {
 		t.Errorf("a service that isn't running: %d %s", rec.Code, rec.Body)
 	}
@@ -146,39 +146,39 @@ func TestProxy(t *testing.T) {
 
 func TestConsoleAPI(t *testing.T) {
 	dir := t.TempDir()
-	db, err := localstack.OpenProjectDB(dir, "proj-b")
+	db, err := gcplocal.OpenProjectDB(dir, "proj-b")
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(localstack.Health{Service: "storage", Status: "ok", PID: 4242})
+		json.NewEncoder(w).Encode(gcplocal.Health{Service: "storage", Status: "ok", PID: 4242})
 	}))
 	defer healthy.Close()
 	c := &Console{StateDir: dir, DefaultProject: "my-project", Home: t.TempDir(), URLs: map[string]string{"storage": healthy.URL, "pubsub": "http://127.0.0.1:1"},
 		UI: fstest.MapFS{"index.html": {Data: []byte("<div id=root>")}, "assets/app-1a2b.js": {Data: []byte("js")}}}
 	h := c.Mount(http.NotFoundHandler())
 
-	code, body := get(t, h, "GET", "/_local-stack/api/v1/services")
+	code, body := get(t, h, "GET", "/_gcp-local/api/v1/services")
 	if code != 200 || !strings.Contains(body, `{"name":"storage","url":"`+healthy.URL+`","status":"ok","pid":4242}`) || !strings.Contains(body, `{"name":"pubsub","url":"http://127.0.0.1:1","status":"not responding"}`) {
 		t.Errorf("services: %d %s", code, body)
 	}
 	if strings.Index(body, "storage") > strings.Index(body, "pubsub") {
 		t.Errorf("services out of port order: %s", body)
 	}
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/projects"); code != 200 || strings.TrimSpace(body) != `{"default":"my-project","projects":["my-project","proj-b"]}` {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/projects"); code != 200 || strings.TrimSpace(body) != `{"default":"my-project","projects":["my-project","proj-b"]}` {
 		t.Errorf("projects: %d %s", code, body)
 	}
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/catalog"); code != 200 || !strings.Contains(body, `"name": "pubsub"`) {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/catalog"); code != 200 || !strings.Contains(body, `"name": "pubsub"`) {
 		t.Errorf("catalog: %d", code)
 	}
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/terraform"); code != 200 || strings.TrimSpace(body) != `{"errors":[],"resources":[]}` {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/terraform"); code != 200 || strings.TrimSpace(body) != `{"errors":[],"resources":[]}` {
 		t.Errorf("terraform with nothing recorded: %d %s", code, body)
 	}
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/metrics"); code != 200 || !strings.Contains(body, `"samples":null`) {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/metrics"); code != 200 || !strings.Contains(body, `"samples":null`) {
 		t.Errorf("metrics without a sampler: %d %s", code, body)
 	}
-	if code, body := get(t, h, "GET", "/_local-stack/api/v1/nope"); code != 404 || !strings.Contains(body, `"code":404`) {
+	if code, body := get(t, h, "GET", "/_gcp-local/api/v1/nope"); code != 404 || !strings.Contains(body, `"code":404`) {
 		t.Errorf("unknown endpoint: %d %s", code, body)
 	}
 
@@ -186,13 +186,13 @@ func TestConsoleAPI(t *testing.T) {
 	if code, _ := get(t, h, "GET", "/"); code != http.StatusFound {
 		t.Errorf("/ should redirect to the console: %d", code)
 	}
-	for _, path := range []string{"/_local-stack/", "/_local-stack/projects/my-project/pubsub/projects.topics/orders"} {
+	for _, path := range []string{"/_gcp-local/", "/_gcp-local/projects/my-project/pubsub/projects.topics/orders"} {
 		if code, body := get(t, h, "GET", path); code != 200 || body != "<div id=root>" {
 			t.Errorf("%s: %d %s", path, code, body)
 		}
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/_local-stack/assets/app-1a2b.js", nil))
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/_gcp-local/assets/app-1a2b.js", nil))
 	if rec.Body.String() != "js" || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("asset: %s %v", rec.Body, rec.Header())
 	}

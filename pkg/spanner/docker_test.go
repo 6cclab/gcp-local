@@ -1,7 +1,7 @@
 package spanner
 
 // Against the real emulator in Docker: runs only with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -19,12 +19,12 @@ import (
 	"cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
 	"google.golang.org/api/iterator"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 func TestRealEmulator(t *testing.T) {
-	if os.Getenv("LOCAL_STACK_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set LOCAL_STACK_DOCKER_TESTS=1")
+	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
 	// A backstop: the clients retry an unavailable service until it ends.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -114,7 +114,7 @@ func TestRealEmulator(t *testing.T) {
 		t.Errorf("orders with status new: %d", n)
 	}
 
-	// IAM, which the emulator doesn't have, is local-stack's.
+	// IAM, which the emulator doesn't have, is gcp-local's.
 	policy := `{"policy":{"bindings":[{"role":"roles/spanner.databaseUser","members":["user:a@example.com"]}]}}`
 	res, err := http.Post(srv.URL+"/v1/"+dbName+":setIamPolicy", "application/json", strings.NewReader(policy))
 	if err != nil || res.StatusCode != 200 {

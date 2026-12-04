@@ -1,9 +1,9 @@
 # An ordinary GCP config for an external Application Load Balancer: a
 # website bucket at /, a Cloud Run API at /api/, HTTPS with a managed
 # certificate, and HTTP redirected to HTTPS. Nothing in it knows about
-# local-stack. `local-stack terraform apply` builds it in the emulator (with
+# gcp-local. `gcp-local terraform apply` builds it in the emulator (with
 # Docker, for the Cloud Run service), and each forwarding rule gets a port on
-# localhost: `local-stack status` lists them.
+# localhost: `gcp-local status` lists them.
 
 terraform {
   required_providers {

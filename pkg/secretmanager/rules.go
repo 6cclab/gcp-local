@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // maxPayload is the largest secret value Secret Manager accepts.
@@ -27,9 +27,9 @@ func (n secretName) String() string { return "projects/" + n.Project + "/secrets
 
 func parseProject(parent string) (string, error) {
 	p, ok := strings.CutPrefix(parent, "projects/")
-	if !ok || localstack.ValidateProjectID(p) != nil {
+	if !ok || gcplocal.ValidateProjectID(p) != nil {
 		if strings.Contains(p, "/locations/") {
-			return "", status.Error(codes.Unimplemented, "local-stack doesn't emulate regional secrets.")
+			return "", status.Error(codes.Unimplemented, "gcp-local doesn't emulate regional secrets.")
 		}
 		return "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID.", parent)
 	}
@@ -39,12 +39,12 @@ func parseProject(parent string) (string, error) {
 func parseSecretName(name string) (secretName, error) {
 	parts := strings.Split(name, "/")
 	if len(parts) == 6 && parts[2] == "locations" {
-		return secretName{}, status.Error(codes.Unimplemented, "local-stack doesn't emulate regional secrets.")
+		return secretName{}, status.Error(codes.Unimplemented, "gcp-local doesn't emulate regional secrets.")
 	}
 	if len(parts) != 4 || parts[0] != "projects" || parts[2] != "secrets" {
 		return secretName{}, status.Errorf(codes.InvalidArgument, "Invalid secret name %q: use projects/PROJECT_ID/secrets/SECRET_ID.", name)
 	}
-	if localstack.ValidateProjectID(parts[1]) != nil {
+	if gcplocal.ValidateProjectID(parts[1]) != nil {
 		return secretName{}, status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
 	}
 	if !secretIDPattern.MatchString(parts[3]) {

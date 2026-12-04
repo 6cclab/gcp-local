@@ -35,7 +35,7 @@ func (s *Service) CreateServiceAccountKey(_ context.Context, r *adminpb.CreateSe
 		keyType = adminpb.ServiceAccountPrivateKeyType_TYPE_GOOGLE_CREDENTIALS_FILE
 	}
 	if keyType != adminpb.ServiceAccountPrivateKeyType_TYPE_GOOGLE_CREDENTIALS_FILE {
-		return nil, status.Error(codes.Unimplemented, "local-stack only creates keys as JSON credentials files (TYPE_GOOGLE_CREDENTIALS_FILE).")
+		return nil, status.Error(codes.Unimplemented, "gcp-local only creates keys as JSON credentials files (TYPE_GOOGLE_CREDENTIALS_FILE).")
 	}
 	alg := r.GetKeyAlgorithm()
 	bits := 2048
@@ -201,7 +201,7 @@ func (s *Service) GetServiceAccountKey(_ context.Context, r *adminpb.GetServiceA
 func (s *Service) ListServiceAccountKeys(_ context.Context, r *adminpb.ListServiceAccountKeysRequest) (*adminpb.ListServiceAccountKeysResponse, error) {
 	for _, t := range r.GetKeyTypes() {
 		if t == adminpb.ListServiceAccountKeysRequest_SYSTEM_MANAGED && len(r.GetKeyTypes()) == 1 {
-			return &adminpb.ListServiceAccountKeysResponse{}, nil // local-stack has no system-managed keys
+			return &adminpb.ListServiceAccountKeysResponse{}, nil // gcp-local has no system-managed keys
 		}
 	}
 	s.mu.Lock()

@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // accountIDPattern is the rule for service account IDs: 6 to 30 lowercase
@@ -38,7 +38,7 @@ func parseAccountName(name string) (accountRef, error) {
 		return accountRef{}, status.Errorf(codes.InvalidArgument, "Invalid service account name %q: use projects/PROJECT_ID/serviceAccounts/EMAIL.", name)
 	}
 	ref := accountRef{Project: parts[1]}
-	if ref.Project != "-" && localstack.ValidateProjectID(ref.Project) != nil {
+	if ref.Project != "-" && gcplocal.ValidateProjectID(ref.Project) != nil {
 		return accountRef{}, status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
 	}
 	switch {
@@ -60,7 +60,7 @@ func emailProject(email string) string {
 		return ""
 	}
 	p, ok := strings.CutSuffix(domain, emailDomain)
-	if !ok || localstack.ValidateProjectID(p) != nil {
+	if !ok || gcplocal.ValidateProjectID(p) != nil {
 		return ""
 	}
 	return p

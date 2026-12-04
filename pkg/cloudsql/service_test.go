@@ -15,8 +15,8 @@ import (
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
 const project = "my-project"
@@ -191,7 +191,7 @@ func (e *env) close() {
 	}
 }
 
-// reopen stops the service and opens it again, as a local-stack restart.
+// reopen stops the service and opens it again, as a gcp-local restart.
 func (e *env) reopen() {
 	e.close()
 	e.open()
@@ -322,7 +322,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	}
 	c := started[0]
 	if c.Image != "postgres:16" || c.Port != "5432" || c.HostPort != "5432" || c.Env["POSTGRES_USER"] != adminUser ||
-		c.Labels[containers.LabelKind] != KindSQL || !strings.HasPrefix(c.Name, "local-stack-sql-") {
+		c.Labels[containers.LabelKind] != KindSQL || !strings.HasPrefix(c.Name, "gcp-local-sql-") {
 		t.Errorf("container: %+v", c)
 	}
 	var dataHost string
@@ -333,7 +333,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	}
 	// Its socket goes in the volume Cloud Run containers mount.
 	if c.Mounts[containers.CloudSQLVolume(e.svc.stateKey)] != "/cloudsql" || len(c.Command) != 3 ||
-		c.Env["LOCAL_STACK_CLOUDSQL_SOCKET"] != "/cloudsql/"+project+":europe-west1:main" {
+		c.Env["GCP_LOCAL_CLOUDSQL_SOCKET"] != "/cloudsql/"+project+":europe-west1:main" {
 		t.Errorf("socket: %v %q %v", c.Mounts, c.Command, c.Env)
 	}
 	if dataHost != filepath.Join(e.svc.dataDir(project, "main"), "data") {
@@ -534,7 +534,7 @@ func (e *env) password(instance string, u User) string {
 	return st.users[u]
 }
 
-// An instance's server starts again when local-stack does, on the port it had,
+// An instance's server starts again when gcp-local does, on the port it had,
 // with its data.
 func TestRestartKeepsInstancesAndData(t *testing.T) {
 	e := newEnv(t)
@@ -573,7 +573,7 @@ func TestRestartKeepsInstancesAndData(t *testing.T) {
 	}
 }
 
-// local-stack stopping while a server is being created leaves a FAILED
+// gcp-local stopping while a server is being created leaves a FAILED
 // instance with a failed operation, not one that stays pending for ever. So
 // does a crash, which leaves the instance PENDING_CREATE in the state.
 func TestPendingInstanceFailsOnRestart(t *testing.T) {
@@ -708,9 +708,9 @@ func TestServerPorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, _ := inst["localStackPort"].(int)
+	port, _ := inst["gcpLocalPort"].(int)
 	if port == 0 || port == 5432 {
-		t.Errorf("localStackPort %v", inst["localStackPort"])
+		t.Errorf("gcpLocalPort %v", inst["gcpLocalPort"])
 	}
 	sums := svc.Summaries(project)
 	if len(sums) != 1 || !strings.HasSuffix(sums[0].Address, ":"+itoa(int64(port))) || sums[0].State != "RUNNABLE" || sums[0].Version != "POSTGRES_16" {

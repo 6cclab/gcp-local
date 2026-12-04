@@ -1,5 +1,5 @@
 {
-  "name": "local-stack-console",
+  "name": "gcp-local-console",
   "private": true,
   "type": "module",
   "scripts": {

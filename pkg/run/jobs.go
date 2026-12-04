@@ -26,10 +26,10 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/logging"
 
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 )
@@ -37,7 +37,7 @@ import (
 // maxTaskLog caps what's kept of one task's output.
 const maxTaskLog = 1 << 20
 
-const jobStoppedMessage = "local-stack stopped while the task ran."
+const jobStoppedMessage = "gcp-local stopped while the task ran."
 
 // running is an execution in progress.
 type running struct {
@@ -390,7 +390,7 @@ func (s *Service) startExecutionLocked(db *sql.DB, n jobName, j *runpb.Job, o *r
 	ts := timestamppb.New(now)
 	id := executionID(n.ID)
 	e := &runpb.Execution{
-		Name: n.String() + "/executions/" + id, Uid: randomUUID(), Creator: "local-stack", Generation: 1,
+		Name: n.String() + "/executions/" + id, Uid: randomUUID(), Creator: "gcp-local", Generation: 1,
 		Labels: j.Template.Labels, Annotations: j.Template.Annotations,
 		CreateTime: ts, UpdateTime: ts, LaunchStage: j.LaunchStage, Job: n.ID,
 		Parallelism: j.Template.Parallelism, TaskCount: count, Template: template, ObservedGeneration: 1,
@@ -480,7 +480,7 @@ func (s *Service) runExecution(ctx context.Context, n jobName, name string, op *
 	}
 	tasks, _ = tasksLocked(db, name)
 	now := s.opts.Now()
-	// Tasks that never started were cancelled, or local-stack stopped.
+	// Tasks that never started were cancelled, or gcp-local stopped.
 	for _, t := range tasks {
 		if o := outcomeOf(t); o == taskPending || o == taskRunning {
 			s.endTask(t, now, runpb.Condition_CANCELLED, "The execution was cancelled.")
@@ -623,7 +623,7 @@ func (s *Service) runTask(ctx context.Context, n jobName, execution string, inde
 // attemptTask runs one attempt of a task's container.
 func (s *Service) attemptTask(ctx context.Context, n jobName, execution string, t *runpb.Task, attempt, count int, log io.Writer) (code int, timedOut bool, err error) {
 	if s.opts.Runtime == nil {
-		return 0, false, fmt.Errorf("local-stack can't run Cloud Run jobs: no container runtime is set up")
+		return 0, false, fmt.Errorf("gcp-local can't run Cloud Run jobs: no container runtime is set up")
 	}
 	c := t.Containers[0]
 	env, err := s.containerEnv(ctx, n.Project, c)
@@ -648,8 +648,8 @@ func (s *Service) attemptTask(ctx context.Context, n jobName, execution string, 
 	}()
 	ctr := containers.Container{
 		Image: s.localImage(c.Image), Command: c.Command, Args: c.Args, Env: env, Mounts: cloudSQLMounts(s.stateKey, c.VolumeMounts),
-		Name:   "local-stack-job-" + s.stateKey + "-" + n.Project + "-" + execID + "-" + strconv.Itoa(int(t.Index)),
-		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.execution": execution},
+		Name:   "gcp-local-job-" + s.stateKey + "-" + n.Project + "-" + execID + "-" + strconv.Itoa(int(t.Index)),
+		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "gcp-local.execution": execution},
 	}
 	if s.opts.Logs != nil {
 		// As Cloud Run logs a task: about its job, labelled with the
@@ -696,7 +696,7 @@ func (c *cappedWriter) Write(p []byte) (int, error) {
 }
 
 func (s *Service) jobLogDir(n jobName) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, n.Project), "run", "jobs", n.Location, n.ID)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, n.Project), "run", "jobs", n.Location, n.ID)
 }
 
 func (s *Service) taskLogPath(n jobName, execution string, index int) string {
@@ -878,7 +878,7 @@ func (s *Service) ListTasks(_ context.Context, r *runpb.ListTasksRequest) (*runp
 
 // ---- Recovery ----
 
-// recoverJobsLocked fails what local-stack stopped in the middle of: jobs
+// recoverJobsLocked fails what gcp-local stopped in the middle of: jobs
 // still pulling their image, and executions still running.
 func (s *Service) recoverJobsLocked(db *sql.DB) error {
 	now := s.opts.Now()
@@ -899,7 +899,7 @@ func (s *Service) recoverJobsLocked(db *sql.DB) error {
 	for _, j := range jobs {
 		if j.Reconciling {
 			j.Reconciling, j.ObservedGeneration = false, j.Generation
-			j.TerminalCondition = &runpb.Condition{Type: "Ready", State: runpb.Condition_CONDITION_FAILED, Message: "local-stack stopped before the job was ready. Update it again.", LastTransitionTime: timestamppb.New(now)}
+			j.TerminalCondition = &runpb.Condition{Type: "Ready", State: runpb.Condition_CONDITION_FAILED, Message: "gcp-local stopped before the job was ready. Update it again.", LastTransitionTime: timestamppb.New(now)}
 			saveSpec(db, "run_jobs", j.Name, "", "", j)
 		}
 	}

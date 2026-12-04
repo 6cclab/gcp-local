@@ -11,9 +11,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -31,7 +31,7 @@ func (n triggerName) String() string {
 
 func parseLocation(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -77,14 +77,14 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 			continue
 		}
 		if f.Operator != "" {
-			return src, status.Errorf(codes.Unimplemented, "local-stack matches the %s event filter exactly; the %s operator isn't emulated.", f.Attribute, f.Operator)
+			return src, status.Errorf(codes.Unimplemented, "gcp-local matches the %s event filter exactly; the %s operator isn't emulated.", f.Attribute, f.Operator)
 		}
 	}
 	isFirestore := firestore.EventType(src.EventType)
 	if !isFirestore {
 		for _, f := range rest {
 			if f.Operator != "" {
-				return src, status.Errorf(codes.Unimplemented, "local-stack matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
+				return src, status.Errorf(codes.Unimplemented, "gcp-local matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
 			}
 		}
 	}
@@ -118,7 +118,7 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger can't take a transport topic: Eventarc makes its own.")
 		}
 	default:
-		return src, status.Errorf(codes.Unimplemented, "local-stack routes Pub/Sub messages, Cloud Storage object events and Firestore document events; %s triggers aren't emulated.", src.EventType)
+		return src, status.Errorf(codes.Unimplemented, "gcp-local routes Pub/Sub messages, Cloud Storage object events and Firestore document events; %s triggers aren't emulated.", src.EventType)
 	}
 	return src, nil
 }
@@ -147,12 +147,12 @@ func checkDestination(t *eventarcpb.Trigger, location string) error {
 	case d == nil:
 		return status.Error(codes.InvalidArgument, "The trigger needs a destination.")
 	default:
-		return status.Error(codes.Unimplemented, "local-stack delivers to Cloud Run services and HTTP endpoints; Workflows, GKE and function destinations aren't emulated.")
+		return status.Error(codes.Unimplemented, "gcp-local delivers to Cloud Run services and HTTP endpoints; Workflows, GKE and function destinations aren't emulated.")
 	}
 	return nil
 }
 
-// providers are the event providers local-stack routes.
+// providers are the event providers gcp-local routes.
 var providers = []*eventarcpb.Provider{
 	{Name: "pubsub.googleapis.com", DisplayName: "Cloud Pub/Sub", EventTypes: []*eventarcpb.EventType{
 		{Type: events.PubSubPublished, Description: "A message is published to the specified Pub/Sub topic.",

@@ -15,15 +15,15 @@ import (
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 // These tests run real PostgreSQL and MySQL servers in Docker. They pull
 // images and take a minute or two, so they run only with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 func dockerTest(t *testing.T) {
-	if os.Getenv("LOCAL_STACK_DOCKER_TESTS") != "1" {
-		t.Skip("set LOCAL_STACK_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 }
 
@@ -81,7 +81,7 @@ func viaSocket(t *testing.T, svc *Service, image string, command ...string) stri
 	t.Helper()
 	var out bytes.Buffer
 	code, err := (&containers.Docker{}).Run(context.Background(), containers.Container{
-		Image: image, Name: "local-stack-test-sql-socket-" + svc.stateKey, User: "65534:65534", Command: command,
+		Image: image, Name: "gcp-local-test-sql-socket-" + svc.stateKey, User: "65534:65534", Command: command,
 		Mounts: map[string]string{containers.CloudSQLVolume(svc.stateKey): "/cloudsql"},
 	}, &out)
 	if err != nil || code != 0 {
@@ -104,7 +104,7 @@ func TestDockerPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprintf("host=127.0.0.1 port=%d user=%s password=%s dbname=%s sslmode=disable", inst["localStackPort"], user, quoteConnValue(password), db)
+		return fmt.Sprintf("host=127.0.0.1 port=%d user=%s password=%s dbname=%s sslmode=disable", inst["gcpLocalPort"], user, quoteConnValue(password), db)
 	}
 
 	// The built-in user logs in with the root password.
@@ -146,7 +146,7 @@ func TestDockerPostgres(t *testing.T) {
 		t.Error("logged in with the old password")
 	}
 
-	// The data survives local-stack restarting.
+	// The data survives gcp-local restarting.
 	svc.Close()
 	svc, api = realEnv(t, dir)
 	done = doneFn(t, api)
@@ -190,7 +190,7 @@ func TestDockerMySQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprintf("%s:%s@tcp(%s)/%s", user, password, net.JoinHostPort("127.0.0.1", fmt.Sprint(inst["localStackPort"])), db)
+		return fmt.Sprintf("%s:%s@tcp(%s)/%s", user, password, net.JoinHostPort("127.0.0.1", fmt.Sprint(inst["gcpLocalPort"])), db)
 	}
 	if err := open(t, "mysql", dsn("root", "root'pw", "")).Ping(); err != nil {
 		t.Fatalf("log in as root: %v", err)

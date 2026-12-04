@@ -86,7 +86,7 @@ func methodNotAllowed() error {
 }
 
 func notImplemented(what string) error {
-	return &apiError{Code: http.StatusNotImplemented, Reason: "notImplemented", Message: what + " isn't supported by local-stack."}
+	return &apiError{Code: http.StatusNotImplemented, Reason: "notImplemented", Message: what + " isn't supported by gcp-local."}
 }
 
 // ---- JSON API ----
@@ -1048,7 +1048,7 @@ const timeFormat = "2006-01-02T15:04:05.000Z"
 func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
 
 // baseURL is the scheme and host the client used, for selfLink, mediaLink and
-// upload session URLs. local-stack serves plain HTTP only.
+// upload session URLs. gcp-local serves plain HTTP only.
 func baseURL(r *http.Request) string { return "http://" + r.Host }
 
 type bucketResource struct {

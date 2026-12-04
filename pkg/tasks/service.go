@@ -1,5 +1,5 @@
 // Package tasks emulates Cloud Tasks: queues, and HTTP tasks that are
-// delivered to their URL (any URL, local-stack's own Cloud Run services and
+// delivered to their URL (any URL, gcp-local's own Cloud Run services and
 // functions included) with Cloud Tasks' rate limits and retries. Queues and
 // tasks are kept per project, so tasks waiting to run survive a restart.
 package tasks
@@ -26,9 +26,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "tasks"
@@ -107,7 +107,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{stateDir: stateDir, now: opts.Now, client: opts.Client, dbs: map[string]*sql.DB{},
 		queues: map[string]*queueState{}, changed: make(chan struct{}), ctx: ctx, cancel: cancel}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -201,11 +201,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

@@ -5,7 +5,7 @@
 // aren't emulated).
 //
 // A cluster's data lives in the project's state directory, so it survives
-// deleting the primary instance and restarting local-stack: local-stack stops
+// deleting the primary instance and restarting gcp-local: gcp-local stops
 // the servers when it stops and starts them again when it starts. READ_POOL
 // instances are records that answer with the primary's address; no second
 // server replicates it.
@@ -42,10 +42,10 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "alloydb"
@@ -74,12 +74,12 @@ const KindAlloyDB = "alloydb"
 
 const (
 	postgresPort = "5432"
-	stoppedMsg   = "local-stack stopped before this finished. Try again."
+	stoppedMsg   = "gcp-local stopped before this finished. Try again."
 	// dataNote is the annotation of a backup that holds no data.
-	dataNote = "local-stack.dev/data"
+	dataNote = "gcp-local.dev/data"
 )
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Dial connects to a server; nil opens a real connection.
@@ -140,7 +140,7 @@ func (r *run) failed() error {
 }
 
 // Open opens the service and starts the servers of the clusters that have a
-// primary instance. Operations and resources that local-stack stopped in the
+// primary instance. Operations and resources that gcp-local stopped in the
 // middle of are finished or removed.
 func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
@@ -153,9 +153,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts.StartTimeout = 3 * time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir), dbs: map[string]*sql.DB{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel}
+	s := &Service{opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir), dbs: map[string]*sql.DB{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel}
 	s.Store = &lro.Store{Table: "alloydb_operations", Lock: &s.mu, DB: s.db}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -235,17 +235,17 @@ func (s *Service) labels() map[string]string {
 }
 
 func (s *Service) containerName(n clusterName) string {
-	return "local-stack-alloydb-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
+	return "gcp-local-alloydb-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
 }
 
 // clusterDir holds a cluster's data, in the state directory. It outlasts the
 // primary instance, as a cluster's storage does.
 func (s *Service) clusterDir(n clusterName) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, n.Project), "alloydb", n.Location, n.ID)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, n.Project), "alloydb", n.Location, n.ID)
 }
 
 func (s *Service) backupDir(n backupName) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, n.Project), "alloydb-backups", n.Location, n.ID)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, n.Project), "alloydb-backups", n.Location, n.ID)
 }
 
 // db returns a project's database. Callers hold s.mu.
@@ -253,11 +253,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -600,7 +600,7 @@ func (s *Service) up(ctx context.Context, n clusterName, version alloydbpb.Datab
 			return "", nil, err
 		}
 		defer os.RemoveAll(init) // it holds passwords
-		if err := os.WriteFile(filepath.Join(init, "00-local-stack.sql"), []byte(initSQL(initialUser, initialPassword)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(init, "00-gcp-local.sql"), []byte(initSQL(initialUser, initialPassword)), 0o600); err != nil {
 			return "", nil, err
 		}
 		if dump, err := os.ReadFile(s.restoreFile(n)); err == nil {
@@ -727,7 +727,7 @@ func (s *Service) stopServer(n clusterName) error {
 
 // dump copies a cluster's data into a backup directory with pg_dumpall, run
 // in a container of the cluster's own image against the cluster's server. The
-// statements about local-stack's admin account stay out, so a restore doesn't
+// statements about gcp-local's admin account stay out, so a restore doesn't
 // change the password its new server was created with.
 func (s *Service) dump(ctx context.Context, n clusterName, backup backupName, image, addr, admin string) (int64, error) {
 	_, port, err := net.SplitHostPort(addr)
@@ -742,7 +742,7 @@ func (s *Service) dump(ctx context.Context, n clusterName, backup backupName, im
 		`sed -e '/^CREATE ROLE ` + localAdmin + `;/d' -e '/^ALTER ROLE ` + localAdmin + ` /d' /backup/raw.sql > /backup/dump.sql && rm /backup/raw.sql`
 	var out bytes.Buffer
 	code, err := s.opts.Runtime.Run(ctx, containers.Container{
-		Image: image, Name: "local-stack-alloydb-dump-" + s.stateKey + "-" + backup.Project + "-" + backup.Location + "-" + backup.ID,
+		Image: image, Name: "gcp-local-alloydb-dump-" + s.stateKey + "-" + backup.Project + "-" + backup.Location + "-" + backup.ID,
 		Labels:  s.labels(),
 		Command: []string{"sh", "-c", script},
 		Env:     map[string]string{"PGHOST": containers.HostName, "PGPORT": port, "PGUSER": localAdmin, "PGPASSWORD": admin},

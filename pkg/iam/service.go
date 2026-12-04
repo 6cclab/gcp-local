@@ -24,9 +24,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
 )
 
 const serviceName = "iam"
@@ -96,11 +96,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, serviceName, migrations); err != nil {
+	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func (s *Service) findAccount(name string) (*sql.DB, *adminpb.ServiceAccount, er
 	case ref.Project != "-":
 		projects = []string{ref.Project}
 	default:
-		if projects, err = localstack.ListProjects(s.stateDir); err != nil {
+		if projects, err = gcplocal.ListProjects(s.stateDir); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -167,7 +167,7 @@ func (s *Service) findAccount(name string) (*sql.DB, *adminpb.ServiceAccount, er
 	}
 	if ref.Email != "" {
 		// Google's default accounts exist in every project: made on first use.
-		if project, display, ok := defaultAccount(ref.Email, func(n string) (string, bool) { return localstack.ResolveProject(s.stateDir, n) }); ok {
+		if project, display, ok := defaultAccount(ref.Email, func(n string) (string, bool) { return gcplocal.ResolveProject(s.stateDir, n) }); ok {
 			return s.createDefaultLocked(project, ref.Email, display)
 		}
 	}
@@ -264,7 +264,7 @@ func cutProject(name string) (string, bool) {
 		return "", false
 	}
 	p := name[len("projects/"):]
-	return p, localstack.ValidateProjectID(p) == nil
+	return p, gcplocal.ValidateProjectID(p) == nil
 }
 
 // uniqueID is a 21-digit numeric ID, the shape IAM gives service accounts.

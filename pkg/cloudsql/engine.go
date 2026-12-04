@@ -19,22 +19,22 @@ func init() {
 	mysql.SetLogger(log.New(io.Discard, "", 0))
 }
 
-// engine is a kind of database server local-stack runs.
+// engine is a kind of database server gcp-local runs.
 type engine struct {
 	name string // "postgres" or "mysql"
 	port string // the port in the container
 }
 
-// adminUser is the account local-stack manages every server with. It is never
+// adminUser is the account gcp-local manages every server with. It is never
 // listed as a Cloud SQL user.
-const adminUser = "local_stack_admin"
+const adminUser = "gcp_local_admin"
 
 var (
 	pgEngine    = engine{name: "postgres", port: "5432"}
 	mysqlEngine = engine{name: "mysql", port: "3306"}
 )
 
-// versions maps each databaseVersion local-stack can run to its engine and
+// versions maps each databaseVersion gcp-local can run to its engine and
 // image.
 var versions = map[string]struct {
 	engine engine
@@ -77,21 +77,21 @@ func socketCommand(e engine, conn string) (command []string, env map[string]stri
 		if len(path+"/.s.PGSQL."+e.port) > maxSocketPath {
 			return nil, nil, false
 		}
-		script = `chmod 1777 /cloudsql && mkdir -p "$LOCAL_STACK_CLOUDSQL_SOCKET" && chown postgres:postgres "$LOCAL_STACK_CLOUDSQL_SOCKET" && ` +
-			`exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$LOCAL_STACK_CLOUDSQL_SOCKET"`
+		script = `chmod 1777 /cloudsql && mkdir -p "$GCP_LOCAL_CLOUDSQL_SOCKET" && chown postgres:postgres "$GCP_LOCAL_CLOUDSQL_SOCKET" && ` +
+			`exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$GCP_LOCAL_CLOUDSQL_SOCKET"`
 	case "mysql":
 		if len(path) > maxSocketPath {
 			return nil, nil, false
 		}
-		script = `chmod 1777 /cloudsql && exec docker-entrypoint.sh mysqld "--socket=$LOCAL_STACK_CLOUDSQL_SOCKET"`
+		script = `chmod 1777 /cloudsql && exec docker-entrypoint.sh mysqld "--socket=$GCP_LOCAL_CLOUDSQL_SOCKET"`
 	default:
 		return nil, nil, false
 	}
-	return []string{"sh", "-c", script}, map[string]string{"LOCAL_STACK_CLOUDSQL_SOCKET": path}, true
+	return []string{"sh", "-c", script}, map[string]string{"GCP_LOCAL_CLOUDSQL_SOCKET": path}, true
 }
 
-// PullImages are the images `local-stack pull` fetches ahead of time: the
-// newest PostgreSQL and MySQL local-stack runs.
+// PullImages are the images `gcp-local pull` fetches ahead of time: the
+// newest PostgreSQL and MySQL gcp-local runs.
 var PullImages = []string{versions["POSTGRES_16"].image, versions["MYSQL_8_0"].image}
 
 // supportedVersions is the list for error messages.
@@ -148,7 +148,7 @@ func dial(ctx context.Context, engine, addr, adminPassword string) (Server, erro
 	return &mysqlServer{db}, nil
 }
 
-// AdminUser is the PostgreSQL account local-stack manages a server with
+// AdminUser is the PostgreSQL account gcp-local manages a server with
 // (the one DialPostgres connects as). Services that run PostgreSQL the way
 // Cloud SQL does (AlloyDB) set their server up with it.
 const AdminUser = adminUser

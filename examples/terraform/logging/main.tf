@@ -1,7 +1,7 @@
 # An ordinary GCP config for Cloud Logging: errors routed to Pub/Sub, audit
 # entries archived in Cloud Storage, payments logs kept 90 days in their own
 # bucket, health checks excluded, and a log-based metric. Nothing in it
-# knows about local-stack, which routes entries as Cloud Logging would.
+# knows about gcp-local, which routes entries as Cloud Logging would.
 
 terraform {
   required_providers {

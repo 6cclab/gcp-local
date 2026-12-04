@@ -1,5 +1,5 @@
 # An ordinary GCP config for a Cloud Run service: nothing in it knows about
-# local-stack. `local-stack terraform apply` deploys it into the emulator
+# gcp-local. `gcp-local terraform apply` deploys it into the emulator
 # (with Docker).
 
 terraform {

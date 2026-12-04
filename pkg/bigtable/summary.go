@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Emulator states, for the console.
@@ -35,7 +35,7 @@ type InstanceSummary struct {
 
 // Summary reports the emulator's state and a project's instances.
 func (s *Service) Summary(_ context.Context, project string) (Summary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return Summary{}, err
 	}
 	var sum Summary

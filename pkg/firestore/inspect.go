@@ -10,7 +10,7 @@ import (
 
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Emulator states, as Summary reports them.
@@ -39,7 +39,7 @@ type DatabaseSummary struct {
 
 // Summary reports the emulator's state and a project's databases.
 func (s *Service) Summary(ctx context.Context, project string) (Summary, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return Summary{}, err
 	}
 	var sum Summary

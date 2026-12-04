@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/iampolicy"
+	"gcp-local/pkg/iampolicy"
 )
 
 // IAM policies on topics and subscriptions (the google.iam.v1.IAMPolicy
@@ -43,7 +43,7 @@ func (s *Service) policyDB(resource string) (*sql.DB, error) {
 			return nil, snapshotNotFound(resource)
 		}
 	default:
-		return nil, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate IAM policies on %s.", parts[2])
+		return nil, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate IAM policies on %s.", parts[2])
 	}
 	return s.db(parts[1])
 }

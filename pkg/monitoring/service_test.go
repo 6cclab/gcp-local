@@ -33,7 +33,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/logging"
+	"gcp-local/pkg/logging"
 )
 
 const project = "my-project"
@@ -402,7 +402,7 @@ func TestAlertPoliciesAndChannels(t *testing.T) {
 	wantCode(t, ignore(e.channels.CreateNotificationChannel(e.ctx, &monitoringpb.CreateNotificationChannelRequest{Name: parent, NotificationChannel: &monitoringpb.NotificationChannel{
 		Type: "carrier_pigeon"}})), codes.InvalidArgument, "doesn't know the notification channel type \"carrier_pigeon\". It knows email, sms")
 
-	// Verification: local-stack hands over the code it "sent".
+	// Verification: gcp-local hands over the code it "sent".
 	code, err := e.channels.GetNotificationChannelVerificationCode(e.ctx, &monitoringpb.GetNotificationChannelVerificationCodeRequest{Name: ch.Name})
 	if err != nil {
 		t.Fatal(err)

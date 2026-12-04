@@ -55,7 +55,7 @@ export function withSince(filter: string, since: Date): string {
 }
 
 /** The filter for a resource's own entries (its activity tab and an
- *  invoke's logs), by the labels local-stack writes them with. */
+ *  invoke's logs), by the labels gcp-local writes them with. */
 export function resourceFilter(service: string, typeName: string, id: string): string {
   const q = JSON.stringify(id);
   switch (`${service}/${typeName}`) {

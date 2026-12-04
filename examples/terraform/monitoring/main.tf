@@ -1,7 +1,7 @@
 # An ordinary GCP config for Cloud Monitoring: a custom metric with an alert
 # on it, an alert on a log-based metric, notification channels, an uptime
 # check, a group, a service with an SLO, and a dashboard. Nothing in it knows
-# about local-stack.
+# about gcp-local.
 
 terraform {
   required_providers {

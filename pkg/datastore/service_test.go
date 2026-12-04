@@ -4,7 +4,7 @@ package datastore
 // container runtime: it answers the emulator's own API (export, import) and
 // a small part of Datastore's gRPC and REST API, enough for the real client
 // library to pass through the proxy. The real emulator is tested by
-// docker_test.go with LOCAL_STACK_DOCKER_TESTS=1.
+// docker_test.go with GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -25,11 +25,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/containers/containerstest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/containerstest"
 )
 
-// fakeEmulator keeps entities in memory and records what local-stack asks
+// fakeEmulator keeps entities in memory and records what gcp-local asks
 // of it.
 type fakeEmulator struct {
 	mu       sync.Mutex
@@ -180,7 +180,7 @@ type task struct {
 	Done  bool
 }
 
-// Data written through local-stack is exported, and loaded into the next
+// Data written through gcp-local is exported, and loaded into the next
 // emulator.
 func TestProxyAndPersistence(t *testing.T) {
 	ctx := context.Background()

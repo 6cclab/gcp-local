@@ -4,7 +4,7 @@
 // protocol. Clients connect straight to the server's port on 127.0.0.1.
 //
 // Data lives under the project's state directory and survives restarts:
-// local-stack starts each instance's server again when it starts.
+// gcp-local starts each instance's server again when it starts.
 package cloudsql
 
 import (
@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 const migrationKey = "cloudsql"
@@ -49,7 +49,7 @@ CREATE TABLE sql_operations (
 // KindSQL labels the containers of Cloud SQL instances.
 const KindSQL = "sql"
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Dial connects to a server; nil opens a real connection.
@@ -119,10 +119,10 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel,
 	}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -150,7 +150,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 			case stateRunnable:
 				s.launch(p, r, "", nil)
 			case statePending:
-				// local-stack stopped while the server was being created.
+				// gcp-local stopped while the server was being created.
 				r.spec["state"] = stateFailed
 				s.saveLocked(db, r)
 			}
@@ -168,11 +168,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func (s *Service) save(project string, r *row) error {
 // ---- Servers ----
 
 func (s *Service) dataDir(project, name string) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, project), "sql", name)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "sql", name)
 }
 
 func key(project, name string) string { return project + "/" + name }
@@ -381,7 +381,7 @@ func (s *Service) up(ctx context.Context, project, name, region, version string,
 			return "", nil, err
 		}
 		defer os.RemoveAll(init) // it holds passwords
-		if err := os.WriteFile(filepath.Join(init, "00-local-stack.sql"), []byte(initSQL(v.engine, adminPassword, rootPassword)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(init, "00-gcp-local.sql"), []byte(initSQL(v.engine, adminPassword, rootPassword)), 0o600); err != nil {
 			return "", nil, err
 		}
 		c.Mounts[init] = "/docker-entrypoint-initdb.d"
@@ -547,7 +547,7 @@ func (s *Service) createInstance(project string, req spec) (spec, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return nil, &userError{503, "backendError", "local-stack is stopping."}
+		return nil, &userError{503, "backendError", "gcp-local is stopping."}
 	}
 	if _, err := s.getLocked(project, name); err == nil {
 		return nil, &userError{409, "instanceAlreadyExists", "The Cloud SQL instance already exists."}

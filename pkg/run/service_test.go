@@ -3,7 +3,7 @@ package run
 // These tests drive the service with the real Cloud Run client over REST (as
 // Terraform calls it) and the real Secret Manager, with a fake container
 // runtime whose "containers" echo what they receive. Docker itself is tested
-// by the IaC acceptance test with LOCAL_STACK_DOCKER_TESTS=1.
+// by the IaC acceptance test with GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -29,8 +29,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"local-stack/pkg/containers/containerstest"
-	"local-stack/pkg/secretmanager"
+	"gcp-local/pkg/containers/containerstest"
+	"gcp-local/pkg/secretmanager"
 )
 
 const parent = "projects/my-project/locations/europe-west1"
@@ -240,7 +240,7 @@ func (e *env) call(method, host, path string) (int, containerstest.Echo) {
 	raw, _ := io.ReadAll(res.Body)
 	var out containerstest.Echo
 	if json.Unmarshal(raw, &out) != nil {
-		out.Body = string(raw) // an error from local-stack
+		out.Body = string(raw) // an error from gcp-local
 	}
 	return res.StatusCode, out
 }
@@ -362,7 +362,7 @@ func TestServiceLogs(t *testing.T) {
 	}
 }
 
-// An image Artifact Registry would hold comes from local-stack's registry,
+// An image Artifact Registry would hold comes from gcp-local's registry,
 // while the service keeps the name it was given.
 func TestRegistryImage(t *testing.T) {
 	e := newEnv(t)
@@ -526,7 +526,7 @@ func TestDeployRaces(t *testing.T) {
 	}
 }
 
-// A deploy local-stack stopped in the middle of fails when it starts again.
+// A deploy gcp-local stopped in the middle of fails when it starts again.
 func TestRestartDuringDeploy(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

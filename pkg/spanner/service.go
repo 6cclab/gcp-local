@@ -1,14 +1,14 @@
 // Package spanner runs Google's Cloud Spanner emulator in Docker behind
-// local-stack's Spanner port, and adds what the emulator lacks: IAM
+// gcp-local's Spanner port, and adds what the emulator lacks: IAM
 // policies on instances and databases, and instances, databases and their
 // schema that survive a restart.
 //
 // Data, queries, transactions and the instance and database admin APIs are
-// the emulator's own; local-stack proxies gRPC (for the client libraries)
+// the emulator's own; gcp-local proxies gRPC (for the client libraries)
 // and REST (for Terraform) to it. The emulator starts with the first
 // request, so a stack that doesn't use Spanner doesn't pay for it. It keeps
 // everything in memory. So that instances and databases outlast it,
-// local-stack records them (with each database's DDL) after every admin
+// gcp-local records them (with each database's DDL) after every admin
 // write, and creates them again when the emulator starts. Rows don't
 // survive.
 package spanner
@@ -32,10 +32,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/lro"
 )
 
 // DefaultImage is the emulator image, pinned so every run uses the same
@@ -65,13 +65,13 @@ CREATE TABLE spanner_databases (
 );
 `, lro.Schema("spanner_operations")}
 
-// dbSpec is what local-stack keeps of a database: enough to create it again.
+// dbSpec is what gcp-local keeps of a database: enough to create it again.
 type dbSpec struct {
 	Dialect string   `json:"dialect"`
 	DDL     []string `json:"ddl"`
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
@@ -80,7 +80,7 @@ type Options struct {
 	Now func() time.Time
 }
 
-// Service is the Spanner emulator and what local-stack adds to it.
+// Service is the Spanner emulator and what gcp-local adds to it.
 type Service struct {
 	opts     Options
 	stateDir string
@@ -121,7 +121,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, ready: make(chan struct{}),
 		client: &http.Client{Timeout: time.Minute}, ctx: ctx, cancel: cancel,
 	}
@@ -136,18 +136,18 @@ func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: KindSpanner}
 }
 
-func (s *Service) containerName() string { return "local-stack-spanner-" + s.stateKey }
+func (s *Service) containerName() string { return "gcp-local-spanner-" + s.stateKey }
 
 // db returns a project's database. Callers hold s.mu.
 func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func (s *Service) wait(ctx context.Context) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.ctx.Err() != nil { // closing: Close may be waiting on wg
-			s.startErr = errors.New("local-stack is stopping")
+			s.startErr = errors.New("gcp-local is stopping")
 			close(s.ready)
 			return
 		}
@@ -267,7 +267,7 @@ func (s *Service) startEmulator() error {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if res, err := s.client.Get("http://" + s.restAddr + "/v1/projects/local-stack/instances"); err == nil {
+		if res, err := s.client.Get("http://" + s.restAddr + "/v1/projects/gcp-local/instances"); err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
 				break
@@ -294,7 +294,7 @@ func (s *Service) startEmulator() error {
 
 // restore creates the recorded instances and databases in the emulator.
 func (s *Service) restore(ctx context.Context) error {
-	projects, err := localstack.ListProjects(s.stateDir)
+	projects, err := gcplocal.ListProjects(s.stateDir)
 	if err != nil {
 		return err
 	}

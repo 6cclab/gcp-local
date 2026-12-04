@@ -1,6 +1,6 @@
 # An ordinary GCP config for Memorystore for Redis: a session cache that asks
 # for an AUTH string, and a highly available queue store with read replicas.
-# Nothing in it knows about local-stack, which starts a real Redis server in
+# Nothing in it knows about gcp-local, which starts a real Redis server in
 # Docker for each instance, at the host and port the instance reports.
 
 terraform {

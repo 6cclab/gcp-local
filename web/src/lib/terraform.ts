@@ -1,4 +1,4 @@
-// What Terraform manages (GET /_local-stack/api/v1/terraform), matched to
+// What Terraform manages (GET /_gcp-local/api/v1/terraform), matched to
 // the resources the console shows, and what the next apply would undo.
 
 import type { Obj } from "./edit";
@@ -11,7 +11,7 @@ export interface TFResource {
   attributes: Record<string, string | number | boolean>;
 }
 
-/** Terraform resource types by the local-stack service that serves them. */
+/** Terraform resource types by the gcp-local service that serves them. */
 const prefixes: [string, string][] = [
   ["google_storage_", "storage"],
   ["google_pubsub_", "pubsub"],

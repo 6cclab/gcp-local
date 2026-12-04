@@ -1,9 +1,9 @@
 // Package client points Google Cloud's Go client libraries at a running
-// local-stack.
+// gcp-local.
 //
 //	ep, err := client.SetEndpoints("my-project")
 //	if err != nil { ... }
-//	// Cloud Storage and Pub/Sub find local-stack through the environment:
+//	// Cloud Storage and Pub/Sub find gcp-local through the environment:
 //	gcs, _ := storage.NewClient(ctx)
 //	ps, _ := pubsub.NewClient(ctx, "my-project")
 //	// The others take options:
@@ -24,29 +24,29 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
-// Endpoints are the running local-stack's services.
+// Endpoints are the running gcp-local's services.
 type Endpoints struct {
 	Project string
 	urls    map[string]string // service → http://host:port
 }
 
-var errNotRunning = errors.New("local-stack isn't running. Start it with `local-stack start`")
+var errNotRunning = errors.New("gcp-local isn't running. Start it with `gcp-local start`")
 
-// SetEndpoints finds the running local-stack (started by `local-stack start`
-// with the same LOCAL_STACK_HOME) and sets, in this process, the variables
+// SetEndpoints finds the running gcp-local (started by `gcp-local start`
+// with the same GCP_LOCAL_HOME) and sets, in this process, the variables
 // the Cloud Storage and Pub/Sub libraries read to find an emulator, plus
-// GOOGLE_CLOUD_PROJECT. Clients created afterwards use local-stack. For the
+// GOOGLE_CLOUD_PROJECT. Clients created afterwards use gcp-local. For the
 // other services, pass GRPC or REST options to the client constructor.
 func SetEndpoints(project string) (*Endpoints, error) {
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return nil, err
 	}
-	rs, err := localstack.ReadRunState()
+	rs, err := gcplocal.ReadRunState()
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", localstack.RunStatePath(), err)
+		return nil, fmt.Errorf("read %s: %w", gcplocal.RunStatePath(), err)
 	}
 	if rs == nil || !answers(rs) {
 		return nil, errNotRunning
@@ -58,7 +58,7 @@ func SetEndpoints(project string) (*Endpoints, error) {
 	ep := &Endpoints{Project: project, urls: map[string]string{}}
 	for _, s := range rs.Services {
 		ep.urls[s.Name] = s.URL
-		if variable, value, ok := localstack.EmulatorHost(s.Name, s.URL); ok {
+		if variable, value, ok := gcplocal.EmulatorHost(s.Name, s.URL); ok {
 			os.Setenv(variable, value)
 		}
 	}
@@ -66,17 +66,17 @@ func SetEndpoints(project string) (*Endpoints, error) {
 	return ep, nil
 }
 
-// answers reports whether a service of the recorded local-stack answers its
+// answers reports whether a service of the recorded gcp-local answers its
 // health check with the recorded pid: the run state isn't left over from a
-// local-stack that's gone.
-func answers(rs *localstack.RunState) bool {
+// gcp-local that's gone.
+func answers(rs *gcplocal.RunState) bool {
 	c := &http.Client{Timeout: time.Second}
 	for _, s := range rs.Services {
-		res, err := c.Get(s.URL + localstack.HealthPath)
+		res, err := c.Get(s.URL + gcplocal.HealthPath)
 		if err != nil {
 			continue
 		}
-		var h localstack.Health
+		var h gcplocal.Health
 		ok := res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil && h.PID == rs.PID
 		res.Body.Close()
 		if ok {
@@ -91,7 +91,7 @@ func answers(rs *localstack.RunState) bool {
 func (ep *Endpoints) URL(service string) string { return ep.urls[service] }
 
 // GRPC returns the options for a gRPC client (secretmanager.NewClient,
-// admin.NewIamClient, functions.NewFunctionClient): local-stack's address,
+// admin.NewIamClient, functions.NewFunctionClient): gcp-local's address,
 // no TLS and no credentials.
 func (ep *Endpoints) GRPC(service string) []option.ClientOption {
 	return []option.ClientOption{
@@ -102,7 +102,7 @@ func (ep *Endpoints) GRPC(service string) []option.ClientOption {
 }
 
 // REST returns the options for a REST client (secretmanager.NewRESTClient,
-// functions.NewFunctionRESTClient, bigquery.NewClient): local-stack's URL
+// functions.NewFunctionRESTClient, bigquery.NewClient): gcp-local's URL
 // and no credentials.
 func (ep *Endpoints) REST(service string) []option.ClientOption {
 	u := ep.urlOrMissing(service)
@@ -118,5 +118,5 @@ func (ep *Endpoints) urlOrMissing(service string) string {
 	if u := ep.urls[service]; u != "" {
 		return u
 	}
-	return "http://local-stack-is-not-running-" + service + ".invalid"
+	return "http://gcp-local-is-not-running-" + service + ".invalid"
 }

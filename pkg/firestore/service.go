@@ -1,14 +1,14 @@
 // Package firestore runs Google's Firestore emulator in Docker behind
-// local-stack's Firestore port, and adds what the emulator lacks: the
+// gcp-local's Firestore port, and adds what the emulator lacks: the
 // Firestore Admin API (databases, indexes, fields) for IaC, data that
 // survives restarts, and triggers for Cloud Run functions.
 //
 // Documents, queries, transactions and real-time listeners are the
-// emulator's own; local-stack proxies them. The emulator starts with the
+// emulator's own; gcp-local proxies them. The emulator starts with the
 // first request for data, so a stack that doesn't use Firestore doesn't pay
 // for it. Each database's data is exported
 // under the project's state directory every few seconds after a write and
-// when local-stack stops, and imported when the emulator starts.
+// when gcp-local stops, and imported when the emulator starts.
 package firestore
 
 import (
@@ -29,9 +29,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/lro"
 )
 
 // DefaultImage is the Cloud SDK image with the Firestore emulator, pinned so
@@ -69,7 +69,7 @@ CREATE TABLE fs_seen (
 );
 ` + lro.Schema("fs_operations")}
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
@@ -138,14 +138,14 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, seen: map[string]bool{}, dirty: map[string]bool{},
 		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
 		ctx: ctx, cancel: cancel,
 	}
 	s.adminServer.s = s
 	s.Store = &lro.Store{Table: "fs_operations", Lock: &s.mu, DB: s.db}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (s *Service) containerLabels() map[string]string {
 // KindFirestore labels the emulator's container.
 const KindFirestore = "firestore"
 
-func (s *Service) containerName() string { return "local-stack-firestore-" + s.stateKey }
+func (s *Service) containerName() string { return "gcp-local-firestore-" + s.stateKey }
 
 // loadSeenLocked reads a project's known databases.
 func (s *Service) loadSeenLocked(project string) error {
@@ -204,11 +204,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -261,7 +261,7 @@ func (s *Service) wait(ctx context.Context) (string, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.ctx.Err() != nil { // closing: Close may be waiting on wg
-			s.startErr = errors.New("local-stack is stopping")
+			s.startErr = errors.New("gcp-local is stopping")
 			close(s.ready)
 			return
 		}
@@ -360,8 +360,8 @@ func (s *Service) checkMount(addr string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	if err := s.emulatorCall(addr, "projects/local-stack:export", map[string]string{
-		"database": "projects/local-stack/databases/(default)", "export_directory": stateMount + "/firestore-check", "export_name": "check",
+	if err := s.emulatorCall(addr, "projects/gcp-local:export", map[string]string{
+		"database": "projects/gcp-local/databases/(default)", "export_directory": stateMount + "/firestore-check", "export_name": "check",
 	}); err == nil {
 		if _, err := os.Stat(filepath.Join(dir, "check")); err == nil {
 			return nil
@@ -395,10 +395,10 @@ func (s *Service) emulatorCall(addr, path string, body any) error {
 // projects/{project}/firestore/{database}/export-{n}.
 func (s *Service) exportDir(database string) (string, bool) {
 	p := strings.Split(database, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "databases" || localstack.ValidateProjectID(p[1]) != nil || !validDatabaseID(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "databases" || gcplocal.ValidateProjectID(p[1]) != nil || !validDatabaseID(p[3]) {
 		return "", false
 	}
-	return filepath.Join(localstack.ProjectDir(s.stateDir, p[1]), "firestore", p[3]), true
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, p[1]), "firestore", p[3]), true
 }
 
 // latestExport returns a database's newest complete export: its metadata

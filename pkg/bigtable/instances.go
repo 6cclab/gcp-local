@@ -23,9 +23,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/rest"
 )
 
 // ---- Names ----
@@ -47,7 +47,7 @@ func parseProject(name string) (string, error) {
 	if len(p) != 2 || p[0] != "projects" || p[1] == "" {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID.", name)
 	}
-	if err := localstack.ValidateProjectID(p[1]); err != nil {
+	if err := gcplocal.ValidateProjectID(p[1]); err != nil {
 		return "", status.Error(codes.InvalidArgument, err.Error())
 	}
 	return p[1], nil
@@ -59,7 +59,7 @@ func parseInstance(name string) (instanceName, error) {
 	if len(p) != 4 || p[0] != "projects" || p[2] != "instances" || p[3] == "" {
 		return instanceName{}, status.Errorf(codes.InvalidArgument, "Invalid instance name %q: use projects/PROJECT_ID/instances/INSTANCE_ID.", name)
 	}
-	if err := localstack.ValidateProjectID(p[1]); err != nil {
+	if err := gcplocal.ValidateProjectID(p[1]); err != nil {
 		return instanceName{}, status.Error(codes.InvalidArgument, err.Error())
 	}
 	return instanceName{p[1], p[3]}, nil
@@ -691,7 +691,7 @@ func (s *Service) DeleteAppProfile(_ context.Context, r *adminpb.DeleteAppProfil
 func (s *Service) iamLocked(resource string) (*sql.DB, error) {
 	n, err := parseInstance(resource)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "Invalid resource %q: local-stack keeps IAM policies on instances (projects/PROJECT_ID/instances/INSTANCE_ID).", resource)
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid resource %q: gcp-local keeps IAM policies on instances (projects/PROJECT_ID/instances/INSTANCE_ID).", resource)
 	}
 	db, _, err := s.instanceLocked(n)
 	return db, err

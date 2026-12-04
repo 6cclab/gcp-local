@@ -1,5 +1,5 @@
 // Package eventarc emulates Eventarc triggers: Pub/Sub messages and Cloud
-// Storage object events in local-stack, delivered as CloudEvents to Cloud
+// Storage object events in gcp-local, delivered as CloudEvents to Cloud
 // Run services or HTTP endpoints, through the same plumbing event-triggered
 // functions use.
 package eventarc
@@ -33,12 +33,12 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/delivery"
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/delivery"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "eventarc"
@@ -53,11 +53,11 @@ CREATE TABLE eventarc_triggers (
 
 // pushPath is where triggers' subscriptions push, followed by the trigger's
 // name.
-const pushPath = "/_local-stack/eventarc/"
+const pushPath = "/_gcp-local/eventarc/"
 
 // firestorePath is where Firestore posts a Firestore trigger's events,
 // followed by the trigger's name.
-const firestorePath = "/_local-stack/eventarc-firestore/"
+const firestorePath = "/_gcp-local/eventarc-firestore/"
 
 // maxEvent caps an event's body, as Pub/Sub caps a message.
 const maxEvent = 10 << 20
@@ -82,7 +82,7 @@ type Run interface {
 	GetService(context.Context, *runpb.GetServiceRequest) (*runpb.Service, error)
 }
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	// BaseURL is the Eventarc port's URL, where subscriptions push.
 	BaseURL string
@@ -179,11 +179,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -246,14 +246,14 @@ func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcp
 	}
 	if cr := t.GetDestination().GetCloudRun(); cr != nil {
 		if s.opts.Run == nil {
-			return src, status.Error(codes.Unavailable, "Cloud Run isn't running, so local-stack can't deliver to it.")
+			return src, status.Error(codes.Unavailable, "Cloud Run isn't running, so gcp-local can't deliver to it.")
 		}
 		if _, err := s.opts.Run.GetService(ctx, &runpb.GetServiceRequest{Name: "projects/" + n.Project + "/locations/" + cr.Region + "/services/" + cr.Service}); err != nil {
 			return src, status.Errorf(codes.InvalidArgument, "The destination Cloud Run service %s in %s doesn't exist.", cr.Service, cr.Region)
 		}
 	}
 	if t.ServiceAccount == "" {
-		t.ServiceAccount = localstack.ProjectNumber(n.Project) + "-compute@developer.gserviceaccount.com"
+		t.ServiceAccount = gcplocal.ProjectNumber(n.Project) + "-compute@developer.gserviceaccount.com"
 	}
 	switch {
 	case firestore.EventType(src.EventType):
@@ -272,7 +272,7 @@ func (s *Service) connect(n triggerName, t *eventarcpb.Trigger, src source) (wir
 	name := "eventarc-" + n.Location + "-" + n.ID + "-" + randomID()[:3]
 	if firestore.EventType(src.EventType) {
 		if s.opts.Firestore == nil {
-			return wiring{}, status.Error(codes.Unavailable, "Firestore isn't running, so local-stack can't deliver its events.")
+			return wiring{}, status.Error(codes.Unavailable, "Firestore isn't running, so gcp-local can't deliver its events.")
 		}
 		ft := src.Firestore
 		ft.Target = strings.TrimSuffix(s.opts.BaseURL, "/") + firestorePath + n.String()
@@ -485,7 +485,7 @@ func (s *Service) GetProvider(_ context.Context, r *eventarcpb.GetProviderReques
 			return out, nil
 		}
 	}
-	return nil, status.Errorf(codes.NotFound, "Provider %s isn't emulated: local-stack routes Pub/Sub, Cloud Storage and Firestore events.", r.GetName()[i+len("/providers/"):])
+	return nil, status.Errorf(codes.NotFound, "Provider %s isn't emulated: gcp-local routes Pub/Sub, Cloud Storage and Firestore events.", r.GetName()[i+len("/providers/"):])
 }
 
 func (s *Service) ListProviders(_ context.Context, r *eventarcpb.ListProvidersRequest) (*eventarcpb.ListProvidersResponse, error) {
@@ -643,7 +643,7 @@ func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trig
 // TriggerSummary describes a trigger for the console.
 type TriggerSummary struct {
 	ID, Location, Event, Source, Destination string
-	// LastEvent describes the last delivery since local-stack started, ""
+	// LastEvent describes the last delivery since gcp-local started, ""
 	// when there's been none.
 	LastEvent string
 }

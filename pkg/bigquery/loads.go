@@ -3,9 +3,9 @@ package bigquery
 // Load jobs. The emulator reads a load's files from Cloud Storage, and its
 // CSV loader always takes a file's first line for a header (and ignores
 // skipLeadingRows), so a file without one would lose its first row. So the
-// emulators reach Cloud Storage through local-stack's BigQuery port: a load
+// emulators reach Cloud Storage through gcp-local's BigQuery port: a load
 // job's sources are renamed to a one-off bucket ("ls-load-..."), and when the
-// emulator reads one, local-stack reads the real object and gives the
+// emulator reads one, gcp-local reads the real object and gives the
 // emulator the file as its loader needs it (csvForEmulator). Every other
 // Cloud Storage call (an extract job's writes) passes through as it is.
 
@@ -49,7 +49,7 @@ func newLoadBucket() string {
 	return loadPrefix + hex.EncodeToString(b)
 }
 
-// SetStorageURL tells the service where local-stack's Cloud Storage
+// SetStorageURL tells the service where gcp-local's Cloud Storage
 // listens, for the emulators' load and extract jobs.
 func (s *Service) SetStorageURL(u string) {
 	s.mu.Lock()
@@ -71,7 +71,7 @@ func (s *Service) loadSourceFor(bucket string) (loadSource, bool) {
 }
 
 // insertJob starts a job, with BigQuery's defaults, and for a load job,
-// with its sources read through local-stack.
+// with its sources read through gcp-local.
 func (h *handler) insertJob() (*reply, error) {
 	h.body = jobDefaults(h.body, newJobID)
 	var job map[string]any
@@ -308,12 +308,12 @@ func withTables(res *reply) *reply {
 	return res
 }
 
-// serveStorage passes an emulator's Cloud Storage call to local-stack's,
+// serveStorage passes an emulator's Cloud Storage call to gcp-local's,
 // reading a load's one-off bucket from the real one.
 func (s *Service) serveStorage(w http.ResponseWriter, r *http.Request) {
 	base := s.storage()
 	if base == "" {
-		writeError(w, notFound("local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+		writeError(w, notFound("gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 		return
 	}
 	path := r.URL.EscapedPath() // object names can hold an escaped "/"

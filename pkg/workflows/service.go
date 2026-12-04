@@ -1,7 +1,7 @@
 // Package workflows emulates Cloud Workflows: the Workflows API (workflows,
 // their revisions, long-running operations) and the Executions API, with an
 // interpreter for the Workflows language that runs each execution in the
-// background, calls HTTP endpoints and local-stack's own services, and writes
+// background, calls HTTP endpoints and gcp-local's own services, and writes
 // sys.log output to Cloud Logging.
 package workflows
 
@@ -40,10 +40,10 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/logging"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/logging"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "workflows"
@@ -63,14 +63,14 @@ CREATE TABLE workflows_executions (
 );
 ` + lro.Schema("workflows_operations")}
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Sleep waits on the clock, for sys.sleep and retry backoff; nil means
 	// real time. A test that steps Now steps Sleep too.
 	Sleep func(ctx context.Context, d time.Duration) error
-	// Endpoints maps a local-stack service name to its base URL, for the
+	// Endpoints maps a gcp-local service name to its base URL, for the
 	// googleapis connectors; a service that's missing can't be called.
 	Endpoints map[string]string
 	// Client sends http.* calls and connector calls; nil means a plain
@@ -104,7 +104,7 @@ type run struct {
 	machine *Machine
 }
 
-// Open opens the service. Executions that were active when local-stack
+// Open opens the service. Executions that were active when gcp-local
 // stopped are marked failed: their steps can't be picked up again.
 func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
@@ -117,7 +117,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s := &Service{stateDir: stateDir, opts: opts, dbs: map[string]*sql.DB{}, running: map[string]*run{}, ctx: ctx, cancel: cancel}
 	s.Store = &lro.Store{Table: "workflows_operations", Lock: &s.mu, DB: s.db}
 	s.conn = &Connectors{Endpoints: opts.Endpoints, Client: opts.Client, Sleep: opts.Sleep}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -137,7 +137,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		}
 		for _, ex := range exs {
 			if ex.State == executionspb.Execution_ACTIVE {
-				s.finishLocked(db, ex, nil, &wfError{val: map[string]any{"message": "InternalError: local-stack stopped while this execution was running", "tags": []any{"InternalError"}}})
+				s.finishLocked(db, ex, nil, &wfError{val: map[string]any{"message": "InternalError: gcp-local stopped while this execution was running", "tags": []any{"InternalError"}}})
 			}
 		}
 	}
@@ -189,11 +189,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -261,7 +261,7 @@ var (
 
 func parseParent(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
 	return p[1], p[3], nil
@@ -385,7 +385,7 @@ func (s *Service) CreateWorkflow(_ context.Context, r *workflowspb.CreateWorkflo
 	w.RevisionId = newRevisionID("")
 	w.CreateTime, w.UpdateTime, w.RevisionCreateTime = now, now, now
 	if w.ServiceAccount == "" {
-		w.ServiceAccount = "projects/" + project + "/serviceAccounts/" + localstack.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
+		w.ServiceAccount = "projects/" + project + "/serviceAccounts/" + gcplocal.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
 	}
 	if err := s.saveWorkflowLocked(db, w); err != nil {
 		return nil, err
@@ -592,7 +592,7 @@ func (s *Service) CreateExecution(_ context.Context, r *executionspb.CreateExecu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return nil, status.Error(codes.Unavailable, "local-stack is stopping.")
+		return nil, status.Error(codes.Unavailable, "gcp-local is stopping.")
 	}
 	db, w, err := s.workflowLocked(wn)
 	if err != nil {
@@ -633,7 +633,7 @@ func (s *Service) envFor(w *workflowspb.Workflow, ex *executionspb.Execution) *E
 		vars[k] = v
 	}
 	vars["GOOGLE_CLOUD_PROJECT_ID"] = n.Workflow.Project
-	vars["GOOGLE_CLOUD_PROJECT_NUMBER"] = localstack.ProjectNumber(n.Workflow.Project)
+	vars["GOOGLE_CLOUD_PROJECT_NUMBER"] = gcplocal.ProjectNumber(n.Workflow.Project)
 	vars["GOOGLE_CLOUD_LOCATION"] = n.Workflow.Location
 	vars["GOOGLE_CLOUD_WORKFLOW_ID"] = n.Workflow.ID
 	vars["GOOGLE_CLOUD_WORKFLOW_REVISION_ID"] = w.RevisionId

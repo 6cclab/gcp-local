@@ -1,6 +1,6 @@
 # The collections the console manages: SERVICE DISCOVERY-KEY, one per line.
 # gencatalog keeps only these from the discovery documents. Each was checked
-# against a running local-stack: its list call is served (not 501). The
+# against a running gcp-local: its list call is served (not 501). The
 # console test TestCatalogListsAreServed checks every entry still is.
 #
 # Left out on purpose: read-only lists (regions, zones, tiers, flags,

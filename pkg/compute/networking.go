@@ -21,12 +21,12 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 func prepareNetwork(_, _ string, n *computepb.Network) error {
 	if n.IPv4Range != nil {
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate legacy networks (IPv4Range). Use a VPC network.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate legacy networks (IPv4Range). Use a VPC network.")
 	}
 	if n.AutoCreateSubnetworks == nil {
 		n.AutoCreateSubnetworks = proto.Bool(true) // the API's default
@@ -642,7 +642,7 @@ func (x projects) Get(_ context.Context, r *computepb.GetProjectRequest) (*compu
 	if err != nil {
 		return nil, err
 	}
-	number := localstack.ProjectNumber(r.GetProject())
+	number := gcplocal.ProjectNumber(r.GetProject())
 	id, _ := strconv.ParseUint(number, 10, 64)
 	return &computepb.Project{
 		Kind: proto.String("compute#project"), Name: proto.String(r.GetProject()), Id: proto.Uint64(id),

@@ -1,25 +1,25 @@
 # IAM and Secret Manager with Terraform
 
-`main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to local-stack.
+`main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to gcp-local.
 It creates an app's service account and key, a secret, a bucket and a topic, and grants the service
 account access to each, plus a project-wide role. The IaC acceptance test
-(`cmd/local-stack/terraform_test.go`) runs it with Terraform and OpenTofu.
+(`cmd/gcp-local/terraform_test.go`) runs it with Terraform and OpenTofu.
 
-Run it against local-stack:
+Run it against gcp-local:
 
 ```sh
-local-stack start                 # in another terminal
-local-stack terraform init        # once
-local-stack terraform apply
-local-stack terraform destroy
+gcp-local start                 # in another terminal
+gcp-local terraform init        # once
+gcp-local terraform apply
+gcp-local terraform destroy
 ```
 
-Use `local-stack tofu …` for OpenTofu.
+Use `gcp-local tofu …` for OpenTofu.
 
 `apply` takes about 30 seconds. The Google provider waits after creating a service account, a key
-and each IAM grant, to allow for delays in real Google Cloud; local-stack answers every call at once.
+and each IAM grant, to allow for delays in real Google Cloud; gcp-local answers every call at once.
 
-local-stack stores the IAM policies so Terraform can manage them, but doesn't check them: every call
+gcp-local stores the IAM policies so Terraform can manage them, but doesn't check them: every call
 is allowed, whatever the policy says.
 
 The key in `google_service_account_key.app` is a real RSA key in the usual JSON key file format, so

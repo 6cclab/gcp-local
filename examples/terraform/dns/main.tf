@@ -1,6 +1,6 @@
 # An ordinary GCP config for Cloud DNS: a public zone with the usual record
 # types, a private zone for a VPC, a DNS policy, and a response policy with
-# a local answer and a bypass rule. Nothing in it knows about local-stack,
+# a local answer and a bypass rule. Nothing in it knows about gcp-local,
 # which stores the zones and answers DNS queries from their records.
 
 terraform {

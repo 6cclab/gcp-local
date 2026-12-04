@@ -14,8 +14,8 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/logging"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/logging"
 )
 
 // maxRequestBytes caps a request body, as Cloud Run does (32 MiB).
@@ -71,7 +71,7 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.opts.Runtime == nil {
-		http.Error(w, "local-stack can't run Cloud Run services: no container runtime is set up.", http.StatusServiceUnavailable)
+		http.Error(w, "gcp-local can't run Cloud Run services: no container runtime is set up.", http.StatusServiceUnavailable)
 		return
 	}
 	req := containers.Request{
@@ -97,7 +97,7 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // container is the container for a service's revision: its image, command
-// and port, the environment Cloud Run sets, local-stack's service
+// and port, the environment Cloud Run sets, gcp-local's service
 // addresses, and its variables, secrets read from Secret Manager.
 func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Service, revision string) (containers.Container, error) {
 	c := svc.Template.Containers[0]
@@ -112,9 +112,9 @@ func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Servi
 	env["K_CONFIGURATION"] = n.ID
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project
 	out := containers.Container{
-		Image: s.localImage(c.Image), Name: "local-stack-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
+		Image: s.localImage(c.Image), Name: "gcp-local-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
 		Env: env, Port: port, Command: c.Command, Args: c.Args, Mounts: cloudSQLMounts(s.stateKey, c.VolumeMounts),
-		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.service": n.String()},
+		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "gcp-local.service": n.String()},
 	}
 	if s.opts.Logs != nil {
 		src := revisionSource(n, revision)
@@ -141,7 +141,7 @@ func remoteIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
-// containerEnv is a container's environment: local-stack's service
+// containerEnv is a container's environment: gcp-local's service
 // addresses, then its variables, with secrets read from Secret Manager.
 func (s *Service) containerEnv(ctx context.Context, project string, c *runpb.Container) (map[string]string, error) {
 	env := map[string]string{}

@@ -1,8 +1,8 @@
-// What the console shows for each local-stack service: its product name,
+// What the console shows for each gcp-local service: its product name,
 // the Google API it serves, its icon and its group in the side list.
 
 export interface ServiceMeta {
-  name: string; // local-stack's name, as in the run state
+  name: string; // gcp-local's name, as in the run state
   title: string;
   api: string;
   icon: string; // a lucide icon name

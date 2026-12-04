@@ -2,7 +2,7 @@ package pubsub
 
 // These tests drive the emulator with the real Go client (gRPC, through
 // PUBSUB_EMULATOR_HOST) and with plain REST, against one server, the way
-// local-stack serves it.
+// gcp-local serves it.
 
 import (
 	"context"

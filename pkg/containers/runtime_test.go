@@ -15,7 +15,7 @@ import (
 func TestContainerArgs(t *testing.T) {
 	got := strings.Join(containerArgs(Container{Image: "app:1", Env: map[string]string{"B": "2", "A": "1"}, Labels: map[string]string{"k": "v"},
 		Command: []string{"/bin/task", "--fast"}, Args: []string{"x"}, User: "1000:1000"}), " ")
-	want := "--add-host host.docker.internal:host-gateway --add-host local-stack.localhost:host-gateway --user 1000:1000 --label k=v -e A=1 -e B=2 --entrypoint /bin/task app:1 --fast x"
+	want := "--add-host host.docker.internal:host-gateway --add-host gcp-local.localhost:host-gateway --user 1000:1000 --label k=v -e A=1 -e B=2 --entrypoint /bin/task app:1 --fast x"
 	if got != want {
 		t.Errorf("args:\n%s\nwant\n%s", got, want)
 	}
@@ -34,10 +34,10 @@ rm) touch "$dir/removed-$3"; exit 0 ;;
 port) echo "127.0.0.1:32768"; exit 0 ;;
 logs) echo "listening"; echo "warning: slow" >&2; exit 0 ;;
 ps) echo "$@" > "$dir/ps-args"
-  printf 'local-stack-fn-k1-p-eu-f\tlocal-stack.function=projects/p/locations/eu/functions/f,local-stack.kind=function,local-stack.state=k1,other=x\n'
-  printf 'local-stack-firestore-k1\tlocal-stack.kind=firestore,local-stack.state=k1\n'; exit 0 ;;
+  printf 'gcp-local-fn-k1-p-eu-f\tgcp-local.function=projects/p/locations/eu/functions/f,gcp-local.kind=function,gcp-local.state=k1,other=x\n'
+  printf 'gcp-local-firestore-k1\tgcp-local.kind=firestore,gcp-local.state=k1\n'; exit 0 ;;
 stats) echo "$@" > "$dir/stats-args"
-  printf 'local-stack-fn-k1-p-eu-f\t72.5MiB / 3.894GiB\nlocal-stack-firestore-k1\t1.5GiB / 3.894GiB\n'; exit 0 ;;
+  printf 'gcp-local-fn-k1-p-eu-f\t72.5MiB / 3.894GiB\ngcp-local-firestore-k1\t1.5GiB / 3.894GiB\n'; exit 0 ;;
 run)
   [ "$2" = "-d" ] && { echo "$*" > "$dir/run-args"; echo container-id; exit 0; }
   for last; do :; done
@@ -187,7 +187,7 @@ func TestDockerRun(t *testing.T) {
 	}
 }
 
-// Stats lists local-stack's containers by label, with their labels and the
+// Stats lists gcp-local's containers by label, with their labels and the
 // memory docker stats reports.
 func TestDockerStats(t *testing.T) {
 	d, dir := fakeDocker(t)
@@ -200,8 +200,8 @@ func TestDockerStats(t *testing.T) {
 		t.Errorf("docker %s", ps)
 	}
 	want := []Stat{
-		{Name: "local-stack-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"local-stack.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5},
-		{Name: "local-stack-firestore-k1", Kind: "firestore", Labels: map[string]string{LabelKind: "firestore", LabelState: "k1"}, MemoryMB: 1536},
+		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5},
+		{Name: "gcp-local-firestore-k1", Kind: "firestore", Labels: map[string]string{LabelKind: "firestore", LabelState: "k1"}, MemoryMB: 1536},
 	}
 	if !reflect.DeepEqual(stats, want) {
 		t.Errorf("stats:\n%+v\nwant\n%+v", stats, want)

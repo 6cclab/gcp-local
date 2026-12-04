@@ -249,12 +249,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pathMatched {
-		writeError(w, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+		writeError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 		return
 	}
 	// Unimplemented, not NotFound: Terraform reads a 404 as "the resource is
 	// gone", which would hide that the API (schemas, IAM, …) isn't emulated.
-	writeError(w, status.Errorf(codes.Unimplemented, "local-stack doesn't emulate %s %s.", r.Method, r.URL.Path))
+	writeError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 }
 
 // decode builds the request message from the body, path variables and query

@@ -1,6 +1,6 @@
-// Package console serves local-stack's management UI on the gateway port:
-// a single-page app under /_local-stack/ and the API it calls under
-// /_local-stack/api/v1/. Resources are read and changed through each
+// Package console serves gcp-local's management UI on the gateway port:
+// a single-page app under /_gcp-local/ and the API it calls under
+// /_gcp-local/api/v1/. Resources are read and changed through each
 // service's own GCP API, which the console proxies; the console API adds
 // only what those APIs don't have: the services and their health, the
 // projects, the catalog of resource types, what Terraform manages, the
@@ -23,11 +23,11 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Prefix is where the console is served.
-const Prefix = "/_local-stack/"
+const Prefix = "/_gcp-local/"
 
 // apiPrefix is where its API is.
 const apiPrefix = Prefix + "api/v1/"
@@ -39,7 +39,7 @@ var catalogJSON []byte
 type Console struct {
 	StateDir       string
 	DefaultProject string
-	// Home is local-stack's home directory, where `local-stack terraform`
+	// Home is gcp-local's home directory, where `gcp-local terraform`
 	// records the configurations it runs.
 	Home string
 	// URLs maps each running service to its base URL (http://host:port).
@@ -106,7 +106,7 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rest == "task-log":
 		c.serveText(w, c.Services.TaskLog, r.URL.Query().Get("task"), "This task has no log.")
 	case len(parts) == 3 && parts[0] == "projects" && (parts[2] == "summary" || parts[2] == "locations"):
-		if localstack.ValidateProjectID(parts[1]) != nil {
+		if gcplocal.ValidateProjectID(parts[1]) != nil {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("%q isn't a valid project ID.", parts[1]))
 			return
 		}
@@ -134,7 +134,7 @@ var healthClient = &http.Client{Timeout: 2 * time.Second}
 // health probes every service's health endpoint at once.
 func (c *Console) health(ctx context.Context) []ServiceHealth {
 	out := make([]ServiceHealth, 0, len(c.URLs))
-	for _, name := range localstack.ServiceNames {
+	for _, name := range gcplocal.ServiceNames {
 		if u, ok := c.URLs[name]; ok {
 			out = append(out, ServiceHealth{Name: name, URL: u, Status: "not responding"})
 		}
@@ -144,7 +144,7 @@ func (c *Console) health(ctx context.Context) []ServiceHealth {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, out[i].URL+localstack.HealthPath, nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, out[i].URL+gcplocal.HealthPath, nil)
 			if err != nil {
 				return
 			}
@@ -153,7 +153,7 @@ func (c *Console) health(ctx context.Context) []ServiceHealth {
 				return
 			}
 			defer res.Body.Close()
-			var h localstack.Health
+			var h gcplocal.Health
 			if res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil {
 				out[i].Status, out[i].PID = "ok", h.PID
 			}
@@ -164,7 +164,7 @@ func (c *Console) health(ctx context.Context) []ServiceHealth {
 }
 
 func (c *Console) serveProjects(w http.ResponseWriter) {
-	projects, err := localstack.ListProjects(c.StateDir)
+	projects, err := gcplocal.ListProjects(c.StateDir)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

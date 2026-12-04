@@ -25,7 +25,7 @@ import (
 // buckets' retention says.
 const purgeEvery = time.Hour
 
-// Write adds entries for local-stack's own services (container output,
+// Write adds entries for gcp-local's own services (container output,
 // request logs). Entries that can't be written are dropped: logs must
 // never stop the service writing them.
 func (s *Service) Write(entries ...*loggingpb.LogEntry) {
@@ -36,7 +36,7 @@ func (s *Service) Write(entries ...*loggingpb.LogEntry) {
 func entryMap(e *loggingpb.LogEntry) map[string]any {
 	b, err := protojson.Marshal(e)
 	if err != nil {
-		// A payload of a type local-stack doesn't know: query the rest.
+		// A payload of a type gcp-local doesn't know: query the rest.
 		c := proto.Clone(e).(*loggingpb.LogEntry)
 		c.Payload = nil
 		b, _ = protojson.Marshal(c)

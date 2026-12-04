@@ -78,7 +78,7 @@ func TestValidateFunction(t *testing.T) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.firestore.document.v1.written", EventFilters: []*functionspb.EventFilter{
 				{Attribute: "database", Value: "(default)"}, {Attribute: "document", Value: "/users/{id}", Operator: "match-path-pattern"}}}
 		}, codes.InvalidArgument},
-		"an event local-stack doesn't deliver": {func(f *functionspb.Function) {
+		"an event gcp-local doesn't deliver": {func(f *functionspb.Function) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.audit.log.v1.written"}
 		}, codes.Unimplemented},
 		"pub/sub event with a filter": {func(f *functionspb.Function) {
@@ -165,7 +165,7 @@ func TestUnzip(t *testing.T) {
 
 func TestImagePrefixSeparatesProjects(t *testing.T) {
 	image := imageName("k", functionName{"my-project-two", "europe-west1", "hello"}, "r1")
-	if image != "local-stack-fn/k/my-project-two/europe-west1/hello:r1" {
+	if image != "gcp-local-fn/k/my-project-two/europe-west1/hello:r1" {
 		t.Errorf("image name: %s", image)
 	}
 	if strings.HasPrefix(image, imagePrefix("k", "my-project")) {

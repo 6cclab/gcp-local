@@ -1,4 +1,4 @@
-// Package containers runs local-stack's containers: functions built with
+// Package containers runs gcp-local's containers: functions built with
 // buildpacks and Cloud Run services' images. Runtime is Docker (or a fake
 // in tests); Pool starts a container on a service's first request and
 // proxies requests to it.
@@ -86,21 +86,21 @@ func closeOutput(c Container) {
 }
 
 // CloudSQLVolume is the Docker volume that holds the Cloud SQL sockets of the
-// local-stack home with this state key. Each database server makes its
+// gcp-local home with this state key. Each database server makes its
 // socket there under its connection name, as /cloudsql/PROJECT:REGION:INSTANCE
 // (a directory for PostgreSQL, the socket itself for MySQL), and a Cloud Run
 // container that mounts a Cloud SQL volume gets it at the mount's path. A
 // named volume lives where the containers run, so the sockets never cross a
 // file share between the host and Docker's VM.
-func CloudSQLVolume(stateKey string) string { return "local-stack-cloudsql-" + stateKey }
+func CloudSQLVolume(stateKey string) string { return "gcp-local-cloudsql-" + stateKey }
 
-// Labels on every container local-stack starts.
+// Labels on every container gcp-local starts.
 const (
-	// LabelState is the short hash of the local-stack home that started the
-	// container (localstack.StateKey).
-	LabelState = "local-stack.state"
+	// LabelState is the short hash of the gcp-local home that started the
+	// container (gcplocal.StateKey).
+	LabelState = "gcp-local.state"
 	// LabelKind is what the container runs: KindFunction or KindRun.
-	LabelKind    = "local-stack.kind"
+	LabelKind    = "gcp-local.kind"
 	KindFunction = "function"
 	KindRun      = "run"
 )
@@ -141,7 +141,7 @@ func (d *Docker) run(ctx context.Context, out *bytes.Buffer, args ...string) err
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Run(); err != nil {
 		if _, lookErr := exec.LookPath(d.bin()); lookErr != nil {
-			return fmt.Errorf("local-stack runs containers with Docker, and the docker command isn't installed")
+			return fmt.Errorf("gcp-local runs containers with Docker, and the docker command isn't installed")
 		}
 		return fmt.Errorf("docker %s: %w: %s", args[0], err, LastLines(out.String(), 5))
 	}
@@ -151,7 +151,7 @@ func (d *Docker) run(ctx context.Context, out *bytes.Buffer, args ...string) err
 // Available reports whether the Docker daemon answers.
 func (d *Docker) Available(ctx context.Context) error {
 	if err := d.run(ctx, nil, "info", "--format", "{{.ServerVersion}}"); err != nil {
-		return fmt.Errorf("local-stack runs containers with Docker, and Docker isn't running. Start it and deploy again (%v)", err)
+		return fmt.Errorf("gcp-local runs containers with Docker, and Docker isn't running. Start it and deploy again (%v)", err)
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (d *Docker) Build(ctx context.Context, dir, image string, env map[string]st
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", dir + ":/workspace", "-w", "/workspace",
 		// A fixed key lets builds reuse their cache volumes.
-		"-e", "PACK_VOLUME_KEY=local-stack",
+		"-e", "PACK_VOLUME_KEY=gcp-local",
 		PackImage, "build", image,
 		"--builder", builder, "--trust-builder", "--pull-policy", "if-not-present",
 		"--platform", "linux/amd64",
@@ -221,11 +221,11 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	return addr, nil
 }
 
-// HostName is the name local-stack gives the addresses it hands out (a
+// HostName is the name gcp-local gives the addresses it hands out (a
 // Redis instance's host, say), so they work both on the host and in the
 // containers it runs: the host resolves every *.localhost name to
 // loopback, and each container maps it to the host.
-const HostName = "local-stack.localhost"
+const HostName = "gcp-local.localhost"
 
 // HostPort asks Docker where a container's published port is.
 func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error) {
@@ -244,7 +244,7 @@ func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error
 // containerArgs are docker run's options and arguments for c, after the
 // name and ports.
 func containerArgs(c Container) []string {
-	// Lets the container reach local-stack on the host (Docker Desktop and
+	// Lets the container reach gcp-local on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
 	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
 	if c.Platform != "" {
@@ -305,7 +305,7 @@ func (d *Docker) Run(ctx context.Context, c Container, log io.Writer) (int, erro
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(both, orDiscard(c.Stdout)), io.MultiWriter(both, orDiscard(c.Stderr))
 	defer closeOutput(c)
 	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("local-stack runs containers with Docker, and the docker command couldn't start: %w", err)
+		return 0, fmt.Errorf("gcp-local runs containers with Docker, and the docker command couldn't start: %w", err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -372,7 +372,7 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 type Stat struct {
 	Name     string            `json:"name"`
 	Kind     string            `json:"kind"`   // its LabelKind
-	Labels   map[string]string `json:"labels"` // its local-stack.* labels
+	Labels   map[string]string `json:"labels"` // its gcp-local.* labels
 	MemoryMB float64           `json:"memoryMB"`
 }
 
@@ -399,7 +399,7 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		}
 		labels := map[string]string{}
 		for _, kv := range strings.Split(list, ",") {
-			if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "local-stack.") {
+			if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "gcp-local.") {
 				labels[k] = v
 			}
 		}

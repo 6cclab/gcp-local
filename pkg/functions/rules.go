@@ -7,9 +7,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
 	"io"
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // functionName is a parsed "projects/{project}/locations/{location}/functions/{id}".
@@ -46,7 +46,7 @@ func parseParent(parent string) (project, location string, err error) {
 	if len(parts) != 4 || parts[0] != "projects" || parts[2] != "locations" {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/REGION.", parent)
 	}
-	if localstack.ValidateProjectID(parts[1]) != nil {
+	if gcplocal.ValidateProjectID(parts[1]) != nil {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", parent)
 	}
 	if !locationPattern.MatchString(parts[3]) {
@@ -106,7 +106,7 @@ func triggerBucket(et *functionspb.EventTrigger) string {
 	return ""
 }
 
-// validateFunction checks what local-stack needs to build and run a function.
+// validateFunction checks what gcp-local needs to build and run a function.
 func validateFunction(f *functionspb.Function) error {
 	bc := f.GetBuildConfig()
 	if bc == nil {
@@ -125,7 +125,7 @@ func validateFunction(f *functionspb.Function) error {
 			return status.Error(codes.InvalidArgument, "build_config.source.storage_source needs a bucket and an object.")
 		}
 	case src.GetRepoSource() != nil, src.GetGitUri() != "":
-		return status.Error(codes.Unimplemented, "local-stack only builds functions from a Cloud Storage source (storage_source).")
+		return status.Error(codes.Unimplemented, "gcp-local only builds functions from a Cloud Storage source (storage_source).")
 	default:
 		return status.Error(codes.InvalidArgument, "The function needs build_config.source.storage_source: the zip archive of its code.")
 	}
@@ -138,14 +138,14 @@ func validateFunction(f *functionspb.Function) error {
 			}
 		case et.EventType == pubsubEvent:
 			if len(et.EventFilters) > 0 {
-				return status.Error(codes.Unimplemented, "local-stack doesn't emulate event filters on Pub/Sub triggers.")
+				return status.Error(codes.Unimplemented, "gcp-local doesn't emulate event filters on Pub/Sub triggers.")
 			}
 		case firestore.EventType(et.EventType):
 			if _, err := firestoreTrigger(et); err != nil {
 				return err
 			}
 		default:
-			return status.Errorf(codes.Unimplemented, "local-stack delivers Pub/Sub, Cloud Storage and Firestore events, not %s.", et.EventType)
+			return status.Errorf(codes.Unimplemented, "gcp-local delivers Pub/Sub, Cloud Storage and Firestore events, not %s.", et.EventType)
 		}
 		if et.PubsubTopic != "" {
 			if _, err := parseTopic(et.PubsubTopic); err != nil {
@@ -166,7 +166,7 @@ func parseTopic(topic string) (string, error) {
 
 // computeServiceAccount is the default service account functions run as.
 func computeServiceAccount(project string) string {
-	return localstack.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
+	return gcplocal.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
 }
 
 // fillDefaults sets the fields Cloud Functions fills in for a deployed
@@ -275,8 +275,8 @@ func sameMap(a, b map[string]string) bool {
 // ---- Containers ----
 
 // imageName is the Docker image of one build of a function:
-// local-stack-fn/<state key>/<project>/<region>/<function>:<build>. The state
-// key keeps two local-stack homes (two test runs, say) from sharing images.
+// gcp-local-fn/<state key>/<project>/<region>/<function>:<build>. The state
+// key keeps two gcp-local homes (two test runs, say) from sharing images.
 // Each part has its own path segment, so imagePrefix can pick out one
 // project's images (project IDs can't contain "/").
 func imageName(stateKey string, n functionName, build string) string {
@@ -293,11 +293,11 @@ func imagePrefix(stateKey, project string) string {
 	return p
 }
 
-const imageRepo = "local-stack-fn"
+const imageRepo = "gcp-local-fn"
 
 // containerName is the running container of a function.
 func containerName(stateKey string, n functionName) string {
-	return "local-stack-fn-" + stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
+	return "gcp-local-fn-" + stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
 }
 
 // ---- Source archives ----

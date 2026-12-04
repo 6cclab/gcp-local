@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var now = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
@@ -34,7 +34,7 @@ func read(t *testing.T, path string) string {
 
 func TestSaveThenRestoreReturnsTheProjectToTheSavedState(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	proj := localstack.ProjectDir(state, "my-project")
+	proj := gcplocal.ProjectDir(state, "my-project")
 	write(t, filepath.Join(proj, "state.db"), "v1")
 	write(t, filepath.Join(proj, "storage", "bucket", "1"), "blob")
 	if err := os.Symlink("state.db", filepath.Join(proj, "link")); err != nil {
@@ -70,7 +70,7 @@ func TestSaveThenRestoreReturnsTheProjectToTheSavedState(t *testing.T) {
 		t.Errorf("symlink: %q %v", link, err)
 	}
 	// Nothing is left beside the project.
-	entries, _ := os.ReadDir(localstack.ProjectsDir(state))
+	entries, _ := os.ReadDir(gcplocal.ProjectsDir(state))
 	if len(entries) != 1 {
 		t.Errorf("projects dir has %d entries after restore", len(entries))
 	}
@@ -78,24 +78,24 @@ func TestSaveThenRestoreReturnsTheProjectToTheSavedState(t *testing.T) {
 
 func TestRestoreLeavesOtherProjectsAlone(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(localstack.ProjectDir(state, "project-a"), "state.db"), "a1")
-	write(t, filepath.Join(localstack.ProjectDir(state, "project-b"), "state.db"), "b1")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "project-a"), "state.db"), "a1")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "project-b"), "state.db"), "b1")
 	if _, err := Save(home, state, "project-a", "snap", now); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(localstack.ProjectDir(state, "project-a"), "state.db"), "a2")
-	write(t, filepath.Join(localstack.ProjectDir(state, "project-b"), "state.db"), "b2")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "project-a"), "state.db"), "a2")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "project-b"), "state.db"), "b2")
 	if _, err := Restore(home, state, "snap", "project-a"); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(localstack.ProjectDir(state, "project-b"), "state.db")); got != "b2" {
+	if got := read(t, filepath.Join(gcplocal.ProjectDir(state, "project-b"), "state.db")); got != "b2" {
 		t.Errorf("project-b = %q: the restore touched it", got)
 	}
 }
 
 func TestRestoreRefusesAnotherProject(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(localstack.ProjectDir(state, "project-a"), "state.db"), "a")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "project-a"), "state.db"), "a")
 	if _, err := Save(home, state, "project-a", "snap", now); err != nil {
 		t.Fatal(err)
 	}
@@ -103,29 +103,29 @@ func TestRestoreRefusesAnotherProject(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is of project project-a, not project-b") {
 		t.Errorf("err = %v", err)
 	}
-	if _, statErr := os.Stat(localstack.ProjectDir(state, "project-b")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(gcplocal.ProjectDir(state, "project-b")); !os.IsNotExist(statErr) {
 		t.Errorf("project-b was created: %v", statErr)
 	}
 }
 
 func TestRestoreIntoAProjectThatWasReset(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(localstack.ProjectDir(state, "my-project"), "state.db"), "v1")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "my-project"), "state.db"), "v1")
 	if _, err := Save(home, state, "my-project", "base", now); err != nil {
 		t.Fatal(err)
 	}
-	os.RemoveAll(localstack.ProjectDir(state, "my-project"))
+	os.RemoveAll(gcplocal.ProjectDir(state, "my-project"))
 	if _, err := Restore(home, state, "base", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(localstack.ProjectDir(state, "my-project"), "state.db")); got != "v1" {
+	if got := read(t, filepath.Join(gcplocal.ProjectDir(state, "my-project"), "state.db")); got != "v1" {
 		t.Errorf("state.db = %q", got)
 	}
 }
 
 func TestSaveReplacesASnapshotOfTheSameName(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	db := filepath.Join(localstack.ProjectDir(state, "my-project"), "state.db")
+	db := filepath.Join(gcplocal.ProjectDir(state, "my-project"), "state.db")
 	write(t, db, "v1")
 	Save(home, state, "my-project", "base", now)
 	write(t, db, "v2")
@@ -152,7 +152,7 @@ func TestSaveWithoutStateSaysSo(t *testing.T) {
 
 func TestListAndDelete(t *testing.T) {
 	home, state := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(localstack.ProjectDir(state, "my-project"), "state.db"), "v1")
+	write(t, filepath.Join(gcplocal.ProjectDir(state, "my-project"), "state.db"), "v1")
 	Save(home, state, "my-project", "b-second", now)
 	Save(home, state, "my-project", "a-first", now)
 	// Leftovers of an interrupted save aren't snapshots.

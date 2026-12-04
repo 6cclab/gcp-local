@@ -2,7 +2,7 @@ package bigquery
 
 // Resumable uploads of a load job's file (Python's load_table_from_file
 // sends one even for a small file), which the emulator doesn't take:
-// local-stack keeps the session, collects the file, and sends the job to
+// gcp-local keeps the session, collects the file, and sends the job to
 // the emulator as a multipart upload once the last byte is in.
 
 import (

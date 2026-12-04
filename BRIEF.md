@@ -1,4 +1,4 @@
-# local-stack: LocalStack for Google Cloud Platform
+# gcp-local: LocalStack for Google Cloud Platform
 
 ## What It Is
 A local emulator stack for GCP (Google Cloud Platform) services, modeled after LocalStack's approach for AWS. Enables developers to use real GCP client SDKs locally with zero configuration changes — just point at `localhost` and get working responses.
@@ -11,7 +11,7 @@ Developers need to test GCP-dependent code locally:
 - Local development workflows require real-ish service behavior
 
 ## The Solution
-`local-stack` runs lightweight emulated services on localhost that implement real GCP REST API contracts. Use real `google-cloud-go` client libraries pointing at `localhost:9001` instead of production endpoints.
+`gcp-local` runs lightweight emulated services on localhost that implement real GCP REST API contracts. Use real `google-cloud-go` client libraries pointing at `localhost:9001` instead of production endpoints.
 
 ## Target User
 Backend developers building applications on Google Cloud who need local testing capabilities, CI/CD pipeline emulation, or just want to iterate faster without hitting the cloud.
@@ -24,27 +24,27 @@ Backend developers building applications on Google Cloud who need local testing 
 5. **Functions/Cloud Run** - Deploy/invoke serverless functions (Medium)
 
 ## Infrastructure as Code
-Teams bootstrap GCP with IaC, so local-stack must accept the same code. The goal: the Terraform (or
+Teams bootstrap GCP with IaC, so gcp-local must accept the same code. The goal: the Terraform (or
 OpenTofu) config that builds a real project builds the local stack too, with no edits to it.
 
-- **Terraform / OpenTofu (primary).** `local-stack terraform <args>` and `local-stack tofu <args>` wrap
-  the tool. For the length of one command they add `local_stack_override.tf` (Terraform merges
+- **Terraform / OpenTofu (primary).** `gcp-local terraform <args>` and `gcp-local tofu <args>` wrap
+  the tool. For the length of one command they add `gcp_local_override.tf` (Terraform merges
   `*_override.tf` files into the config), then remove it. The override:
-  - forces a `local` backend (`local-stack.tfstate`), so a local run never reads or writes the team's
+  - forces a `local` backend (`gcp-local.tfstate`), so a local run never reads or writes the team's
     real remote state;
   - sets the provider's placeholder `access_token` and every `*_custom_endpoint` the installed provider
     version has (read from `providers schema -json`, so the list always matches the version).
     Emulated APIs point at their service; every other API points at the **gateway** (base port, 9000).
 
-  The wrapper also keeps its own `TF_DATA_DIR` (`.terraform-local-stack/`), so the real `.terraform/`
+  The wrapper also keeps its own `TF_DATA_DIR` (`.terraform-gcp-local/`), so the real `.terraform/`
   is never reconfigured, and (outside `init`, which downloads providers) routes all other traffic
   through the gateway as an HTTP proxy, which refuses it. A call the override can't redirect (an aliased provider block, a token exchange, a
-  remote state read) fails with "local-stack blocked a call to <host>" instead of reaching Google.
+  remote state read) fails with "gcp-local blocked a call to <host>" instead of reaching Google.
 - **Gateway.** Answers the project lookups most configs make through `data "google_project"`
   (Resource Manager `projects.get`, Cloud Billing `billingInfo`), stores project IAM policies
   (Resource Manager `getIamPolicy`/`setIamPolicy`, behind `google_project_iam_*`), and answers every
-  API local-stack doesn't emulate with 501 naming the API.
-- **Fields local-stack doesn't model** (bucket `lifecycle`, `cors`, `website`, `logging`; object
+  API gcp-local doesn't emulate with 501 naming the API.
+- **Fields gcp-local doesn't model** (bucket `lifecycle`, `cors`, `website`, `logging`; object
   `customTime`, holds, …) are stored as sent and returned unchanged, so Terraform reads back what it
   wrote and sees no drift. Their behaviour isn't emulated. Pub/Sub stores whole topics and
   subscriptions this way, so every field round-trips.
@@ -59,7 +59,7 @@ served.
 Acceptance bar, per service, as part of that service's phase: `apply` creates its resources, a
 second `plan` reports no changes, `import` works for the resources the provider can import, and
 `destroy` removes everything. Tested against both Terraform and OpenTofu
-(`cmd/local-stack/terraform_test.go`).
+(`cmd/gcp-local/terraform_test.go`).
 
 ## Tech Stack
 - **Language**: Go 1.23+
@@ -83,7 +83,7 @@ localhost:9004 → IAM              (service accounts; gRPC and REST, on one por
 localhost:9005 → Secret Manager   (gRPC and REST, on one port)
 ```
 
-Each service shares a persistent state directory (`~/.local-stack/projects/<project>/`).
+Each service shares a persistent state directory (`~/.gcp-local/projects/<project>/`).
 
 ## Data Model
 - **Metadata**: SQLite per-project databases for topics, buckets, secrets, policies
@@ -97,36 +97,36 @@ Each service shares a persistent state directory (`~/.local-stack/projects/<proj
 - **IAM policies**: one table per project database (`pkg/iampolicy`), shared by every service that has
   resources with policies: buckets, topics, subscriptions, secrets, service accounts, projects
 - **Functions**: specs and long-running operations in SQLite; each build is a Docker image
-  (`local-stack-fn/<state key>/<project>/<region>/<function>`), and the last build's log is under
+  (`gcp-local-fn/<state key>/<project>/<region>/<function>`), and the last build's log is under
   `projects/<p>/functions/`. Containers are started on the first call and removed on stop
 - **Persistence**: Every change is written through to SQLite, so nothing is lost on a crash or
-  restart; `local-stack reset` clears all, function images included
+  restart; `gcp-local reset` clears all, function images included
 
 ## Auth Model
-No real GCP credentials needed. A local config file (`~/.local-stack/config.json`) defines projects and endpoints. All endpoints bypass auth checks — purely for development/testing.
+No real GCP credentials needed. A local config file (`~/.gcp-local/config.json`) defines projects and endpoints. All endpoints bypass auth checks — purely for development/testing.
 
 CLI commands:
 ```bash
-local-stack start    # Start all services (foreground)
-local-stack stop     # Graceful shutdown
-local-stack status   # Show running state + project info
-local-stack config PROJECT  # Set default project
-local-stack reset [--project]  # Wipe state and function images
-local-stack terraform|tofu ... # Run IaC against local-stack
+gcp-local start    # Start all services (foreground)
+gcp-local stop     # Graceful shutdown
+gcp-local status   # Show running state + project info
+gcp-local config PROJECT  # Set default project
+gcp-local reset [--project]  # Wipe state and function images
+gcp-local terraform|tofu ... # Run IaC against gcp-local
 ```
 
 ## Directory Structure
 Tests sit next to the code they test (`*_test.go`), so unit tests can reach unexported rules.
 ```
-local-stack/
-├── cmd/local-stack/       # CLI: start, stop, status, config, reset, terraform/tofu wrappers
+gcp-local/
+├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu wrappers
 │                          # (plus the CLI and IaC acceptance tests)
-├── pkg/localstack/        # Shared: config, server lifecycle, SQLite helpers, run state
+├── pkg/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
 ├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
 ├── pkg/console/           # Management console: its API, the proxy, the embedded app (dist/)
 │   └── gencatalog/        # Writes catalog.json from Google's discovery documents
 ├── web/                   # The console's React app (Vite, Vitest, Playwright)
-├── pkg/client/            # SetEndpoints: points google-cloud-go at a running local-stack
+├── pkg/client/            # SetEndpoints: points google-cloud-go at a running gcp-local
 ├── pkg/iac/               # Renders the Terraform override from the provider schema
 ├── pkg/rest/              # REST → gRPC transcoding from google.api.http annotations
 ├── pkg/iampolicy/         # IAM policies for every service's resources (etags, masks, validation)
@@ -148,12 +148,12 @@ local-stack/
 ## Phase Plan
 ### Phase 1: Foundation + Cloud Storage
 - Project scaffold, cobra CLI, package structure
-- Server lifecycle manager (`pkg/localstack/server.go`)
-- Config loader (`~/.local-stack/config.json`)
+- Server lifecycle manager (`pkg/gcplocal/server.go`)
+- Config loader (`~/.gcp-local/config.json`)
 - **Cloud Storage** — full bucket CRUD, object CRUD, presigned URLs, ACLs
 
 ### Phase 1b: IaC foundation (done after Phase 1, before Phase 2)
-- `local-stack terraform` / `local-stack tofu` wrappers, and the gateway
+- `gcp-local terraform` / `gcp-local tofu` wrappers, and the gateway
 - Cloud Storage meets the IaC acceptance bar (`google_storage_bucket`, `google_storage_bucket_object`,
   bucket and object ACL resources)
 
@@ -233,12 +233,12 @@ Built:
   it.
 - **IaC**: `google_cloudfunctions2_function` and its IAM resources, through
   `cloudfunctions2_custom_endpoint`. The functions example runs in the acceptance test with
-  `LOCAL_STACK_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
-- **Client helper**: `pkg/client.SetEndpoints(project)` finds the running local-stack, sets
+  `GCP_LOCAL_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
+- **Client helper**: `pkg/client.SetEndpoints(project)` finds the running gcp-local, sets
   `STORAGE_EMULATOR_HOST`, `PUBSUB_EMULATOR_HOST` and `GOOGLE_CLOUD_PROJECT`, and returns gRPC and REST
   client options for the other services. It returns an `*Endpoints` as well as the error, since
   those services have no emulator variable.
-- **Dashboard** at `http://localhost:9000/_local-stack/`: per project, buckets and objects (with
+- **Dashboard** at `http://localhost:9000/_gcp-local/`: per project, buckets and objects (with
   download links), topics and subscriptions with their backlogs and delivery attempts, secrets
   (never their values), service accounts, and functions with their state, container and build log.
   Read-only; reload to refresh. Replaced by the console (Phase 23).
@@ -269,7 +269,7 @@ Built:
   subscription. Each change reaches the function as a CloudEvent with the object resource as its
   data (`ce-source //storage.googleapis.com/projects/_/buckets/B`, `ce-subject objects/NAME`).
   Updating the function keeps all three while the bucket and event type stay the same; deleting it
-  removes them. Topics local-stack creates for Pub/Sub triggers without a topic are now removed with
+  removes them. Topics gcp-local creates for Pub/Sub triggers without a topic are now removed with
   the function too.
 - **IaC**: `google_storage_notification` and `data.google_storage_project_service_account` (in the
   storage example), and a storage-triggered function in the functions example, fired by another
@@ -304,7 +304,7 @@ Built:
   template's timeout.
 - **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
   proxy) moved to `pkg/containers`, and long-running operations to `pkg/lro`. Every container is
-  labelled with the local-stack home that started it and what it runs; `reset` removes the ones a
+  labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
   killed stack left behind.
 - **IaC**: `examples/terraform/run`: a service with a service account, a plain and a secret
   environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
@@ -319,14 +319,14 @@ access, the ingress setting, and invoker checks. Deleting a single revision answ
 - **Firestore triggers** — functions that run for document changes
 
 Built:
-- **Google's emulator, not a rewrite**: local-stack runs the Firestore emulator from the Cloud SDK
+- **Google's emulator, not a rewrite**: gcp-local runs the Firestore emulator from the Cloud SDK
   image (pinned: `google-cloud-cli:594.0.1-emulators`, arm64 and amd64) in Docker, behind port 9007,
   and proxies gRPC (over HTTP/2) and REST (over HTTP/1.1: the emulator's REST API refuses JSON over
   HTTP/2). Query, transaction and listener behaviour is Google's. The emulator starts with the first
   request for data, so a stack that doesn't use Firestore doesn't run it. Tokens that aren't Firebase
   ID tokens (Terraform's, gcloud's) get admin access, as server client libraries do; requests with an
   ID token or none are checked against the security rules loaded into the emulator.
-- **Persistence**: the emulator keeps data in memory and doesn't export on SIGTERM, so local-stack
+- **Persistence**: the emulator keeps data in memory and doesn't export on SIGTERM, so gcp-local
   calls its export API per database: a few seconds after a write and when it stops, into
   `projects/P/firestore/DATABASE/export-N` (run as the user, so the files are theirs). On start it
   imports the newest complete export. The databases to save are the ones requests named (the
@@ -339,7 +339,7 @@ Built:
   `projects/P/databases/D/operations`. Stored and returned, not enforced.
 - **Triggers**: functions take `google.cloud.firestore.document.v1.{created,updated,deleted,written}`
   (and `.withAuthContext`) with `database`, `document` (exact or `match-path-pattern`) and
-  `namespace` filters. local-stack registers each with the emulator's trigger API, and again each
+  `namespace` filters. gcp-local registers each with the emulator's trigger API, and again each
   time the emulator starts. The emulator posts every change to the Firestore port, which routes it to
   the function (Eventarc triggers share the routing: Phase 27).
 - **IaC**: `examples/terraform/firestore`: `google_firestore_database`, `google_firestore_index`,
@@ -363,7 +363,7 @@ Built:
   be deleted (Compute's `resourceInUseByAnotherResource`, so Terraform's delete order matters as it
   does in Google Cloud). Fingerprints are checked on update. Defaults Compute fills in come back the
   same, so a plan after apply shows no changes. Every other Compute API answers 501.
-- **No separate proxy**: the load balancer is a Go reverse proxy inside local-stack, like the Cloud
+- **No separate proxy**: the load balancer is a Go reverse proxy inside gcp-local, like the Cloud
   Run and functions proxies. Each global forwarding rule listens on its own port from
   `port_base + 100`, kept in `compute_ports` so it survives restarts. Every request reads the rule,
   proxy and URL map, so changes apply at once.
@@ -445,7 +445,7 @@ Built:
   an ID token with Google's claims (audience defaulting to the URL), not signed by Google.
 - **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks.
 - **IaC**: `examples/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
-  enqueuer IAM member. Its acceptance check sends a task to local-stack's Cloud Storage upload URL
+  enqueuer IAM member. Its acceptance check sends a task to gcp-local's Cloud Storage upload URL
   and waits for the object.
 
 Not emulated: App Engine tasks and routing, the seven-day wait before a deleted queue's name can be
@@ -463,8 +463,8 @@ Built:
 - **Scheduling**: unix-cron (five fields, names, ranges, lists, steps; day of month and day of week
   match either, as in cron) through `robfig/cron`, in the job's IANA time zone (`time/tzdata` is
   embedded). One loop runs due jobs on an injected clock; a paused job skips its runs; `RunJob` runs
-  any job now. Runs missed while local-stack is stopped are skipped.
-- **Targets**: Pub/Sub, published in-process to local-stack's Pub/Sub; HTTP, with
+  any job now. Runs missed while gcp-local is stopped are skipped.
+- **Targets**: Pub/Sub, published in-process to gcp-local's Pub/Sub; HTTP, with
   `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
   `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
   (shared with Cloud Tasks in `pkg/delivery`) and never run into the next scheduled run.
@@ -472,7 +472,7 @@ Built:
   token and retries, and a paused job.
 
 Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
-catching up on runs missed while local-stack was stopped.
+catching up on runs missed while gcp-local was stopped.
 
 ### Phase 12: Cloud KMS
 - **Keys** with real cryptography, for envelope encryption, signing and MACs
@@ -512,7 +512,7 @@ Built:
   deletes by digest or tag, immutable tags. Blobs are content-addressed per project under its state
   directory; unreferenced ones are deleted an hour after upload, at the next delete.
 - **Cloud Run**: images at `LOCATION-docker.pkg.dev/PROJECT/REPO/...` are pulled from the local
-  registry when that repository exists in local-stack; others (Google's public images) from Google.
+  registry when that repository exists in gcp-local; others (Google's public images) from Google.
 - **IaC**: `examples/terraform/artifactregistry`: Docker repositories (cleanup policy, immutable
   tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
   `docker pull` and a Cloud Run deploy of the pushed image.
@@ -534,7 +534,7 @@ Built:
   exits and timeouts (on an injected clock) are retried up to `max_retries`. Executions and tasks
   report counts, conditions and attempt results as Cloud Run does; the job tracks its latest
   execution. Output is kept per task (first 1 MiB) and shown in the console.
-- **Restarts**: executions stopped by local-stack, cleanly or not, are marked failed.
+- **Restarts**: executions stopped by gcp-local, cleanly or not, are marked failed.
 - **IaC**: `examples/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
 Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
@@ -567,7 +567,7 @@ Not emulated: other event types (audit logs and third-party providers), filter o
 endpoints.
 
 ### Phase 16: Cloud Logging
-- **Logs** for what clients and local-stack's services write, read the way Cloud Logging reads them
+- **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
 
 Built:
 - **Logging API v2** (gRPC and REST on port 9014): `entries:write` (defaults for resource, time and
@@ -675,10 +675,10 @@ Built:
   `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
   the instance), data under the state directory, and the published port (6379 first, any free one if that's taken, then
   kept across restarts and upgrades) reported as `port` with
-  `host` = `local-stack.localhost`: the host resolves `*.localhost` to loopback, and every
-  container local-stack runs maps the name to the host (`--add-host ...:host-gateway`).
+  `host` = `gcp-local.localhost`: the host resolves `*.localhost` to loopback, and every
+  container gcp-local runs maps the name to the host (`--add-host ...:host-gateway`).
 - **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
-  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when local-stack stops,
+  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when gcp-local stops,
   since Docker kills the server. An upgrade saves first, so the new version loads the data. Create, upgrade and restart run in
   the background; the operation stays open until the server answers `PING` and has its settings.
   A failed create removes the instance and finishes the operation with the reason.
@@ -690,9 +690,9 @@ Built:
   persistence; `current_location_id`, `alternative_location_id`, `nodes`, `replica_count`,
   `reserved_ip_range`, `secondary_ip_range`, `authorized_network`, `persistence_iam_identity`,
   `read_endpoint` and port (the server itself), so a re-plan shows no drift.
-- **Restarts**: instances restart when local-stack starts (REPAIRING until the server answers, the
+- **Restarts**: instances restart when gcp-local starts (REPAIRING until the server answers, the
   failure shown in `status_message`); ones still being created are removed and their operation
-  fails; containers are stopped when local-stack stops.
+  fails; containers are stopped when gcp-local stops.
 - **Dashboard**: instances with state, version, tier, memory and address.
 - **IaC**: `examples/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
   `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
@@ -702,7 +702,7 @@ Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is 
 import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
 (a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
 (Memorystore for Redis has only RDB), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `local-stack.localhost` from a
+(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `gcp-local.localhost` from a
 container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
 
 ### Phase 20: Cloud SQL
@@ -715,10 +715,10 @@ Built:
   (insert, get, list, update, delete), operations (get, list), tiers and flags lists.
 - **Servers**: `POSTGRES_14`, `15`, `16` and `MYSQL_8_0` run `postgres:<v>` and `mysql:8.0`. A new
   server runs a setup script once: the `postgres` role (a member of `cloudsqlsuperuser`, which owns
-  the databases) or MySQL's `root@%`, with `rootPassword`, and an admin account of local-stack's own
-  (`local_stack_admin`, never listed, so deleting `root@%`, which Terraform does, is safe). Databases and
+  the databases) or MySQL's `root@%`, with `rootPassword`, and an admin account of gcp-local's own
+  (`gcp_local_admin`, never listed, so deleting `root@%`, which Terraform does, is safe). Databases and
   users are made over the database's own protocol (`pgx`, `go-sql-driver/mysql`). Data is under the
-  project's state directory and survives restarts; local-stack starts each instance's server again
+  project's state directory and survives restarts; gcp-local starts each instance's server again
   when it starts.
 - **Operations**: insert is asynchronous (PENDING_CREATE until the server accepts logins, then
   RUNNABLE; FAILED, with the operation's error, when the image or server doesn't start); the rest
@@ -727,10 +727,10 @@ Built:
   `serviceAccountEmailAddress`, `settings` defaults, `settingsVersion` raised on each change (a stale
   one is refused with 412), `deletionProtectionEnabled` (blocks delete).
 - **Ports**: a new server asks for its engine's usual port, falls back to any free one, and keeps
-  the port (`containers.Container.HostPort`). The port is `localStackPort` in the instance JSON, a
+  the port (`containers.Container.HostPort`). The port is `gcpLocalPort` in the instance JSON, a
   field Cloud SQL doesn't have, and in the console.
 - **Sockets for Cloud Run**: each server also listens on a Unix socket at
-  `/cloudsql/PROJECT:REGION:INSTANCE` in a Docker volume per local-stack home
+  `/cloudsql/PROJECT:REGION:INSTANCE` in a Docker volume per gcp-local home
   (`containers.CloudSQLVolume`; `reset` removes it). Cloud Run services and jobs with a
   `cloud_sql_instance` volume get that volume at their mount path. A named volume rather than a host
   directory, so the sockets never cross a file share between the host and Docker's VM.
@@ -754,12 +754,12 @@ reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
 
 Built:
 - **Emulator in Docker** (`pkg/spanner`), pinned image, started with the first request and stopped
-  with local-stack. One port (9019) serves gRPC (h2c, proxied to the emulator's 9010) and REST
+  with gcp-local. One port (9019) serves gRPC (h2c, proxied to the emulator's 9010) and REST
   (proxied to its 9020): data, queries and transactions, and the instance and database admin APIs,
   are the emulator's. `containers.Container.ExtraPorts` and `Runtime.HostPort` publish and find the
   second port.
 - **Instances and databases that last**: after every admin write (REST or gRPC, recognized by method
-  and path) local-stack lists the project's instances, databases and DDL from the emulator and saves
+  and path) gcp-local lists the project's instances, databases and DDL from the emulator and saves
   them in the project database, before the client gets its answer. When the emulator starts it
   creates them again (instance, database, then DDL). If that fails, Spanner says why and doesn't
   start, so the record isn't overwritten with less.
@@ -786,7 +786,7 @@ partitions, backups and restores (the emulator's), CMEK, and any enforcement of 
 Built (Bigtable, port 9020):
 - **Google's emulator for data and tables**: the Cloud SDK image (`google-cloud-cli:594.0.1-emulators`,
   the one Firestore uses, so one image serves both; the smaller images with only `cbtemulator` aren't
-  published by Google) runs `cbtemulator` in Docker. local-stack proxies every gRPC call it doesn't
+  published by Google) runs `cbtemulator` in Docker. gcp-local proxies every gRPC call it doesn't
   serve, message by message (a gRPC-level proxy, so the emulator's status and trailers arrive as it
   sent them). It starts with the first data or table call; instance calls don't start it.
 - **Instance Admin API** (gRPC, and REST under `/v2/`): instances (create, get, list, update, partial
@@ -797,14 +797,14 @@ Built (Bigtable, port 9020):
   `projects/P/instances/I/operations/ID`. Instances keep what the Go client and Terraform read back:
   type, edition, labels, tags, cluster location, node scaling factor, storage type.
 - **Tables survive restarts, rows don't**: the emulator keeps everything in memory. After each
-  CreateTable, ModifyColumnFamilies, UpdateTable or DeleteTable the emulator answers, local-stack reads
+  CreateTable, ModifyColumnFamilies, UpdateTable or DeleteTable the emulator answers, gcp-local reads
   the table from it and records its schema (column families, garbage-collection rules, granularity,
   deletion protection) in the project's database, before the client sees the call end. When the
-  emulator starts, local-stack creates the recorded tables again. A CreateTable in an instance that
+  emulator starts, gcp-local creates the recorded tables again. A CreateTable in an instance that
   doesn't exist fails with NOT_FOUND, as in Bigtable. Deleting an instance deletes its tables, protected
   or not.
 - **Finding it**: Terraform's instance and table resources use gRPC against the endpoint, with TLS, so
-  `local-stack terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
+  `gcp-local terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
   clients too); the app profile resource calls REST at `bigtable_custom_endpoint`. Client libraries
   find it through `BIGTABLE_EMULATOR_HOST`, as with Google's emulator.
 - **Dashboard**: instances with their type, clusters and tables.
@@ -819,7 +819,7 @@ Built (Datastore, port 9021):
   libraries use it) and REST proxied through the port, as the Firestore service does. It starts with
   the first request.
 - **Persistence**: as Firestore's: each project's data is exported to
-  `projects/P/datastore/export-N` a few seconds after a write and when local-stack stops, and
+  `projects/P/datastore/export-N` a few seconds after a write and when gcp-local stops, and
   imported when the emulator starts. A write marks its project (the `google-cloud-resource-prefix`
   header, or the REST path). A check at start makes sure Docker shares the state directory.
 - **Dashboard**: the project's kinds, while the emulator runs (a `__kind__` query).
@@ -838,12 +838,12 @@ emulator's but isn't saved), and index requirements.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
-`docs/spec-console.md`; design: studio project `local-stack`, file `Console`.
+`docs/spec-console.md`; design: studio project `gcp-local`, file `Console`.
 
 Built:
 - **A single-page app and its API on the gateway**: React and TypeScript in `web/`, built into
-  `pkg/console/dist` (committed, so `go build` needs no Node) and served at `/_local-stack/`. The API
-  at `/_local-stack/api/v1/` has the services and their health, the projects, the catalog, the
+  `pkg/console/dist` (committed, so `go build` needs no Node) and served at `/_gcp-local/`. The API
+  at `/_gcp-local/api/v1/` has the services and their health, the projects, the catalog, the
   locations a project's resources are in, the per-project summary (every section the dashboard
   had), what Terraform manages, metrics, and build and task logs.
 - **Resources through the services' own APIs**: `proxy/SERVICE/PATH` forwards to the service's
@@ -859,8 +859,8 @@ Built:
   the function's event endpoint) and Cloud Run services (HTTP); logs; Terraform's resources.
   Actions: objects (browse, upload, download, delete), publish, pull and ack, secret versions, job
   runs and task output, Firestore documents.
-- **Terraform**: `local-stack terraform` and `tofu` record each configuration directory; the
-  console reads its `local-stack.tfstate` (scalars only, sensitive attributes left out) and matches
+- **Terraform**: `gcp-local terraform` and `tofu` record each configuration directory; the
+  console reads its `gcp-local.tfstate` (scalars only, sensitive attributes left out) and matches
   resources by id, self link, or a short id on a type of the same name.
 - **Later additions**: Workflows (with each workflow's executions), AlloyDB (clusters, instances,
   users and backups) and Pub/Sub snapshots and schemas, which brings the catalog to 87 resource
@@ -874,7 +874,7 @@ Built:
   takes that as stopped.
 
 Not built: the console doesn't page lists past 20 pages of results, doesn't diff nested Terraform
-attributes (it says the next apply may change them), and has no sign-in, like every local-stack API.
+attributes (it says the next apply may change them), and has no sign-in, like every gcp-local API.
 
 ### Phase 24: BigQuery
 - **BigQuery** through `ghcr.io/goccy/bigquery-emulator` (ZetaSQL on SQLite), with what Terraform,
@@ -891,15 +891,15 @@ Built:
   duplicate dataset (the emulator answers 500, which Python's client retries forever), row keys in
   the schema's case for `insertAll` (the Go client sends field names), query parameter values as
   strings (Node.js sends numbers), a job ID when there's none, and 501 for what the emulator lacks.
-- **Datasets**: access lists, creation and modification times and an etag, kept by local-stack
+- **Datasets**: access lists, creation and modification times and an etag, kept by gcp-local
   (the emulator drops them); a new dataset gets BigQuery's default access list. Dataset IAM is the
   access list, as in BigQuery. **Tables and routines**: IAM policies through `iampolicy`.
 - **Writes one at a time per project** (a read-write lock), as the emulator's database doesn't take
   concurrent writes; reads run side by side.
-- **Load jobs**: from local-stack's Cloud Storage (the emulator reads through BigQuery's port, which
+- **Load jobs**: from gcp-local's Cloud Storage (the emulator reads through BigQuery's port, which
   serves CSVs as the emulator needs: skipped rows dropped, the schema's header added, and gives the
   job its `gs://` URIs back), from a multipart upload, and from a resumable upload kept by
-  local-stack. Other calls the emulator makes to Cloud Storage pass through unchanged.
+  gcp-local. Other calls the emulator makes to Cloud Storage pass through unchanged.
 - **Projects**: `projects.list` and `getServiceAccount` (`bq-NUMBER@bigquery-encryption...`), without
   an emulator.
 - **Logging's BigQuery sinks**: a table per log, one a day or one partitioned on `timestamp`, columns
@@ -908,7 +908,7 @@ Built:
   again with its rows. Deliveries run in the background, so a log write never waits for the
   emulator to start.
 - **Console**: datasets, tables and jobs from the discovery document, a query panel on a dataset,
-  a table's rows, and the overview's dataset count (from local-stack's records, without starting an
+  a table's rows, and the overview's dataset count (from gcp-local's records, without starting an
   emulator).
 - **IaC**: `examples/terraform/bigquery`: a dataset, a partitioned table, a view, dataset and table
   IAM, a log sink with its writer on the dataset; the e2e streams rows, queries the view, loads a
@@ -984,10 +984,10 @@ buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and a
 Built:
 - **Triggers**: functions and Eventarc triggers take `google.cloud.firestore.document.v1.{created,
   updated,deleted,written}` (and `.withAuthContext`) with `database`, `document` (exact or
-  `match-path-pattern`) and `namespace` filters; `database` and `document` are required. local-stack
+  `match-path-pattern`) and `namespace` filters; `database` and `document` are required. gcp-local
   registers each with the emulator's trigger API (`eventarcTrigger`), and again each time the emulator
   starts. The emulator posts every change, with old and new values, to the Firestore port
-  (`--functions_emulator` is local-stack's own port). local-stack decodes the base64 body to Eventarc's
+  (`--functions_emulator` is gcp-local's own port). gcp-local decodes the base64 body to Eventarc's
   protobuf `DocumentEventData`, fills the update mask of an update (the emulator leaves it empty), fixes
   `ce-source`, and posts it in the background to the trigger's target, a function or an Eventarc trigger.
 - **Retries**: a trigger that retries (a function with `RETRY_POLICY_RETRY`, an Eventarc trigger without
@@ -1023,7 +1023,7 @@ Built:
   step machine): the Workflows language and standard library, with Workflows-style error maps and tags.
   `http.*` makes real HTTP calls; `auth` is accepted and ignored.
 - **Connectors** to Pub/Sub, Secret Manager, Cloud Storage, Firestore, Cloud Tasks and Workflows
-  executions, as REST calls to local-stack's own ports (a table of routes in `connectors.go`). Others
+  executions, as REST calls to gcp-local's own ports (a table of routes in `connectors.go`). Others
   raise `NotImplementedError`.
 - **Logs**: `sys.log` and call logs go to Cloud Logging (`workflows.googleapis.com/executions` and
   `executions_system`).
@@ -1045,7 +1045,7 @@ Built:
   and backups, as LROs or calls on one `Service`, stored per project in SQLite (`alloydb_clusters`,
   `alloydb_instances`, `alloydb_backups`, `alloydb_operations`).
 - **Servers**: a cluster's PRIMARY instance runs `postgres:14`, `15` or `16` in Docker (`POSTGRES_16` when
-  `database_version` is empty), labelled `local-stack.kind=alloydb`. Data lives in
+  `database_version` is empty), labelled `gcp-local.kind=alloydb`. Data lives in
   `projects/<p>/alloydb/<location>/<cluster>/data` and outlives the primary. The setup script on first
   start creates the `alloydbsuperuser` role (owner of the `postgres` database) and the initial user.
   `pkg/cloudsql` exports `DialPostgres`, `ExecFormat`, `PostgresErr` and `AdminUser`, which the package
@@ -1055,10 +1055,10 @@ Built:
 - **Users** are read from and written to PostgreSQL (`pg_roles`, `pg_auth_members`).
 - **Backups**: `pg_dumpall` in a one-shot container into `projects/<p>/alloydb-backups/...`. A restore
   puts the dump in the new server's init directory as `restore.dump` with a `10-restore.sh` (not
-  `*.sql`, which the image would run and stop on its first error). The backup's `local-stack.dev/data`
+  `*.sql`, which the image would run and stop on its first error). The backup's `gcp-local.dev/data`
   annotation says `copied` or why not.
 - **Local restarts**: primaries restart on `Open` (instance state MAINTENANCE until the server answers).
-  Creates and backups that local-stack stopped in the middle of fail with ABORTED and are removed.
+  Creates and backups that gcp-local stopped in the middle of fail with ABORTED and are removed.
 - **IaC**: `alloydb_custom_endpoint`; `examples/terraform/alloydb` (cluster, primary, user, backup), with
   an acceptance check that logs in with pgx. `Cluster.etag` is left empty, because the Terraform provider
   treats it as a setting and plans to remove it.
@@ -1076,27 +1076,27 @@ sizes; PostgreSQL 13, 17 and 18.
   clients from reaching Google Cloud
 
 Built:
-- **Project snapshots**: `local-stack snapshot save|restore|list|delete`. `pkg/snapshot` copies a project
-  directory under `$LOCAL_STACK_HOME/snapshots/NAME/` (manifest plus `data/`), replaces the target
+- **Project snapshots**: `gcp-local snapshot save|restore|list|delete`. `pkg/snapshot` copies a project
+  directory under `$GCP_LOCAL_HOME/snapshots/NAME/` (manifest plus `data/`), replaces the target
   atomically (rename), and refuses a restore into another project.
-- **Live save and restore**: the gateway serves `POST /_local-stack/admin/ops` and `GET .../ops/N`; the
+- **Live save and restore**: the gateway serves `POST /_gcp-local/admin/ops` and `GET .../ops/N`; the
   `start` command stops the whole stack (every service flushes on stop), runs the operation on the
   files, and starts again on the same ports in the same process. There is no per-service reload code:
   each service keeps in-memory copies of what it stored (Cloud Storage's bucket index, Pub/Sub's state,
   scheduler timers) and emulators keep data in containers, so swapping files under a running service
   would be wrong.
 - **The admin API** takes only JSON requests whose Host is localhost, so a web page can't call it.
-- **Env guard**: `RunState.CheckLocal` (`pkg/localstack/guard.go`) refuses a run state with a service whose
-  URL is empty or isn't http on localhost, 127.x, ::1 or 0.0.0.0. `local-stack env` and
-  `client.SetEndpoints` call it. `local-stack env` also warns on stderr about emulator variables set to
+- **Env guard**: `RunState.CheckLocal` (`pkg/gcplocal/guard.go`) refuses a run state with a service whose
+  URL is empty or isn't http on localhost, 127.x, ::1 or 0.0.0.0. `gcp-local env` and
+  `client.SetEndpoints` call it. `gcp-local env` also warns on stderr about emulator variables set to
   another address.
-- **`local-stack mcp`**: MCP over stdio (`github.com/modelcontextprotocol/go-sdk`) with `status`,
+- **`gcp-local mcp`**: MCP over stdio (`github.com/modelcontextprotocol/go-sdk`) with `status`,
   `list_projects`, `project_resources`, `read_logs`, `reset_project`, `snapshot_save`,
   `snapshot_restore`, `snapshot_list` and `env`. It reads the stack through the run state, the console
   API and Cloud Logging's `entries:list`.
 
 Not done: a GitHub Actions composite action (there are no released binaries yet; a follow-up would be a
-`setup-local-stack` action that downloads the binary, runs `local-stack start`, waits for `status` and
+`setup-gcp-local` action that downloads the binary, runs `gcp-local start`, waits for `status` and
 exposes `snapshot restore` as a step). Restoring a project restarts every service, not only that
 project's. A live save or restore of a project with Cloud SQL on Linux hasn't been tried: the database
 container may write files the host user can't read (reported as a copy error naming the file).
@@ -1109,7 +1109,7 @@ container may write files the host user can't read (reported as a copy error nam
    IAM policies are stored and returned so IaC can manage them, but nothing checks them
 4. **SQLite + filesystem**: Simple, zero-config persistence that mirrors real storage semantics
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows
-6. **IaC without edits**: Terraform configs reach local-stack through override files and endpoint
+6. **IaC without edits**: Terraform configs reach gcp-local through override files and endpoint
    settings, never through a fork of the provider or changes to the user's `.tf` files
 7. **Functions are really built**: buildpacks in Docker, as Cloud Run functions does, rather than
    running source with a local runtime. Slower to deploy, but what runs locally is what would run in
@@ -1128,5 +1128,5 @@ container may write files the host user can't read (reported as a copy error nam
 ## Notes
 - This is a **development tool**, not meant for production use or high availability
 - GCP REST API contracts are the source of truth — endpoints must match real patterns
-- All data persists to disk; `local-stack reset` wipes everything
+- All data persists to disk; `gcp-local reset` wipes everything
 - No billing integration, no quota enforcement, no rate limiting

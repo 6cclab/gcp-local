@@ -1,6 +1,6 @@
 package logging
 
-// Entries for what local-stack's own services produce: a container's
+// Entries for what gcp-local's own services produce: a container's
 // output, line by line, and the requests a Cloud Run service answers, as
 // Cloud Run writes them.
 

@@ -11,10 +11,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/iampolicy"
+	"gcp-local/pkg/iampolicy"
 )
 
-// The emulator has no IAM, so local-stack keeps the policies of instances
+// The emulator has no IAM, so gcp-local keeps the policies of instances
 // and databases, for Terraform's google_spanner_*_iam_* resources. They
 // aren't enforced. They're served over REST only: the emulator answers a
 // gRPC IAM call with "unimplemented".

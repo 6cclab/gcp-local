@@ -12,7 +12,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	gcs "cloud.google.com/go/storage"
 
-	"local-stack/pkg/pubsub"
+	"gcp-local/pkg/pubsub"
 )
 
 // notifyEnv is a storage emulator wired to an in-process Pub/Sub, with a

@@ -1,6 +1,6 @@
 # An ordinary GCP config for a Cloud Run job: two tasks that each process
 # their share of the work, with a secret, retries and a timeout, and a
-# service account allowed to run it. Nothing in it knows about local-stack.
+# service account allowed to run it. Nothing in it knows about gcp-local.
 #
 # Run it with gcloud, or locally:
 #

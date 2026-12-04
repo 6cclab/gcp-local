@@ -1,6 +1,6 @@
 # An ordinary GCP config for a Cloud Tasks queue: rate limits, a retry
 # policy, logging, and a service account allowed to add tasks. Nothing in it
-# knows about local-stack. local-stack delivers each task to its URL, so a
+# knows about gcp-local. gcp-local delivers each task to its URL, so a
 # task for a Cloud Run service, a function, or any app on your machine
 # reaches it with Cloud Tasks' headers, rate limits and retries.
 
@@ -56,7 +56,7 @@ resource "google_cloud_tasks_queue_iam_member" "enqueuer" {
   member   = "serviceAccount:${google_service_account.enqueuer.email}"
 }
 
-# Where the example's check sends a task: local-stack's own Cloud Storage,
+# Where the example's check sends a task: gcp-local's own Cloud Storage,
 # so a delivered task becomes an object.
 resource "google_storage_bucket" "outbox" {
   name          = "${var.project}-outbox"

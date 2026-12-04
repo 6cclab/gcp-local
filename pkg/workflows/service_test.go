@@ -739,7 +739,7 @@ func TestStateSurvivesARestart(t *testing.T) {
 		t.Errorf("finished execution after a restart: %v %v", got, err)
 	}
 	got, err = e.ex.GetExecution(e.ctx, &executionspb.GetExecutionRequest{Name: running.Name})
-	if err != nil || got.State != executionspb.Execution_FAILED || !strings.Contains(got.Error.Payload, "local-stack stopped") {
+	if err != nil || got.State != executionspb.Execution_FAILED || !strings.Contains(got.Error.Payload, "gcp-local stopped") {
 		t.Errorf("execution that was running at the restart: %v %v", got, err)
 	}
 	if w, err := e.wf.GetWorkflow(e.ctx, &workflowspb.GetWorkflowRequest{Name: wfName}); err != nil || w.GetSourceContents() == "" {

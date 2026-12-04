@@ -8,7 +8,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/grpc"
 
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/rest"
 )
 
 // Handler serves the Pub/Sub API on one port: gRPC for the client libraries

@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/rest"
 )
 
 // startWait caps how long a request waits for the emulator to start.

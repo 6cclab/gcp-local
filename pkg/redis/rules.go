@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -35,7 +35,7 @@ func (n instanceName) String() string {
 
 func parseLocation(parent string) (project, location string, err error) {
 	p := strings.Split(parent, "/")
-	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || localstack.ValidateProjectID(p[1]) != nil || (p[3] != "-" && !locationPattern.MatchString(p[3])) {
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || (p[3] != "-" && !locationPattern.MatchString(p[3])) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/REGION.", parent)
 	}
 	return p[1], p[3], nil
@@ -62,7 +62,7 @@ func parseInstanceName(name string) (instanceName, error) {
 // ---- Versions ----
 
 // versions are the Redis versions Memorystore offers, oldest first, with the
-// image tag local-stack runs for each.
+// image tag gcp-local runs for each.
 var versions = []struct{ Name, Tag string }{
 	{"REDIS_3_2", "3.2"}, {"REDIS_4_0", "4.0"}, {"REDIS_5_0", "5.0"}, {"REDIS_6_X", "6.2"}, {"REDIS_7_0", "7.0"}, {"REDIS_7_2", "7.2"},
 }
@@ -273,7 +273,7 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 	case redispb.Instance_TRANSIT_ENCRYPTION_MODE_UNSPECIFIED, redispb.Instance_DISABLED:
 		inst.TransitEncryptionMode = redispb.Instance_DISABLED
 	default:
-		return status.Error(codes.Unimplemented, "transit_encryption_mode SERVER_AUTHENTICATION isn't emulated: local-stack's Redis servers don't use TLS. Use DISABLED.")
+		return status.Error(codes.Unimplemented, "transit_encryption_mode SERVER_AUTHENTICATION isn't emulated: gcp-local's Redis servers don't use TLS. Use DISABLED.")
 	}
 
 	// Replicas.
@@ -357,7 +357,7 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 	}
 
 	// Output fields.
-	inst.PersistenceIamIdentity = "serviceAccount:service-" + localstack.ProjectNumber(n.Project) + "@cloud-redis.iam.gserviceaccount.com"
+	inst.PersistenceIamIdentity = "serviceAccount:service-" + gcplocal.ProjectNumber(n.Project) + "@cloud-redis.iam.gserviceaccount.com"
 	inst.Nodes = nodesFor(inst)
 	if inst.CreateTime == nil {
 		inst.CreateTime = timestamppb.New(now)

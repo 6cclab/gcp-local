@@ -127,7 +127,7 @@ func (s *Service) InsertNotification(bucket string, n Notification) (Notificatio
 	pub := s.publisher
 	s.mu.Unlock()
 	if pub == nil {
-		return Notification{}, badRequest("invalid", "Pub/Sub isn't running, so local-stack can't send notifications.")
+		return Notification{}, badRequest("invalid", "Pub/Sub isn't running, so gcp-local can't send notifications.")
 	}
 	// Checked outside s.mu: Pub/Sub has its own lock.
 	if _, err := pub.GetTopic(context.Background(), &pubsubpb.GetTopicRequest{Topic: n.topicName()}); err != nil {

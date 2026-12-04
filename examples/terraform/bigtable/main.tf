@@ -1,7 +1,7 @@
 # An ordinary GCP config for Cloud Bigtable: an instance with two clusters, an
 # events table with two column families and a garbage-collection rule, app
 # profiles for batch and for serving traffic, and read access for an analyst.
-# Nothing in it knows about local-stack, which runs Google's Bigtable
+# Nothing in it knows about gcp-local, which runs Google's Bigtable
 # emulator for the data and implements the instance administration itself.
 
 terraform {

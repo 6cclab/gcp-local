@@ -12,9 +12,9 @@ import (
 
 	"cloud.google.com/go/workflows/executions/apiv1/executionspb"
 
-	"local-stack/pkg/pubsub"
-	"local-stack/pkg/secretmanager"
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/pubsub"
+	"gcp-local/pkg/secretmanager"
+	"gcp-local/pkg/storage"
 )
 
 type seen struct{ method, uri, body, contentType string }
@@ -113,11 +113,11 @@ func TestConnectorErrors(t *testing.T) {
 	}
 
 	_, err = c.Call(ctx, "googleapis.bigquery.v2.jobs.insert", nil)
-	if we, _ := err.(*wfError); we == nil || !we.hasTag("NotImplementedError") || !strings.Contains(we.Error(), "isn't emulated by local-stack") {
+	if we, _ := err.(*wfError); we == nil || !we.hasTag("NotImplementedError") || !strings.Contains(we.Error(), "isn't emulated by gcp-local") {
 		t.Errorf("an unknown connector: %v", err)
 	}
 	_, err = c.Call(ctx, "googleapis.secretmanager.v1.projects.secrets.get", map[string]any{"name": "projects/p/secrets/s"})
-	if we, _ := err.(*wfError); we == nil || !strings.Contains(we.Error(), "isn't running in local-stack") {
+	if we, _ := err.(*wfError); we == nil || !strings.Contains(we.Error(), "isn't running in gcp-local") {
 		t.Errorf("a service that isn't running: %v", err)
 	}
 	_, err = c.Call(ctx, "googleapis.pubsub.v1.projects.topics.get", map[string]any{})
@@ -126,9 +126,9 @@ func TestConnectorErrors(t *testing.T) {
 	}
 }
 
-// A workflow that uses Pub/Sub, Secret Manager and Cloud Storage as local-stack
+// A workflow that uses Pub/Sub, Secret Manager and Cloud Storage as gcp-local
 // serves them, and runs another workflow with the run connector.
-func TestConnectorsAgainstLocalStackServices(t *testing.T) {
+func TestConnectorsAgainstGCPLocalServices(t *testing.T) {
 	dir := t.TempDir()
 	ps, err := pubsub.Open(dir, nil)
 	if err != nil {

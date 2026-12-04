@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // ---- Names ----
@@ -28,7 +28,7 @@ func parseName(name, kind string) (project, id string, err error) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid resource name given (name=%s). Refer to https://cloud.google.com/pubsub/docs/pubsub-basics#resource_names for more information.", name)
 	}
 	project, id = parts[1], parts[3]
-	if localstack.ValidateProjectID(project) != nil {
+	if gcplocal.ValidateProjectID(project) != nil {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid project ID in resource name (name=%s).", name)
 	}
 	if !resourceIDPattern.MatchString(id) || strings.HasPrefix(id, "goog") {
@@ -40,7 +40,7 @@ func parseName(name, kind string) (project, id string, err error) {
 // parseProject reads "projects/{project}".
 func parseProject(name string) (string, error) {
 	p, ok := strings.CutPrefix(name, "projects/")
-	if !ok || localstack.ValidateProjectID(p) != nil {
+	if !ok || gcplocal.ValidateProjectID(p) != nil {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid project (project=%s).", name)
 	}
 	return p, nil

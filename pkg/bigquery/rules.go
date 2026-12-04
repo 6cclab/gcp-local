@@ -131,13 +131,13 @@ func stringify(v any, key string) any {
 }
 
 // defaultAccess is a new dataset's access list when its request has none:
-// what BigQuery gives one, less the creator's own entry (local-stack has no
+// what BigQuery gives one, less the creator's own entry (gcp-local has no
 // signed-in user).
 func defaultAccess() json.RawMessage {
 	return json.RawMessage(`[{"role":"WRITER","specialGroup":"projectWriters"},{"role":"OWNER","specialGroup":"projectOwners"},{"role":"READER","specialGroup":"projectReaders"}]`)
 }
 
-// datasetMeta is what local-stack keeps of a dataset beside the emulator,
+// datasetMeta is what gcp-local keeps of a dataset beside the emulator,
 // which drops it: its access list (dataset IAM is built on it) and its
 // times.
 type datasetMeta struct {
@@ -147,7 +147,7 @@ type datasetMeta struct {
 
 // fillDataset adds to a dataset from the emulator what BigQuery returns
 // and the emulator doesn't: its full id, kind, self link, access list,
-// times and etag. base is local-stack's BigQuery URL.
+// times and etag. base is gcp-local's BigQuery URL.
 func fillDataset(ds map[string]any, project, dataset string, meta datasetMeta, base string) {
 	ds["kind"] = "bigquery#dataset"
 	ds["id"] = project + ":" + dataset
@@ -371,7 +371,7 @@ func lookupField(schema []field, name string) *field {
 // emulatorBase is the address the emulator puts in self links.
 const emulatorBase = "http://0.0.0.0:" + restPort
 
-// rewriteLinks points the emulator's self links at local-stack.
+// rewriteLinks points the emulator's self links at gcp-local.
 func rewriteLinks(body []byte, base string) []byte {
 	return bytes.ReplaceAll(body, []byte(emulatorBase), []byte(base))
 }

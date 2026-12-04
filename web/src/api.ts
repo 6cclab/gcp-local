@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Catalog } from "./lib/catalog";
 
-export const apiBase = "/_local-stack/api/v1/";
+export const apiBase = "/_gcp-local/api/v1/";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {

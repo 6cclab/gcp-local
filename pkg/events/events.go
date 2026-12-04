@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/storage"
 )
 
 // PubSubPublished is the event type of a Pub/Sub message.
@@ -123,7 +123,7 @@ type Wiring struct {
 	Notification string `json:"notification,omitempty"` // the bucket notification config's ID
 }
 
-// Plumbing sets up event delivery with local-stack's Pub/Sub and Cloud
+// Plumbing sets up event delivery with gcp-local's Pub/Sub and Cloud
 // Storage. Storage may be nil when only Pub/Sub events are needed.
 type Plumbing struct {
 	PubSub  PubSub
@@ -151,7 +151,7 @@ type Source struct {
 // On failure, what it made is removed.
 func (p Plumbing) Connect(ctx context.Context, src Source) (Wiring, error) {
 	if p.PubSub == nil {
-		return Wiring{}, status.Error(codes.Unavailable, "Pub/Sub isn't running, so local-stack can't deliver events.")
+		return Wiring{}, status.Error(codes.Unavailable, "Pub/Sub isn't running, so gcp-local can't deliver events.")
 	}
 	w := Wiring{Topic: src.Topic}
 	if src.Bucket != "" || src.Topic == "" {
@@ -164,7 +164,7 @@ func (p Plumbing) Connect(ctx context.Context, src Source) (Wiring, error) {
 	if src.Bucket != "" {
 		if p.Storage == nil {
 			p.Disconnect(ctx, w)
-			return Wiring{}, status.Error(codes.Unavailable, "Cloud Storage isn't running, so local-stack can't deliver its events.")
+			return Wiring{}, status.Error(codes.Unavailable, "Cloud Storage isn't running, so gcp-local can't deliver its events.")
 		}
 		cfg, err := p.Storage.InsertNotification(src.Bucket, storage.Notification{
 			Topic: w.Topic, PayloadFormat: storage.PayloadJSON, EventTypes: []string{StorageNotifications[src.EventType]},

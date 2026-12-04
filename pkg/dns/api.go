@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/gcplocal"
 )
 
 // Handler returns the HTTP handler for the Cloud DNS API:
@@ -79,7 +79,7 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project := segs[1]
-	if err := localstack.ValidateProjectID(project); err != nil {
+	if err := gcplocal.ValidateProjectID(project); err != nil {
 		writeError(w, invalidValue("project", project))
 		return
 	}
@@ -129,7 +129,7 @@ func methodNotAllowed(method string) error {
 func (c *call) route(segs []string) (int, any, error) {
 	n := len(segs)
 	if n == 0 {
-		return 0, nil, notImplemented("Getting a project isn't supported by local-stack.")
+		return 0, nil, notImplemented("Getting a project isn't supported by gcp-local.")
 	}
 	switch segs[0] {
 	case "managedZones":
@@ -178,7 +178,7 @@ func (c *call) route(segs []string) (int, any, error) {
 				func(id string) error { return c.deleteRule(segs[1], id) })
 		}
 	}
-	return 0, nil, notImplemented("%s /%s isn't supported by local-stack.", c.method, strings.Join(append([]string{"projects", c.project}, segs...), "/"))
+	return 0, nil, notImplemented("%s /%s isn't supported by gcp-local.", c.method, strings.Join(append([]string{"projects", c.project}, segs...), "/"))
 }
 
 // collection serves a resource's list (GET) and create (POST).

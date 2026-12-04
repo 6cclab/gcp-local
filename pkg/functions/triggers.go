@@ -10,8 +10,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"local-stack/pkg/events"
-	"local-stack/pkg/firestore"
+	"gcp-local/pkg/events"
+	"gcp-local/pkg/firestore"
 )
 
 // triggerState is what an event trigger set up, so it can be kept across
@@ -114,7 +114,7 @@ func (s *Service) setFirestoreTrigger(n functionName, et *functionspb.EventTrigg
 	}
 	s.removeTrigger(prev)
 	if s.opts.Firestore == nil {
-		return triggerState{}, status.Error(codes.Unavailable, "Firestore isn't running, so local-stack can't deliver its events to this function.")
+		return triggerState{}, status.Error(codes.Unavailable, "Firestore isn't running, so gcp-local can't deliver its events to this function.")
 	}
 	ft, err := firestoreTrigger(et)
 	if err != nil {
@@ -140,7 +140,7 @@ func (s *Service) removeTrigger(t triggerState) {
 	s.plumbing().Disconnect(ctx, t.Wiring)
 }
 
-// plumbing delivers Pub/Sub and Cloud Storage events through local-stack's
+// plumbing delivers Pub/Sub and Cloud Storage events through gcp-local's
 // services.
 func (s *Service) plumbing() events.Plumbing {
 	p := events.Plumbing{}

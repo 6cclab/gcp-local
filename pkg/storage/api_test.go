@@ -264,7 +264,7 @@ func TestBucketUpdateReplacesACLs(t *testing.T) {
 	}
 }
 
-// Fields local-stack doesn't model are stored as sent and returned, so Terraform
+// Fields gcp-local doesn't model are stored as sent and returned, so Terraform
 // reads back exactly what it wrote; server-managed fields can't be set.
 func TestUnmodelledFieldsRoundTrip(t *testing.T) {
 	e := newRawEmulator(t)

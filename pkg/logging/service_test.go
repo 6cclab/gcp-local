@@ -29,8 +29,8 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/pubsub"
-	"local-stack/pkg/storage"
+	"gcp-local/pkg/pubsub"
+	"gcp-local/pkg/storage"
 )
 
 const project = "my-project"
@@ -691,7 +691,7 @@ func waitTail(t *testing.T, s *Service) {
 	}
 }
 
-// writeDirect writes through the service, as local-stack's own services do.
+// writeDirect writes through the service, as gcp-local's own services do.
 func (e *env) writeDirect(entries ...*loggingpb.LogEntry) {
 	e.svc.Write(entries...)
 }

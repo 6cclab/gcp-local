@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"local-stack/pkg/cloudsql"
+	"gcp-local/pkg/cloudsql"
 )
 
 // Account is a user in a cluster's server: its login name and the roles it
@@ -18,7 +18,7 @@ type Account struct {
 // Postgres is a connection to a cluster's server, as its admin. The same
 // PostgreSQL server Cloud SQL runs serves AlloyDB users, over its own protocol.
 type Postgres interface {
-	// Accounts lists the users that can log in, except local-stack's own.
+	// Accounts lists the users that can log in, except gcp-local's own.
 	Accounts(ctx context.Context) ([]Account, error)
 	// CreateUser adds a user that can log in. It returns cloudsql.ErrExists
 	// when the name is taken.

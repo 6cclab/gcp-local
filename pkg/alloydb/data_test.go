@@ -23,7 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
 func TestUsers(t *testing.T) {
@@ -70,7 +70,7 @@ func TestUsers(t *testing.T) {
 	wantCode(t, err, codes.NotFound, "User ghost doesn't exist") // a user whose roles failed isn't left behind
 	_, err = user("iam", &alloydbpb.User{UserType: alloydbpb.User_ALLOYDB_IAM_USER})
 	wantCode(t, err, codes.InvalidArgument, "IAM database users")
-	for _, id := range []string{"local_stack_admin", "pg_monitor", "9lives"} {
+	for _, id := range []string{"gcp_local_admin", "pg_monitor", "9lives"} {
 		_, err = user(id, &alloydbpb.User{Password: "pw"})
 		wantCode(t, err, codes.InvalidArgument, "Invalid user ID")
 	}
@@ -158,7 +158,7 @@ func TestBackupAndRestoreCopyTheData(t *testing.T) {
 		t.Errorf("backup annotations: %v", b.Annotations)
 	}
 	_, port, _ := net.SplitHostPort(e.dials[0])
-	if dumped.Image != "postgres:15" || dumped.Env["PGHOST"] != containers.HostName || dumped.Env["PGUSER"] != "local_stack_admin" || dumped.Env["PGPASSWORD"] == "" {
+	if dumped.Image != "postgres:15" || dumped.Env["PGHOST"] != containers.HostName || dumped.Env["PGUSER"] != "gcp_local_admin" || dumped.Env["PGPASSWORD"] == "" {
 		t.Errorf("dump container: %+v", dumped)
 	}
 	if dumped.Env["PGPORT"] != port || !strings.Contains(dumped.Command[2], "pg_dumpall") {
@@ -346,7 +346,7 @@ func TestDataSurvivesARestart(t *testing.T) {
 	if started[1].HostPort != port || started[1].Name != firstStart.Name {
 		t.Errorf("restart: host port %s, want %s; name %s", started[1].HostPort, port, started[1].Name)
 	}
-	if _, ok := e.files[started[1].Name]["00-local-stack.sql"]; ok {
+	if _, ok := e.files[started[1].Name]["00-gcp-local.sql"]; ok {
 		t.Error("a server with data was set up again")
 	}
 	if _, err := e.client.GetUser(ctx, &alloydbpb.GetUserRequest{Name: clusterPath + "/users/app"}); err != nil {
@@ -392,7 +392,7 @@ func TestInstanceIsInMaintenanceUntilItsServerIsUp(t *testing.T) {
 	}
 }
 
-func TestAnOperationLocalStackStoppedInTheMiddleOfFails(t *testing.T) {
+func TestAnOperationGCPLocalStoppedInTheMiddleOfFails(t *testing.T) {
 	e := newEnv(t)
 	e.cluster("orders", nil)
 	hold := make(chan struct{})

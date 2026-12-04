@@ -111,7 +111,7 @@ func TestUpdate(t *testing.T) {
 func TestRender(t *testing.T) {
 	sp, _, _ := newSpec("p", spec{"name": "db", "databaseVersion": "POSTGRES_16", "settings": spec{"tier": "t"}}, time.Now())
 	out := render(sp, "RUNNABLE", "http://localhost:9018", 5432)
-	if out["state"] != "RUNNABLE" || str(out, "selfLink") != "http://localhost:9018/sql/v1beta4/projects/p/instances/db" || out["localStackPort"] != 5432 {
+	if out["state"] != "RUNNABLE" || str(out, "selfLink") != "http://localhost:9018/sql/v1beta4/projects/p/instances/db" || out["gcpLocalPort"] != 5432 {
 		t.Errorf("render: %v", out)
 	}
 	addrs := out["ipAddresses"].([]any)[0].(spec)
@@ -125,7 +125,7 @@ func TestRender(t *testing.T) {
 	if got := render(sp, "RUNNABLE", "", 0)["ipAddresses"].([]any)[0].(spec)["type"]; got != "PRIVATE" {
 		t.Errorf("address type without a public IP: %v", got)
 	}
-	if _, ok := render(sp, "RUNNABLE", "", 0)["localStackPort"]; ok {
+	if _, ok := render(sp, "RUNNABLE", "", 0)["gcpLocalPort"]; ok {
 		t.Error("a port of 0 is shown")
 	}
 }
@@ -139,7 +139,7 @@ func TestInitSQL(t *testing.T) {
 		t.Error("a postgres user without a root password has a password")
 	}
 	my := initSQL(mysqlEngine, "abc123", `it's\a`)
-	if !strings.Contains(my, "'local_stack_admin'@'%' IDENTIFIED BY 'abc123'") || !strings.Contains(my, `ALTER USER 'root'@'%' IDENTIFIED BY 'it''s\\a';`) {
+	if !strings.Contains(my, "'gcp_local_admin'@'%' IDENTIFIED BY 'abc123'") || !strings.Contains(my, `ALTER USER 'root'@'%' IDENTIFIED BY 'it''s\\a';`) {
 		t.Errorf("mysql setup:\n%s", my)
 	}
 	if strings.Contains(initSQL(mysqlEngine, "abc123", ""), "ALTER USER") {
@@ -164,17 +164,17 @@ func TestSocketCommand(t *testing.T) {
 		e    engine
 		want string // the server's own command, after the setup
 	}{
-		{pgEngine, `exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$LOCAL_STACK_CLOUDSQL_SOCKET"`},
-		{mysqlEngine, `exec docker-entrypoint.sh mysqld "--socket=$LOCAL_STACK_CLOUDSQL_SOCKET"`},
+		{pgEngine, `exec docker-entrypoint.sh postgres -c "unix_socket_directories=/var/run/postgresql,$GCP_LOCAL_CLOUDSQL_SOCKET"`},
+		{mysqlEngine, `exec docker-entrypoint.sh mysqld "--socket=$GCP_LOCAL_CLOUDSQL_SOCKET"`},
 	} {
 		cmd, env, ok := socketCommand(c.e, "my-project:europe-west1:orders-db")
 		if !ok || len(cmd) != 3 || cmd[0] != "sh" || cmd[1] != "-c" || !strings.HasSuffix(cmd[2], c.want) ||
-			env["LOCAL_STACK_CLOUDSQL_SOCKET"] != "/cloudsql/my-project:europe-west1:orders-db" {
+			env["GCP_LOCAL_CLOUDSQL_SOCKET"] != "/cloudsql/my-project:europe-west1:orders-db" {
 			t.Errorf("%s: %q %v %v", c.e.name, cmd, env, ok)
 		}
 		// The script names the socket only through its variable, so a
 		// connection name is never read as shell text.
-		if rest := strings.ReplaceAll(cmd[2], "$LOCAL_STACK_CLOUDSQL_SOCKET", ""); strings.Contains(rest, "$") || strings.Contains(cmd[2], "orders-db") {
+		if rest := strings.ReplaceAll(cmd[2], "$GCP_LOCAL_CLOUDSQL_SOCKET", ""); strings.Contains(rest, "$") || strings.Contains(cmd[2], "orders-db") {
 			t.Errorf("%s: script uses another variable or the name itself: %s", c.e.name, cmd[2])
 		}
 	}

@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"local-stack/pkg/iampolicy"
+	"gcp-local/pkg/iampolicy"
 )
 
 // Bucket IAM policies (GET/PUT /b/{bucket}/iam, GET .../iam/testPermissions).

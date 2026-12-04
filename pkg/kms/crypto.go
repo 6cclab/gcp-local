@@ -1,6 +1,6 @@
 package kms
 
-// The cryptography behind each algorithm local-stack supports: generating
+// The cryptography behind each algorithm gcp-local supports: generating
 // key material, and using it. Pure functions of the material.
 
 import (
@@ -29,7 +29,7 @@ import (
 
 type alg = kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm
 
-// algorithm describes what local-stack does for one algorithm.
+// algorithm describes what gcp-local does for one algorithm.
 type algorithm struct {
 	purpose kmspb.CryptoKey_CryptoKeyPurpose
 	// generate makes key material: an AES or HMAC key, or a PKCS#8 private key.
@@ -113,7 +113,7 @@ var algorithms = map[alg]algorithm{
 
 // ---- Symmetric encryption ----
 
-// ciphertextMagic starts every ciphertext local-stack makes, followed by
+// ciphertextMagic starts every ciphertext gcp-local makes, followed by
 // the key version number, so Decrypt (given only the key) knows which
 // version to use, as Cloud KMS's ciphertexts do.
 var ciphertextMagic = []byte("LSK1")

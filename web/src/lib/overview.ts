@@ -127,13 +127,13 @@ export interface ContainerStat {
 }
 
 /** What a container runs, by its labels: the function, service, job or
- *  instance's id, else its name without local-stack's prefix and state key. */
+ *  instance's id, else its name without gcp-local's prefix and state key. */
 export function containerLabel(c: ContainerStat): string {
   const l = c.labels ?? {};
-  for (const k of ["local-stack.function", "local-stack.service", "local-stack.execution"]) {
+  for (const k of ["gcp-local.function", "gcp-local.service", "gcp-local.execution"]) {
     if (l[k]) return l[k].split("/").pop()!;
   }
-  return c.name.replace(/^local-stack-[a-z]+-[0-9a-f]{8}-?/, "") || c.kind || c.name;
+  return c.name.replace(/^gcp-local-[a-z]+-[0-9a-f]{8}-?/, "") || c.kind || c.name;
 }
 
 /** How many of each service's resources (as counted above) Terraform

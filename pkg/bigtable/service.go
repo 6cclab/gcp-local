@@ -1,12 +1,12 @@
 // Package bigtable serves Cloud Bigtable: Google's Bigtable emulator in
-// Docker for data and table administration, and local-stack's own Instance
+// Docker for data and table administration, and gcp-local's own Instance
 // Admin API (instances, clusters, app profiles, IAM) for IaC, which the
 // emulator lacks.
 //
-// Rows, reads and table administration are the emulator's; local-stack
+// Rows, reads and table administration are the emulator's; gcp-local
 // proxies them. The emulator starts with the first request for them, so a
 // stack that doesn't use Bigtable doesn't pay for it. It keeps everything in
-// memory: local-stack records each table's schema (column families, garbage
+// memory: gcp-local records each table's schema (column families, garbage
 // collection rules, deletion protection) and creates the tables again when
 // the emulator starts, but rows don't survive a restart.
 package bigtable
@@ -37,11 +37,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/iampolicy"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 // DefaultImage is the Cloud SDK image with the Bigtable emulator (the one
@@ -78,7 +78,7 @@ CREATE TABLE bt_tables (
 );
 ` + lro.Schema("bt_operations")}
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Image replaces DefaultImage.
@@ -128,7 +128,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, ready: make(chan struct{}), ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "bt_operations", Lock: &s.mu, DB: s.db}
@@ -145,18 +145,18 @@ func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: KindBigtable}
 }
 
-func (s *Service) containerName() string { return "local-stack-bigtable-" + s.stateKey }
+func (s *Service) containerName() string { return "gcp-local-bigtable-" + s.stateKey }
 
 // db returns a project's database. Callers hold s.mu.
 func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func (s *Service) wait(ctx context.Context) (string, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.ctx.Err() != nil { // closing: Close may be waiting on wg
-			s.startErr = errors.New("local-stack is stopping")
+			s.startErr = errors.New("gcp-local is stopping")
 			close(s.ready)
 			return
 		}
@@ -275,7 +275,7 @@ func (s *Service) startEmulator() (string, error) {
 	defer tick.Stop()
 	for {
 		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
-		_, err := tables.ListTables(ctx, &adminpb.ListTablesRequest{Parent: "projects/local-stack/instances/local-stack"})
+		_, err := tables.ListTables(ctx, &adminpb.ListTablesRequest{Parent: "projects/gcp-local/instances/gcp-local"})
 		cancel()
 		if err == nil {
 			break
@@ -557,7 +557,7 @@ func (s *Service) syncTable(name string) {
 // replayTables creates the recorded tables in a fresh emulator.
 func (s *Service) replayTables() {
 	s.mu.Lock()
-	projects, err := localstack.ListProjects(s.stateDir)
+	projects, err := gcplocal.ListProjects(s.stateDir)
 	var recorded []*adminpb.Table
 	for _, p := range projects {
 		db, dberr := s.db(p)

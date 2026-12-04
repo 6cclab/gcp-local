@@ -74,7 +74,7 @@ func taskName(execution string, index int) string {
 	return execution + "/tasks/" + execution[strings.LastIndex(execution, "/")+1:] + "-task" + strconv.Itoa(index)
 }
 
-// validateJob checks what local-stack can run: one container from an image,
+// validateJob checks what gcp-local can run: one container from an image,
 // configured with environment variables and a command.
 func validateJob(j *runpb.Job) error {
 	t := j.GetTemplate().GetTemplate()
@@ -82,7 +82,7 @@ func validateJob(j *runpb.Job) error {
 		return status.Error(codes.InvalidArgument, "The job needs template.template with a container.")
 	}
 	if len(t.Containers) > 1 {
-		return status.Error(codes.Unimplemented, "local-stack runs one container per task; sidecars aren't emulated.")
+		return status.Error(codes.Unimplemented, "gcp-local runs one container per task; sidecars aren't emulated.")
 	}
 	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
 		return err
@@ -126,10 +126,10 @@ func fillJobDefaults(j *runpb.Job, n jobName, generation int64, now time.Time) {
 	}
 	if j.CreateTime == nil {
 		j.CreateTime = ts
-		j.Creator = "local-stack"
+		j.Creator = "gcp-local"
 	}
 	j.UpdateTime = ts
-	j.LastModifier = "local-stack"
+	j.LastModifier = "gcp-local"
 	if j.LaunchStage == api.LaunchStage_LAUNCH_STAGE_UNSPECIFIED {
 		j.LaunchStage = api.LaunchStage_GA
 	}

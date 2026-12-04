@@ -5,7 +5,7 @@
 // Creating, upgrading and restarting an instance pull the image and start
 // the container, so those run in the background while the operation
 // Terraform polls stays open. Data is kept with an append-only file in the
-// state directory, so it survives local-stack restarts: local-stack stops
+// state directory, so it survives gcp-local restarts: gcp-local stops
 // the containers when it stops and starts them again when it starts.
 package redis
 
@@ -40,10 +40,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
-	"local-stack/pkg/lro"
-	"local-stack/pkg/rest"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/lro"
+	"gcp-local/pkg/rest"
 )
 
 const migrationKey = "redis"
@@ -62,10 +62,10 @@ const KindRedis = "redis"
 const (
 	redisPort  = "6379"
 	dataMount  = "/data" // where an instance's append-only file lives in its container
-	stoppedMsg = "local-stack stopped before this finished. Try again."
+	stoppedMsg = "gcp-local stopped before this finished. Try again."
 )
 
-// Options wires the service to the rest of local-stack.
+// Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
 	// Client talks to the servers; nil means the Redis protocol over TCP.
@@ -95,7 +95,7 @@ type Service struct {
 	wg     sync.WaitGroup
 }
 
-// Open opens the service. Instances that existed when local-stack stopped
+// Open opens the service. Instances that existed when gcp-local stopped
 // restart in the background (state REPAIRING until their server answers);
 // ones that were still being created are removed.
 func Open(stateDir string, opts Options) (*Service, error) {
@@ -112,12 +112,12 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts.PollInterval = 200 * time.Millisecond
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel}
+	s := &Service{opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel}
 	s.Store = &lro.Store{Table: "redis_operations", Lock: &s.mu, DB: s.db}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels())
 	}
-	projects, err := localstack.ListProjects(stateDir)
+	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,12 +147,12 @@ func (s *Service) containerLabels() map[string]string {
 }
 
 func (s *Service) containerName(n instanceName) string {
-	return "local-stack-redis-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
+	return "gcp-local-redis-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
 }
 
 // dataDir is where an instance's data lives, in the state directory.
 func (s *Service) dataDir(n instanceName) string {
-	return filepath.Join(localstack.ProjectDir(s.stateDir, n.Project), "redis", n.Location, n.ID)
+	return filepath.Join(gcplocal.ProjectDir(s.stateDir, n.Project), "redis", n.Location, n.ID)
 }
 
 // recoverLocked settles what a previous run left behind in a project and
@@ -187,7 +187,7 @@ func (s *Service) recoverLocked(project string) ([]instanceName, error) {
 			}
 		default:
 			inst.State = redispb.Instance_REPAIRING
-			inst.StatusMessage = "local-stack is restarting the server."
+			inst.StatusMessage = "gcp-local is restarting the server."
 			_, auth, _ := s.loadLocked(n)
 			if err := saveLocked(db, inst, auth); err != nil {
 				return nil, err
@@ -238,7 +238,7 @@ func (s *Service) snapshot() {
 	}
 }
 
-// serverAddr is where local-stack itself reaches an instance's server.
+// serverAddr is where gcp-local itself reaches an instance's server.
 func serverAddr(inst *redispb.Instance) string {
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(inst.Port)))
 }
@@ -257,11 +257,11 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := localstack.OpenProjectDB(s.stateDir, project)
+	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
 	if err != nil {
 		return nil, err
 	}
-	if err := localstack.Migrate(db, migrationKey, migrations); err != nil {
+	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -483,7 +483,7 @@ func (s *Service) discard(n instanceName) {
 	os.RemoveAll(s.dataDir(n))
 }
 
-// restart starts the server of an instance that existed before local-stack
+// restart starts the server of an instance that existed before gcp-local
 // started.
 func (s *Service) restart(n instanceName) {
 	s.mu.Lock()
@@ -504,7 +504,7 @@ func (s *Service) restart(n instanceName) {
 	defer s.mu.Unlock()
 	if err != nil {
 		if cur, auth, lerr := s.loadLocked(n); lerr == nil {
-			cur.StatusMessage = "local-stack couldn't restart the server: " + err.Error()
+			cur.StatusMessage = "gcp-local couldn't restart the server: " + err.Error()
 			db, _ := s.db(n.Project)
 			saveLocked(db, cur, auth)
 		}
@@ -603,7 +603,7 @@ func (s *Service) finishCreate(n instanceName, op *longrunningpb.Operation) {
 	}
 	addr, err := s.launch(s.ctx, n, inst, auth)
 	if s.ctx.Err() != nil {
-		return // local-stack is stopping; the next start removes the half-made instance
+		return // gcp-local is stopping; the next start removes the half-made instance
 	}
 	if err != nil {
 		s.discard(n)
@@ -851,7 +851,7 @@ func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, bef
 		db, _ := s.db(n.Project)
 		if back != nil {
 			cur, a, _ := s.loadLocked(n)
-			cur.State, cur.StatusMessage = redispb.Instance_REPAIRING, "local-stack couldn't restart the server: "+back.Error()
+			cur.State, cur.StatusMessage = redispb.Instance_REPAIRING, "gcp-local couldn't restart the server: "+back.Error()
 			saveLocked(db, cur, a)
 		} else {
 			s.markReadyLocked(n, addr, nil)
@@ -944,15 +944,15 @@ func (s *Service) DeleteInstance(_ context.Context, r *redispb.DeleteInstanceReq
 }
 
 func (s *Service) ExportInstance(context.Context, *redispb.ExportInstanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Export isn't emulated: local-stack doesn't copy instance data to Cloud Storage. Data is kept in the state directory.")
+	return nil, status.Error(codes.Unimplemented, "Export isn't emulated: gcp-local doesn't copy instance data to Cloud Storage. Data is kept in the state directory.")
 }
 
 func (s *Service) ImportInstance(context.Context, *redispb.ImportInstanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Import isn't emulated: local-stack doesn't read instance data from Cloud Storage. Load data over a connection to the instance.")
+	return nil, status.Error(codes.Unimplemented, "Import isn't emulated: gcp-local doesn't read instance data from Cloud Storage. Load data over a connection to the instance.")
 }
 
 func (s *Service) RescheduleMaintenance(context.Context, *redispb.RescheduleMaintenanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Maintenance isn't emulated: local-stack never schedules maintenance.")
+	return nil, status.Error(codes.Unimplemented, "Maintenance isn't emulated: gcp-local never schedules maintenance.")
 }
 
 // ---- Console ----

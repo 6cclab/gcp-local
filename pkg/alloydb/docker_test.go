@@ -1,7 +1,7 @@
 package alloydb
 
 // Against real PostgreSQL servers in Docker: runs only with
-// LOCAL_STACK_DOCKER_TESTS=1.
+// GCP_LOCAL_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -20,19 +20,19 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 func TestRealPostgres(t *testing.T) {
-	if os.Getenv("LOCAL_STACK_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set LOCAL_STACK_DOCKER_TESTS=1")
+	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()
 	rt := &containers.Docker{}
 	t.Cleanup(func() {
-		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindAlloyDB, containers.LabelState: localstack.StateKey(dir)})
+		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindAlloyDB, containers.LabelState: gcplocal.StateKey(dir)})
 	})
 
 	start := func() (*Service, *alloydb.AlloyDBAdminClient, func()) {
@@ -185,7 +185,7 @@ func TestRealPostgres(t *testing.T) {
 		t.Errorf("the original has %d rows after a write to the copy", n)
 	}
 
-	// Data lasts across local-stack stopping and starting.
+	// Data lasts across gcp-local stopping and starting.
 	stop()
 	_, client, stop = start()
 	// Reading a user waits for the server to come up.

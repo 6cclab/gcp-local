@@ -1,4 +1,4 @@
-// Package seal encrypts values local-stack keeps at rest (secret values, KMS
+// Package seal encrypts values gcp-local keeps at rest (secret values, KMS
 // key material) with AES-256-GCM, under a key file in the state directory.
 package seal
 

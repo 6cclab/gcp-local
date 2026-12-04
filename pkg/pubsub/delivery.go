@@ -665,7 +665,7 @@ func (s *Service) StreamingPull(stream pubsubpb.Subscriber_StreamingPullServer) 
 			default:
 				if s.shuttingDown() {
 					// Clients reconnect on UNAVAILABLE.
-					return status.Error(codes.Unavailable, "local-stack is shutting down.")
+					return status.Error(codes.Unavailable, "gcp-local is shutting down.")
 				}
 				return ctx.Err()
 			}

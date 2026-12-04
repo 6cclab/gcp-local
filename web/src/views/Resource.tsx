@@ -127,7 +127,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       {confirmDelete && (
         <Dialog title={`Delete ${route.id}?`} onClose={() => setConfirmDelete(false)}>
           <p>
-            This deletes <span className="mono">{route.id}</span> from local-stack. It can't be undone.
+            This deletes <span className="mono">{route.id}</span> from gcp-local. It can't be undone.
             {tf && " Terraform still has it in its state: the next apply creates it again."}
           </p>
           <div className="acts">
@@ -328,7 +328,7 @@ function Activity({ service, type: t, id, item }: { service: string; type: Type;
           {filter && <Link to={{ page: "logs", project, filter }} className="meta">Open in Logs</Link>}
         </div>
         <div className="scroll">
-          {!filter && <div className="empty">local-stack doesn't write log entries for {typeTitle(t)}.</div>}
+          {!filter && <div className="empty">gcp-local doesn't write log entries for {typeTitle(t)}.</div>}
           <Loading {...entries} />
           {(entries.data?.entries ?? []).map((e, i) => (
             <div key={e.insertId ?? i} className="log">

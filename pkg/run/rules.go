@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"local-stack/pkg/containers"
-	"local-stack/pkg/localstack"
+	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcplocal"
 )
 
 var (
@@ -42,7 +42,7 @@ func parseParent(parent string) (project, location string, err error) {
 	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/REGION.", parent)
 	}
-	if localstack.ValidateProjectID(p[1]) != nil {
+	if gcplocal.ValidateProjectID(p[1]) != nil {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", parent)
 	}
 	if !locationPattern.MatchString(p[3]) {
@@ -66,19 +66,19 @@ func parseServiceName(name string) (serviceName, error) {
 	return serviceName{project, location, p[5]}, nil
 }
 
-// validateService checks what local-stack can run: one container from an
+// validateService checks what gcp-local can run: one container from an
 // image, configured with environment variables, a port, and a command.
 // connectionName is a Cloud SQL instance's PROJECT:REGION:INSTANCE.
 var connectionName = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]:[a-z]+-[a-z]+[0-9]+:[a-z][a-z0-9-]*$`)
 
-// checkVolumes accepts Cloud SQL volumes, the one kind local-stack mounts:
+// checkVolumes accepts Cloud SQL volumes, the one kind gcp-local mounts:
 // each Cloud SQL instance's socket, at the path the container mounts it.
 func checkVolumes(vols []*runpb.Volume, mounts []*runpb.VolumeMount) error {
 	cloudSQL := map[string]bool{}
 	for _, v := range vols {
 		sql := v.GetCloudSqlInstance()
 		if sql == nil {
-			return status.Errorf(codes.Unimplemented, "local-stack mounts Cloud SQL volumes only; volume %q is another kind.", v.Name)
+			return status.Errorf(codes.Unimplemented, "gcp-local mounts Cloud SQL volumes only; volume %q is another kind.", v.Name)
 		}
 		for _, inst := range sql.Instances {
 			if !connectionName.MatchString(inst) {
@@ -95,7 +95,7 @@ func checkVolumes(vols []*runpb.Volume, mounts []*runpb.VolumeMount) error {
 			return status.Errorf(codes.InvalidArgument, "Volume mount %q needs an absolute mount_path.", m.Name)
 		}
 		if i > 0 {
-			return status.Error(codes.Unimplemented, "local-stack mounts Cloud SQL sockets at one path per container.")
+			return status.Error(codes.Unimplemented, "gcp-local mounts Cloud SQL sockets at one path per container.")
 		}
 	}
 	return nil
@@ -112,14 +112,14 @@ func cloudSQLMounts(stateKey string, mounts []*runpb.VolumeMount) map[string]str
 
 func validateService(s *runpb.Service) error {
 	if s.GetBuildConfig() != nil && s.GetBuildConfig().GetSourceLocation() != "" {
-		return status.Error(codes.Unimplemented, "local-stack doesn't build Cloud Run services from source. Build the image and deploy that.")
+		return status.Error(codes.Unimplemented, "gcp-local doesn't build Cloud Run services from source. Build the image and deploy that.")
 	}
 	t := s.GetTemplate()
 	if t == nil || len(t.Containers) == 0 {
 		return status.Error(codes.InvalidArgument, "The service needs a template with a container.")
 	}
 	if len(t.Containers) > 1 {
-		return status.Error(codes.Unimplemented, "local-stack runs one container per service; sidecars aren't emulated.")
+		return status.Error(codes.Unimplemented, "gcp-local runs one container per service; sidecars aren't emulated.")
 	}
 	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
 		return err
@@ -147,10 +147,10 @@ func validateService(s *runpb.Service) error {
 	for _, tt := range s.Traffic {
 		latest := tt.Type == runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST
 		if !latest && tt.Percent > 0 {
-			return status.Error(codes.Unimplemented, "local-stack sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
+			return status.Error(codes.Unimplemented, "gcp-local sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
 		}
 		if latest && tt.Percent != 100 && tt.Percent != 0 {
-			return status.Error(codes.Unimplemented, "local-stack sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
+			return status.Error(codes.Unimplemented, "gcp-local sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
 		}
 	}
 	return nil
@@ -166,7 +166,7 @@ func containerPort(s *runpb.Service) string {
 	return containers.DefaultPort
 }
 
-// serviceURL is where local-stack serves a Cloud Run service.
+// serviceURL is where gcp-local serves a Cloud Run service.
 func serviceURL(baseURL string, n serviceName) string {
 	return strings.TrimSuffix(baseURL, "/") + "/" + n.Project + "/" + n.Location + "/" + n.ID
 }
@@ -195,7 +195,7 @@ func parseHost(host string) (serviceName, bool) {
 }
 
 func computeServiceAccount(project string) string {
-	return localstack.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
+	return gcplocal.ProjectNumber(project) + "-compute@developer.gserviceaccount.com"
 }
 
 // fillDefaults sets the fields Cloud Run fills in on a new generation of a
@@ -210,10 +210,10 @@ func fillDefaults(s *runpb.Service, n serviceName, baseURL string, generation in
 	}
 	if s.CreateTime == nil {
 		s.CreateTime = ts
-		s.Creator = "local-stack"
+		s.Creator = "gcp-local"
 	}
 	s.UpdateTime = ts
-	s.LastModifier = "local-stack"
+	s.LastModifier = "gcp-local"
 	if s.Ingress == runpb.IngressTraffic_INGRESS_TRAFFIC_UNSPECIFIED {
 		s.Ingress = runpb.IngressTraffic_INGRESS_TRAFFIC_ALL
 	}

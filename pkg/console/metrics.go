@@ -7,16 +7,16 @@ import (
 	"sync"
 	"time"
 
-	"local-stack/pkg/containers"
+	"gcp-local/pkg/containers"
 )
 
-// SampleEvery is how often local-stack samples its containers and state.
+// SampleEvery is how often gcp-local samples its containers and state.
 const SampleEvery = 15 * time.Second
 
 // maxSamples keeps a day of samples.
 const maxSamples = int(24 * time.Hour / SampleEvery)
 
-// Sample is one reading of what local-stack is using.
+// Sample is one reading of what gcp-local is using.
 type Sample struct {
 	At         time.Time `json:"at"`
 	Containers int       `json:"containers"`
@@ -33,7 +33,7 @@ type MetricsReport struct {
 	DockerError string            `json:"dockerError,omitempty"`
 }
 
-// Metrics samples the containers local-stack started and the size of its
+// Metrics samples the containers gcp-local started and the size of its
 // state directory.
 type Metrics struct {
 	stateDir string
@@ -45,7 +45,7 @@ type Metrics struct {
 }
 
 // NewMetrics returns a sampler for a state directory; stats lists the
-// containers local-stack started.
+// containers gcp-local started.
 func NewMetrics(stateDir string, stats func(context.Context) ([]containers.Stat, error), now func() time.Time) *Metrics {
 	return &Metrics{stateDir: stateDir, stats: stats, now: now}
 }

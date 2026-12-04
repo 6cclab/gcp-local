@@ -29,7 +29,7 @@ type objectAttrs struct {
 	ContentLanguage    string            `json:"contentLanguage,omitempty"`
 	CacheControl       string            `json:"cacheControl,omitempty"`
 	Metadata           map[string]string `json:"metadata,omitempty"`
-	// Extra holds fields local-stack stores without modelling (customTime,
+	// Extra holds fields gcp-local stores without modelling (customTime,
 	// eventBasedHold, storageClass, …). See extraFields.
 	Extra map[string]json.RawMessage `json:"extra,omitempty"`
 }
@@ -72,7 +72,7 @@ type objectWrite struct {
 	// CopySourceKey is the customer-supplied key for a copy's source. Not stored.
 	CopySourceKey *customerKey `json:"-"`
 	// InPlace replaces the live generation without keeping it, soft-deleted
-	// or noncurrent: for local-stack's own writes, like a log sink's hourly
+	// or noncurrent: for gcp-local's own writes, like a log sink's hourly
 	// file, which is written again for every entry.
 	InPlace bool `json:"-"`
 }

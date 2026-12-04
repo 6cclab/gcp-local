@@ -1,5 +1,5 @@
 // What Terraform manages, from the state of every configuration
-// `local-stack terraform` has run in.
+// `gcp-local terraform` has run in.
 
 import { api, useFetch } from "../api";
 import { useApp } from "../App";
@@ -20,7 +20,7 @@ export function Terraform() {
           <h1>Terraform</h1>
           <p>
             {rs.length} resources in {dirs.length === 1 ? "1 configuration" : `${dirs.length} configurations`}, read from the state{" "}
-            <span className="mono">local-stack terraform</span> keeps.
+            <span className="mono">gcp-local terraform</span> keeps.
           </p>
         </div>
       </div>
@@ -29,7 +29,7 @@ export function Terraform() {
       {tf.data && dirs.length === 0 && (
         <section className="panel">
           <div className="empty">
-            No Terraform state yet. Run <span className="mono">local-stack terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
+            No Terraform state yet. Run <span className="mono">gcp-local terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
           </div>
         </section>
       )}
