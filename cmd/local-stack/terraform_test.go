@@ -1275,8 +1275,13 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	}
 
 	// Calls the override can't redirect (here, an aliased provider block with
-	// its own credentials) are blocked, not sent to Google.
-	dir := dirs["storage"]
+	// its own credentials) are blocked, not sent to Google. It uses the
+	// storage example's directory, so it runs when that example does.
+	dir, ok := dirs["storage"]
+	if !ok {
+		s.stop()
+		return
+	}
 	tf, _ := tfIn(dir)
 	os.WriteFile(filepath.Join(dir, "aliased.tf"), []byte(`
 provider "google" {
