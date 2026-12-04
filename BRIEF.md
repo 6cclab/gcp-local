@@ -1035,8 +1035,17 @@ Built:
   and `executions list` and `describe` checked with gcloud 594.
 - **Console**: workflows and their executions, and an overview count (Phase 23).
 
-Not emulated: callbacks (`events.*`), `experimental.*`, `retry_policy()`, `sys.sleep_until`, list
-filters, execution history levels, CMEK (accepted, not used) and quotas.
+Built later (wave 2): callbacks (`events.create_callback_endpoint`, `events.await_callback` on the
+injected clock, Executions REST `callbacks.list`; in memory, dropped when the execution ends), step
+entries per named step (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
+execution ends, up to 10,000), `sys.sleep_until`, `hash.*`, `retry.always`/`never`/`default_backoff`,
+`experimental.executions.run`/`map`, `ParallelNestedError` for a failing branch, and the documented 1.25
+backoff multiplier for `http.default_retry`. The Go gRPC client (cloud.google.com/go/workflows v1.22.1)
+has no ListStepEntries or ListCallbacks, so both are REST routes beside the gRPC service.
+`retry_policy()` and `events.publish` aren't in Google's standard library reference.
+
+Not emulated: list filters, execution history levels, `navigationInfo`, step entries for unnamed steps,
+callback auth (any caller is accepted), CMEK (accepted, not used) and quotas.
 
 ### Phase 29: AlloyDB
 - **AlloyDB** (`pkg/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server

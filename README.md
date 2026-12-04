@@ -194,7 +194,7 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Pub/Sub schemas](examples/terraform/pubsub-schema),
 [Pub/Sub across projects](examples/terraform/pubsub-cross-project),
 [Cloud Storage data protection](examples/terraform/storage-protect),
-[a workflow](examples/terraform/workflows) and
+[workflows, one waiting on a callback](examples/terraform/workflows) and
 [an AlloyDB cluster](examples/terraform/alloydb).
 
 ## Cloud Storage data protection
@@ -525,7 +525,23 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   variables and the workflow's `userEnvVars`), `http.get`, `post`, `put`, `patch`, `delete` and
   `request` (real HTTP; `auth` is accepted and ignored), `json.*`, `text.*`, `map.*`, `list.*`,
   `base64.*`, `time.format`, `time.parse`, `math.abs`, `floor`, `max` and `min`, `uuid.generate`,
-  `len`, `keys`, `int`, `double`, `string`, `bool` and `get_type`.
+  `len`, `keys`, `int`, `double`, `string`, `bool` and `get_type`, `sys.sleep_until`,
+  `hash.compute_checksum` and `compute_hmac`, `retry.always`, `never` and `default_backoff`, and
+  `experimental.executions.run` and `map` (`map` runs its arguments one after another).
+  `http.default_retry` backs off by 1.25 each time, as Google documents.
+- **Callbacks.** `events.create_callback_endpoint` (`http_callback_method`, POST by default) returns a
+  `url` on the Workflows port. `events.await_callback` waits for a request to it, up to `timeout`
+  seconds (12 hours by default, on gcp-local's clock; then `TimeoutError`), and returns `http_request`
+  (`body`, `headers`, `method`, `query`, `url`), `received_time` and `type`. A JSON or text body is
+  decoded. A request that arrives before the workflow waits is kept for the next wait. The execution is
+  `ACTIVE` while it waits. Any caller is accepted. The Executions REST API lists an execution's
+  callbacks (`GET .../executions/E/callbacks`); the Go gRPC client has no method for it, so use
+  `google.golang.org/api/workflowexecutions/v1`.
+- **Execution history.** `GET .../executions/E/stepEntries` and `.../stepEntries/ID`: one entry per
+  named step that ran, with its type, state and exception, kept after the execution ends and across
+  restarts (REST only, as for callbacks).
+- **Parallel failures** raise `ParallelNestedError`, with each failed branch's error in `errors`, in
+  branch order.
 - **Connectors** to gcp-local's own services: `googleapis.pubsub.v1...` (publish, topics,
   subscriptions, pull, acknowledge), `googleapis.secretmanager.v1...` (secrets, `addVersion`,
   `versions.access`), `googleapis.storage.v1...` (buckets, and `objects.insert`, `get`, `list` and
@@ -536,9 +552,11 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   `callLogLevel` set to `LOG_ALL_CALLS` or `LOG_ERRORS_ONLY`, calls go to
   `workflows.googleapis.com/executions_system`.
 
-Not emulated: callbacks (`events.*`), `experimental.*`, the `retry_policy()` helper and keyword
-arguments in expressions, `sys.sleep_until`, customer-managed encryption keys (accepted, not used),
-execution history levels, and quotas.
+Not emulated: keyword arguments in expressions, customer-managed encryption keys (accepted, not
+used), execution history levels and step entries for unnamed steps, `navigationInfo`, callbacks
+across a restart (a running execution comes back `FAILED` anyway), and quotas. Guesses, not checked
+against Google: the shape of `ParallelNestedError`, the argument names of `experimental.executions.*`,
+and what `hash.compute_hmac` and `retry.default_backoff` return.
 
 ## Cloud Logging
 
