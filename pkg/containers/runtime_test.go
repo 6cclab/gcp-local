@@ -32,7 +32,7 @@ rm) touch "$dir/removed-$3"; exit 0 ;;
 port) echo "127.0.0.1:32768"; exit 0 ;;
 logs) echo "listening"; echo "warning: slow" >&2; exit 0 ;;
 run)
-  [ "$2" = "-d" ] && { echo container-id; exit 0; }
+  [ "$2" = "-d" ] && { echo "$*" > "$dir/run-args"; echo container-id; exit 0; }
   for last; do :; done
   case "$last" in
   split) echo "to stdout"; echo "to stderr" >&2; exit 0 ;;
@@ -106,6 +106,22 @@ func TestDockerOutput(t *testing.T) {
 	errOut.wait(t)
 	if out.String() != "to stdout\n" || errOut.String() != "to stderr\n" || !strings.Contains(log.String(), "to stdout") || !strings.Contains(log.String(), "to stderr") {
 		t.Errorf("run container's output: %q %q, log %q", out.String(), errOut.String(), log.String())
+	}
+}
+
+// A container's extra ports are published too, and HostPort finds each.
+func TestDockerExtraPorts(t *testing.T) {
+	d, dir := fakeDocker(t)
+	ctx := context.Background()
+	if _, err := d.Start(ctx, Container{Name: "emu", Image: "img", Port: "9010", ExtraPorts: []string{"9020"}}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+	if !strings.Contains(string(args), "-p 127.0.0.1::9010 -p 127.0.0.1::9020 ") {
+		t.Errorf("docker run %s", args)
+	}
+	if addr, err := d.HostPort(ctx, "emu", "9020"); err != nil || addr != "127.0.0.1:32768" {
+		t.Errorf("HostPort: %s %v", addr, err)
 	}
 }
 

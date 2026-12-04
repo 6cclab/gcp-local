@@ -1,0 +1,73 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/spanner"
+	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	"local-stack/pkg/localstack"
+)
+
+// spannerPort is the Spanner service's port in a stack that starts at base.
+func spannerPort(base int) int { return base + slices.Index(localstack.ServiceNames, "spanner") }
+
+// checkSpanner writes and reads rows through Google's Spanner client library,
+// in the database Terraform made, and reads back the IAM policies Terraform
+// set on it and on its instance.
+func checkSpanner(t *testing.T, base int, output func(string) string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // a backstop: the client retries an unavailable service
+	defer cancel()
+	addr := fmt.Sprintf("localhost:%d", spannerPort(base))
+	c, err := spanner.NewClient(ctx, output("database"),
+		option.WithEndpoint(addr), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Apply(ctx, []*spanner.Mutation{
+		spanner.InsertMap("orders", map[string]any{"id": 1, "status": "new", "total": 42}),
+		spanner.InsertMap("orders", map[string]any{"id": 2, "status": "paid", "total": 7}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Reading through the index Terraform's DDL made.
+	it := c.Single().Query(ctx, spanner.Statement{
+		SQL: "SELECT id, total FROM orders@{FORCE_INDEX=orders_by_status} WHERE status = @status", Params: map[string]any{"status": "paid"}})
+	defer it.Stop()
+	row, err := it.Next()
+	var id, total int64
+	if err != nil || row.Columns(&id, &total) != nil || id != 2 || total != 7 {
+		t.Fatalf("query by status: %d %d %v", id, total, err)
+	}
+	if _, err := it.Next(); err != iterator.Done {
+		t.Errorf("more than one paid order: %v", err)
+	}
+
+	for resource, want := range map[string]string{
+		"projects/my-project/instances/main":               "user:analyst@example.com",
+		"projects/my-project/instances/main/databases/shop": "serviceAccount:orders@my-project.iam.gserviceaccount.com",
+	} {
+		res, err := http.Post(fmt.Sprintf("http://%s/v1/%s:getIamPolicy", addr, resource), "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var policy struct{ Bindings []struct{ Members []string } }
+		json.NewDecoder(res.Body).Decode(&policy)
+		res.Body.Close()
+		if len(policy.Bindings) != 1 || len(policy.Bindings[0].Members) != 1 || policy.Bindings[0].Members[0] != want {
+			t.Errorf("policy of %s: %+v", resource, policy)
+		}
+	}
+}

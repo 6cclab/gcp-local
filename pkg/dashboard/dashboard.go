@@ -38,6 +38,7 @@ import (
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 )
 
@@ -85,6 +86,7 @@ type Dashboard struct {
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
 	Logging          *logging.Service
+	Spanner          *spanner.Service
 	RegistryHost     func() string
 }
 
@@ -149,6 +151,7 @@ type projectPage struct {
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
 	Logs      section[logging.LogSummary]
+	Spanner   section[spanner.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -333,6 +336,10 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
+	}
+	if d.Spanner != nil {
+		rows, err := d.Spanner.Summaries(project)
+		p.Spanner.Running, p.Spanner.Rows, p.Spanner.Err = true, rows, errText(err)
 	}
 	if d.ArtifactRegistry != nil {
 		host := ""

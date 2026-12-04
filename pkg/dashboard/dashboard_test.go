@@ -26,11 +26,13 @@ import (
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
+	"local-stack/pkg/localstack"
 	"local-stack/pkg/logging"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
 
@@ -236,9 +238,33 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Spanner: an instance and a database as the service records them (the
+	// first read creates the tables).
+	sp, err := spanner.Open(dir, spanner.Options{Runtime: containerstest.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sp.Close()
+	if _, err := sp.Summaries("my-project"); err != nil {
+		t.Fatal(err)
+	}
+	spdb, err := localstack.OpenProjectDB(dir, "my-project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spdb.Close()
+	for _, q := range []string{
+		`INSERT INTO spanner_instances (name, spec) VALUES ('projects/my-project/instances/main', '{"config":"projects/my-project/instanceConfigs/regional-europe-west1","nodeCount":2}')`,
+		`INSERT INTO spanner_databases (name, spec) VALUES ('projects/my-project/instances/main/databases/shop', '{"dialect":"GOOGLE_STANDARD_SQL","ddl":["CREATE TABLE orders (id INT64) PRIMARY KEY (id)","CREATE INDEX o ON orders (id)","CREATE TABLE items (id INT64) PRIMARY KEY (id)"]}')`,
+	} {
+		if _, err := spdb.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Spanner: sp, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -262,6 +288,7 @@ func TestDashboard(t *testing.T) {
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
 		`<code>containers</code><div class="muted">europe-west1-docker.pkg.dev/my-project/containers</div>`, `<code>localhost:9012/my-project/containers/IMAGE</code>`,
 		`<td>npm</td>`, `local-stack serves Docker repositories only`,
+		`<code>main</code></td>`, `<td>regional-europe-west1</td>`, `<td>2 nodes</td>`, `<code>shop</code> <span class="muted">(GoogleSQL, 2 tables)</span>`,
 		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
@@ -281,7 +308,7 @@ func TestDashboard(t *testing.T) {
 	}
 
 	// An empty project still renders, with each section saying it's empty.
-	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") {
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") || !strings.Contains(page, "No instances in other-project.") {
 		t.Errorf("empty project: %d", code)
 	}
 	// The logs page, filtered; text in entries is escaped.

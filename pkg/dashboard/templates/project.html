@@ -99,6 +99,20 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Spanner</h2>
+{{with .Spanner}}{{if not .Running}}<p class="empty">Spanner isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read Spanner: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No instances in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Instance</th><th>Config</th><th>Capacity</th><th>Databases</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Config}}</td>
+  <td>{{.Capacity}}</td>
+  <td>{{range $i, $d := .Databases}}{{if $i}}, {{end}}<code>{{$d.ID}}</code> <span class="muted">({{$d.Dialect}}, {{$d.Tables}} {{if eq $d.Tables 1}}table{{else}}tables{{end}})</span>{{else}}<span class="muted">none</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Tasks</h2>
 {{with .Queues}}{{if not .Running}}<p class="empty">Cloud Tasks isn't running.</p>
 {{else if not .Rows}}<p class="empty">No queues in {{$.Project}}.</p>

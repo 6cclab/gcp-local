@@ -12,7 +12,7 @@ It's a development tool: there's no authentication, and IAM policies are stored 
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and Firestore also
+You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services, Firestore and Spanner also
 need Docker.
 
 ```sh
@@ -44,6 +44,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   artifactregistry http://localhost:9012
   eventarc       http://localhost:9013
   logging        http://localhost:9014
+  spanner        http://localhost:9019    export SPANNER_EMULATOR_HOST=localhost:9019
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -67,6 +68,7 @@ State: /Users/you/.local-stack
 | 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
+| 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -174,6 +176,25 @@ Server client libraries, gcloud and Terraform get admin access. A request with a
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
 them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
 `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+
+## Spanner
+
+Spanner is Google's own emulator, run in Docker, so queries, mutations, transactions and the
+database admin API (DDL included) behave as the emulator does. It starts with the first request; that
+first start pulls a 250 MB image. Clients reach it through the one port, gRPC and REST:
+`export SPANNER_EMULATOR_HOST=localhost:9019` for the client libraries, `spanner_custom_endpoint` for
+Terraform (`local-stack terraform` sets it). local-stack adds what the emulator lacks:
+
+- Instances, databases and their DDL that last. The emulator keeps everything in memory, so
+  local-stack records them after each admin call and creates them again when the emulator starts.
+  Rows don't last: after a restart your databases are there with their tables, empty.
+- Updating an instance (a label, display name or node count), which Terraform does. local-stack
+  keeps the instance's settings; the emulator doesn't use them.
+- IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
+  `google_spanner_database_iam_*`. They're stored and returned, and not enforced.
+
+Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
+capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
 
 ## Cloud Tasks
 
@@ -330,7 +351,8 @@ local-stack tofu …                # run OpenTofu against local-stack
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `LOCAL_STACK_HOME` (where the config and state live),
 `LOCAL_STACK_PORT_BASE` and `LOCAL_STACK_DEFAULT_PROJECT`. `LOCAL_STACK_FUNCTIONS_BUILDER` replaces
-the buildpacks builder image, and `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image.
+the buildpacks builder image, `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image, and `LOCAL_STACK_SPANNER_IMAGE` the
+Spanner emulator image.
 
 ## What's emulated
 
@@ -341,7 +363,7 @@ the buildpacks builder image, and `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore em
 
 ```sh
 go test ./...                                   # everything except Docker builds
-LOCAL_STACK_DOCKER_TESTS=1 go test ./...       # also real functions, services and Firestore (minutes)
+LOCAL_STACK_DOCKER_TESTS=1 go test ./...       # also real functions, services, Firestore and Spanner (minutes)
 ```
 
 The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run

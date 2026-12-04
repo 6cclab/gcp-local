@@ -77,6 +77,7 @@ var emulatorHostEnv = map[string]string{
 	"storage":   "STORAGE_EMULATOR_HOST",
 	"pubsub":    "PUBSUB_EMULATOR_HOST",
 	"firestore": "FIRESTORE_EMULATOR_HOST",
+	"spanner":   "SPANNER_EMULATOR_HOST",
 }
 
 // EmulatorHost is the variable and value that point client libraries at a

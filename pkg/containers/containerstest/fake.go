@@ -194,6 +194,17 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 	return srv.Listener.Addr().String(), nil
 }
 
+// HostPort is the container's one address: the fake serves every port there.
+func (f *Runtime) HostPort(_ context.Context, name, _ string) (string, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	s, ok := f.servers[name]
+	if !ok {
+		return "", fmt.Errorf("container %s isn't running", name)
+	}
+	return s.srv.Listener.Addr().String(), nil
+}
+
 func (f *Runtime) Run(ctx context.Context, c containers.Container, log io.Writer) (int, error) {
 	f.Mu.Lock()
 	f.Ran = append(f.Ran, c)
