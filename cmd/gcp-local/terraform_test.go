@@ -124,6 +124,14 @@ var examples = []example{
 		listKey: "topics",
 	},
 	{
+		dir: "pubsub-export", files: []string{"main.tf"}, resources: 6, docker: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/topics", base+portIndex("pubsub"))
+		},
+		listKey:    "topics",
+		afterApply: checkPubSubExport,
+	},
+	{
 		dir: "pubsub-schema", files: []string{"main.tf"}, resources: 5,
 		imports: []importCheck{{"google_pubsub_schema.order", "projects/my-project/schemas/order", []string{`"AVRO"`, "Order"}}},
 		leftURL: func(base int) string {

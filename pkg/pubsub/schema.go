@@ -28,6 +28,8 @@ import (
 // validator checks one message against one compiled schema.
 type validator interface {
 	validate(data []byte, enc pubsubpb.Encoding) error
+	// decode returns a message as a Go value of the schema (for export).
+	decode(data []byte, enc pubsubpb.Encoding) (any, error)
 }
 
 // compileSchema parses a schema's definition (Avro JSON, or .proto source), or
