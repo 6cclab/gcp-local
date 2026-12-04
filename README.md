@@ -195,6 +195,7 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Bigtable instances, tables and app profiles](examples/terraform/bigtable),
 [Pub/Sub schemas](examples/terraform/pubsub-schema),
 [Pub/Sub across projects](examples/terraform/pubsub-cross-project),
+[Pub/Sub BigQuery and Cloud Storage subscriptions](examples/terraform/pubsub-export),
 [Cloud Storage data protection](examples/terraform/storage-protect),
 [workflows, one waiting on a callback](examples/terraform/workflows) and
 [an AlloyDB cluster](examples/terraform/alloydb).
@@ -278,7 +279,34 @@ project's subscriptions. IAM grants on either side (such as the subscriber's ser
 publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/terraform/pubsub-cross-project`](examples/terraform/pubsub-cross-project)
 sets one up.
 
-BigQuery and Cloud Storage subscriptions answer 501. Guesses, not checked against Google: the
+**BigQuery and Cloud Storage subscriptions.** A subscription with `bigquery_config` or
+`cloud_storage_config` writes its messages to a table or to objects instead of waiting to be pulled.
+
+- **BigQuery** needs the `bigquery` service (Docker), and the table must exist. Without a schema option
+  each row has a `data` column (STRING, BYTES or JSON); `write_metadata` adds `subscription_name`,
+  `message_id`, `publish_time` and `attributes` (a JSON string). `use_table_schema` maps the message's
+  JSON fields to columns, and `use_topic_schema` takes them from the topic's schema.
+  `drop_unknown_fields` leaves out top-level fields the table lacks; without it, such a message stays in
+  the subscription and `bigquery_config.state` turns `SCHEMA_MISMATCH`.
+- **Cloud Storage** writes to a bucket in gcp-local's Cloud Storage, one object per `max_duration`
+  (5 minutes by default), `max_bytes` or `max_messages`, whichever comes first; an open batch is
+  written when gcp-local stops. Objects are named `<filename_prefix><datetime>_<random><filename_suffix>`,
+  with `filename_datetime_format` (default `YYYY-MM-DDThh:mm:ss+00:00`). Text files hold one message per
+  line. Avro files hold Pub/Sub's message records (with metadata when `write_metadata` is set), or the
+  topic's Avro schema with `use_topic_schema`.
+- A message is acknowledged once it's written. If the table or bucket is missing, or the table can't
+  take it, it stays in the subscription and is retried with the retry policy's backoff, and the
+  config's `state` says why (`NOT_FOUND`, `SCHEMA_MISMATCH`) until a write works again. If gcp-local is
+  killed mid-batch, that batch is delivered again, so an object can hold duplicates.
+- Pull, streaming pull and push on an export subscription are refused with `FAILED_PRECONDITION`.
+
+[`examples/terraform/pubsub-export`](examples/terraform/pubsub-export) sets up both. Not emulated:
+Bigtable subscriptions, `service_account_email` (ignored), change data capture, `PERMISSION_DENIED` and
+location-restriction states, and checking that the table or bucket exists when the subscription is
+created.
+
+Guesses, not checked against Google: the refusal code for pulling an export subscription, the
+`attributes` column being a JSON string, the default datetime format, the
 `ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors after the prefix above,
 the 7-day cap on a snapshot's expire time, and that a topic whose schema was deleted isn't validated.
 [BRIEF.md](BRIEF.md) has the rest.
@@ -364,9 +392,12 @@ first start pulls a 250 MB image. Clients reach it through the one port, gRPC an
 `export SPANNER_EMULATOR_HOST=localhost:9019` for the client libraries, `spanner_custom_endpoint` for
 Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lacks:
 
-- Instances, databases and their DDL that last. The emulator keeps everything in memory, so
-  gcp-local records them after each admin call and creates them again when the emulator starts.
-  Rows don't last: after a restart your databases are there with their tables, empty.
+- Instances, databases, their DDL and their rows, all of which last. The emulator keeps everything
+  in memory, so gcp-local records instances and databases after each admin call and creates them
+  again when the emulator starts. Rows are saved to the project's state a few seconds after a write
+  and when gcp-local stops, then loaded back once the databases exist again, in both SQL dialects.
+  If gcp-local is killed instead of stopped, the last few seconds of writes are lost. Saving 10,000
+  rows took about 0.1 s and loading them 0.4 s (5 columns, 1.5 MB). Snapshots include the rows.
 - Updating an instance (a label, display name or node count), which Terraform does. gcp-local
   keeps the instance's settings; the emulator doesn't use them.
 - IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
@@ -385,9 +416,11 @@ the Instance Admin API itself:
 - Instances, clusters (with autoscaling settings), app profiles and instance IAM policies, for
   Terraform and the client libraries. They're stored and returned, not enforced: a cluster doesn't
   copy rows, an app profile doesn't route.
-- Tables last, rows don't. gcp-local records each table's column families, garbage-collection rules
-  and deletion protection, and creates the tables again when the emulator starts. The rows are in the
-  emulator's memory and are gone when gcp-local stops.
+- Tables and rows last. gcp-local records each table's column families, garbage-collection rules
+  and deletion protection, and creates the tables again when the emulator starts. Rows, every cell
+  with its timestamp, are saved a few seconds after a write and when gcp-local stops, and loaded back
+  once the tables exist. A kill instead of a stop loses the last few seconds of writes. Saving or
+  loading 10,000 rows took under 0.1 s. Snapshots include the rows.
 - Tables need an instance, as in Bigtable: create it with Terraform or `InstanceAdminClient` first.
 
 Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `gcp-local terraform` sets it for

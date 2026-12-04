@@ -173,7 +173,16 @@ this is a guess. Stopping the stack ends open streams with UNAVAILABLE, which cl
 Topics, subscriptions and dead-letter topics can be in different projects (each is stored in its own
 project's state; `pkg/pubsub/crossproject_test.go`, `examples/terraform/pubsub-cross-project`).
 
-Not emulated: BigQuery and Cloud Storage subscriptions. Calls to them fail with 501 (UNIMPLEMENTED).
+BigQuery and Cloud Storage subscriptions: built in wave 2 (`pkg/pubsub/export.go`, `exportrules.go`).
+An export loop beside the push loop leases messages, writes them, acks what was written and nacks the
+rest with the retry backoff. BigQuery through `pkg/bigquery/insert.go` (`TableColumns`, `InsertRows`:
+into an existing table, never creating or widening it): `data`, `write_metadata`, `use_table_schema`,
+`use_topic_schema` (Avro and proto), `drop_unknown_fields` (top level). Cloud Storage: batches by
+`max_duration`, `max_bytes` and `max_messages` on the service clock, kept in memory and flushed on stop;
+text or Avro. Each config's `state`: `ACTIVE`, `NOT_FOUND`, `SCHEMA_MISMATCH`. Wired with
+`ps.SetBigQuery` and `ps.SetStorage` in `cmd/gcp-local/start.go`. Not emulated: Bigtable subscriptions,
+`service_account_email`, Avro files from a proto topic schema, `write_metadata` with
+`use_topic_schema` in Avro, change data capture, `PERMISSION_DENIED` and location states.
 Topic and subscription IAM is Phase 3; seek and snapshots, schemas and exactly-once delivery are
 Phase 25. Stored and returned but without effect: subscription expiration (subscriptions never
 expire), message storage policy, KMS keys, and push authentication (no OIDC token is sent). Topic
@@ -788,7 +797,21 @@ Built:
 - **IaC**: `examples/terraform/spanner`: an instance with labels, a database with DDL and an index,
   IAM members on both; the e2e writes and reads rows (through the index) with Google's Go client.
 
-Not emulated: rows after a restart (the emulator keeps them in memory), IAM over gRPC (the emulator
+Rows that last (wave 2): `pkg/spanner/rows.go` saves each database's rows to
+`projects/P/spanner/INSTANCE.DATABASE.rows` (JSON lines: a header per table with its columns and Spanner
+types, then one array of wire-format values per row) from one read-only transaction through Google's
+client library, tables in load order (`tableOrder`: interleave parents and foreign-key targets first),
+rows in key order, generated columns left out. The proxy notices Commit and BatchWrite (gRPC and REST)
+and BeginTransaction with partitioned DML (body read ahead and put back); the database comes from
+`google-cloud-resource-prefix`, `x-goog-request-params` or the REST path, and a write naming none saves
+every database. Saved 5 s after the first unsaved write (`gcplocal.Dirty`, injected clock), after a DDL
+change, and on stop; loaded as `InsertOrUpdate` batches of up to 5,000 cells after the DDL is re-created.
+A file that can't be loaded is logged and not saved over until a restart. A crash loses at most 5 s of
+writes. Not tried: a self-referencing foreign key whose rows span several load batches, TOKENLIST,
+PROTO and ENUM columns, and a partitioned DML longer than the delay (saved half done, then completed by
+the next save).
+
+Not emulated: IAM over gRPC (the emulator
 answers unimplemented), instance configs (the emulator knows only `emulator-config`; an instance can
 name any), moving an instance to another config, autoscaling, `filter` on ListInstances, instance
 partitions, backups and restores (the emulator's), CMEK, and any enforcement of IAM.
@@ -811,13 +834,17 @@ Built (Bigtable, port 9020):
   policies (`iampolicy`). Operations finish before they're returned, and are polled at
   `projects/P/instances/I/operations/ID`. Instances keep what the Go client and Terraform read back:
   type, edition, labels, tags, cluster location, node scaling factor, storage type.
-- **Tables survive restarts, rows don't**: the emulator keeps everything in memory. After each
+- **Tables and rows survive restarts**: the emulator keeps everything in memory. After each
   CreateTable, ModifyColumnFamilies, UpdateTable or DeleteTable the emulator answers, gcp-local reads
   the table from it and records its schema (column families, garbage-collection rules, granularity,
   deletion protection) in the project's database, before the client sees the call end. When the
   emulator starts, gcp-local creates the recorded tables again. A CreateTable in an instance that
   doesn't exist fails with NOT_FOUND, as in Bigtable. Deleting an instance deletes its tables, protected
-  or not.
+  or not. Rows (wave 2): `pkg/bigtable/rows.go` saves each instance's tables to
+  `projects/P/bigtable/INSTANCE.rows` (JSON lines, every cell with its microsecond timestamp, bytes as
+  base64) through ReadRows, 5 s after the first unsaved write (MutateRow, MutateRows,
+  CheckAndMutateRow, ReadModifyWriteRow, DropRowRange and the table calls) and on stop, and loads it
+  with MutateRows batches of 1,000 rows once the tables exist. Deleting an instance removes the file.
 - **Finding it**: Terraform's instance and table resources use gRPC against the endpoint, with TLS, so
   `gcp-local terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
   clients too); the app profile resource calls REST at `bigtable_custom_endpoint`. Client libraries
@@ -843,7 +870,7 @@ Built (Datastore, port 9021):
   Firestore service already answers. A Docker test runs Google's Go Datastore client (put, get,
   queries, aggregation, a transaction, an insert that fails, a restart) against the real emulator.
 
-Not emulated: Bigtable rows across restarts, backups, authorized, logical and materialized views,
+Not emulated: backups, authorized, logical and materialized views,
 memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
 change streams, automated backup policies and row key schemas, CMEK, data
 placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
@@ -959,7 +986,7 @@ Built:
 - **IaC**: `examples/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
   with an acceptance check.
 
-Not emulated: BigQuery and Cloud Storage subscriptions. Ack and deadline confirmations on the
+Not emulated: ack and deadline confirmations on the
 streaming-pull stream itself for exactly-once subscriptions (the Go client acks with unary calls, which do
 report results). Guesses, not checked against Google Cloud: the `ErrorInfo` reason
 (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors beyond the "Invalid data in message: Message
