@@ -32,6 +32,9 @@ type QueueSource interface {
 type StreamSource interface {
 	CallStreams(context.Context, string, []byte) ([]byte, error)
 }
+type KinesisSource interface {
+	Call(context.Context, string, []byte) ([]byte, error)
+}
 type ObjectReader interface {
 	GetObject(context.Context, string, string, string, string, string) ([]byte, error)
 }
@@ -43,6 +46,7 @@ type Options struct {
 	Logs     LogWriter
 	Queues   QueueSource
 	Streams  StreamSource
+	Kinesis  KinesisSource
 	Objects  ObjectReader
 }
 

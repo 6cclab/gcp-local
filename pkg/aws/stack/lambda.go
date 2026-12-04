@@ -2,6 +2,7 @@ package stack
 
 import (
 	"gcp-local/pkg/aws/dynamodb"
+	"gcp-local/pkg/aws/kinesis"
 	"gcp-local/pkg/aws/lambda"
 	"gcp-local/pkg/aws/logs"
 	"gcp-local/pkg/aws/s3"
@@ -10,11 +11,15 @@ import (
 
 func init() {
 	register("lambda", 62, func(s *Stack) error {
-		svc, err := lambda.Open(s.StateDir(), lambda.Options{
+		opts := lambda.Options{
 			Runtime: s.Runtime(), Now: s.Clock(), Endpoint: s.Endpoint,
 			Logs: Get[*logs.Service](s, "logs"), Queues: Get[*sqs.Service](s, "sqs"),
 			Streams: Get[*dynamodb.Service](s, "dynamodb"), Objects: Get[*s3.Service](s, "s3"),
-		})
+		}
+		if source := Get[*kinesis.Service](s, "kinesis"); source != nil {
+			opts.Kinesis = source
+		}
+		svc, err := lambda.Open(s.StateDir(), opts)
 		if err != nil {
 			return err
 		}

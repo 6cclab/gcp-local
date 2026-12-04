@@ -91,11 +91,23 @@ func (s *Service) mapping(db store, c protocol.Caller, op string, in doc) (doc, 
 	}
 	switch source.Service {
 	case "sqs":
-	case "dynamodb":
+	case "dynamodb", "kinesis":
 		if op == "CreateEventSourceMapping" && in["BatchSize"] == nil {
 			current["BatchSize"] = 100
 		}
-		if position := current.str("StartingPosition"); position != "LATEST" && position != "TRIM_HORIZON" {
+		switch current.str("StartingPosition") {
+		case "LATEST", "TRIM_HORIZON":
+		case "AT_TIMESTAMP":
+			if source.Service != "kinesis" {
+				return nil, invalid("StartingPosition must be LATEST or TRIM_HORIZON.")
+			}
+			if _, ok := current["StartingPositionTimestamp"].(float64); !ok {
+				return nil, invalid("StartingPositionTimestamp is required for AT_TIMESTAMP.")
+			}
+		default:
+			if source.Service == "kinesis" {
+				return nil, invalid("StartingPosition must be LATEST, TRIM_HORIZON or AT_TIMESTAMP.")
+			}
 			return nil, invalid("StartingPosition must be LATEST or TRIM_HORIZON.")
 		}
 	default:
@@ -202,7 +214,7 @@ func (s *Service) Tick(ctx context.Context) {
 			switch source.Service {
 			case "sqs":
 				err = s.pollQueue(ctx, ref, cfg, m)
-			case "dynamodb":
+			case "dynamodb", "kinesis":
 				err = s.pollStream(ctx, ref, cfg, m)
 			}
 			if err != nil {
@@ -333,107 +345,229 @@ func (s *Service) pollQueue(ctx context.Context, ref functionRef, cfg, m doc) er
 
 type streamCursor struct {
 	shards map[string]*shardCursor
+	listed bool
 }
 
 type shardCursor struct {
 	iterator, sequence, next string
 	pending                  []doc
+	parents                  []string
+	children                 []streamShard
+	child                    bool
 	done                     bool
 }
 
-func (s *Service) pollStream(ctx context.Context, ref functionRef, cfg, m doc) error {
-	if s.opts.Streams == nil {
-		return nil
+type streamAPI struct {
+	call                    func(context.Context, string, []byte) ([]byte, error)
+	kinesis                 bool
+	arnField, sequenceField string
+}
+
+func (api streamAPI) request(ctx context.Context, op string, req doc, out any) error {
+	data, err := api.call(ctx, op, mustJSON(req))
+	if err != nil {
+		return err
 	}
+	return json.Unmarshal(data, out)
+}
+
+type streamShard struct {
+	ShardId, ParentShardId, AdjacentParentShardId string
+	ParentShards                                  []string
+}
+
+func (api streamAPI) listShards(ctx context.Context, arn string, state *streamCursor) error {
+	req := doc{api.arnField: arn}
+	for {
+		var shards []streamShard
+		if api.kinesis {
+			var page struct {
+				Shards    []streamShard
+				NextToken string
+			}
+			if err := api.request(ctx, "ListShards", req, &page); err != nil {
+				return err
+			}
+			shards = page.Shards
+			req = nil
+			if page.NextToken != "" {
+				req = doc{"NextToken": page.NextToken}
+			}
+		} else {
+			var page struct {
+				StreamDescription struct {
+					Shards               []streamShard
+					LastEvaluatedShardId string
+				}
+			}
+			if err := api.request(ctx, "DescribeStream", req, &page); err != nil {
+				return err
+			}
+			shards = page.StreamDescription.Shards
+			if start := page.StreamDescription.LastEvaluatedShardId; start != "" {
+				req["ExclusiveStartShardId"] = start
+			} else {
+				req = nil
+			}
+		}
+		for _, shard := range shards {
+			state.addShard(shard, api.kinesis && state.listed, api.kinesis)
+		}
+		if req == nil {
+			state.listed = true
+			return nil
+		}
+	}
+}
+
+func (state *streamCursor) addShard(shard streamShard, child, kinesis bool) {
+	cursor := state.shards[shard.ShardId]
+	if cursor == nil {
+		cursor = &shardCursor{child: child}
+		state.shards[shard.ShardId] = cursor
+	}
+	if kinesis && len(cursor.parents) == 0 {
+		for _, parent := range append(shard.ParentShards, shard.ParentShardId, shard.AdjacentParentShardId) {
+			if parent != "" {
+				cursor.parents = append(cursor.parents, parent)
+			}
+		}
+	}
+}
+
+func (s *Service) pollStream(ctx context.Context, ref functionRef, cfg, m doc) error {
 	arn := m.str("EventSourceArn")
 	source, _ := awslocal.ParseARN(arn)
+	var api streamAPI
+	if source.Service == "kinesis" {
+		if s.opts.Kinesis == nil {
+			return nil
+		}
+		api = streamAPI{s.opts.Kinesis.Call, true, "StreamARN", "StartingSequenceNumber"}
+	} else {
+		if s.opts.Streams == nil {
+			return nil
+		}
+		api = streamAPI{s.opts.Streams.CallStreams, false, "StreamArn", "SequenceNumber"}
+	}
 	ctx = protocol.WithCaller(ctx, protocol.Caller{Account: source.Account, Region: source.Region, AccessKey: source.Account})
 	state := s.cursors[m.str("UUID")]
 	if state == nil {
 		state = &streamCursor{shards: map[string]*shardCursor{}}
 		s.cursors[m.str("UUID")] = state
 	}
-	var start string
-	for {
-		req := doc{"StreamArn": arn}
-		if start != "" {
-			req["ExclusiveStartShardId"] = start
-		}
-		var description struct {
-			StreamDescription struct {
-				Shards               []struct{ ShardId string }
-				LastEvaluatedShardId string
-			}
-		}
-		if err := s.streamCall(ctx, "DescribeStream", req, &description); err != nil {
-			return err
-		}
-		for _, shard := range description.StreamDescription.Shards {
-			if state.shards[shard.ShardId] == nil {
-				state.shards[shard.ShardId] = &shardCursor{}
-			}
-		}
-		start = description.StreamDescription.LastEvaluatedShardId
-		if start == "" {
-			break
-		}
+	if err := api.listShards(ctx, arn, state); err != nil {
+		return err
 	}
 	for id, shard := range state.shards {
 		if shard.done {
 			continue
 		}
-		if err := s.pollShard(ctx, ref, cfg, m, id, shard); err != nil {
+		if slices.ContainsFunc(shard.parents, func(id string) bool {
+			parent := state.shards[id]
+			return parent != nil && !parent.done
+		}) {
+			// Capture LATEST for initially listed children even while their
+			// parents are draining. Records arriving meanwhile must be read later.
+			if !shard.child && shard.iterator == "" && m.str("StartingPosition") == "LATEST" {
+				if err := api.openShard(ctx, m, id, shard); err != nil {
+					log.Printf("lambda: stream %s shard %s: %v", arn, id, err)
+				}
+			}
+			continue
+		}
+		if err := s.pollShard(ctx, api, state, ref, cfg, m, id, shard); err != nil {
 			log.Printf("lambda: stream %s shard %s: %v", arn, id, err)
 		}
 	}
 	return nil
 }
 
-func (s *Service) pollShard(ctx context.Context, ref functionRef, cfg, m doc, id string, shard *shardCursor) error {
+func (api streamAPI) openShard(ctx context.Context, m doc, id string, shard *shardCursor) error {
+	req := doc{api.arnField: m.str("EventSourceArn"), "ShardId": id, "ShardIteratorType": m.str("StartingPosition")}
+	switch {
+	case shard.sequence == "0" && api.kinesis:
+		req["ShardIteratorType"] = "TRIM_HORIZON"
+	case shard.sequence != "":
+		req["ShardIteratorType"], req[api.sequenceField] = "AFTER_SEQUENCE_NUMBER", shard.sequence
+	case shard.child && m.str("StartingPosition") == "LATEST":
+		req["ShardIteratorType"] = "TRIM_HORIZON"
+	case m.str("StartingPosition") == "AT_TIMESTAMP":
+		req["Timestamp"] = m["StartingPositionTimestamp"]
+	}
+	var response struct{ ShardIterator, LatestSequenceNumber string }
+	if err := api.request(ctx, "GetShardIterator", req, &response); err != nil {
+		return err
+	}
+	shard.iterator = response.ShardIterator
+	if response.LatestSequenceNumber != "" {
+		shard.sequence = response.LatestSequenceNumber
+	}
+	return nil
+}
+
+func (s *Service) pollShard(ctx context.Context, api streamAPI, state *streamCursor, ref functionRef, cfg, m doc, id string, shard *shardCursor) error {
 	arn := m.str("EventSourceArn")
 	if shard.iterator == "" {
-		req := doc{"StreamArn": arn, "ShardId": id, "ShardIteratorType": m.str("StartingPosition")}
-		if shard.sequence != "" {
-			req["ShardIteratorType"], req["SequenceNumber"] = "AFTER_SEQUENCE_NUMBER", shard.sequence
-		}
-		var response struct{ ShardIterator string }
-		if err := s.streamCall(ctx, "GetShardIterator", req, &response); err != nil {
+		if err := api.openShard(ctx, m, id, shard); err != nil {
 			return err
 		}
-		shard.iterator = response.ShardIterator
 	}
 	if len(shard.pending) == 0 {
 		var response struct {
 			Records           []doc
 			NextShardIterator string
+			ChildShards       []streamShard
 		}
-		err := s.streamCall(ctx, "GetRecords", doc{"ShardIterator": shard.iterator, "Limit": min(m.integer("BatchSize"), 1000)}, &response)
+		err := api.request(ctx, "GetRecords", doc{"ShardIterator": shard.iterator, "Limit": min(m.integer("BatchSize"), 1000)}, &response)
 		if err != nil {
 			if protocol.AsError(err).Code == "ExpiredIteratorException" {
 				shard.iterator = ""
 			}
 			return err
 		}
-		shard.pending, shard.next = response.Records, response.NextShardIterator
+		shard.pending, shard.next, shard.children = response.Records, response.NextShardIterator, response.ChildShards
 	}
 	if len(shard.pending) > 0 {
-		out, err := s.run(ctx, ref, cfg, mustJSON(streamEvent(arn, shard.pending)), false)
+		var event doc
+		var sequence string
+		last := shard.pending[len(shard.pending)-1]
+		if api.kinesis {
+			event = kinesisEvent(arn, cfg.str("Role"), id, shard.pending)
+			sequence = last.str("SequenceNumber")
+		} else {
+			event = streamEvent(arn, shard.pending)
+			sequence = last.obj("dynamodb").str("SequenceNumber")
+		}
+		out, err := s.run(ctx, ref, cfg, mustJSON(event), false)
 		if err != nil {
 			return err
 		}
 		if out.str("FunctionError") != "" {
 			return fmt.Errorf("function %s failed: %s", ref.arn(), out["Payload"])
 		}
-		shard.sequence = shard.pending[len(shard.pending)-1].obj("dynamodb").str("SequenceNumber")
+		shard.sequence = sequence
 	}
-	shard.iterator, shard.pending, shard.done = shard.next, nil, shard.next == ""
+	for _, child := range shard.children {
+		state.addShard(child, true, true)
+	}
+	shard.iterator, shard.pending, shard.done, shard.children = shard.next, nil, shard.next == "", nil
 	return nil
 }
 
-func (s *Service) streamCall(ctx context.Context, op string, req doc, out any) error {
-	data, err := s.opts.Streams.CallStreams(ctx, op, mustJSON(req))
-	if err != nil {
-		return err
+func kinesisEvent(arn, role, shard string, records []doc) doc {
+	source, _ := awslocal.ParseARN(arn)
+	result := make([]doc, 0, len(records))
+	for _, record := range records {
+		seq := record.str("SequenceNumber")
+		result = append(result, doc{
+			"kinesis": doc{
+				"kinesisSchemaVersion": "1.0", "partitionKey": record.str("PartitionKey"),
+				"sequenceNumber": seq, "data": record.str("Data"), "approximateArrivalTimestamp": record["ApproximateArrivalTimestamp"],
+			},
+			"eventSource": "aws:kinesis", "eventVersion": "1.0", "eventID": shard + ":" + seq,
+			"eventName": "aws:kinesis:record", "invokeIdentityArn": role, "awsRegion": source.Region, "eventSourceARN": arn,
+		})
 	}
-	return json.Unmarshal(data, out)
+	return doc{"Records": result}
 }

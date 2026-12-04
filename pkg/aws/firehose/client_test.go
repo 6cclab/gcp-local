@@ -15,11 +15,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	fh "github.com/aws/aws-sdk-go-v2/service/firehose"
 	"github.com/aws/aws-sdk-go-v2/service/firehose/types"
+	kin "github.com/aws/aws-sdk-go-v2/service/kinesis"
+	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/awstest"
 	"gcp-local/pkg/aws/firehose"
+	"gcp-local/pkg/aws/kinesis"
+	"gcp-local/pkg/aws/s3"
 )
 
 type object struct {
@@ -413,5 +417,108 @@ func TestRecordLimits(t *testing.T) {
 	out, err := e.c.PutRecordBatch(ctx, &fh.PutRecordBatchInput{DeliveryStreamName: aws.String("events"), Records: recs[:3]})
 	if err != nil || aws.ToInt32(out.FailedPutCount) != 0 || len(out.RequestResponses) != 3 || aws.ToString(out.RequestResponses[0].RecordId) == "" {
 		t.Errorf("batch: %v %+v", err, out)
+	}
+}
+
+func TestClientKinesisDelivery(t *testing.T) {
+	ctx := t.Context()
+	edge := awstest.New(t)
+	clock := awstest.NewClock()
+	streams := kinesis.Open(edge.StateDir, clock.Now)
+	t.Cleanup(func() { streams.Close() })
+	edge.Edge.Handle("kinesis", streams.Handler(), kinesis.TargetPrefix)
+	objects, err := s3.Open(edge.StateDir, nil, clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { objects.Close() })
+	edge.Edge.Handle("s3", objects.Handler())
+	openFirehose := func() *firehose.Service {
+		svc := firehose.Open(edge.StateDir, clock.Now)
+		t.Cleanup(func() { svc.Close() })
+		svc.SetObjectWriter(objects)
+		svc.SetKinesisReader(streams)
+		edge.Edge.Handle("firehose", svc.Handler(), firehose.TargetPrefix)
+		return svc
+	}
+	svc := openFirehose()
+	cfg := edge.Config()
+	f := fh.NewFromConfig(cfg)
+	k := kin.NewFromConfig(cfg)
+	s := s3sdk.NewFromConfig(cfg, func(o *s3sdk.Options) { o.UsePathStyle = true })
+	bucket, name := aws.String("archive"), aws.String("events")
+	if _, err := s.CreateBucket(ctx, &s3sdk.CreateBucketInput{Bucket: bucket}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.CreateStream(ctx, &kin.CreateStreamInput{StreamName: name, ShardCount: aws.Int32(1)}); err != nil {
+		t.Fatal(err)
+	}
+	arn := "arn:aws:kinesis:" + cfg.Region + ":000000000000:stream/events"
+	put := func(data string) {
+		t.Helper()
+		if _, err := k.PutRecord(ctx, &kin.PutRecordInput{StreamARN: &arn, PartitionKey: aws.String("key"), Data: []byte(data)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Keep the old and new records in the same clock millisecond.
+	put("before creation\n")
+	if _, err := f.CreateDeliveryStream(ctx, &fh.CreateDeliveryStreamInput{
+		DeliveryStreamName: name, DeliveryStreamType: types.DeliveryStreamTypeKinesisStreamAsSource,
+		KinesisStreamSourceConfiguration: &types.KinesisStreamSourceConfiguration{
+			KinesisStreamARN: &arn, RoleARN: aws.String("arn:aws:iam::000000000000:role/firehose"),
+		},
+		ExtendedS3DestinationConfiguration: s3Config("logs/", 5, 300),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	record := types.Record{Data: []byte("direct\n")}
+	if _, err := f.PutRecord(ctx, &fh.PutRecordInput{DeliveryStreamName: name, Record: &record}); code(err) != "InvalidArgumentException" {
+		t.Fatalf("direct put = %v", err)
+	}
+	if _, err := f.PutRecordBatch(ctx, &fh.PutRecordBatchInput{DeliveryStreamName: name, Records: []types.Record{record}}); code(err) != "InvalidArgumentException" {
+		t.Fatalf("direct batch put = %v", err)
+	}
+	put("one\n")
+	put("\x00\xff\n")
+	list := func(want int) *s3sdk.ListObjectsV2Output {
+		t.Helper()
+		out, err := s.ListObjectsV2(ctx, &s3sdk.ListObjectsV2Input{Bucket: bucket})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Contents) != want {
+			t.Fatalf("listed %d objects, want %d", len(out.Contents), want)
+		}
+		return out
+	}
+	checkBody := func(key *string, want string) {
+		t.Helper()
+		obj, err := s.GetObject(ctx, &s3sdk.GetObjectInput{Bucket: bucket, Key: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer obj.Body.Close()
+		body, err := io.ReadAll(obj.Body)
+		if err != nil || string(body) != want {
+			t.Fatalf("object body = %q, want %q: %v", body, want, err)
+		}
+	}
+	clock.Advance(301 * time.Second)
+	svc.Tick(ctx)
+	first := list(1).Contents[0].Key
+	checkBody(first, "one\n\x00\xff\n")
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	svc = openFirehose()
+	svc.Tick(ctx)
+	list(1)
+	put("after restart\n")
+	clock.Advance(301 * time.Second)
+	svc.Tick(ctx)
+	for _, obj := range list(2).Contents {
+		if aws.ToString(obj.Key) != aws.ToString(first) {
+			checkBody(obj.Key, "after restart\n")
+		}
 	}
 }
