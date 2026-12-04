@@ -47,6 +47,10 @@ func (s *Service) Handler() (http.Handler, error) {
 		}),
 		ErrorLog:      log.New(io.Discard, "", 0),
 		FlushInterval: -1,
+		ModifyResponse: func(res *http.Response) error {
+			gcplocal.GRPCTrailersOnly(res)
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			fail(w, r, status.Errorf(codes.Unavailable, "The Datastore emulator didn't answer: %v", err))
 		},

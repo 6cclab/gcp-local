@@ -91,6 +91,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		// client sees the answer, so a client that stops gcp-local right
 		// after the call doesn't lose it.
 		ModifyResponse: func(res *http.Response) error {
+			gcplocal.GRPCTrailersOnly(res)
 			if !isAdminWrite(res.Request) {
 				return nil
 			}

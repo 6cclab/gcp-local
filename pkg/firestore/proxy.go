@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/rest"
 )
 
@@ -72,6 +73,10 @@ func (s *Service) Handler() (http.Handler, error) {
 		// line; failed requests go through ErrorHandler.
 		ErrorLog:      log.New(io.Discard, "", 0),
 		FlushInterval: -1, // stream listener and query responses as they come
+		ModifyResponse: func(res *http.Response) error {
+			gcplocal.GRPCTrailersOnly(res)
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			fail(w, r, status.Errorf(codes.Unavailable, "The Firestore emulator didn't answer: %v", err))
 		},
