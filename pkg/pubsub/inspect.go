@@ -17,7 +17,7 @@ func (s *Service) Backlogs(project string) (map[string]Backlog, error) {
 		return nil, err
 	}
 	rows, err := db.Query(`SELECT subscription, COUNT(*), SUM(lease_id != ''), MAX(attempts)
-		FROM pubsub_deliveries GROUP BY subscription`)
+		FROM pubsub_deliveries WHERE acked_at = 0 GROUP BY subscription`)
 	if err != nil {
 		return nil, err
 	}

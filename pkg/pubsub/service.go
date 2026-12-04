@@ -57,6 +57,44 @@ CREATE TABLE pubsub_deliveries (
 	PRIMARY KEY (subscription, message_id)
 );
 CREATE INDEX pubsub_deliveries_lease ON pubsub_deliveries (subscription, lease_id);
+`, `
+-- acked_at is set (microseconds) on acked messages a subscription retains
+-- (retain_acked_messages), so a seek can bring them back.
+ALTER TABLE pubsub_deliveries ADD COLUMN acked_at INTEGER NOT NULL DEFAULT 0;
+-- Every message of a topic that retains messages or has snapshots, for seeks.
+CREATE TABLE pubsub_log (
+	topic        TEXT NOT NULL,
+	message_id   INTEGER NOT NULL,
+	data         BLOB NOT NULL,
+	attributes   TEXT NOT NULL,
+	ordering_key TEXT NOT NULL,
+	publish_time INTEGER NOT NULL,
+	PRIMARY KEY (topic, message_id)
+);
+CREATE TABLE pubsub_snapshots (
+	name           TEXT PRIMARY KEY,
+	spec           TEXT NOT NULL,
+	created        INTEGER NOT NULL,
+	max_message_id INTEGER NOT NULL
+);
+-- The messages a snapshot found unacknowledged.
+CREATE TABLE pubsub_snapshot_messages (
+	snapshot     TEXT NOT NULL,
+	message_id   INTEGER NOT NULL,
+	data         BLOB NOT NULL,
+	attributes   TEXT NOT NULL,
+	ordering_key TEXT NOT NULL,
+	publish_time INTEGER NOT NULL,
+	PRIMARY KEY (snapshot, message_id)
+);
+-- One row per schema revision, oldest first.
+CREATE TABLE pubsub_schemas (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	name        TEXT NOT NULL,
+	revision_id TEXT NOT NULL,
+	spec        TEXT NOT NULL,
+	UNIQUE (name, revision_id)
+);
 `}
 
 // Defaults the real service fills in when a subscription leaves them unset.
@@ -74,6 +112,7 @@ const (
 type Service struct {
 	pubsubpb.UnimplementedPublisherServer
 	pubsubpb.UnimplementedSubscriberServer
+	pubsubpb.UnimplementedSchemaServiceServer
 
 	stateDir string
 	now      func() time.Time
@@ -83,13 +122,16 @@ type Service struct {
 	// PushClient delivers push subscriptions' messages.
 	PushClient *http.Client
 
-	mu        sync.Mutex
-	dbs       map[string]*sql.DB
-	topics    map[string]*pubsubpb.Topic
-	subs      map[string]*pubsubpb.Subscription
-	filters   map[string]filterFunc
-	lastMsgID int64
-	changed   chan struct{} // closed and replaced whenever delivery state changes
+	mu         sync.Mutex
+	dbs        map[string]*sql.DB
+	topics     map[string]*pubsubpb.Topic
+	subs       map[string]*pubsubpb.Subscription
+	schemas    map[string][]*pubsubpb.Schema // revisions, oldest first
+	validators map[string]validator          // compiled revisions, by name@revision
+	snaps      map[string]*snapshotMeta
+	filters    map[string]filterFunc
+	lastMsgID  int64
+	changed    chan struct{} // closed and replaced whenever delivery state changes
 
 	// afterPush, if set (by tests, under mu), is called under mu once a push
 	// result has been recorded as an ack or a nack.
@@ -117,6 +159,9 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		dbs:        map[string]*sql.DB{},
 		topics:     map[string]*pubsubpb.Topic{},
 		subs:       map[string]*pubsubpb.Subscription{},
+		schemas:    map[string][]*pubsubpb.Schema{},
+		validators: map[string]validator{},
+		snaps:      map[string]*snapshotMeta{},
 		filters:    map[string]filterFunc{},
 		changed:    make(chan struct{}),
 		shutdown:   make(chan struct{}),
@@ -184,11 +229,55 @@ func (s *Service) load(project string) error {
 		}
 		rows.Close()
 	}
+	rows, err := db.Query(`SELECT spec FROM pubsub_schemas ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var spec []byte
+		var sc pubsubpb.Schema
+		if err := rows.Scan(&spec); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := protojson.Unmarshal(spec, &sc); err != nil {
+			rows.Close()
+			return err
+		}
+		s.schemas[sc.Name] = append(s.schemas[sc.Name], &sc)
+	}
+	rows.Close()
+	rows, err = db.Query(`SELECT spec, created, max_message_id FROM pubsub_snapshots`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var spec []byte
+		var snap pubsubpb.Snapshot
+		var created, maxID int64
+		if err := rows.Scan(&spec, &created, &maxID); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := protojson.Unmarshal(spec, &snap); err != nil {
+			rows.Close()
+			return err
+		}
+		s.snaps[snap.Name] = &snapshotMeta{snap: &snap, created: fromMicros(created), maxID: maxID}
+	}
+	rows.Close()
 	var maxID int64
 	if err := db.QueryRow(`SELECT COALESCE(MAX(message_id), 0) FROM pubsub_deliveries`).Scan(&maxID); err != nil {
 		return err
 	}
-	s.lastMsgID = max(s.lastMsgID, maxID)
+	var maxLog int64
+	if err := db.QueryRow(`SELECT COALESCE(MAX(message_id), 0) FROM pubsub_log`).Scan(&maxLog); err != nil {
+		return err
+	}
+	s.lastMsgID = max(s.lastMsgID, maxID, maxLog)
+	for _, m := range s.snaps {
+		s.lastMsgID = max(s.lastMsgID, m.maxID)
+	}
 	return nil
 }
 
@@ -325,6 +414,9 @@ func (s *Service) CreateTopic(_ context.Context, t *pubsubpb.Topic) (*pubsubpb.T
 	if _, exists := s.topics[t.Name]; exists {
 		return nil, status.Errorf(codes.AlreadyExists, "Resource already exists in the project (resource=%s).", lastSegment(t.Name))
 	}
+	if err := s.checkSchemaSettingsLocked(t); err != nil {
+		return nil, err
+	}
 	topic := proto.Clone(t).(*pubsubpb.Topic)
 	topic.State = pubsubpb.Topic_ACTIVE
 	if err := s.saveSpec("pubsub_topics", topic.Name, topic); err != nil {
@@ -365,6 +457,9 @@ func (s *Service) UpdateTopic(_ context.Context, r *pubsubpb.UpdateTopicRequest)
 		return nil, err
 	}
 	if err := validateTopic(next); err != nil {
+		return nil, err
+	}
+	if err := s.checkSchemaSettingsLocked(next); err != nil {
 		return nil, err
 	}
 	if err := s.saveSpec("pubsub_topics", next.Name, next); err != nil {
@@ -478,6 +573,23 @@ func (s *Service) DeleteTopic(_ context.Context, r *pubsubpb.DeleteTopicRequest)
 			}
 		}
 	}
+	for _, m := range s.snaps {
+		if m.snap.Topic == r.GetTopic() {
+			m.snap.Topic = deletedTopic
+			db, err := s.db(strings.Split(m.snap.Name, "/")[1])
+			if err == nil {
+				err = saveSnapshot(db, m)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if tdb, err := s.db(strings.Split(r.GetTopic(), "/")[1]); err != nil {
+		return nil, err
+	} else if _, err := tdb.Exec(`DELETE FROM pubsub_log WHERE topic = ?`, r.GetTopic()); err != nil {
+		return nil, err
+	}
 	if err := s.deleteSpec("pubsub_topics", r.GetTopic()); err != nil {
 		return nil, err
 	}
@@ -590,8 +702,8 @@ func validateSubscription(sub *pubsubpb.Subscription) error {
 			return status.Error(codes.InvalidArgument, "retry_policy backoffs must be between 0 and 600 seconds.")
 		}
 	}
-	if sub.EnableExactlyOnceDelivery {
-		return status.Error(codes.Unimplemented, "local-stack doesn't emulate exactly-once delivery.")
+	if sub.EnableExactlyOnceDelivery && sub.GetPushConfig().GetPushEndpoint() != "" {
+		return status.Error(codes.InvalidArgument, "Exactly-once delivery works with pull subscriptions only. Remove the push endpoint or turn exactly-once delivery off.")
 	}
 	if sub.GetPushConfig().GetNoWrapper().GetWriteMetadata() {
 		return status.Error(codes.Unimplemented, "local-stack doesn't emulate push_config.no_wrapper.write_metadata.")
@@ -684,6 +796,9 @@ func (s *Service) ModifyPushConfig(_ context.Context, r *pubsubpb.ModifyPushConf
 	sub, ok := s.subs[r.GetSubscription()]
 	if !ok {
 		return nil, subscriptionNotFound(r.GetSubscription())
+	}
+	if sub.EnableExactlyOnceDelivery && r.GetPushConfig().GetPushEndpoint() != "" {
+		return nil, status.Error(codes.InvalidArgument, "Exactly-once delivery works with pull subscriptions only. Turn exactly-once delivery off to use a push endpoint.")
 	}
 	sub.PushConfig = r.GetPushConfig()
 	if err := s.saveSpec("pubsub_subscriptions", sub.Name, sub); err != nil {
