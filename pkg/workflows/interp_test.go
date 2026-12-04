@@ -450,7 +450,7 @@ func TestHTTP(t *testing.T) {
         - ${e.code}
         - ${e.tags}
         - ${e.message}`},
-		{name: "default_retry retries a 503 with backoff", want: `"ok"`, slept: []time.Duration{time.Second, 2 * time.Second}, calls: 3, src: `
+		{name: "default_retry retries a 503 with backoff", want: `"ok"`, slept: []time.Duration{time.Second, 1250 * time.Millisecond}, calls: 3, src: `
 - t:
     try:
       call: http.get
@@ -575,8 +575,9 @@ func TestParallel(t *testing.T) {
         - two:
             steps:
               - a: {assign: [{x: 1}]}`, nil, nil)
-		if err == nil || !strings.Contains(err.Error(), "first branch failed") {
-			t.Fatalf("error = %v", err)
+		we, ok := err.(*wfError)
+		if !ok || !we.hasTag("ParallelNestedError") || !strings.Contains(jsonString(we.val), "first branch failed") {
+			t.Fatalf("error = %v, want a ParallelNestedError holding the branch's error", err)
 		}
 	})
 }

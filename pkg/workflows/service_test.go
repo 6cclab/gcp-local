@@ -209,6 +209,9 @@ func newEnv(t *testing.T, mutate ...func(*Options)) *env {
 }
 
 func (e *env) open() {
+	if e.opts.Endpoints == nil {
+		e.opts.Endpoints = map[string]string{}
+	}
 	svc, err := Open(e.dir, e.opts)
 	if err != nil {
 		e.t.Fatal(err)
@@ -222,6 +225,7 @@ func (e *env) open() {
 	srv.Config.Protocols.SetHTTP1(true)
 	srv.Config.Protocols.SetUnencryptedHTTP2(true)
 	srv.Start()
+	e.opts.Endpoints["workflows"] = srv.URL // where callbacks are served
 	opts := []option.ClientOption{option.WithEndpoint(srv.Listener.Addr().String()), option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	if e.wf, err = workflows.NewClient(e.ctx, opts...); err != nil {
