@@ -1,0 +1,94 @@
+package main
+
+import (
+	"net/http"
+	"time"
+
+	"gcp-local/pkg/gateway"
+	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iam"
+	"gcp-local/pkg/iamcheck"
+	"gcp-local/pkg/storage"
+)
+
+// enforcement is IAM enforcement ("iam": {"enforce": true}): the guard that
+// checks callers of the services that support it, and what lets gcp-local's
+// own calls between services through. Every method does nothing when
+// enforcement is off, so start.go calls them unconditionally.
+type enforcement struct {
+	on     bool
+	guard  *iamcheck.Guard
+	tokens *iamcheck.Tokens
+	iam    *iam.Service
+	addrs  []string // host:port of every enabled service
+}
+
+func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service) *enforcement {
+	e := &enforcement{on: cfg.IAM.Enforce}
+	if !e.on {
+		return e
+	}
+	e.tokens = iamcheck.NewTokens(nil, nil)
+	e.tokens.VerifyJWT = accounts.VerifyJWT
+	e.guard = iamcheck.New(iamcheck.Options{
+		StateDir: cfg.StateDir, Tokens: e.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
+	})
+	e.iam = accounts
+	for _, sc := range cfg.Services {
+		if sc.Enabled {
+			e.addrs = append(e.addrs, sc.Addr())
+		}
+	}
+	// Key files made from now on send their signed JWT to the gateway.
+	accounts.SetTokenURL(cfg.Services["gateway"].EndpointURL() + "/oauth2/token")
+	return e
+}
+
+func (e *enforcement) Close() {
+	if e.guard != nil {
+		e.guard.Close()
+	}
+}
+
+// wrap guards a service whose API is proto-based.
+func (e *enforcement) wrap(h http.Handler) http.Handler {
+	if !e.on {
+		return h
+	}
+	return e.guard.Wrap(h)
+}
+
+// storage guards Cloud Storage.
+func (e *enforcement) storage(h http.Handler) http.Handler {
+	if !e.on {
+		return h
+	}
+	return e.guard.WrapStorage(h)
+}
+
+// client returns the HTTP client a service uses to call other services, or
+// nil (the service's own default) when enforcement is off. noRedirect
+// returns redirects to the caller, as Cloud Tasks and Cloud Scheduler do.
+func (e *enforcement) client(noRedirect bool, timeout ...time.Duration) *http.Client {
+	if !e.on {
+		return nil
+	}
+	c := &http.Client{}
+	if noRedirect {
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	if len(timeout) > 0 {
+		c.Timeout = timeout[0]
+	}
+	return iamcheck.Internal(c, e.addrs...)
+}
+
+// mount serves the token endpoints and guards the gateway's project policies.
+func (e *enforcement) mount(gw *gateway.Gateway) {
+	if !e.on {
+		return
+	}
+	gw.SetGuard(e.guard)
+	gw.Mount("oauth2", e.iam.TokenHandler(e.tokens))
+	gw.Mount("iam_credentials", e.iam.CredentialsHandler(e.tokens, e.guard))
+}

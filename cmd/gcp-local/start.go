@@ -32,6 +32,7 @@ import (
 	"gcp-local/pkg/gateway"
 	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iam"
+	"gcp-local/pkg/iamcheck"
 	"gcp-local/pkg/kms"
 	"gcp-local/pkg/logging"
 	"gcp-local/pkg/monitoring"
@@ -163,6 +164,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
+	enforce := newEnforcement(cfg, store, accounts)
+	defer enforce.Close()
 	if cfg.Services["pubsub"].Enabled {
 		// Bucket notifications publish to Pub/Sub.
 		store.SetNotifier(ps, cfg.Services["storage"].EndpointURL())
@@ -298,7 +301,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return err
 		}
 	}
-	queues, err := tasks.Open(cfg.StateDir, tasks.Options{})
+	queues, err := tasks.Open(cfg.StateDir, tasks.Options{Client: enforce.client(true)})
 	if err != nil {
 		return fmt.Errorf("open Cloud Tasks state: %w", err)
 	}
@@ -307,7 +310,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	schedOpts := scheduler.Options{}
+	schedOpts := scheduler.Options{Client: enforce.client(true)}
 	if cfg.Services["pubsub"].Enabled {
 		schedOpts.PubSub = ps
 	}
@@ -357,7 +360,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			endpoints[name] = sc.EndpointURL()
 		}
 	}
-	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter})
+	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: enforce.client(false)})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -412,7 +415,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		// The emulators reach Cloud Storage (load and extract jobs) through
 		// BigQuery's own port, which mends CSV loads on the way.
 		env := map[string]string{"STORAGE_EMULATOR_HOST": "http://host.docker.internal:" + strconv.Itoa(cfg.Services["bigquery"].Port)}
-		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env}); err != nil {
+		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(false, 10*time.Minute)}); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
 		defer bqSvc.Close()
@@ -439,6 +442,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
+	enforce.mount(gw)
 	dash := &console.Services{}
 	// The console shows a disabled service as not running.
 	if cfg.Services["storage"].Enabled {
@@ -495,24 +499,24 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	ui := &console.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
 	handlers := map[string]http.Handler{
 		"gateway":          ops.mount(ui.Mount(gw)),
-		"storage":          store.Handler(),
-		"pubsub":           psHandler,
-		"iam":              iamHandler,
+		"storage":          enforce.storage(store.Handler()),
+		"pubsub":           enforce.wrap(psHandler),
+		"iam":              enforce.wrap(iamHandler),
 		"functions":        fnsHandler,
 		"run":              runHandler,
 		"firestore":        fsHandler,
 		"bigtable":         btHandler,
 		"datastore":        dsHandler,
 		"compute":          computeHandler,
-		"tasks":            tasksHandler,
+		"tasks":            enforce.wrap(tasksHandler),
 		"scheduler":        schedulerHandler,
-		"kms":              kmsHandler,
+		"kms":              enforce.wrap(kmsHandler),
 		"artifactregistry": registryHandler,
 		"eventarc":         eventarcHandler,
 		"logging":          loggingHandler,
 		"monitoring":       monitoringHandler,
 		"dns":              zones.Handler(),
-		"secretmanager":    secretsHandler,
+		"secretmanager":    enforce.wrap(secretsHandler),
 		"redis":            redisHandler,
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
@@ -598,6 +602,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
+	}
+	if cfg.IAM.Enforce {
+		fmt.Fprintf(out, "\nIAM is enforced for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM. Send Authorization: Bearer gcp-local:user:EMAIL (or %s for full access).\n", iamcheck.AdminToken)
 	}
 	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
 

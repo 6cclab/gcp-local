@@ -114,6 +114,12 @@ func Endpoint(setting string, services map[string]string) string {
 // Override renders the override file. With no providers (before `init` has
 // installed any), it only forces the local backend.
 func Override(providers []Provider, services map[string]string) []byte {
+	return OverrideToken(providers, services, "gcp-local")
+}
+
+// OverrideToken is Override with the access token the provider sends. With
+// IAM enforcement on, it's the identity Terraform runs as.
+func OverrideToken(providers []Provider, services map[string]string, token string) []byte {
 	var b strings.Builder
 	b.WriteString(`# Written by gcp-local for the length of one Terraform command, then removed.
 # It keeps state in a local file and sends every Google API call to gcp-local.
@@ -130,7 +136,7 @@ terraform {
 			width = max(width, len(s))
 		}
 		fmt.Fprintf(&b, "\nprovider %q {\n", p.LocalName)
-		fmt.Fprintf(&b, "  %-*s = %q\n", width, "access_token", "gcp-local")
+		fmt.Fprintf(&b, "  %-*s = %q\n", width, "access_token", token)
 		fmt.Fprintf(&b, "  %-*s = null\n", width, "credentials")
 		fmt.Fprintf(&b, "  %-*s = null\n", width, "impersonate_service_account")
 		for _, s := range p.EndpointSettings {

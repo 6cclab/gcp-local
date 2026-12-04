@@ -17,11 +17,17 @@ import (
 	"gcp-local/pkg/console"
 	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iac"
+	"gcp-local/pkg/iamcheck"
 )
 
 // terraformDataDir keeps gcp-local's `init` (backend, providers) apart from
 // the real one in .terraform, so switching between the two needs no -reconfigure.
 const terraformDataDir = ".terraform-gcp-local"
+
+// envTerraformToken is the access token `gcp-local terraform` sends when IAM
+// is enforced, to run Terraform as someone other than gcp-local itself
+// (GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com).
+const envTerraformToken = "GCP_LOCAL_TERRAFORM_TOKEN"
 
 // overrideHeader starts every override gcp-local writes, so a file of the
 // same name written by someone else is never overwritten.
@@ -77,6 +83,20 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 		return err
 	}
 
+	configPath, _ := cmd.Flags().GetString("config")
+	cfg, err := gcplocal.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	token := "gcp-local"
+	if cfg.IAM.Enforce {
+		// Terraform runs as the project's owner unless told to be someone else.
+		token = iamcheck.AdminToken
+		if v := os.Getenv(envTerraformToken); v != "" {
+			token = v
+		}
+	}
+
 	overridePath := filepath.Join(dir, iac.OverrideFile)
 	if existing, err := os.ReadFile(overridePath); err == nil && !bytes.HasPrefix(existing, []byte(overrideHeader)) {
 		return fmt.Errorf("%s already exists and wasn't written by gcp-local. Rename it, then run this again", overridePath)
@@ -91,7 +111,7 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 	if rs != nil {
 		services = rs.serviceURLs()
 	}
-	if err := os.WriteFile(overridePath, iac.Override(nil, services), 0o644); err != nil {
+	if err := os.WriteFile(overridePath, iac.OverrideToken(nil, services, token), 0o644); err != nil {
 		return err
 	}
 
@@ -107,7 +127,7 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(overridePath, iac.Override(providers, services), 0o644); err != nil {
+		if err := os.WriteFile(overridePath, iac.OverrideToken(providers, services, token), 0o644); err != nil {
 			return err
 		}
 		for _, p := range providers {

@@ -23,7 +23,15 @@ const (
 	EnvHome           = "GCP_LOCAL_HOME"
 	EnvPortBase       = "GCP_LOCAL_PORT_BASE"
 	EnvDefaultProject = "GCP_LOCAL_DEFAULT_PROJECT"
+	EnvIAMEnforce     = "GCP_LOCAL_IAM_ENFORCE"
 )
+
+// IAMConfig holds the IAM settings.
+type IAMConfig struct {
+	// Enforce makes the services that support it check callers against the
+	// IAM policies they store (see pkg/iamcheck). Off by default.
+	Enforce bool `json:"enforce"`
+}
 
 // ServiceConfig holds per-service settings.
 type ServiceConfig struct {
@@ -48,6 +56,7 @@ type Config struct {
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
+	IAM            IAMConfig                `json:"iam"`
 }
 
 // Home returns the gcp-local home directory: $GCP_LOCAL_HOME, or ~/.gcp-local.
@@ -90,6 +99,9 @@ type fileConfig struct {
 	PortBase       *int                         `json:"port_base"`
 	StateDir       *string                      `json:"state_dir"`
 	Services       map[string]fileServiceConfig `json:"services"`
+	IAM            *struct {
+		Enforce *bool `json:"enforce"`
+	} `json:"iam"`
 }
 
 type fileServiceConfig struct {
@@ -126,6 +138,9 @@ func LoadFile(path string) (*Config, error) {
 	if fc.PortBase != nil {
 		cfg.PortBase = *fc.PortBase
 		cfg.applyPortBase()
+	}
+	if fc.IAM != nil && fc.IAM.Enforce != nil {
+		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
 	for name, fsc := range fc.Services {
 		sc, known := cfg.Services[name]
@@ -165,6 +180,14 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if dp := os.Getenv(EnvDefaultProject); dp != "" {
 		cfg.DefaultProject = dp
+	}
+
+	if v := os.Getenv(EnvIAMEnforce); v != "" {
+		on, err := strconv.ParseBool(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q: use 1 or 0", EnvIAMEnforce, v)
+		}
+		cfg.IAM.Enforce = on
 	}
 
 	return cfg, cfg.Validate()

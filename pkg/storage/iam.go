@@ -102,3 +102,20 @@ func fromStatus(err error) error {
 	}
 	return err
 }
+
+// BucketPolicy returns a bucket's project and IAM policy (the default one if
+// nobody set it), for gcp-local's IAM enforcement. ok is false when there is
+// no such bucket.
+func (s *Service) BucketPolicy(bucket string) (project string, policy *iampb.Policy, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	project, db, err := s.bucketDB(bucket)
+	if err != nil {
+		return "", nil, false
+	}
+	p, err := iampolicy.Get(db, bucketPolicyName(bucket), defaultBucketPolicy(project))
+	if err != nil {
+		return "", nil, false
+	}
+	return project, p, true
+}

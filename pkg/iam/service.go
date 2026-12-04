@@ -53,6 +53,7 @@ type Service struct {
 
 	stateDir string
 	now      func() time.Time
+	tokenURL string // key files' token_uri; empty is Google's
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
