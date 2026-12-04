@@ -128,6 +128,12 @@ func (s *Service) Handler() (http.Handler, error) {
 			r.ServeHTTP(w, req)
 			return
 		}
+		// Rows written are saved shortly after: marked when the call starts,
+		// and again when it ends, in case a save came in between.
+		if db, write := dataWrite(req); write {
+			s.writeTo(db)
+			defer s.writeTo(db)
+		}
 		proxy.ServeHTTP(w, req)
 	}), nil
 }
