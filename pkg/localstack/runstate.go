@@ -102,6 +102,8 @@ var gcloudAPIs = []struct{ property, service, path string }{
 	{"cloudkms", "kms", "/"},
 	{"artifactregistry", "artifactregistry", "/"},
 	{"eventarc", "eventarc", "/"},
+	{"workflows", "workflows", "/"},
+	{"workflowexecutions", "workflows", "/"},
 	{"logging", "logging", "/"},
 	{"monitoring", "monitoring", "/"},
 	{"dns", "dns", "/dns/v1/"},
