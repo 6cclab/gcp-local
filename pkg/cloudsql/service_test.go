@@ -632,7 +632,18 @@ func TestRestartOperation(t *testing.T) {
 	e := newEnv(t)
 	e.create("main", "MYSQL_8_0")
 	e.done(e.api.Databases.Insert(project, "main", &sqladmin.Database{Name: "app"}).Do())
-	e.done(e.api.Instances.Restart(project, "main").Do())
+	gate := make(chan struct{})
+	e.fakes.setGate(gate)
+	op, err := e.api.Instances.Restart(project, "main").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While the server restarts the instance is in maintenance.
+	if inst, _ := e.api.Instances.Get(project, "main").Do(); inst.State != "MAINTENANCE" {
+		t.Errorf("state during restart: %s", inst.State)
+	}
+	close(gate)
+	e.done(op, nil)
 	inst, _ := e.api.Instances.Get(project, "main").Do()
 	if inst.State != "RUNNABLE" {
 		t.Errorf("state after restart: %s", inst.State)

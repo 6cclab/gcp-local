@@ -614,7 +614,6 @@ func (s *Service) restartInstance(project, name string) (spec, error) {
 	}
 	opCopy := clone(op)
 	old := s.runs[key(project, name)]
-	delete(s.runs, key(project, name)) // until the new server starts
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
