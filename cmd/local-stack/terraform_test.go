@@ -348,6 +348,15 @@ var examples = []example{
 		listKey:    "datasets",
 		afterApply: checkBigQuery,
 	},
+	{
+		dir: "workflows", files: []string{"main.tf"}, resources: 5,
+		// The provider's workflow resource has no importer.
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/workflows", base+portIndex("workflows"))
+		},
+		listKey:    "workflows",
+		afterApply: checkWorkflows,
+	},
 }
 
 // portIndex is a service's offset from the port base: its place in
@@ -1075,7 +1084,8 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1",
 		// Variables examples declare for local URLs; Terraform ignores the
 		// ones a config doesn't declare.
-		fmt.Sprintf("TF_VAR_report_url=http://localhost:%d/upload/storage/v1/b/my-project-reports/o?uploadType=media&name=hourly.json", s.base+1))
+		fmt.Sprintf("TF_VAR_report_url=http://localhost:%d/upload/storage/v1/b/my-project-reports/o?uploadType=media&name=hourly.json", s.base+1),
+		fmt.Sprintf("TF_VAR_archive_url=http://localhost:%d/upload/storage/v1/b/my-project-order-archive/o?uploadType=media&name=latest.json", s.base+1))
 
 	var active []example
 	for _, ex := range examples {

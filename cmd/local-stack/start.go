@@ -43,6 +43,7 @@ import (
 	"local-stack/pkg/spanner"
 	"local-stack/pkg/storage"
 	"local-stack/pkg/tasks"
+	"local-stack/pkg/workflows"
 )
 
 // lbPortOffset puts load balancers above the service ports: from
@@ -315,6 +316,23 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	// Workflows reach local-stack's own services through their ports (the
+	// googleapis connectors), and write to Cloud Logging when it runs.
+	endpoints := map[string]string{}
+	for name, sc := range cfg.Services {
+		if sc.Enabled {
+			endpoints[name] = sc.EndpointURL()
+		}
+	}
+	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter})
+	if err != nil {
+		return fmt.Errorf("open Cloud Workflows state: %w", err)
+	}
+	defer flows.Close()
+	workflowsHandler, err := flows.Handler()
+	if err != nil {
+		return err
+	}
 	zones, err := dns.Open(cfg.StateDir, nil)
 	if err != nil {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
@@ -452,6 +470,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
 		"bigquery":         bqHandler,
+		"workflows":        workflowsHandler,
 	}
 
 	var started, notBuilt []string
