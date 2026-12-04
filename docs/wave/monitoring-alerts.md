@@ -56,7 +56,7 @@ Built (add):
 - **Incidents**: opened per condition and series, closed when the condition no longer holds, with
   `alertStrategy.autoClose` for series without data, `notificationPrompts`, `notificationRateLimit`
   for log matches, snoozes; stored in `monitoring_incidents`; written to the Cloud Logging log
-  `gcp-local-alerts`; `Service.Incidents` and `ConfigCounts.OpenIncidents` for the console.
+  `gcp-local-alerts`; `Service.Incidents` and `Service.OpenIncidents(project)` for the console (`ConfigCounts` is unchanged: the console test matches its JSON).
 - **Notifications** (`notify.go`): webhook (token and basic auth) and Pub/Sub channels get Google's
   incident JSON, version 1.2; other channel types are recorded in the log.
 - **Uptime checks** (`uptime.go`): HTTP(S) and TCP checks on their period; results in
@@ -74,7 +74,7 @@ of resource groups and JSON path matchers.
 - Resource collections: nothing new from the discovery doc; incidents have no public API. Add a
   panel "Incidents" to the Monitoring page backed by `monitoring.Service.Incidents(project, limit)`
   (`[]monitoring.Incident{ID, Policy, Condition, State ("open" or "closed"), Summary, Opened, Closed}`,
-  open ones first, then closed, newest first) and show `ConfigCounts.OpenIncidents` as a tile.
+  open ones first, then closed, newest first) and show `Service.OpenIncidents(project)` as a tile.
 - `pkg/console` takes `monitoring.Service` already (`dash.Monitoring`); add `Incidents` to the interface
   it uses.
 

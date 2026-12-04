@@ -691,3 +691,14 @@ func (s *Service) Incidents(project string, limit int) []Incident {
 	}
 	return out
 }
+
+// OpenIncidents counts a project's open incidents.
+func (s *Service) OpenIncidents(project string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	open, err := s.loadIncidentsLocked(project, true)
+	if err != nil {
+		return 0
+	}
+	return len(open)
+}

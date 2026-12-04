@@ -14,8 +14,6 @@ type MetricSummary struct {
 // ConfigCounts counts a project's monitoring configuration.
 type ConfigCounts struct {
 	Policies, Channels, Uptime, Dashboards int
-	// OpenIncidents counts alerts that are open now.
-	OpenIncidents int
 }
 
 // Summaries lists the metrics written to a project, with their series
@@ -44,6 +42,5 @@ func (s *Service) Summaries(project string) ([]MetricSummary, ConfigCounts) {
 	for kind, n := range map[string]*int{kindPolicy: &counts.Policies, kindChannel: &counts.Channels, kindUptime: &counts.Uptime, kindDashboard: &counts.Dashboards} {
 		db.QueryRow(`SELECT COUNT(*) FROM monitoring_config WHERE kind = ?`, kind).Scan(n)
 	}
-	db.QueryRow(`SELECT COUNT(*) FROM monitoring_incidents WHERE closed = 0`).Scan(&counts.OpenIncidents)
 	return out, counts
 }

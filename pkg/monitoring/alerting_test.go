@@ -220,8 +220,8 @@ func TestIncidentOpensNotifiesAndCloses(t *testing.T) {
 	if !same(h.states(), []string{"open", "closed"}) || h.last()["ended_at"] == nil {
 		t.Fatalf("webhook got %v", h.states())
 	}
-	if _, c := e.svc.Summaries(project); c.OpenIncidents != 0 {
-		t.Fatalf("open incidents counted: %d", c.OpenIncidents)
+	if n := e.svc.OpenIncidents(project); n != 0 {
+		t.Fatalf("open incidents counted: %d", n)
 	}
 }
 
@@ -497,8 +497,8 @@ func TestDisabledAndDeletedPoliciesCloseTheirIncidents(t *testing.T) {
 	e.clock.step(time.Minute)
 	e.put(50)
 	e.svc.Tick()
-	if _, c := e.svc.Summaries(project); c.OpenIncidents != 0 || !e.alertLogHas("The alert policy was deleted.") {
-		t.Fatalf("open after delete: %+v %v", c, e.alertLog())
+	if n := e.svc.OpenIncidents(project); n != 0 || !e.alertLogHas("The alert policy was deleted.") {
+		t.Fatalf("open after delete: %d %v", n, e.alertLog())
 	}
 }
 
