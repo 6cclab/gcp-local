@@ -99,6 +99,20 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud DNS</h2>
+{{with .Zones}}{{if not .Running}}<p class="empty">Cloud DNS isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read zones: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No zones in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Zone</th><th>DNS name</th><th>Visibility</th><th class="num">Record sets</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.Name}}</code></td>
+  <td><code>{{.DNSName}}</code></td>
+  <td>{{.Visibility}}</td>
+  <td class="num">{{.RecordSets}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Tasks</h2>
 {{with .Queues}}{{if not .Running}}<p class="empty">Cloud Tasks isn't running.</p>
 {{else if not .Rows}}<p class="empty">No queues in {{$.Project}}.</p>

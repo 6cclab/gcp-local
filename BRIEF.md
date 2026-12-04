@@ -592,6 +592,38 @@ Not emulated: folders, organizations and billing accounts, BigQuery delivery, si
 project, CMEK, log analytics links, `CopyLogEntries`, the 7-day soft delete of log buckets, and log
 metric values (Cloud Monitoring).
 
+### Phase 18: Cloud DNS
+- **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
+  DNS query
+
+Built:
+- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/dns`): managed
+  zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
+  private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
+  moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
+  settings stored as sent; zone operations; record sets (list with name and type filters, get,
+  create, patch, delete); changes (create, get, list); policies and response policies with their
+  rules (create, get, list, patch, update, delete). Errors follow GCP: 409 on duplicates, 400 for
+  a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
+  without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
+  response policy that isn't empty or is still attached to networks.
+- **DNS server** (`pkg/dns/server.go`): UDP on the API's port number, answering from the record sets
+  of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
+  with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
+  type the API accepts is served.
+- **Dashboard**: zones with their record set counts.
+- **IaC**: `examples/terraform/dns`: a public zone with DNSSEC and records of seven types, a
+  private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
+
+Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
+DNSSEC signing (the config is stored, answers are unsigned, and there are no DNSKEY or DS
+records), DNS keys, DNS over TCP, zone transfers, delegation (an NS record below the apex is
+answered as an ordinary record, not as a referral), recursion and forwarding (forwarding and
+peering zones are stored and hold no records, names outside every zone are refused), policies and
+response policy rules (stored; they don't change answers, and a response policy's rules aren't
+applied), the networks a private zone, policy or response policy names (kept as sent, not checked
+against Compute, and a private zone answers every client), project quotas (`projects.get`).
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

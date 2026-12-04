@@ -28,6 +28,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
+	"local-stack/pkg/dns"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
@@ -85,6 +86,7 @@ type Dashboard struct {
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
 	Logging          *logging.Service
+	DNS              *dns.Service
 	RegistryHost     func() string
 }
 
@@ -149,6 +151,7 @@ type projectPage struct {
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
 	Logs      section[logging.LogSummary]
+	Zones     section[dns.ZoneSummary]
 }
 
 type serviceRow struct {
@@ -330,6 +333,11 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 	}
 	if d.Logging != nil {
 		p.Logs.Running, p.Logs.Rows = true, d.Logging.Summaries(project)
+	}
+	if d.DNS != nil {
+		p.Zones.Running = true
+		rows, err := d.DNS.Summaries(project)
+		p.Zones.Rows, p.Zones.Err = rows, errText(err)
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,8 +30,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	mdns "github.com/miekg/dns"
 
 	"local-stack/pkg/iac"
+	"local-stack/pkg/localstack"
 )
 
 func TestIaCAcceptance(t *testing.T) {
@@ -229,6 +232,19 @@ var examples = []example{
 		afterApply: checkEventarc,
 	},
 	{
+		dir: "dns", files: []string{"main.tf"}, resources: 15,
+		imports: []importCheck{
+			{"google_dns_managed_zone.public", "projects/my-project/managedZones/example-com", []string{`"example.com."`, `"platform"`}},
+			{"google_dns_record_set.mail", "projects/my-project/managedZones/example-com/rrsets/example.com./MX", []string{`"10 mail.example.com."`, "3600"}},
+			{"google_dns_response_policy_rule.ads", "projects/my-project/responsePolicies/blocklist/rules/block-ads", []string{`"0.0.0.0"`, `"ads.example.net."`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/dns/v1/projects/my-project/managedZones", dnsPort(base))
+		},
+		listKey:    "managedZones",
+		afterApply: checkDNS,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -240,6 +256,69 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// dnsPort is where Cloud DNS listens, for its API (TCP) and for queries (UDP).
+func dnsPort(base int) int { return base + slices.Index(localstack.ServiceNames, "dns") }
+
+// checkDNS asks the DNS server, over UDP, for the records Terraform made:
+// every type, a CNAME followed to its target, a name in the private zone, a
+// name that isn't there, and the name servers the zone was given.
+func checkDNS(t *testing.T, base int, output func(string) string) {
+	addr := fmt.Sprintf("127.0.0.1:%d", dnsPort(base))
+	ask := func(name string, qtype uint16) *mdns.Msg {
+		t.Helper()
+		m := new(mdns.Msg)
+		m.SetQuestion(name, qtype)
+		r, _, err := (&mdns.Client{Net: "udp", Timeout: time.Minute}).Exchange(m, addr) // a backstop
+		if err != nil {
+			t.Fatalf("query %s: %v", name, err)
+		}
+		return r
+	}
+	answers := func(name string, qtype uint16) []string {
+		t.Helper()
+		r := ask(name, qtype)
+		if r.Rcode != mdns.RcodeSuccess || !r.Authoritative {
+			t.Errorf("%s: rcode %s, authoritative %v", name, mdns.RcodeToString[r.Rcode], r.Authoritative)
+		}
+		var out []string
+		for _, rr := range r.Answer {
+			out = append(out, strings.Join(strings.Fields(rr.String())[1:], " "))
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		qtype uint16
+		want  []string
+	}{
+		{"www.example.com.", mdns.TypeA, []string{"300 IN A 192.0.2.10", "300 IN A 192.0.2.11"}},
+		{"www.example.com.", mdns.TypeAAAA, []string{"300 IN AAAA 2001:db8::10"}},
+		{"app.example.com.", mdns.TypeA, []string{"300 IN A 192.0.2.10", "300 IN A 192.0.2.11", "60 IN CNAME www.example.com."}},
+		{"example.com.", mdns.TypeMX, []string{"3600 IN MX 10 mail.example.com.", "3600 IN MX 20 mail2.example.com."}},
+		{"example.com.", mdns.TypeTXT, []string{`300 IN TXT "v=spf1 include:_spf.example.com ~all"`}},
+		{"_sip._tcp.example.com.", mdns.TypeSRV, []string{"300 IN SRV 10 60 5060 sip.example.com."}},
+		{"example.com.", mdns.TypeCAA, []string{`3600 IN CAA 0 issue "letsencrypt.org"`}},
+		{"db.corp.internal.", mdns.TypeA, []string{"60 IN A 10.10.0.5"}},
+	} {
+		if got := answers(c.name, c.qtype); !slices.Equal(got, c.want) {
+			t.Errorf("%s %s: got %v, want %v", c.name, mdns.TypeToString[c.qtype], got, c.want)
+		}
+	}
+	if r := ask("nothing.example.com.", mdns.TypeA); r.Rcode != mdns.RcodeNameError || !r.Authoritative {
+		t.Errorf("a name that isn't there: rcode %s", mdns.RcodeToString[r.Rcode])
+	}
+	// The zone's name servers, as the API reports them, are the NS records served.
+	var want []string
+	for _, ns := range strings.Split(output("public_name_servers"), ",") {
+		want = append(want, "21600 IN NS "+ns)
+	}
+	slices.Sort(want)
+	if got := answers("example.com.", mdns.TypeNS); !slices.Equal(got, want) {
+		t.Errorf("NS example.com.: got %v, want %v", got, want)
+	}
 }
 
 // checkRunJob runs the job and waits for its execution: both tasks run in
