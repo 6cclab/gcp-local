@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/bigtable"
+	"cloud.google.com/go/firestore"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -131,7 +132,7 @@ var examples = []example{
 		afterApply: checkFunctions,
 	},
 	{
-		dir: "firestore", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 7, docker: true,
+		dir: "firestore", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 12, docker: true,
 		imports: []importCheck{{"google_firestore_document.settings", "projects/my-project/databases/(default)/documents/config/settings",
 			[]string{`"EUR"`, `"config"`}}},
 		leftURL: func(base int) string {
@@ -778,22 +779,44 @@ func checkLoadBalancer(t *testing.T, base int, _ func(string) string) {
 	}
 }
 
-// checkFirestore creates an order: the trigger runs the function, which
-// writes a receipt through the Firestore client library, using the
-// settings document Terraform made.
+// checkFirestore writes an order with Google's Firestore client: the
+// function's trigger runs it, and the function writes a receipt through the
+// client library, using the settings document Terraform made. The Eventarc
+// trigger sends the same write to the Cloud Run service.
 func checkFirestore(t *testing.T, base int, _ func(string) string) {
-	docs := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/databases/(default)/documents", base+7)
-	res, err := http.Post(docs+"/orders?documentId=o1", "application/json",
-		strings.NewReader(`{"fields":{"total":{"integerValue":"42"},"status":{"stringValue":"new"}}}`))
+	// The client library reads the emulator's address from the environment.
+	// This test runs in parallel with another, so t.Setenv isn't allowed; no
+	// other test in the package uses Firestore.
+	os.Setenv("FIRESTORE_EMULATOR_HOST", fmt.Sprintf("localhost:%d", base+7))
+	defer os.Unsetenv("FIRESTORE_EMULATOR_HOST")
+	ctx := context.Background()
+	c, err := firestore.NewClient(ctx, "my-project")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
-	if res.StatusCode != 200 {
-		t.Fatalf("create order: %d", res.StatusCode)
+	defer c.Close()
+	if _, err := c.Doc("orders/o1").Set(ctx, map[string]any{"total": 42, "status": "new"}); err != nil {
+		t.Fatal(err)
 	}
+	docs := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/databases/(default)/documents", base+7)
 	if got := waitForObject(t, docs+"/receipts/o1"); !strings.Contains(got, `"EUR"`) || !strings.Contains(got, `"orders/o1"`) {
 		t.Errorf("receipt: %s", got)
+	}
+	page := fmt.Sprintf("http://localhost:%d/_local-stack/api/v1/projects/my-project/summary", base)
+	backstop := time.Now().Add(5 * time.Minute) // the service's first start pulls its image
+	for {
+		if res, err := http.Get(page); err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if strings.Contains(string(body), `"Source":"documents orders/{orderId}"`) && strings.Contains(string(body), `"LastEvent":"1 event; last at`) &&
+				strings.Contains(string(body), `, answered 200"`) {
+				return
+			}
+			if time.Now().After(backstop) {
+				t.Fatalf("the Eventarc trigger's delivery never showed in the summary:\n%s", body)
+			}
+		}
+		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it
 	}
 }
 

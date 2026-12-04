@@ -74,6 +74,10 @@ func TestValidateFunction(t *testing.T) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.firestore.document.v1.written", EventFilters: []*functionspb.EventFilter{
 				{Attribute: "database", Value: "(default)"}, {Attribute: "document", Value: "a/b"}, {Attribute: "collection", Value: "a"}}}
 		}, codes.InvalidArgument},
+		"firestore event with a malformed document": {func(f *functionspb.Function) {
+			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.firestore.document.v1.written", EventFilters: []*functionspb.EventFilter{
+				{Attribute: "database", Value: "(default)"}, {Attribute: "document", Value: "/users/{id}", Operator: "match-path-pattern"}}}
+		}, codes.InvalidArgument},
 		"an event local-stack doesn't deliver": {func(f *functionspb.Function) {
 			f.EventTrigger = &functionspb.EventTrigger{EventType: "google.cloud.audit.log.v1.written"}
 		}, codes.Unimplemented},

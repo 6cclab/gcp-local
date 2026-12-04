@@ -1,5 +1,6 @@
-# An ordinary GCP config for a Firestore database and a function that runs
-# when an order is created: nothing in it knows about local-stack.
+# An ordinary GCP config for a Firestore database, a function that runs when
+# an order is created, and an Eventarc trigger that sends every order write to
+# a Cloud Run service: nothing in it knows about local-stack.
 # `local-stack terraform apply` creates them in the emulator (with Docker).
 
 terraform {
@@ -114,4 +115,70 @@ resource "google_cloudfunctions2_function" "on_order_created" {
       operator  = "match-path-pattern"
     }
   }
+}
+
+# The same changes, delivered to a Cloud Run service by an Eventarc trigger:
+# any write to an order document, as a protobuf DocumentEventData.
+resource "google_service_account" "events" {
+  account_id   = "event-delivery"
+  display_name = "Delivers Firestore events to the auditor"
+}
+
+resource "google_project_iam_member" "events_receive" {
+  project = var.project
+  role    = "roles/eventarc.eventReceiver"
+  member  = "serviceAccount:${google_service_account.events.email}"
+}
+
+resource "google_cloud_run_v2_service" "auditor" {
+  name                = "auditor"
+  location            = "europe-west1"
+  deletion_protection = false
+
+  template {
+    containers {
+      image = "us-docker.pkg.dev/cloudrun/container/hello"
+    }
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "events_invoke" {
+  name     = google_cloud_run_v2_service.auditor.name
+  location = google_cloud_run_v2_service.auditor.location
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.events.email}"
+}
+
+resource "google_eventarc_trigger" "order_written" {
+  name            = "order-written"
+  location        = "eur3" # a Firestore trigger lives where its database does
+  service_account = google_service_account.events.email
+
+  matching_criteria {
+    attribute = "type"
+    value     = "google.cloud.firestore.document.v1.written"
+  }
+  matching_criteria {
+    attribute = "database"
+    value     = google_firestore_database.default.name
+  }
+  matching_criteria {
+    attribute = "namespace"
+    value     = "(default)"
+  }
+  matching_criteria {
+    attribute = "document"
+    value     = "orders/{orderId}"
+    operator  = "match-path-pattern"
+  }
+
+  destination {
+    cloud_run_service {
+      service = google_cloud_run_v2_service.auditor.name
+      region  = "europe-west1"
+      path    = "/orders"
+    }
+  }
+
+  depends_on = [google_project_iam_member.events_receive]
 }

@@ -209,7 +209,10 @@ type waitLog struct{ ch chan time.Duration }
 func newWaitLog() *waitLog { return &waitLog{ch: make(chan time.Duration, 1000)} }
 
 func (w *waitLog) wait(d time.Duration) <-chan time.Time {
-	w.ch <- d
+	select {
+	case w.ch <- d:
+	default: // a runaway retry loop must not hang the test
+	}
 	c := make(chan time.Time, 1)
 	c <- time.Time{}
 	return c
@@ -279,7 +282,10 @@ func newTarget(t *testing.T, answers ...int) *target {
 	tg.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		n := int(tg.calls.Add(1))
-		tg.got <- &delivered{r.Header, string(b)}
+		select {
+		case tg.got <- &delivered{r.Header, string(b)}:
+		default: // nobody's reading: a runaway retry loop must not hang the test
+		}
 		w.WriteHeader(answers[min(n, len(answers))-1])
 	}))
 	t.Cleanup(tg.Close)
