@@ -51,6 +51,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   spanner        http://localhost:9019    export SPANNER_EMULATOR_HOST=localhost:9019
   bigtable       http://localhost:9020    export BIGTABLE_EMULATOR_HOST=localhost:9020
   datastore      http://localhost:9021    export DATASTORE_EMULATOR_HOST=localhost:9021
+  bigquery       http://localhost:9022    export BIGQUERY_EMULATOR_HOST=http://localhost:9022
 
 Console: http://localhost:9000/_local-stack/
 
@@ -81,6 +82,7 @@ State: /Users/you/.local-stack
 | 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
 | 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
+| 9022 | BigQuery (the open-source bigquery-emulator, with dataset access lists, IAM and Cloud Storage loads added) | `BIGQUERY_EMULATOR_HOST` (Python, Node.js); endpoint option (Go) |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 ### The console
@@ -115,7 +117,7 @@ start`.
 ## Use it from code
 
 The Cloud Storage, Pub/Sub, Firestore, Spanner, Bigtable and Datastore libraries look for an emulator
-variable. `eval "$(local-stack env)"` sets them all (`start` prints them too). The other services
+variable, and so do BigQuery's Python and Node.js libraries. `eval "$(local-stack env)"` sets them all (`start` prints them too). The other services
 have no such variable, so point the client at the port, without credentials:
 
 ```go
@@ -132,6 +134,7 @@ ep, err := client.SetEndpoints("my-project")
 gcs, _ := storage.NewClient(ctx)                                // uses STORAGE_EMULATOR_HOST
 sm, _ := secretmanager.NewClient(ctx, ep.GRPC("secretmanager")...) // gRPC, no TLS
 fns, _ := functions.NewFunctionRESTClient(ctx, ep.REST("functions")...)
+bq, _ := bigquery.NewClient(ctx, "my-project", ep.REST("bigquery")...)
 ```
 
 The module path is `local-stack`, so another module needs a `replace` directive pointing at a clone
@@ -272,6 +275,57 @@ write and when local-stack stops, and loaded when the emulator starts. If local-
 last few seconds of writes are lost. The Datastore Admin API (indexes, managed exports) isn't
 emulated, and neither are named databases other than the default one.
 
+## BigQuery
+
+BigQuery is [bigquery-emulator](https://github.com/goccy/bigquery-emulator), run in Docker: datasets,
+tables, views, streaming inserts, queries (GoogleSQL) and jobs behave as it does. Each project gets
+its own emulator, started by the project's first request; the first start pulls a 460 MB image. Data
+lasts: each project's tables and rows are kept under `~/.local-stack/projects/PROJECT/bigquery`.
+local-stack adds what the emulator lacks:
+
+- A dataset's access list, creation and modification times, and etag, which Terraform reads. A new
+  dataset gets BigQuery's default access list (owners, writers and readers of the project).
+- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and not
+  enforced, like dataset access lists.
+- Load jobs from local-stack's Cloud Storage (`gs://bucket/file.csv`), and from a file the client
+  uploads.
+- `projects.getServiceAccount`, for `google_bigquery_default_service_account`.
+
+Point the client at it:
+
+```sh
+export BIGQUERY_EMULATOR_HOST=http://localhost:9022   # Python and Node.js; include http://
+```
+
+```python
+from google.auth.credentials import AnonymousCredentials
+from google.cloud import bigquery
+bq = bigquery.Client(project="my-project", credentials=AnonymousCredentials())
+```
+
+```js
+import { BigQuery } from "@google-cloud/bigquery";
+import { OAuth2Client } from "google-auth-library";
+// Any token: the Node.js client fails to upload a local file without one.
+const authClient = new OAuth2Client();
+authClient.setCredentials({ access_token: "local", expiry_date: Date.now() + 3600e3 });
+const bq = new BigQuery({ projectId: "my-project", authClient });
+```
+
+```go
+bq, err := bigquery.NewClient(ctx, "my-project",
+	option.WithEndpoint("http://localhost:9022/bigquery/v2/"),
+	option.WithoutAuthentication())
+```
+
+For Terraform, `local-stack terraform` sets `big_query_custom_endpoint`. What isn't emulated:
+
+- Queries can't read another project's tables: each project's emulator only has its own.
+- Listing routines and row access policies answers 501. The Storage Read and Write APIs, and the
+  Data Transfer, Reservation and Connection APIs, aren't emulated.
+- Writes to a project run one at a time, since the emulator's database doesn't take concurrent
+  writes. Reads run side by side.
+
 ## Cloud Tasks
 
 Each HTTP task is sent to its URL when it's due, from your machine, so it can reach a Cloud Run
@@ -325,10 +379,13 @@ functions and job tasks log what they print as Cloud Run does: each line in
 `message`, `logging.googleapis.com/labels`, `logging.googleapis.com/trace` and so on), and one entry per
 request in `run.googleapis.com/requests`. Sinks route them
 as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
-Cloud Storage buckets, as one file per log and hour. Exclusions, views, retention and locked buckets
-work; `TailLogEntries` streams new entries. Log-based metrics count in Cloud Monitoring. BigQuery sinks are accepted
-but deliver nothing, since BigQuery isn't emulated yet. A deleted log bucket is gone at once, where
-Google Cloud keeps it for 7 days.
+Cloud Storage buckets, as one file per log and hour, and BigQuery datasets, as a table per log
+(`run_googleapis_com_stderr_20261204`, or one partitioned table with `use_partitioned_tables`) whose
+columns grow with the fields entries bring. Exclusions, views, retention and locked buckets work;
+`TailLogEntries` streams new entries. Log-based metrics count in Cloud Monitoring. A deleted log
+bucket is gone at once, where Google Cloud keeps it for 7 days. In BigQuery, `protoPayload` isn't
+exported, numbers are FLOATs, and an entry whose field changed type is left out (local-stack's own
+log says so), where Cloud Logging reports it in the project's logs.
 
 ## Cloud Monitoring
 
@@ -550,8 +607,8 @@ Services take ports from `port_base` upwards, in the order of the table above, u
 own `port`. These variables override the file: `LOCAL_STACK_HOME` (where the config and state live),
 `LOCAL_STACK_PORT_BASE` and `LOCAL_STACK_DEFAULT_PROJECT`. `LOCAL_STACK_FUNCTIONS_BUILDER` replaces
 the buildpacks builder image, `LOCAL_STACK_FIRESTORE_IMAGE` the Firestore emulator image, `LOCAL_STACK_SPANNER_IMAGE` the
-Spanner emulator image, and `LOCAL_STACK_BIGTABLE_IMAGE` and `LOCAL_STACK_DATASTORE_IMAGE` the Bigtable
-and Datastore ones.
+Spanner emulator image, and `LOCAL_STACK_BIGTABLE_IMAGE`, `LOCAL_STACK_DATASTORE_IMAGE` and
+`LOCAL_STACK_BIGQUERY_IMAGE` the Bigtable, Datastore and BigQuery ones.
 
 ## What's emulated
 

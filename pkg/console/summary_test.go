@@ -20,6 +20,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
@@ -379,7 +380,20 @@ func TestSummary(t *testing.T) {
 		}
 	}
 
-	d := &Services{CloudSQL: sqlSvc,
+	// BigQuery: a dataset as the service records it, without an emulator.
+	bq, err := bigquery.Open(dir, bigquery.Options{Runtime: containerstest.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bq.Close()
+	if _, err := bq.Summaries("my-project"); err != nil { // creates its tables
+		t.Fatal(err)
+	}
+	if _, err := spdb.Exec(`INSERT INTO bigquery_datasets (dataset, access, created, modified) VALUES ('analytics', '[{"role":"OWNER"},{"role":"READER"}]', 1796397616000, 1796397616000)`); err != nil {
+		t.Fatal(err)
+	}
+
+	d := &Services{CloudSQL: sqlSvc, BigQuery: bq,
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Bigtable: bt, Datastore: ds, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
 		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, Spanner: sp, RegistryHost: func() string { return "localhost:9012" }}
 	c := &Console{StateDir: dir, DefaultProject: "my-project", Home: t.TempDir(), Services: d}
@@ -413,6 +427,7 @@ func TestSummary(t *testing.T) {
 		`"ID":"sessions","Location":"europe-west1","Version":"REDIS_7_0","Tier":"STANDARD_HA","Address":"local-stack.localhost:`, `"MemoryGB":2`,
 		`"ID":"orders-db","Region":"europe-west1","Version":"POSTGRES_16","State":"RUNNABLE","Address":"127.0.0.1:`,
 		`"ID":"main","Config":"regional-europe-west1","Capacity":"2 nodes","Databases":[{"ID":"shop","Dialect":"GoogleSQL","Tables":2}]`,
+		`"BigQuery":{"Running":true,"Err":"","Rows":[{"ID":"analytics","Access":2,"Created":"2026-12-04T15:20:16Z"}]`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("summary lacks %s", want)

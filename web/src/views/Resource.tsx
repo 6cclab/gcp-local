@@ -16,7 +16,8 @@ import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
 import { DriftDialog, Editor } from "./Editor";
 import { Invoke } from "./Invoke";
 import { capital, resourceRoute, useType, Work } from "./Resources";
-import { JobRuns, Messages, Publish, TaskLog, Versions } from "./Curated";
+import type { Field } from "../lib/bigquery";
+import { JobRuns, Messages, Publish, Query, TableRows, TaskLog, Versions } from "./Curated";
 
 type ResourceRoute = Extract<Route, { page: "resource" }>;
 
@@ -176,7 +177,7 @@ export function describe(service: string, t: Type, item: Obj): string {
 }
 
 /** The types with an action panel beside their fields. */
-const curated = ["pubsub/projects.subscriptions", "pubsub/projects.topics", "secretmanager/projects.secrets", "run/projects.locations.jobs"];
+const curated = ["pubsub/projects.subscriptions", "pubsub/projects.topics", "secretmanager/projects.secrets", "run/projects.locations.jobs", "bigquery/tables"];
 
 function Side({ service, type: t, params, item, getPath }: { service: string; type: Type; params: Params; item: Obj; getPath: string }) {
   const { project, catalog } = useApp();
@@ -189,9 +190,22 @@ function Side({ service, type: t, params, item, getPath }: { service: string; ty
       return <Versions secret={String(item.name)} />;
     case "run/projects.locations.jobs":
       return <JobRuns job={String(item.name)} params={params} />;
+    case "bigquery/tables":
+      return <TableRows project={project} dataset={params.datasetsId} table={params.tablesId} fields={((item.schema as { fields?: Field[] } | undefined)?.fields) ?? []} />;
   }
   const kids = children(catalog.services.find((s) => s.name === service)!, t.key);
   if (kids.length === 0) return null;
+  const query = service === "bigquery" && t.key === "datasets" ? <Query project={project} dataset={params.datasetsId} /> : null;
+  return (
+    <div className="stack">
+      {query}
+      <InThis service={service} type={t} kids={kids} params={params} />
+    </div>
+  );
+}
+
+function InThis({ service, type: t, kids, params }: { service: string; type: Type; kids: Type[]; params: Params }) {
+  const { project } = useApp();
   return (
     <section className="panel">
       <div className="ph">

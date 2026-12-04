@@ -1,10 +1,12 @@
 // design-studio: local-stack / Console {"screen":"resource"}
 // The actions some types have beside their fields: a subscription's
-// messages, publishing to a topic, a secret's versions, a job's runs.
+// messages, publishing to a topic, a secret's versions, a job's runs, a
+// BigQuery dataset's queries and a table's rows.
 
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
+import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
 import type { Params } from "../lib/catalog";
 import { clock } from "../lib/logs";
 import { decodeText, encodeText, parsePairs } from "../lib/text";
@@ -275,6 +277,83 @@ export function TaskLog({ task }: { task: string }) {
     <section className="panel">
       <div className="ph"><h2>Task log</h2></div>
       <div className="entry scroll">{log.data ?? log.error ?? "Loading…"}</div>
+    </section>
+  );
+}
+
+/** A result's rows as a table. */
+function Rows({ header, rows }: { header: string[]; rows: string[][] }) {
+  const cols = { gridTemplateColumns: `repeat(${Math.max(header.length, 1)}, minmax(96px, 1fr))` };
+  return (
+    <div className="bqrows scroll">
+      <div className="tr th" style={cols}>
+        {header.map((h) => <span key={h} className="ell">{h}</span>)}
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="tr" style={cols}>
+          {r.map((c, j) => <span key={j} className={"ell mono" + (c === "NULL" ? " faint" : "")} title={c}>{c}</span>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Run a query with a dataset as its default, and see the rows. */
+export function Query({ project, dataset }: { project: string; dataset: string }) {
+  const [sql, setSql] = useState("SELECT 1 AS answer");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ header: string[]; rows: string[][]; total: string } | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await gcp<{ schema?: { fields: Field[] }; rows?: BQRow[]; totalRows?: string; jobComplete?: boolean }>("bigquery", `/bigquery/v2/projects/${project}/queries`, "POST", {
+        query: sql, useLegacySql: false, defaultDataset: { projectId: project, datasetId: dataset }, maxResults: 100,
+      });
+      setResult({ ...resultTable(res.schema?.fields, res.rows), total: res.totalRows ?? "0" });
+    } catch (e) {
+      setResult(null);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel">
+      <div className="ph">
+        <h2>Query</h2>
+        {result && <span className="meta">{rowCount(result.rows.length, result.total)}</span>}
+      </div>
+      <div className="form">
+        <label className="field">
+          <span className="label">GoogleSQL, with {dataset} as the default dataset</span>
+          <textarea className="area mono" value={sql} onChange={(e) => setSql(e.target.value)} spellCheck={false} />
+        </label>
+        <button className="btn primary block" disabled={busy} onClick={run}>
+          {busy ? "Running…" : "Run query"}
+          <Icon name="play" />
+        </button>
+        {error && <p className="err">{error}</p>}
+      </div>
+      {result && <Rows header={result.header} rows={result.rows} />}
+    </section>
+  );
+}
+
+/** A table's first rows. */
+export function TableRows({ project, dataset, table, fields }: { project: string; dataset: string; table: string; fields: Field[] }) {
+  const res = useFetch(() => gcp<{ rows?: BQRow[]; totalRows?: string }>("bigquery", `/bigquery/v2/projects/${project}/datasets/${dataset}/tables/${table}/data?maxResults=50`), [project, dataset, table]);
+  const shown = res.data ? resultTable(fields, res.data.rows) : null;
+  return (
+    <section className="panel">
+      <div className="ph">
+        <h2>Rows</h2>
+        {shown && <span className="meta">{rowCount(shown.rows.length, res.data?.totalRows)}</span>}
+      </div>
+      <Loading loading={res.loading} error={res.error} />
+      {shown && shown.rows.length === 0 && <div className="empty">No rows yet. Stream rows in, or load them from Cloud Storage.</div>}
+      {shown && shown.rows.length > 0 && <Rows header={shown.header} rows={shown.rows} />}
     </section>
   );
 }

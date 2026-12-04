@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
@@ -64,6 +65,7 @@ type Services struct {
 	Redis            *redis.Service
 	CloudSQL         *cloudsql.Service
 	Spanner          *spanner.Service
+	BigQuery         *bigquery.Service
 	RegistryHost     func() string
 }
 
@@ -96,6 +98,7 @@ type Summary struct {
 	Instances section[redis.InstanceSummary]
 	SQL       section[cloudsql.InstanceSummary]
 	Spanner   section[spanner.InstanceSummary]
+	BigQuery  section[bigquery.DatasetSummary]
 }
 
 type serviceRow struct {
@@ -314,6 +317,10 @@ func (d *Services) Summary(ctx context.Context, project string) Summary {
 	}
 	if d.Redis != nil {
 		p.Instances.Running, p.Instances.Rows = true, d.Redis.Summaries(project)
+	}
+	if d.BigQuery != nil {
+		rows, err := d.BigQuery.Summaries(project)
+		p.BigQuery.Running, p.BigQuery.Rows, p.BigQuery.Err = true, rows, errText(err)
 	}
 	if d.Spanner != nil {
 		rows, err := d.Spanner.Summaries(project)

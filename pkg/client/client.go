@@ -98,9 +98,14 @@ func (ep *Endpoints) GRPC(service string) []option.ClientOption {
 }
 
 // REST returns the options for a REST client (secretmanager.NewRESTClient,
-// functions.NewFunctionRESTClient): local-stack's URL and no credentials.
+// functions.NewFunctionRESTClient, bigquery.NewClient): local-stack's URL
+// and no credentials.
 func (ep *Endpoints) REST(service string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(ep.urlOrMissing(service)), option.WithoutAuthentication()}
+	u := ep.urlOrMissing(service)
+	if service == "bigquery" {
+		u += "/bigquery/v2/" // the Go client wants the API's path, and doesn't read BIGQUERY_EMULATOR_HOST
+	}
+	return []option.ClientOption{option.WithEndpoint(u), option.WithoutAuthentication()}
 }
 
 // urlOrMissing returns a placeholder for a service that isn't running, so a

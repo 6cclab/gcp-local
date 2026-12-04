@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/containers"
@@ -45,6 +46,9 @@ var pullServices = []struct {
 	}},
 	{"spanner", func(getenv func(string) string) []string {
 		return []string{or(getenv(envSpannerImage), spanner.DefaultImage)}
+	}},
+	{"bigquery", func(getenv func(string) string) []string {
+		return []string{or(getenv(envBigQueryImage), bigquery.DefaultImage)}
 	}},
 	{"redis", func(func(string) string) []string { return []string{redis.DefaultImage} }},
 	{"sql", func(func(string) string) []string { return cloudsql.PullImages }},
@@ -93,7 +97,8 @@ func newPullCmd() *cobra.Command {
 		Long: `Fetch the Docker images local-stack's services run, so the first deploy or
 emulator start doesn't wait for a download. Some are large: the emulator image
 Firestore, Datastore and Bigtable share is about 1.5 GB. Name services to fetch
-only theirs (functions, firestore, datastore, bigtable, spanner, redis, sql).
+only theirs (functions, firestore, datastore, bigtable, spanner, bigquery, redis,
+sql).
 Images already on this machine are skipped.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

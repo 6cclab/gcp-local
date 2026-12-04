@@ -68,8 +68,9 @@ type Storage interface {
 
 // Options wires the service to the rest of local-stack.
 type Options struct {
-	PubSub  PubSub  // nil: sinks to Pub/Sub deliver nothing
-	Storage Storage // nil: sinks to Cloud Storage deliver nothing
+	PubSub   PubSub   // nil: sinks to Pub/Sub deliver nothing
+	Storage  Storage  // nil: sinks to Cloud Storage deliver nothing
+	BigQuery BigQuery // nil: sinks to BigQuery deliver nothing
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -91,6 +92,11 @@ type Service struct {
 	filters map[string]filter // parsed filters, by text
 
 	sinkMu sync.Mutex // serializes appends to Cloud Storage sink files
+
+	bqMu      sync.Mutex
+	bqQueue   chan []bigqueryRows // to the BigQuery delivery goroutine; nil until the first
+	bqClosed  bool
+	bqPending sync.WaitGroup // batches queued and not yet delivered
 }
 
 // Open opens the service.
@@ -106,6 +112,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 
 // Close closes the databases.
 func (s *Service) Close() error {
+	s.closeBigQuery()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var errs []error

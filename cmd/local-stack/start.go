@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/bigquery"
 	"local-stack/pkg/bigtable"
 	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
@@ -342,6 +343,19 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return err
 		}
 	}
+	var bqSvc *bigquery.Service
+	var bqHandler http.Handler
+	if cfg.Services["bigquery"].Enabled {
+		// The emulators reach Cloud Storage (load and extract jobs) through
+		// BigQuery's own port, which mends CSV loads on the way.
+		env := map[string]string{"STORAGE_EMULATOR_HOST": "http://host.docker.internal:" + strconv.Itoa(cfg.Services["bigquery"].Port)}
+		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env}); err != nil {
+			return fmt.Errorf("open BigQuery state: %w", err)
+		}
+		defer bqSvc.Close()
+		bqHandler = bqSvc
+		logs.SetBigQuery(bqSvc) // Logging's sinks to BigQuery
+	}
 	var spannerSvc *spanner.Service
 	var spannerHandler http.Handler
 	if cfg.Services["spanner"].Enabled {
@@ -404,6 +418,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		dash.Eventarc = triggers
 	}
 	dash.Spanner = spannerSvc // nil when disabled
+	dash.BigQuery = bqSvc     // nil when disabled
 	dash.Bigtable, dash.Datastore = btSvc, dsSvc
 	if cfg.Services["dns"].Enabled {
 		dash.DNS = zones
@@ -436,6 +451,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"redis":            redisHandler,
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
+		"bigquery":         bqHandler,
 	}
 
 	var started, notBuilt []string
@@ -494,6 +510,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	for _, s := range rs.Services {
 		ui.URLs[s.Name] = s.URL
 	}
+	if bqSvc != nil {
+		bqSvc.SetStorageURL(ui.URLs["storage"])
+	}
 	if err := writeRunState(rs); err != nil {
 		return fmt.Errorf("write %s: %w", runStatePath(), err)
 	}
@@ -539,6 +558,9 @@ const envFunctionsBuilder = "LOCAL_STACK_FUNCTIONS_BUILDER"
 
 // envFirestoreImage replaces the Firestore emulator image.
 const envFirestoreImage = "LOCAL_STACK_FIRESTORE_IMAGE"
+
+// envBigQueryImage replaces the BigQuery emulator image.
+const envBigQueryImage = "LOCAL_STACK_BIGQUERY_IMAGE"
 
 // envSpannerImage replaces the Spanner emulator image.
 const envSpannerImage = "LOCAL_STACK_SPANNER_IMAGE"

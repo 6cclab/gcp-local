@@ -32,6 +32,7 @@ export const serviceMeta: ServiceMeta[] = [
   { name: "spanner", title: "Spanner", api: "spanner", icon: "table-2", group: "storage & data" },
   { name: "bigtable", title: "Bigtable", api: "bigtableadmin", icon: "rows-3", group: "storage & data" },
   { name: "datastore", title: "Datastore", api: "datastore", icon: "archive", group: "storage & data" },
+  { name: "bigquery", title: "BigQuery", api: "bigquery", icon: "chart-column", group: "storage & data" },
 ];
 
 export const groups = ["storage & data", "messaging", "compute", "security", "operations"];

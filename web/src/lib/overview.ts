@@ -102,6 +102,7 @@ const sections: Record<string, string[]> = {
     redis: ["Instances"],
     sql: ["SQL"],
     spanner: ["Spanner"],
+    bigquery: ["BigQuery"],
 };
 
 function rows(summary: Record<string, unknown>, svc: string): Record<string, unknown>[] {

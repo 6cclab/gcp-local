@@ -102,3 +102,6 @@ spanner projects.instances.databases
 bigtable projects.instances
 bigtable projects.instances.clusters
 bigtable projects.instances.appProfiles
+bigquery datasets
+bigquery tables
+bigquery jobs

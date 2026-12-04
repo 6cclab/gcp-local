@@ -204,3 +204,9 @@ textarea.area:focus { box-shadow:inset 0 0 0 1px var(--accent); }
 .hidden-file { display:none; }
 .code pre div { min-height:22px; }
 .toast { position:fixed; }
+
+/* BigQuery's query and rows panels */
+.stack { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.bqrows { border-top:1px solid var(--line); max-height:420px; }
+.bqrows .tr { height:32px; font-size:12px; }
+.bqrows .th { color:var(--muted); font-size:11px; position:sticky; top:0; background:var(--panel); }

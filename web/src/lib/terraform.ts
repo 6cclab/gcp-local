@@ -36,6 +36,7 @@ const prefixes: [string, string][] = [
   ["google_spanner_", "spanner"],
   ["google_bigtable_", "bigtable"],
   ["google_datastore_", "datastore"],
+  ["google_bigquery_", "bigquery"],
 ];
 
 export function serviceOf(tfType: string): string {

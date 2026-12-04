@@ -80,6 +80,7 @@ var emulatorHostEnv = map[string]string{
 	"spanner":   "SPANNER_EMULATOR_HOST",
 	"bigtable":  "BIGTABLE_EMULATOR_HOST",
 	"datastore": "DATASTORE_EMULATOR_HOST",
+	"bigquery":  "BIGQUERY_EMULATOR_HOST", // read by the Python and Node.js clients; Go takes option.WithEndpoint
 }
 
 // gcloudAPIs maps gcloud's api_endpoint_overrides properties to the service
@@ -126,15 +127,16 @@ func (rs *RunState) GcloudOverrides() [][2]string {
 }
 
 // EmulatorHost is the variable and value that point client libraries at a
-// service running at baseURL (http://host:port). Cloud Storage's takes the
-// URL: the Node.js client reads a bare host:port as https. Pub/Sub's,
+// service running at baseURL (http://host:port). Cloud Storage's and
+// BigQuery's take the URL: the Node.js clients read a bare host:port as
+// https (BigQuery's Python client needs the scheme too). Pub/Sub's,
 // Firestore's, Bigtable's and Datastore's take host:port, as their gRPC clients expect.
 func EmulatorHost(service, baseURL string) (variable, value string, ok bool) {
 	variable, ok = emulatorHostEnv[service]
 	if !ok {
 		return "", "", false
 	}
-	if service == "storage" {
+	if service == "storage" || service == "bigquery" {
 		return variable, baseURL, true
 	}
 	return variable, strings.TrimPrefix(baseURL, "http://"), true

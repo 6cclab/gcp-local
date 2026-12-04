@@ -101,7 +101,7 @@ func TestLoadErrors(t *testing.T) {
 		name, file, portBase, want string
 	}{
 		{"bad json", `{`, "", "parse config"},
-		{"unknown service", `{"services": {"bigquery": {}}}`, "", "unknown service"},
+		{"unknown service", `{"services": {"vertexai": {}}}`, "", "unknown service"},
 		{"bad project", `{"default_project": "Bad_Project"}`, "", "isn't a valid project ID"},
 		{"bad env port", `{}`, "ninety", EnvPortBase},
 		{"env port too high", `{}`, "65531", EnvPortBase},

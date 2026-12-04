@@ -49,9 +49,10 @@ func entryMap(e *loggingpb.LogEntry) map[string]any {
 // delivery is an entry for a Pub/Sub topic or Cloud Storage bucket, sent
 // once the service's lock is released.
 type delivery struct {
-	dest  destination
-	logID string
-	entry *loggingpb.LogEntry
+	dest        destination
+	logID       string
+	entry       *loggingpb.LogEntry
+	partitioned bool // a BigQuery sink's tables are partitioned, not one per day
 }
 
 func (s *Service) WriteLogEntries(ctx context.Context, r *loggingpb.WriteLogEntriesRequest) (*loggingpb.WriteLogEntriesResponse, error) {
@@ -160,7 +161,11 @@ func (s *Service) WriteLogEntries(ctx context.Context, r *loggingpb.WriteLogEntr
 					landed = append(landed, dest.name)
 				}
 			case "pubsub", "storage":
-				out = append(out, delivery{dest, p.id, p.entry})
+				out = append(out, delivery{dest: dest, logID: p.id, entry: p.entry})
+			case "bigquery":
+				if s.opts.BigQuery != nil {
+					out = append(out, delivery{dest: dest, logID: p.id, entry: p.entry, partitioned: sink.GetBigqueryOptions().GetUsePartitionedTables()})
+				}
 			}
 		}
 		if len(landed) > 0 {
@@ -228,10 +233,14 @@ func (s *Service) purgeLocked(project string, now time.Time) {
 	db.Exec(`DELETE FROM logging_entries WHERE bucket NOT IN (`+strings.Join(marks, ",")+`)`, names...)
 }
 
-// deliver sends entries to Pub/Sub topics and Cloud Storage buckets.
+// deliver sends entries to Pub/Sub topics and Cloud Storage buckets, and
+// queues those for BigQuery.
 // Failures (a topic that's gone) drop the entry, as a sink's errors don't
 // reach the writer in Cloud Logging either.
 func (s *Service) deliver(ctx context.Context, out []delivery) {
+	if b := groupBigQuery(out); len(b) > 0 {
+		s.queueBigQuery(b)
+	}
 	ctx = context.WithoutCancel(ctx)
 	for _, d := range out {
 		data, err := protojson.Marshal(d.entry)

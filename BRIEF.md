@@ -578,7 +578,7 @@ Built:
   regular expressions, severities and timestamps compared by order, value lists, AND/OR/NOT/-,
   bare words, `log_id`, `SEARCH` and `source`.
 - **Routing**: the `_Default` and `_Required` sinks and buckets, user sinks to log buckets, Pub/Sub
-  (LogEntry JSON) and Cloud Storage (one file per log and hour), sink exclusions, project exclusions
+  (LogEntry JSON), Cloud Storage (one file per log and hour) and BigQuery (Phase 24), sink exclusions, project exclusions
   on `_Default`, writer identities. Retention per bucket on the injected clock.
 - **Config**: sinks, buckets (sync and async create and update, locking), views, exclusions,
   settings, log-based metrics (descriptor filled as Cloud Logging fills it).
@@ -591,7 +591,7 @@ Built:
 - **IaC**: `examples/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
 
-Not emulated: folders, organizations and billing accounts, BigQuery delivery, sinks to another
+Not emulated: folders, organizations and billing accounts, sinks to another
 project, CMEK, log analytics links, `CopyLogEntries` and the 7-day soft delete of log buckets. Log
 metric values are read through Cloud Monitoring (Phase 17).
 
@@ -871,6 +871,51 @@ Built:
 Not built: the console doesn't page lists past 20 pages of results, doesn't diff nested Terraform
 attributes (it says the next apply may change them), and has no sign-in, like every local-stack API.
 
+### Phase 24: BigQuery
+- **BigQuery** through `ghcr.io/goccy/bigquery-emulator` (ZetaSQL on SQLite), with what Terraform,
+  the client libraries and Logging's sinks need added
+
+Built:
+- **An emulator per project** (`pkg/bigquery`), started by the project's first request, its SQLite
+  database under `projects/P/bigquery` so data lasts. Port 9022 serves the REST API with or
+  without `/bigquery/v2` (the Node.js client leaves it out) and uploads under
+  `/upload/bigquery/v2`. `BIGQUERY_EMULATOR_HOST` for Python and Node.js, `big_query_custom_endpoint`
+  for Terraform, `client.REST("bigquery")` for Go.
+- **Mends**, each with a unit test of its pure rule: int64 fields as strings (Terraform sends
+  numbers), times in milliseconds, self links to the request's host, 204 on delete, 409 on a
+  duplicate dataset (the emulator answers 500, which Python's client retries forever), row keys in
+  the schema's case for `insertAll` (the Go client sends field names), query parameter values as
+  strings (Node.js sends numbers), a job ID when there's none, and 501 for what the emulator lacks.
+- **Datasets**: access lists, creation and modification times and an etag, kept by local-stack
+  (the emulator drops them); a new dataset gets BigQuery's default access list. Dataset IAM is the
+  access list, as in BigQuery. **Tables and routines**: IAM policies through `iampolicy`.
+- **Writes one at a time per project** (a read-write lock), as the emulator's database doesn't take
+  concurrent writes; reads run side by side.
+- **Load jobs**: from local-stack's Cloud Storage (the emulator reads through BigQuery's port, which
+  serves CSVs as the emulator needs: skipped rows dropped, the schema's header added, and gives the
+  job its `gs://` URIs back), from a multipart upload, and from a resumable upload kept by
+  local-stack. Other calls the emulator makes to Cloud Storage pass through unchanged.
+- **Projects**: `projects.list` and `getServiceAccount` (`bq-NUMBER@bigquery-encryption...`), without
+  an emulator.
+- **Logging's BigQuery sinks**: a table per log, one a day or one partitioned on `timestamp`, columns
+  from the LogEntry's JSON with names BigQuery takes. The emulator can't add a column (a schema
+  patch and `ALTER TABLE` answer success and change nothing), so a table that needs one is made
+  again with its rows. Deliveries run in the background, so a log write never waits for the
+  emulator to start.
+- **Console**: datasets, tables and jobs from the discovery document, a query panel on a dataset,
+  a table's rows, and the overview's dataset count (from local-stack's records, without starting an
+  emulator).
+- **IaC**: `examples/terraform/bigquery`: a dataset, a partitioned table, a view, dataset and table
+  IAM, a log sink with its writer on the dataset; the e2e streams rows, queries the view, loads a
+  CSV from Cloud Storage and reads a log entry back from the sink's table, with Google's Go client.
+  Python and Node.js clients were checked by hand (queries, loads from a local file, access lists).
+
+Not emulated: queries across projects (each project's emulator has only its own), listing routines
+and row access policies (501), the Storage Read and Write APIs, the Data Transfer, Reservation and
+Connection APIs, `protoPayload` in log sink tables, and any enforcement of IAM. Node.js uploads need
+a placeholder token (the client crashes without one). A crash while a sink's table is being made
+again loses its rows.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -886,10 +931,6 @@ attributes (it says the next apply may change them), and has no sign-in, like ev
    Google Cloud, dependencies and all
 
 ## Future (Post-MVP)
-- **BigQuery**: run `goccy/bigquery-emulator` (ZetaSQL on SQLite) in a container, as Spanner runs
-  Google's emulator, and fill what Terraform needs (`google_bigquery_dataset`, `_table`, IAM) where
-  the emulator falls short. Check Terraform against it before committing to it. Then Logging's
-  BigQuery sinks can deliver.
 - **Vertex AI**: `generateContent` (and streaming), `countTokens` and embeddings, answered by a local
   model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.

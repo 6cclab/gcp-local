@@ -3,17 +3,21 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/iterator"
 
 	"local-stack/pkg/localstack"
 	lspubsub "local-stack/pkg/pubsub"
@@ -70,7 +74,14 @@ func startStack(t *testing.T, pid int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// BigQuery: an answer to a datasets list, recording the path asked.
+	bq := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bigqueryPaths = append(bigqueryPaths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"kind":"bigquery#datasetList"}`))
+	})
 	rs := localstack.RunState{PID: pid, Services: []localstack.RunningService{
+		{Name: "bigquery", URL: serve(t, bq)},
 		{Name: "storage", URL: serve(t, st.Handler())},
 		{Name: "pubsub", URL: serve(t, psH)},
 		{Name: "secretmanager", URL: serve(t, smH)},
@@ -79,6 +90,8 @@ func startStack(t *testing.T, pid int) {
 		t.Fatal(err)
 	}
 }
+
+var bigqueryPaths []string
 
 func TestSetEndpoints(t *testing.T) {
 	ctx := context.Background()
@@ -129,6 +142,19 @@ func TestSetEndpoints(t *testing.T) {
 	create.SecretId = "over-rest"
 	if _, err := restClient.CreateSecret(ctx, create); err != nil {
 		t.Fatalf("REST: %v", err)
+	}
+
+	// BigQuery's Go client, configured by the options.
+	bqc, err := bigquery.NewClient(ctx, "my-project", ep.REST("bigquery")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bqc.Close()
+	if _, err := bqc.Datasets(ctx).Next(); !errors.Is(err, iterator.Done) {
+		t.Errorf("list datasets: %v", err)
+	}
+	if fmt.Sprint(bigqueryPaths) != "[/bigquery/v2/projects/my-project/datasets]" {
+		t.Errorf("BigQuery paths: %v", bigqueryPaths)
 	}
 
 	// A service that isn't running fails with an address that says so.

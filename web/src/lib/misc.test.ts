@@ -15,15 +15,18 @@ describe("terraform", () => {
     tf("google_sql_database_instance", { id: "orders", name: "orders" }),
     tf("google_dns_managed_zone", { id: "projects/p/managedZones/example-com", name: "example-com" }),
     tf("google_compute_network", { id: "projects/p/global/networks/default", self_link: "https://www.googleapis.com/compute/v1/projects/p/global/networks/default" }),
+    tf("google_bigquery_table", { id: "projects/p/datasets/sales/tables/orders", table_id: "orders" }),
   ];
   it("maps resource types to services", () => {
     expect(serviceOf("google_cloud_run_v2_job")).toBe("run");
     expect(serviceOf("google_project_service")).toBe("");
+    expect(serviceOf("google_bigquery_dataset")).toBe("bigquery");
   });
   it("matches resources by id, self link, or a short id on the right type", () => {
     expect(managedBy(rs, "pubsub", "topics", "/v1/projects/p/topics/orders", { name: "projects/p/topics/orders" })?.type).toBe("google_pubsub_topic");
     expect(managedBy(rs, "pubsub", "topics", "/v1/projects/p/topics/other", { name: "projects/p/topics/other" })).toBeUndefined();
     expect(managedBy(rs, "storage", "buckets", "/storage/v1/b/p-uploads", { name: "p-uploads" })?.type).toBe("google_storage_bucket");
+    expect(managedBy(rs, "bigquery", "tables", "/bigquery/v2/projects/p/datasets/sales/tables/orders", { id: "p:sales.orders" })?.type).toBe("google_bigquery_table");
     expect(managedBy(rs, "dns", "managedZones", "/dns/v1/projects/p/managedZones/example-com", { name: "example-com" })).toBeDefined();
     expect(managedBy(rs, "compute", "networks", "/compute/v1/projects/p/global/networks/default", { selfLink: "http://localhost:9008/compute/v1/projects/p/global/networks/default" })).toBeDefined();
     expect(managedBy(rs, "sql", "instances", "/sql/v1beta4/projects/p/instances/orders", { name: "orders" })?.type).toBe("google_sql_database_instance");

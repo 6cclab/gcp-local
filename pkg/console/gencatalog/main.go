@@ -44,6 +44,7 @@ var apis = []struct{ service, title, doc string }{
 	{"spanner", "Spanner", "spanner/v1"},
 	{"bigtable", "Bigtable", "bigtableadmin/v2"},
 	{"datastore", "Datastore", "datastore/v1"},
+	{"bigquery", "BigQuery", "bigquery/v2"},
 }
 
 type discovery struct {
@@ -260,13 +261,15 @@ func buildType(d discovery, key, name, parent string, r *dResource) Type {
 }
 
 // itemsField is the list response's array field: the one of the resource's
-// schema if there is one, else the first array of objects.
+// schema if there is one, else the first array of objects (BigQuery's
+// describe their items inline, not by reference).
 func itemsField(raw json.RawMessage, schema string) string {
 	var s struct {
 		Properties map[string]struct {
 			Type  string `json:"type"`
 			Items *struct {
-				Ref string `json:"$ref"`
+				Ref  string `json:"$ref"`
+				Type string `json:"type"`
 			} `json:"items"`
 		} `json:"properties"`
 	}
@@ -274,7 +277,7 @@ func itemsField(raw json.RawMessage, schema string) string {
 	first := ""
 	for _, name := range sortedKeys(s.Properties) {
 		p := s.Properties[name]
-		if p.Type != "array" || p.Items == nil || p.Items.Ref == "" {
+		if p.Type != "array" || p.Items == nil || (p.Items.Ref == "" && p.Items.Type != "object") {
 			continue
 		}
 		if p.Items.Ref == schema {

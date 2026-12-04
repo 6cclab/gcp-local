@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"local-stack/pkg/pubsub"
@@ -53,6 +54,7 @@ type env struct {
 	svc    *Service
 	ps     *pubsub.Service
 	st     *storage.Service
+	bq     *fakeBigQuery
 	writer *logging.Client
 	admin  *logadmin.Client
 	config *vkit.ConfigClient
@@ -70,7 +72,8 @@ func newEnv(t *testing.T) *env {
 	if e.st, err = storage.Open(dir, e.clock.now); err != nil {
 		t.Fatal(err)
 	}
-	if e.svc, err = Open(dir, Options{PubSub: e.ps, Storage: e.st, Now: e.clock.now}); err != nil {
+	e.bq = &fakeBigQuery{}
+	if e.svc, err = Open(dir, Options{PubSub: e.ps, Storage: e.st, BigQuery: e.bq, Now: e.clock.now}); err != nil {
 		t.Fatal(err)
 	}
 	h, err := e.svc.Handler()
@@ -244,6 +247,73 @@ func TestWriteAndRead(t *testing.T) {
 		if _, err := e.svc.ListLogEntries(e.ctx, bad); err == nil {
 			t.Errorf("%v: accepted", bad)
 		}
+	}
+}
+
+// fakeBigQuery records the rows it's given, as JSON.
+type fakeBigQuery struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeBigQuery) AppendRows(_ context.Context, dataset, table string, partitioned bool, timeColumns []string, rows []map[string]any) (int, error) {
+	b, _ := json.Marshal(rows)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("%s %s partitioned=%v %v %s", dataset, table, partitioned, timeColumns, b))
+	return 0, nil
+}
+
+func TestBigQuerySinks(t *testing.T) {
+	e := newEnv(t)
+	for _, s := range []*loggingpb.LogSink{
+		{Name: "app", Destination: "bigquery.googleapis.com/projects/my-project/datasets/logs", Filter: `log_id("app")`},
+		{Name: "audit", Destination: "bigquery.googleapis.com/projects/my-project/datasets/audit", Filter: `log_id("audit-trail.v1")`,
+			Options: &loggingpb.LogSink_BigqueryOptions{BigqueryOptions: &loggingpb.BigQueryOptions{UsePartitionedTables: true}}},
+	} {
+		if _, err := e.config.CreateSink(e.ctx, &loggingpb.CreateSinkRequest{Parent: "projects/" + project, Sink: s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.write("app", logging.Entry{Payload: map[string]any{"@type": "x", "user-id": 7, "1st": true}, Severity: logging.Error, Labels: map[string]string{"team": "payments"}},
+		logging.Entry{Payload: "plain"})
+	e.write("audit-trail.v1", logging.Entry{Payload: "login"})
+	e.svc.bqPending.Wait()
+
+	e.bq.mu.Lock()
+	defer e.bq.mu.Unlock()
+	if len(e.bq.calls) != 3 {
+		t.Fatalf("calls: %q", e.bq.calls)
+	}
+	// One table a day, named after the log; names BigQuery takes.
+	for i, want := range []string{
+		`projects/my-project/datasets/logs app_20261203 partitioned=false [timestamp receiveTimestamp] [{"insertId":`,
+		`"jsonPayload":{"_1st":true,"_type":"x","user_id":7},"labels":{"team":"payments"},"logName":"projects/my-project/logs/app"`,
+		`"severity":"ERROR","timestamp":"2026-12-03T12:00:00Z"}]`,
+	} {
+		if !strings.Contains(e.bq.calls[0], want) {
+			t.Errorf("first row lacks %d %s: %s", i, want, e.bq.calls[0])
+		}
+	}
+	if !strings.Contains(e.bq.calls[1], `app_20261203`) || !strings.Contains(e.bq.calls[1], `"textPayload":"plain"`) {
+		t.Errorf("second: %s", e.bq.calls[1])
+	}
+	// Partitioned: one table for the log.
+	if !strings.HasPrefix(e.bq.calls[2], "projects/my-project/datasets/audit audit_trail_v1 partitioned=true") {
+		t.Errorf("partitioned: %s", e.bq.calls[2])
+	}
+}
+
+func TestEntryRow(t *testing.T) {
+	row := entryRow(&loggingpb.LogEntry{LogName: "projects/p/logs/a", Payload: &loggingpb.LogEntry_ProtoPayload{ProtoPayload: &anypb.Any{TypeUrl: "type.googleapis.com/x.Y"}}})
+	if _, ok := row["protoPayload"]; ok || row["logName"] != "projects/p/logs/a" {
+		t.Errorf("row: %v", row)
+	}
+	if got := sinkTable("cloudaudit.googleapis.com/activity", time.Date(2026, 1, 2, 23, 0, 0, 0, time.FixedZone("x", -3600)), false); got != "cloudaudit_googleapis_com_activity_20260103" {
+		t.Errorf("table: %s", got)
+	}
+	if got := columnName("9-lives"); got != "_9_lives" {
+		t.Errorf("column: %s", got)
 	}
 }
 

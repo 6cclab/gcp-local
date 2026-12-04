@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Activity, AlarmClock, Archive, ArrowUpRight, Box, Boxes, Check, ChevronDown, ChevronRight, ChevronsUpDown, Clock, Container, Copy,
-  Database, DatabaseZap, Download, File, FileCode2, Flame, Folder, Globe, HardDrive, KeyRound, Layers, LayoutGrid, ListChecks, LockKeyhole,
+  ChartColumn, Database, DatabaseZap, Download, File, FileCode2, Flame, Folder, Globe, HardDrive, KeyRound, Layers, LayoutGrid, ListChecks, LockKeyhole,
   Network, Package, Pencil, Play, Plus, RadioTower, RefreshCw, Rows3, ScrollText, Search, Send, Server, Shield, SquareFunction, Table2,
   Trash2, TriangleAlert, Upload, X, Zap, type LucideIcon,
 } from "lucide-react";
@@ -13,7 +13,7 @@ import { href, type Route } from "./lib/routes";
 const icons: Record<string, LucideIcon> = {
   activity: Activity, "alarm-clock": AlarmClock, archive: Archive, "arrow-up-right": ArrowUpRight, box: Box, boxes: Boxes, check: Check,
   "chevron-down": ChevronDown, "chevron-right": ChevronRight, "chevrons-up-down": ChevronsUpDown, clock: Clock, container: Container, copy: Copy,
-  database: Database, "database-zap": DatabaseZap, download: Download, file: File, "file-code-2": FileCode2, flame: Flame, folder: Folder,
+  "chart-column": ChartColumn, database: Database, "database-zap": DatabaseZap, download: Download, file: File, "file-code-2": FileCode2, flame: Flame, folder: Folder,
   globe: Globe, "hard-drive": HardDrive, "key-round": KeyRound, layers: Layers, "layout-grid": LayoutGrid, "list-checks": ListChecks,
   "lock-keyhole": LockKeyhole, network: Network, package: Package, pencil: Pencil, play: Play, plus: Plus, "radio-tower": RadioTower,
   "refresh-cw": RefreshCw, "rows-3": Rows3, "scroll-text": ScrollText, search: Search, send: Send, server: Server, shield: Shield,

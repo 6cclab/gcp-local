@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
 import {
-  type Params, type Type, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isProjectParam, itemParams,
+  type Params, type Type, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isProjectParam, itemParams, referenceStart,
   listNeeds, listURL, typeTitle,
 } from "../lib/catalog";
 import { resourceCounts } from "../lib/overview";
@@ -392,7 +392,7 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
   if (!found || !needs) return <Work service={service}><p className="muted">{meta(service).title} {typeKey} can't be created here.</p></Work>;
   const { type: t } = found;
   const props = catalog.schemas[service]?.[t.methods[needs.method].body ?? t.schema]?.properties ?? {};
-  const start = needs.nameInBody && "name" in props ? { name: "" } : {};
+  const start = referenceStart(t, props, params, project) ?? (needs.nameInBody && "name" in props ? { name: "" } : {});
   const save = async (body: Record<string, unknown>) => {
     const all = { ...params, ...ids };
     const url = createURL(t, needs.method, all, project, ids);

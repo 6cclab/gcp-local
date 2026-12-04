@@ -106,13 +106,40 @@ export function itemParams(t: Type, item: Record<string, unknown>, parent: Param
     const last = i === names.length - 1;
     if (out[p] !== undefined && !last) return;
     const own = item[p];
-    if (typeof own === "string" || typeof own === "number") out[p] = String(own);
+    const ref = referenceId(item, p);
+    if (ref !== undefined) out[p] = ref;
+    else if (typeof own === "string" || typeof own === "number") out[p] = String(own);
     else if (last) {
       const id = item.name ?? item.id;
       if (id !== undefined) out[p] = String(id).startsWith("projects/") ? String(id).split("/").pop()! : String(id);
     }
   });
   return out;
+}
+
+/** A path placeholder's value from an item's reference, as BigQuery's
+ *  resources carry their ids: datasetsId from datasetReference.datasetId. */
+export function referenceId(item: Record<string, unknown>, placeholder: string): string | undefined {
+  const one = placeholder.replace(/sId$/, "");
+  const ref = item[one + "Reference"];
+  const id = ref && typeof ref === "object" ? (ref as Record<string, unknown>)[one + "Id"] : undefined;
+  return typeof id === "string" ? id : undefined;
+}
+
+/** A new resource's body when it names itself in a reference (a BigQuery
+ *  dataset's datasetReference): the project and parents filled in, its own
+ *  id left to fill. null for a type that has no such field. */
+export function referenceStart(t: Type, props: Record<string, unknown>, params: Params, project: string): Record<string, unknown> | null {
+  const own = idParam(t);
+  const key = own.replace(/sId$/, "") + "Reference";
+  if (!own || !(key in props)) return null;
+  const get = t.methods.get ?? t.methods.delete ?? t.methods.patch;
+  const ref: Record<string, string> = { projectId: project };
+  for (const p of get ? placeholders(get.path) : []) {
+    if (!isProjectParam(p) && p !== own && params[p]) ref[p.replace(/sId$/, "Id")] = params[p];
+  }
+  ref[own.replace(/sId$/, "Id")] = "";
+  return { [key]: ref };
 }
 
 /** The last placeholder of the get path: what identifies a resource within
@@ -196,6 +223,11 @@ export function columns(items: Record<string, unknown>[], max = 4): string[] {
 
 /** A list item's display name: the last part of its name, else its id. */
 export function displayName(item: Record<string, unknown>): string {
+  for (const [k, v] of Object.entries(item)) {
+    // BigQuery's: a dataset's id is "project:dataset"; its datasetReference has the dataset's own.
+    const id = k.endsWith("Reference") && v && typeof v === "object" ? (v as Record<string, unknown>)[k.replace(/Reference$/, "Id")] : undefined;
+    if (typeof id === "string") return id;
+  }
   const n = item.name ?? item.displayName ?? item.id ?? item.entity ?? "";
   return String(n).split("/").pop() || String(n);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import raw from "../../../pkg/console/catalog.json";
 import {
   type Catalog, apiRoot, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isOutputOnly, itemParams, listNeeds,
-  listURL, placeholders, resolve, typeLabel, typeTitle,
+  listURL, placeholders, referenceId, referenceStart, resolve, typeLabel, typeTitle,
 } from "./catalog";
 
 const cat = raw as unknown as Catalog;
@@ -97,5 +97,35 @@ describe("creating", () => {
     const t = type("secretmanager", "projects.secrets");
     expect(createURL(t, "create", {}, "p", { secretId: "db-password" })).toBe("/v1/projects/p/secrets?secretId=db-password");
     expect(createURL(type("storage", "buckets"), "insert", {}, "p", {})).toBe("/storage/v1/b?project=p");
+  });
+});
+
+describe("BigQuery's references", () => {
+  const datasets = findType(cat, "bigquery", "datasets")!.type;
+  const tables = findType(cat, "bigquery", "tables")!.type;
+  const dataset = { id: "p:sales", datasetReference: { projectId: "p", datasetId: "sales" } };
+  const table = { id: "p:sales.orders", tableReference: { projectId: "p", datasetId: "sales", tableId: "orders" } };
+
+  it("reads ids from references, not the colon ids", () => {
+    expect(itemParams(datasets, dataset, {})).toMatchObject({ datasetsId: "sales" });
+    expect(itemParams(tables, table, { projectsId: "p", datasetsId: "sales" })).toMatchObject({ datasetsId: "sales", tablesId: "orders" });
+    expect(displayName(dataset)).toBe("sales");
+    expect(displayName(table)).toBe("orders");
+    expect(referenceId({ name: "x" }, "topicsId")).toBeUndefined();
+  });
+
+  it("starts a new one with its reference", () => {
+    const props = (t: typeof datasets) => cat.schemas.bigquery[t.methods.insert.body ?? t.schema].properties ?? {};
+    expect(referenceStart(datasets, props(datasets), {}, "p")).toEqual({ datasetReference: { projectId: "p", datasetId: "" } });
+    expect(referenceStart(tables, props(tables), { datasetsId: "sales" }, "p")).toEqual({ tableReference: { projectId: "p", datasetId: "sales", tableId: "" } });
+    const topics = findType(cat, "pubsub", "projects.topics")!.type;
+    expect(referenceStart(topics, cat.schemas.pubsub[topics.schema].properties ?? {}, {}, "p")).toBeNull();
+  });
+});
+
+describe("the catalog", () => {
+  it("names every list's items field", () => {
+    const missing = cat.services.flatMap((s) => s.types.filter((t) => !t.items).map((t) => `${s.name} ${t.key}`));
+    expect(missing).toEqual([]);
   });
 });

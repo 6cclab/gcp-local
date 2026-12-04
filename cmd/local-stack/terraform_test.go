@@ -333,6 +333,21 @@ var examples = []example{
 		listKey:    "instances",
 		afterApply: checkBigtable,
 	},
+	{
+		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
+		// The apply after the imports writes back what an import can't read:
+		// delete_contents_on_destroy and deletion_protection.
+		imports: []importCheck{
+			{"google_bigquery_dataset.analytics", "projects/my-project/datasets/analytics", []string{"default_table_expiration_ms", "7776000000", `"Analytics"`}},
+			{"google_bigquery_table.orders", "projects/my-project/datasets/analytics/tables/orders", []string{`"ordered_at"`, `"DAY"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/bigquery/v2/projects/my-project/datasets", base+portIndex("bigquery"))
+		},
+		listKey:    "datasets",
+		afterApply: checkBigQuery,
+	},
 }
 
 // portIndex is a service's offset from the port base: its place in
