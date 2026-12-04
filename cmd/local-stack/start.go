@@ -25,6 +25,7 @@ import (
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
+	"local-stack/pkg/serviceusage"
 	"local-stack/pkg/storage"
 )
 
@@ -171,6 +172,13 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
+	usage := serviceusage.Open(cfg.StateDir)
+	defer usage.Close()
+	usageHandler, err := usage.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("service_usage", usageHandler)
 	dash := &dashboard.Dashboard{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, StorageURL: cfg.Services["storage"].EndpointURL()}
 	// The dashboard shows a disabled service as not running.
 	if cfg.Services["storage"].Enabled {

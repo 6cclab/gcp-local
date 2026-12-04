@@ -44,7 +44,7 @@ State: /Users/you/.local-stack
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: project lookups, the dashboard, and a 501 for every API local-stack doesn't emulate | Terraform override |
+| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), the dashboard, and a 501 for every API local-stack doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |

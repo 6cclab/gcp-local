@@ -37,12 +37,20 @@ type Gateway struct {
 	stateDir string
 	mu       sync.Mutex
 	dbs      map[string]*sql.DB
+	mounted  map[string]http.Handler
+}
+
+// Mount serves an API at /<api>/, the path `local-stack terraform` points
+// its endpoint setting at, with the /<api> prefix removed: an API small
+// enough not to need a port of its own.
+func (g *Gateway) Mount(api string, h http.Handler) {
+	g.mounted[api] = http.StripPrefix("/"+api, h)
 }
 
 // New returns the gateway. stateDir is where project state lives; project
 // numbers are resolved against the projects found there.
 func New(stateDir string) *Gateway {
-	return &Gateway{stateDir: stateDir, dbs: map[string]*sql.DB{}}
+	return &Gateway{stateDir: stateDir, dbs: map[string]*sql.DB{}, mounted: map[string]http.Handler{}}
 }
 
 // Close closes the project databases opened for IAM policies.
@@ -63,6 +71,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if h, ok := g.mounted[api]; ok {
+		h.ServeHTTP(w, r)
+		return
+	}
 	if strings.Contains(api, "resource_manager") && r.Method == http.MethodPost {
 		if id, verb, ok := projectPolicyPath(rest); ok {
 			g.serveProjectPolicy(w, r, id, verb)
@@ -112,7 +124,7 @@ func projectPolicyPath(rest string) (id, verb string, ok bool) {
 // serveProjectPolicy answers a project's IAM policy calls. Policies are
 // stored, not enforced.
 func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idOrNumber, verb string) {
-	id, ok := resolveProject(g.stateDir, idOrNumber)
+	id, ok := localstack.ResolveProject(g.stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))
@@ -241,24 +253,8 @@ func projectPath(rest string) (version, id string, ok bool) {
 	return parts[0], parts[2], true
 }
 
-// resolveProject maps a project ID or number to a project ID. Every valid
-// project ID exists: local-stack creates project state on first use. A number
-// resolves only if a project with that number has state already.
-func resolveProject(stateDir, idOrNumber string) (string, bool) {
-	if localstack.ValidateProjectID(idOrNumber) == nil {
-		return idOrNumber, true
-	}
-	projects, _ := localstack.ListProjects(stateDir)
-	for _, p := range projects {
-		if localstack.ProjectNumber(p) == idOrNumber {
-			return p, true
-		}
-	}
-	return "", false
-}
-
 func serveProject(w http.ResponseWriter, stateDir, version, idOrNumber string) {
-	id, ok := resolveProject(stateDir, idOrNumber)
+	id, ok := localstack.ResolveProject(stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))
@@ -296,7 +292,7 @@ func billingInfoPath(rest string) (string, bool) {
 // serveBillingInfo answers a project's billing lookup (data "google_project"
 // reads it): local projects have no billing account.
 func serveBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
-	id, ok := resolveProject(stateDir, idOrNumber)
+	id, ok := localstack.ResolveProject(stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
 			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))

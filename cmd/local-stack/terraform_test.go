@@ -88,8 +88,9 @@ var examples = []example{
 		listKey: "topics",
 	},
 	{
-		dir: "iam", files: []string{"main.tf"}, resources: 11,
+		dir: "iam", files: []string{"main.tf"}, resources: 13,
 		imports: []importCheck{
+			{"google_project_service.secretmanager", "my-project/secretmanager.googleapis.com", []string{`"secretmanager.googleapis.com"`}},
 			{"google_service_account.app", "projects/my-project/serviceAccounts/app-runner@my-project.iam.gserviceaccount.com",
 				[]string{`"App runner"`, `"Runs the web app"`}},
 			{"google_secret_manager_secret.db_password", "projects/my-project/secrets/db-password",

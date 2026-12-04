@@ -20,6 +20,16 @@ provider "google" {
   region  = "europe-west1"
 }
 
+# The APIs the app uses.
+resource "google_project_service" "secretmanager" {
+  service = "secretmanager.googleapis.com"
+}
+
+resource "google_project_service" "iam" {
+  service            = "iam.googleapis.com"
+  disable_on_destroy = true
+}
+
 # The app's identity, and a key for running it outside Google Cloud.
 resource "google_service_account" "app" {
   account_id   = "app-runner"

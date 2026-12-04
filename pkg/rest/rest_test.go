@@ -89,7 +89,7 @@ func TestTranscoding(t *testing.T) {
 	}
 
 	// Query parameters, by proto or JSON name; transport parameters are ignored.
-	do(h, "GET", "/v1/projects/p1/topics?pageSize=2&page_token=abc&alt=json&prettyPrint=false", "")
+	do(h, "GET", "/v1/projects/p1/topics?pageSize=2&page_token=abc&alt=json&prettyPrint=false&fields=topics%2Fname&quotaUser=x", "")
 	list := f.last.(*pubsubpb.ListTopicsRequest)
 	if list.GetProject() != "projects/p1" || list.GetPageSize() != 2 || list.GetPageToken() != "abc" {
 		t.Errorf("list: %v", list)

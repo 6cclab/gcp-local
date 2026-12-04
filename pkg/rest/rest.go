@@ -286,7 +286,7 @@ func (rt *route) decode(r *http.Request, vars map[string]string) (proto.Message,
 	params := map[string][]string{}
 	if rt.body != "*" {
 		for k, v := range r.URL.Query() {
-			if k == "alt" || k == "prettyPrint" || k == "$alt" || k == "key" {
+			if systemParams[k] {
 				continue
 			}
 			params[k] = v
@@ -308,6 +308,15 @@ func (rt *route) decode(r *http.Request, vars map[string]string) (proto.Message,
 	}
 	proto.Merge(msg, extra)
 	return msg, nil
+}
+
+// systemParams are the query parameters every Google API takes, which aren't
+// request fields. `fields` (a partial response) is ignored: the whole
+// response is sent, which clients accept.
+var systemParams = map[string]bool{
+	"alt": true, "$alt": true, "prettyPrint": true, "key": true, "fields": true, "$fields": true,
+	"quotaUser": true, "userIp": true, "callback": true, "$.xgafv": true, "access_token": true,
+	"oauth_token": true, "upload_protocol": true, "uploadType": true, "$userProject": true,
 }
 
 // fieldsJSON turns dotted field paths with string values into a JSON object

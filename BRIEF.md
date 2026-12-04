@@ -385,6 +385,23 @@ groups, App Engine, path template matches and rewrites, regional and internal lo
 target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
 retries, fault injection, mirroring, CORS policies and session affinity.
 
+### Phase 9: Project setup
+- **Enabled APIs** — `google_project_service`, which nearly every real config has
+
+Built:
+- **Service Usage API** (REST, mounted on the gateway at `/service_usage/v1/`, the path the
+  Terraform override already sent it to): get, list (with `state:ENABLED`/`state:DISABLED` filters),
+  batch get, enable, batch enable, disable, and operations, which finish at once. States are stored
+  per project and named with the project number, as Google names them. Nothing checks them: every
+  emulated API works whether it's enabled or not.
+- **System parameters**: REST handlers now ignore `fields`, `quotaUser` and the other parameters
+  every Google API takes (the provider sends `fields` when it lists services).
+- **IaC**: `examples/terraform/iam` enables two APIs, one with `disable_on_destroy`.
+
+Not emulated: service dependencies (disabling never cascades, `disable_dependent_services` changes
+nothing), usage checks, the list of every available service (a list shows the ones a project has
+enabled or disabled), and consumer quotas.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

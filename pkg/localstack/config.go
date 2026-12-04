@@ -221,6 +221,22 @@ func ProjectNumber(project string) string {
 	return strconv.FormatUint(100000000000+h.Sum64()%900000000000, 10)
 }
 
+// ResolveProject maps a project ID or number to a project ID. Every valid
+// project ID exists: local-stack creates project state on first use. A number
+// resolves only if a project with that number has state already.
+func ResolveProject(stateDir, idOrNumber string) (string, bool) {
+	if ValidateProjectID(idOrNumber) == nil {
+		return idOrNumber, true
+	}
+	projects, _ := ListProjects(stateDir)
+	for _, p := range projects {
+		if ProjectNumber(p) == idOrNumber {
+			return p, true
+		}
+	}
+	return "", false
+}
+
 var projectIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // ValidateProjectID applies GCP's project ID rules: 6 to 30 characters, lowercase
