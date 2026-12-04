@@ -33,8 +33,9 @@ func TestTTLSweep(t *testing.T) {
 	set("sessions/later", map[string]any{"expireAt": now.Add(time.Hour)})
 	set("sessions/not-a-time", map[string]any{"expireAt": "yesterday"})
 	set("sessions/no-field", map[string]any{"user": "u1"})
-	set("users/u1/sessions/nested", map[string]any{"expireAt": now.Add(-time.Hour)}) // the same collection group
-	set("carts/old", map[string]any{"expireAt": now.Add(-time.Hour)})                // no policy on carts
+	set("users/u1/sessions/nested", map[string]any{"expireAt": now.Add(-time.Hour)})                        // the same collection group
+	set("sessions/exempt", map[string]any{"expireAt": now.Add(time.Hour), "priority": now.Add(-time.Hour)}) // a field with settings of its own but no TTL
+	set("carts/old", map[string]any{"expireAt": now.Add(-time.Hour)})                                       // no policy on carts
 
 	// No policy yet: nothing is deleted.
 	if n, err := e.svc.ExpireDocuments(ctx); n != 0 || err != nil {
@@ -56,15 +57,26 @@ func TestTTLSweep(t *testing.T) {
 		}
 	}
 	ttl(true)
+	// A field with other settings but no TTL isn't swept.
+	op, err := a.UpdateField(ctx, &adminpb.UpdateFieldRequest{Field: &adminpb.Field{Name: group + "/fields/priority", IndexConfig: &adminpb.Field_IndexConfig{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	const docs = "projects/my-project/databases/(default)/documents/"
+	e.svc.mu.Lock()
+	e.svc.dirty = map[string]bool{} // what the setup wrote is no matter: the sweep must mark it itself
+	e.svc.mu.Unlock()
 	n, err := e.svc.ExpireDocuments(ctx)
 	if err != nil || n != 2 {
 		t.Fatalf("first sweep: %d %v", n, err)
 	}
 	e.emu.mu.Lock()
 	deleted := append([]string(nil), e.emu.deleted...)
-	for _, kept := range []string{"sessions/later", "sessions/not-a-time", "sessions/no-field", "carts/old"} {
+	for _, kept := range []string{"sessions/later", "sessions/exempt", "sessions/not-a-time", "sessions/no-field", "carts/old"} {
 		if e.emu.docs[docs+kept] == nil {
 			t.Errorf("%s was deleted", kept)
 		}
@@ -80,10 +92,10 @@ func TestTTLSweep(t *testing.T) {
 		t.Error("the deletes didn't mark the database for saving")
 	}
 
-	// Time passes: the document that was an hour away expires; the clock
-	// decides, not the wall clock.
+	// Time passes: the two documents an hour away expire. The clock decides,
+	// not the wall clock.
 	now = now.Add(time.Hour)
-	if n, err := e.svc.ExpireDocuments(ctx); err != nil || n != 1 {
+	if n, err := e.svc.ExpireDocuments(ctx); err != nil || n != 2 {
 		t.Fatalf("sweep an hour later: %d %v", n, err)
 	}
 	if n, err := e.svc.ExpireDocuments(ctx); err != nil || n != 0 {

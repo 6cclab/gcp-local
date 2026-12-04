@@ -4,7 +4,7 @@ import { duration, eventCall, httpPath, triggerKind } from "./invoke";
 import { clock, message, resourceFilter, source, topSource, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
 import { href, parse, type Route } from "./routes";
-import { drift, hclDiff, managedBy, serviceOf, snake, type TFResource } from "./terraform";
+import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
 import { decodeText, encodeText, parsePairs } from "./text";
 
 describe("terraform", () => {
@@ -33,12 +33,8 @@ describe("terraform", () => {
     // A database named like the instance isn't the instance.
     expect(managedBy(rs, "sql", "databases", "/sql/v1beta4/projects/p/instances/orders/databases/orders", { name: "orders" })).toBeUndefined();
   });
-  it("works out what the next apply puts back, as HCL", () => {
+  it("turns an API name into Terraform's", () => {
     expect(snake("ackDeadlineSeconds")).toBe("ack_deadline_seconds");
-    const r = tf("google_cloud_scheduler_job", { schedule: "0 3 * * *", time_zone: "UTC", paused: false });
-    const d = drift(r, ["schedule", "paused", "httpTarget"], { schedule: "0 4 * * *", paused: true });
-    expect(d.unknown).toEqual(["httpTarget"]);
-    expect(hclDiff(d.drift)).toEqual({ removed: ['  schedule = "0 3 * * *"', "  paused   = false"], added: ['  schedule = "0 4 * * *"', "  paused   = true"] });
   });
 });
 

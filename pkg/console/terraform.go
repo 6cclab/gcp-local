@@ -47,10 +47,10 @@ type TerraformResource struct {
 	Address string `json:"address"` // e.g. google_pubsub_topic.orders
 	Dir     string `json:"dir"`     // the configuration directory, with ~ for the home folder
 	Type    string `json:"type"`
-	// Attributes are the instance's top-level values that are strings,
-	// numbers or booleans, without the ones Terraform marks sensitive: what
-	// the console needs to match a resource and show the HCL that keeps a
-	// change.
+	// Attributes are the instance's values (nested blocks and maps too, as
+	// the state has them), without the ones Terraform marks sensitive, at any
+	// depth: what the console needs to match a resource and show the HCL
+	// that keeps a change.
 	Attributes map[string]any `json:"attributes"`
 }
 
@@ -128,15 +128,14 @@ func parseState(dir string, data []byte) ([]TerraformResource, error) {
 			case float64:
 				addr += fmt.Sprintf("[%d]", int(k))
 			}
-			hidden := sensitiveNames(inst.SensitiveAttributes)
 			attrs := map[string]any{}
 			for k, v := range inst.Attributes {
-				switch v.(type) {
-				case string, float64, bool:
-					if !hidden[k] {
-						attrs[k] = v
-					}
+				if v != nil {
+					attrs[k] = v
 				}
+			}
+			for _, path := range sensitivePaths(inst.SensitiveAttributes) {
+				redact(attrs, path)
 			}
 			out = append(out, TerraformResource{Address: addr, Dir: dir, Type: r.Type, Attributes: attrs})
 		}
@@ -144,32 +143,72 @@ func parseState(dir string, data []byte) ([]TerraformResource, error) {
 	return out, nil
 }
 
-// sensitiveNames are the top-level attributes a sensitive path starts
-// with. Terraform writes each path either as a list of steps
-// ([{"type":"get_attr","value":"password"}]) or, in newer versions, as an
-// object with the steps under "path".
-func sensitiveNames(paths []json.RawMessage) map[string]bool {
-	type step struct {
-		Type  string `json:"type"`
-		Value any    `json:"value"`
-	}
-	names := map[string]bool{}
-	for _, raw := range paths {
+// step is one step of a sensitive path: an attribute name, or an index into
+// a list or a map.
+type step struct {
+	Type  string `json:"type"`
+	Value any    `json:"value"`
+}
+
+// sensitivePaths reads the paths Terraform marks sensitive. It writes each
+// path either as a list of steps ([{"type":"get_attr","value":"password"}])
+// or, in newer versions, as an object with the steps under "path". An index
+// step's value is a plain value or {"value":..., "type":...}.
+func sensitivePaths(raw []json.RawMessage) [][]step {
+	var out [][]step
+	for _, r := range raw {
 		var steps []step
-		if json.Unmarshal(raw, &steps) != nil {
+		if json.Unmarshal(r, &steps) != nil {
 			var wrapped struct {
 				Path []step `json:"path"`
 			}
-			if json.Unmarshal(raw, &wrapped) != nil {
+			if json.Unmarshal(r, &wrapped) != nil {
 				continue
 			}
 			steps = wrapped.Path
 		}
-		if len(steps) > 0 && steps[0].Type == "get_attr" {
-			if name, ok := steps[0].Value.(string); ok {
-				names[name] = true
+		for i, st := range steps {
+			if m, ok := st.Value.(map[string]any); ok {
+				steps[i].Value = m["value"]
 			}
 		}
+		if len(steps) > 0 {
+			out = append(out, steps)
+		}
 	}
-	return names
+	return out
+}
+
+// redact removes the value at a sensitive path from attrs: an attribute or a
+// map key is deleted; a list element is set to null, so the others keep
+// their places.
+func redact(attrs map[string]any, path []step) {
+	var cur any = attrs
+	for i, st := range path {
+		last := i == len(path)-1
+		switch c := cur.(type) {
+		case map[string]any:
+			key, ok := st.Value.(string)
+			if !ok {
+				return
+			}
+			if last {
+				delete(c, key)
+				return
+			}
+			cur = c[key]
+		case []any:
+			n, ok := st.Value.(float64)
+			if !ok || n < 0 || int(n) >= len(c) {
+				return
+			}
+			if last {
+				c[int(n)] = nil
+				return
+			}
+			cur = c[int(n)]
+		default:
+			return
+		}
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -161,6 +162,9 @@ func (f *fakeEmulator) runQuery(w http.ResponseWriter, body map[string]any) {
 	group := q["from"].([]any)[0].(map[string]any)["collectionId"].(string)
 	filter := q["where"].(map[string]any)["fieldFilter"].(map[string]any)
 	field := filter["field"].(map[string]any)["fieldPath"].(string)
+	if filter["op"] != "LESS_THAN_OR_EQUAL" {
+		panic(fmt.Sprintf("the TTL sweep asked for %v, not LESS_THAN_OR_EQUAL", filter["op"]))
+	}
 	bound, _ := time.Parse(time.RFC3339Nano, filter["value"].(map[string]any)["timestampValue"].(string))
 	rows := []map[string]any{}
 	for name, d := range f.docs {
