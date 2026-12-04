@@ -42,6 +42,21 @@ func Mux(grpcServer *grpc.Server, rest http.Handler) http.Handler {
 	})
 }
 
+// Authorizer checks a request after its route is matched and its message
+// decoded, before the service method runs. fullMethod is the gRPC method's
+// full name ("google.pubsub.v1.Publisher.Publish").
+type Authorizer interface {
+	Authorize(ctx context.Context, fullMethod string, in proto.Message) error
+}
+
+type authorizerKey struct{}
+
+// WithAuthorizer returns a context that makes every Handler serving the
+// request check it with a first.
+func WithAuthorizer(ctx context.Context, a Authorizer) context.Context {
+	return context.WithValue(ctx, authorizerKey{}, a)
+}
+
 // Handler routes REST requests to gRPC service implementations.
 type Handler struct {
 	routes []*route
@@ -233,6 +248,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, err)
 			return
+		}
+		if a, ok := r.Context().Value(authorizerKey{}).(Authorizer); ok {
+			if err := a.Authorize(r.Context(), rt.name, in); err != nil {
+				writeError(w, err)
+				return
+			}
 		}
 		out, err := rt.call(r.Context(), in)
 		if err != nil {

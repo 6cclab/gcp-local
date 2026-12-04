@@ -53,6 +53,11 @@ when it isn't running, so scripts can wait for it:
 			fmt.Fprintf(out, "Default project: %s\n", cfg.DefaultProject)
 			fmt.Fprintf(out, "State:           %s\n", cfg.StateDir)
 			fmt.Fprintf(out, "Config:          %s\n", *configPath)
+			if cfg.IAM.Enforce {
+				fmt.Fprintf(out, "IAM:             enforced (callers send Authorization: Bearer gcp-local:user:EMAIL)\n")
+			} else {
+				fmt.Fprintf(out, "IAM:             not enforced\n")
+			}
 			if !rs.running() {
 				return exitCode(statusNotRunning)
 			}

@@ -81,6 +81,9 @@ type Options struct {
 	Env map[string]string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Client sends the calls to the emulators and to Cloud Storage; nil
+	// means a plain client with a 10 minute timeout.
+	Client *http.Client
 }
 
 // Service is the emulators and what gcp-local adds to them.
@@ -120,11 +123,15 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	// Queries can run long; a request's own context bounds it too.
+	client := opts.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Minute}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
-		// Queries can run long; a request's own context bounds it too.
-		client: &http.Client{Timeout: 10 * time.Minute},
+		client: client,
 		dbs:    map[string]*sql.DB{}, emulators: map[string]*emulator{}, loads: map[string]loadSource{}, uploads: map[string]*upload{},
 		ctx: ctx, cancel: cancel,
 	}

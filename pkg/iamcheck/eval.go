@@ -1,0 +1,121 @@
+// Package iamcheck is gcp-local's opt-in IAM enforcement ("iam": {"enforce":
+// true}). It identifies the caller from the Authorization bearer token, maps
+// each API method of Cloud Storage, Secret Manager, Cloud KMS, Cloud Tasks,
+// IAM and Pub/Sub to the permission Google requires, and evaluates the
+// policies gcp-local stores for the resource and its ancestors.
+//
+// What it does not do: custom roles, deny policies, the organization and
+// folder hierarchy, groups, VPC Service Controls, and conditions (a
+// conditional binding grants nothing).
+package iamcheck
+
+import (
+	"strings"
+
+	"cloud.google.com/go/iam/apiv1/iampb"
+)
+
+// Principal is who is calling.
+type Principal struct {
+	// Member is the principal as policies write it ("user:ana@example.com",
+	// "serviceAccount:ci@p.iam.gserviceaccount.com"); empty for an anonymous
+	// caller, one that sent no token.
+	Member string
+	// Admin is gcp-local itself, and Terraform runs started by it: it passes
+	// every check.
+	Admin bool
+}
+
+// Anonymous reports whether the caller sent no credentials.
+func (p Principal) Anonymous() bool { return p.Member == "" && !p.Admin }
+
+// String names the caller in messages.
+func (p Principal) String() string {
+	switch {
+	case p.Admin:
+		return "gcp-local"
+	case p.Member == "":
+		return "Anonymous caller"
+	}
+	_, id, _ := strings.Cut(p.Member, ":")
+	return id
+}
+
+// Evaluator decides whether a principal holds a permission under a chain of
+// policies.
+type Evaluator struct {
+	// Project returns a project's IAM policy, for the legacy members
+	// projectOwner:P, projectEditor:P and projectViewer:P. Nil means no
+	// project has one.
+	Project func(project string) *iampb.Policy
+}
+
+// Allowed reports whether p holds permission under any of the policies (a
+// resource's own and its ancestors', in any order: access is the union).
+func (e Evaluator) Allowed(p Principal, permission string, policies ...*iampb.Policy) bool {
+	if p.Admin {
+		return true
+	}
+	for _, pol := range policies {
+		for _, b := range pol.GetBindings() {
+			if b.GetCondition() != nil {
+				continue // conditions aren't evaluated, so the binding grants nothing
+			}
+			if !roleHas(b.GetRole(), permission) {
+				continue
+			}
+			for _, m := range b.GetMembers() {
+				if e.matches(p, m) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// legacyRoles maps the legacy member prefixes to the project role that
+// makes a principal one of them.
+var legacyRoles = map[string]string{
+	"projectOwner":  "roles/owner",
+	"projectEditor": "roles/editor",
+	"projectViewer": "roles/viewer",
+}
+
+// matches reports whether a policy member includes the principal.
+func (e Evaluator) matches(p Principal, member string) bool {
+	switch member {
+	case "allUsers":
+		return true
+	case "allAuthenticatedUsers":
+		return !p.Anonymous()
+	}
+	kind, id, ok := strings.Cut(member, ":")
+	if !ok || p.Anonymous() {
+		return false
+	}
+	switch kind {
+	case "user", "serviceAccount":
+		return strings.EqualFold(member, p.Member)
+	case "domain":
+		_, email, _ := strings.Cut(p.Member, ":")
+		return strings.HasSuffix(strings.ToLower(email), "@"+strings.ToLower(id))
+	case "projectOwner", "projectEditor", "projectViewer":
+		if e.Project == nil {
+			return false
+		}
+		// Only a direct binding of the basic role counts (no recursion
+		// into the project policy's own legacy members).
+		for _, b := range e.Project(id).GetBindings() {
+			if b.GetRole() != legacyRoles[kind] || b.GetCondition() != nil {
+				continue
+			}
+			for _, m := range b.GetMembers() {
+				if strings.EqualFold(m, p.Member) || m == "allAuthenticatedUsers" || m == "allUsers" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

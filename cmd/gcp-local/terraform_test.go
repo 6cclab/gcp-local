@@ -1211,7 +1211,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				t.Fatalf("apply:\n%s", out)
 			}
 
-			if ex.afterApply != nil {
+			// The checks use clients without a token: with
+			// GCP_LOCAL_IAM_ENFORCE=1 only the Terraform side is verified.
+			if ex.afterApply != nil && os.Getenv(gcplocal.EnvIAMEnforce) == "" {
 				ex.afterApply(t, s.base, func(name string) string {
 					// The output is the last line; the wrapper's notice (on stderr,
 					// which runIn merges) comes before it.

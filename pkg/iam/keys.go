@@ -67,7 +67,7 @@ func (s *Service) CreateServiceAccountKey(_ context.Context, r *adminpb.CreateSe
 	if err != nil {
 		return nil, err
 	}
-	credentials, err := credentialsFile(sa, keyID, priv)
+	credentials, err := credentialsFile(sa, keyID, priv, s.tokenURL)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,10 @@ func (s *Service) CreateServiceAccountKey(_ context.Context, r *adminpb.CreateSe
 }
 
 // credentialsFile is the JSON key file IAM returns, as client libraries read it.
-func credentialsFile(sa *adminpb.ServiceAccount, keyID string, priv *rsa.PrivateKey) ([]byte, error) {
+func credentialsFile(sa *adminpb.ServiceAccount, keyID string, priv *rsa.PrivateKey, tokenURL string) ([]byte, error) {
+	if tokenURL == "" {
+		tokenURL = "https://oauth2.googleapis.com/token"
+	}
 	der, err := x509.MarshalPKCS8PrivateKey(priv)
 	if err != nil {
 		return nil, err
@@ -114,7 +117,7 @@ func credentialsFile(sa *adminpb.ServiceAccount, keyID string, priv *rsa.Private
 		"client_email":                sa.Email,
 		"client_id":                   sa.UniqueId,
 		"auth_uri":                    "https://accounts.google.com/o/oauth2/auth",
-		"token_uri":                   "https://oauth2.googleapis.com/token",
+		"token_uri":                   tokenURL,
 		"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 		"client_x509_cert_url":        "https://www.googleapis.com/robot/v1/metadata/x509/" + url.PathEscape(sa.Email),
 		"universe_domain":             "googleapis.com",

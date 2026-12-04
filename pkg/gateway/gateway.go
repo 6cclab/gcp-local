@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/iamcheck"
 	"gcp-local/pkg/iampolicy"
 )
 
@@ -38,7 +39,13 @@ type Gateway struct {
 	mu       sync.Mutex
 	dbs      map[string]*sql.DB
 	mounted  map[string]http.Handler
+	guard    *iamcheck.Guard
 }
+
+// SetGuard makes the gateway check callers of the project IAM policy calls
+// (getIamPolicy and setIamPolicy) against the project's policy: IAM
+// enforcement. Without it nothing is checked.
+func (g *Gateway) SetGuard(guard *iamcheck.Guard) { g.guard = guard }
 
 // Mount serves an API at /<api>/, the path `gcp-local terraform` points
 // its endpoint setting at, with the /<api> prefix removed: an API small
@@ -122,7 +129,7 @@ func projectPolicyPath(rest string) (id, verb string, ok bool) {
 }
 
 // serveProjectPolicy answers a project's IAM policy calls. Policies are
-// stored, not enforced.
+// stored, and checked only when IAM enforcement is on (SetGuard).
 func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idOrNumber, verb string) {
 	id, ok := gcplocal.ResolveProject(g.stateDir, idOrNumber)
 	if !ok {
@@ -149,6 +156,14 @@ func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idO
 	if verb == "testIamPermissions" {
 		writeJSON(w, http.StatusOK, map[string]any{"permissions": req.Permissions})
 		return
+	}
+	if g.guard != nil {
+		perm := "resourcemanager.projects." + verb
+		if e := g.guard.CheckHTTP(r, perm, "projects/"+id, nil); e != nil {
+			code, st := e.HTTPStatus()
+			writeError(w, code, st, e.Error())
+			return
+		}
 	}
 
 	g.mu.Lock()
