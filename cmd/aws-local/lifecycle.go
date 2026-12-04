@@ -88,6 +88,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	_, port, _ := net.SplitHostPort(sm.Addr(edgeName))
 	url := "http://" + net.JoinHostPort(cfg.Listen, port)
+	st.SetEndpoint(url)
 	rs := gcplocal.RunState{PID: os.Getpid(), Services: []gcplocal.RunningService{{Name: edgeName, URL: url}}}
 	if err := gcplocal.WriteRunStateFile(awslocal.RunStatePath(), rs); err != nil {
 		return fmt.Errorf("write %s: %w", awslocal.RunStatePath(), err)

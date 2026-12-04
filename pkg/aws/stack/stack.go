@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
@@ -39,6 +40,9 @@ type Stack struct {
 	closers  []func() error
 	tickers  []Ticker
 	services map[string]any
+
+	endpointMu sync.Mutex
+	endpoint   string
 }
 
 // Options are what tests replace.
@@ -121,6 +125,22 @@ func (s *Stack) Clock() func() time.Time { return s.opts.Now }
 func (s *Stack) Add(service string, t *protocol.Table, h http.Handler, targetPrefixes ...string) {
 	s.Tables[service] = t
 	s.Edge.Handle(service, h, targetPrefixes...)
+}
+
+// SetEndpoint records the edge's URL once it's listening.
+func (s *Stack) SetEndpoint(url string) {
+	s.endpointMu.Lock()
+	defer s.endpointMu.Unlock()
+	s.endpoint = url
+}
+
+// Endpoint is the edge's URL, for services that hand it to code they run
+// (Lambda functions). It's empty until the edge listens: services read it
+// when they need it, not when they open.
+func (s *Stack) Endpoint() string {
+	s.endpointMu.Lock()
+	defer s.endpointMu.Unlock()
+	return s.endpoint
 }
 
 // Runtime runs the services' containers.
