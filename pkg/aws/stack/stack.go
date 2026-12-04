@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,8 +24,12 @@ type Stack struct {
 	// Tables are the services' operations by signing name, which the
 	// console calls.
 	Tables map[string]*protocol.Table
+	// Targets carries messages between services (SNS to SQS, EventBridge
+	// to Lambda); each service registers as the receiver for its ARNs.
+	Targets *awslocal.Targets
 
 	closers []func() error
+	tickers []Ticker
 }
 
 // Options are what tests replace.
@@ -38,7 +43,7 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	s := &Stack{Tables: map[string]*protocol.Table{}}
+	s := &Stack{Tables: map[string]*protocol.Table{}, Targets: awslocal.NewTargets()}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -66,6 +71,33 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 func (s *Stack) add(service string, t *protocol.Table, h http.Handler, targetPrefixes ...string) {
 	s.Tables[service] = t
 	s.Edge.Handle(service, h, targetPrefixes...)
+}
+
+// Ticker is a service with timed work: SQS delays and visibility timeouts,
+// scheduled rules, Firehose buffers. Tick does whatever is due on the
+// service's clock. The stack calls it every TickEvery; tests step the clock
+// and call it themselves.
+type Ticker interface {
+	Tick(ctx context.Context)
+}
+
+// TickEvery is how often the stack runs the services' timed work.
+const TickEvery = time.Second
+
+// Run ticks every Ticker service until ctx ends.
+func (s *Stack) Run(ctx context.Context) {
+	t := time.NewTicker(TickEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for _, tk := range s.tickers {
+				tk.Tick(ctx)
+			}
+		}
+	}
 }
 
 // Close closes every service, last opened first.

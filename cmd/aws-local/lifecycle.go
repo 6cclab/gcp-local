@@ -103,6 +103,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go st.Run(ctx)
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}
