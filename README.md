@@ -192,6 +192,7 @@ a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terra
 [Spanner instances and databases](examples/terraform/spanner) and
 [Bigtable instances, tables and app profiles](examples/terraform/bigtable),
 [Pub/Sub schemas](examples/terraform/pubsub-schema),
+[Pub/Sub across projects](examples/terraform/pubsub-cross-project),
 [Cloud Storage data protection](examples/terraform/storage-protect),
 [a workflow](examples/terraform/workflows) and
 [an AlloyDB cluster](examples/terraform/alloydb).
@@ -266,6 +267,14 @@ ordering keys. Three things are added to that:
   didn't count. It works with pull subscriptions only, as in Google Cloud: a push endpoint is refused.
   Acks sent on the streaming-pull stream itself get no confirmation. The Go client acks with unary
   calls, which do.
+
+Topics and subscriptions can be in different projects, as when `shop-dev` publishes and `shop-prod`
+subscribes: a subscription names a topic in any project, and so can its dead-letter policy. The
+topic lists the subscription; each project lists only its own. Pull, streaming pull, push, dead
+letters, snapshots and seek work across projects, and deleting the topic detaches the other
+project's subscriptions. IAM grants on either side (such as the subscriber's service account on the
+publisher's topic) are stored but not checked. [`examples/terraform/pubsub-cross-project`](examples/terraform/pubsub-cross-project)
+sets one up.
 
 BigQuery and Cloud Storage subscriptions answer 501. Guesses, not checked against Google: the
 `ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors after the prefix above,

@@ -170,6 +170,8 @@ backoff, dead-letter topics with delivery attempts, subscription filters, orderi
 detach, and a deleted topic's subscriptions moving to `_deleted-topic_`. Push retries back off from
 10s to 600s even without a retry policy; real Pub/Sub's push backoff isn't documented in the API, so
 this is a guess. Stopping the stack ends open streams with UNAVAILABLE, which clients retry.
+Topics, subscriptions and dead-letter topics can be in different projects (each is stored in its own
+project's state; `pkg/pubsub/crossproject_test.go`, `examples/terraform/pubsub-cross-project`).
 
 Not emulated: BigQuery and Cloud Storage subscriptions. Calls to them fail with 501 (UNIMPLEMENTED).
 Topic and subscription IAM is Phase 3; seek and snapshots, schemas and exactly-once delivery are

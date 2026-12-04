@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/api/option"
@@ -101,5 +102,47 @@ func checkPubSubSchema(t *testing.T, base int, _ func(string) string) {
 	}
 	if _, err := ship.Publish(ctx, &pubsub.Message{Data: []byte{0x0a, 0x09, 'o'}}).Get(ctx); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("truncated shipment: %v", err)
+	}
+}
+
+// checkPubSubCrossProject publishes in the publisher project with Google's
+// Go client and receives in the subscriber project, through what
+// examples/terraform/pubsub-cross-project made.
+func checkPubSubCrossProject(t *testing.T, base int, output func(string) string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // backstop
+	defer cancel()
+	conn, err := grpc.NewClient(fmt.Sprintf("localhost:%d", base+portIndex("pubsub")), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := func(project string) *pubsub.Client {
+		c, err := pubsub.NewClient(ctx, project, option.WithGRPCConn(conn))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	dev, prod := client("shop-dev"), client("shop-prod")
+	if _, err := dev.Publisher("orders").Publish(ctx, &pubsub.Message{Data: []byte("order 7")}).Get(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sub := output("subscription")
+	if sub != "projects/shop-prod/subscriptions/orders-from-dev" {
+		t.Fatalf("subscription output: %q", sub)
+	}
+	res, err := prod.SubscriptionAdminClient.Pull(ctx, &pubsubpb.PullRequest{Subscription: sub, MaxMessages: 10, ReturnImmediately: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.ReceivedMessages) != 1 || string(res.ReceivedMessages[0].Message.Data) != "order 7" {
+		t.Fatalf("shop-prod received %v", res.ReceivedMessages)
+	}
+	if err := prod.SubscriptionAdminClient.Acknowledge(ctx, &pubsubpb.AcknowledgeRequest{Subscription: sub, AckIds: []string{res.ReceivedMessages[0].AckId}}); err != nil {
+		t.Fatal(err)
+	}
+	pol, err := dev.TopicAdminClient.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: "projects/shop-dev/topics/orders"})
+	if err != nil || !strings.Contains(fmt.Sprint(pol.Bindings), "orders-worker@shop-prod.iam.gserviceaccount.com") {
+		t.Errorf("the topic's policy: %v %v", pol, err)
 	}
 }

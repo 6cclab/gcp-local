@@ -133,6 +133,16 @@ var examples = []example{
 		afterApply: checkPubSubSchema,
 	},
 	{
+		dir: "pubsub-cross-project", files: []string{"main.tf"}, resources: 7,
+		imports: []importCheck{{"google_pubsub_subscription.orders", "projects/shop-prod/subscriptions/orders-from-dev",
+			[]string{`topic                        = "projects/shop-dev/topics/orders"`, "max_delivery_attempts = 5"}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/shop-dev/topics", base+portIndex("pubsub"))
+		},
+		listKey:    "topics",
+		afterApply: checkPubSubCrossProject,
+	},
+	{
 		dir: "iam", files: []string{"main.tf"}, resources: 13,
 		imports: []importCheck{
 			{"google_project_service.secretmanager", "my-project/secretmanager.googleapis.com", []string{`"secretmanager.googleapis.com"`}},
