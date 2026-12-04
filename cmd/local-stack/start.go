@@ -18,6 +18,7 @@ import (
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/dashboard"
+	"local-stack/pkg/dns"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
@@ -271,6 +272,11 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	zones, err := dns.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Cloud DNS state: %w", err)
+	}
+	defer zones.Close()
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -320,6 +326,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["eventarc"].Enabled {
 		dash.Eventarc = triggers
 	}
+	if cfg.Services["dns"].Enabled {
+		dash.DNS = zones
+	}
 	if cfg.Services["artifactregistry"].Enabled {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
@@ -339,6 +348,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"eventarc":         eventarcHandler,
 		"logging":          loggingHandler,
 		"monitoring":       monitoringHandler,
+		"dns":              zones.Handler(),
 		"secretmanager":    secretsHandler,
 	}
 
@@ -369,6 +379,19 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return fmt.Errorf("%w\nAnother program is using that port. Stop it, or set port_base in %s or %s to use other ports", err, configPath, localstack.EnvPortBase)
 		}
 		return err
+	}
+
+	// Cloud DNS answers DNS queries over UDP on its API's port number.
+	if cfg.Services["dns"].Enabled {
+		pc, err := net.ListenPacket("udp", sm.Addr("dns"))
+		var stopDNS func() error
+		if err == nil {
+			stopDNS, err = zones.ServeUDP(pc)
+		}
+		if err != nil {
+			return fmt.Errorf("dns: %w\nAnother program is using UDP port %s. Stop it, or set port_base in %s or %s to use other ports", err, sm.Addr("dns"), configPath, localstack.EnvPortBase)
+		}
+		defer stopDNS()
 	}
 
 	rs := runState{localstack.RunState{PID: os.Getpid()}}

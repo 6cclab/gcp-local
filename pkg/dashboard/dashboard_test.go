@@ -21,6 +21,7 @@ import (
 	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
+	"local-stack/pkg/dns"
 	"local-stack/pkg/eventarc"
 	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
@@ -256,9 +257,25 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	zs, err := dns.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zs.Close()
+	for path, body := range map[string]string{
+		"managedZones":                     `{"name":"example-com","dnsName":"example.com."}`,
+		"managedZones/example-com/changes": `{"additions":[{"name":"www.example.com.","type":"A","ttl":300,"rrdatas":["192.0.2.1"]}]}`,
+	} {
+		rec := httptest.NewRecorder()
+		zs.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/dns/v1/projects/my-project/"+path, strings.NewReader(body)))
+		if rec.Code != 200 {
+			t.Fatalf("create %s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -285,6 +302,7 @@ func TestDashboard(t *testing.T) {
 		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`0 alert policies · 1 notification channel · 0 uptime checks · 0 dashboards`, `<code>custom.googleapis.com/queue_depth</code></td>` + "\n  <td class=\"num\">1</td>",
+		`<code>example-com</code>`, `<code>example.com.</code>`, "<td>public</td>\n  <td class=\"num\">3</td>", // NS, SOA and the A record
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {

@@ -45,6 +45,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   eventarc       http://localhost:9013
   logging        http://localhost:9014
   monitoring     http://localhost:9015
+  dns            http://localhost:9016
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -69,13 +70,14 @@ State: /Users/you/.local-stack
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
+| 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @127.0.0.1 -p 9016 www.example.com` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
-their next and last runs, Cloud KMS keys, Artifact Registry
+their next and last runs, Cloud DNS zones with their record set counts, Cloud KMS keys, Artifact Registry
 repositories with their push addresses, Eventarc triggers with what each delivered, each log with a
 page of its newest entries (filtered with the Logging query language), the metrics written to Cloud
 Monitoring, and load balancers with their local URLs.
@@ -126,8 +128,9 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
-[Cloud Logging sinks, buckets and metrics](examples/terraform/logging) and
-[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring).
+[Cloud Logging sinks, buckets and metrics](examples/terraform/logging),
+[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring) and
+[Cloud DNS zones, records and policies](examples/terraform/dns).
 
 ## Functions
 
@@ -251,6 +254,25 @@ them without drift. Nothing evaluates them: alerts don't fire, uptime checks don
 aren't computed. Channels can't be reached either, so `GetNotificationChannelVerificationCode`
 returns local-stack's code, `G-000000`, for `VerifyNotificationChannel`. Google's metrics for its own
 services (`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
+## Cloud DNS
+
+Managed zones (public and private), record sets, changes, policies, response policies and their
+rules are kept per project, through the Cloud DNS API or Terraform. Every new zone gets its SOA and
+NS records, and a public zone its four name servers, as in Google Cloud. A change is checked as
+Google Cloud checks it: a record outside the zone, a duplicate, a CNAME beside other records, or a
+delete that doesn't match what's stored is refused with the same status.
+
+local-stack also answers DNS queries over UDP on the Cloud DNS port number (9016), from the records
+of every zone in every project, public and private. The longest matching zone answers,
+authoritatively; a name inside a zone that isn't there is NXDOMAIN, and a name outside every zone is
+refused. A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA and PTR work, as do wildcards and ANY.
+
+```sh
+dig @127.0.0.1 -p 9016 www.example.com A
+```
+
+Policies, response policies and DNSSEC settings are stored, so Terraform applies and plans cleanly,
+but they don't change what the server answers. See BRIEF.md for what isn't emulated.
 
 ## Artifact Registry
 

@@ -45,6 +45,7 @@ var emulated = map[string]struct{ service, path string }{
 	"eventarc_custom_endpoint":          {"eventarc", "/v1/"},
 	"logging_custom_endpoint":           {"logging", "/v2/"},
 	"monitoring_custom_endpoint":        {"monitoring", "/"},
+	"dns_custom_endpoint":               {"dns", "/dns/v1/"},
 	"service_usage_custom_endpoint":     {"gateway", "/service_usage/v1/"}, // mounted on the gateway
 }
 
