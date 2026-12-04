@@ -80,6 +80,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/internal/endpoint-discovery v1.13.15 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.15 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/kinesis v1.58.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/kms v1.63.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.118.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 // indirect
