@@ -15,7 +15,13 @@ func IsLocalURL(u string) bool {
 	if err != nil || parsed.Scheme != "http" {
 		return false
 	}
-	host := strings.ToLower(parsed.Hostname())
+	return IsLocalHost(parsed.Hostname())
+}
+
+// IsLocalHost reports whether a host name or address is this machine:
+// localhost, a .localhost name, or a loopback address.
+func IsLocalHost(host string) bool {
+	host = strings.ToLower(strings.Trim(host, "[]"))
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}

@@ -79,6 +79,10 @@ func (s *Service) deliver(project string, ch *monitoringpb.NotificationChannel, 
 		if err != nil {
 			return false, fmt.Errorf("The URL %q isn't valid.", ch.Labels["url"])
 		}
+		// A copied config's webhook can be a real on-call system.
+		if !gcplocal.IsLocalHost(req.URL.Hostname()) {
+			return false, fmt.Errorf("Not sent: %s isn't on this machine. gcp-local only sends webhooks to this machine, such as localhost, so a local alert can't reach a real on-call system.", req.URL.Host)
+		}
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 		if ch.Type == "webhook_basicauth" {
 			req.SetBasicAuth(ch.Labels["username"], ch.Labels["password"])

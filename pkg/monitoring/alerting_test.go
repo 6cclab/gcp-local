@@ -3,6 +3,7 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -719,3 +720,51 @@ func TestTCPUptimeCheck(t *testing.T) {
 		t.Fatalf("closed port: %q", got)
 	}
 }
+
+// A config copied from a real project names real hosts: gcp-local neither
+// probes them nor sends them alerts.
+func TestNothingLeavesThisMachine(t *testing.T) {
+	e := newEnv(t)
+	var mu sync.Mutex
+	var remote []string
+	e.svc.opts.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Hostname() == "127.0.0.1" {
+			return http.DefaultTransport.RoundTrip(r)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		remote = append(remote, r.URL.Host)
+		return nil, errors.New("no network in this test")
+	})}
+	good := newHook(t)
+	e.queuePolicy(0, e.channel("webhook_tokenauth", map[string]string{"url": "https://oncall.example.com/alerts"}), e.webhook(good))
+	if _, err := e.uptime.CreateUptimeCheckConfig(e.ctx, &monitoringpb.CreateUptimeCheckConfigRequest{Parent: parent, UptimeCheckConfig: &monitoringpb.UptimeCheckConfig{
+		DisplayName: "Production", Timeout: durationpb.New(5 * time.Second),
+		Resource:         &monitoringpb.UptimeCheckConfig_MonitoredResource{MonitoredResource: &monitoredres.MonitoredResource{Type: "uptime_url", Labels: map[string]string{"host": "shop.example.com"}}},
+		CheckRequestType: &monitoringpb.UptimeCheckConfig_HttpCheck_{HttpCheck: &monitoringpb.UptimeCheckConfig_HttpCheck{Port: 443, UseSsl: true, Path: "/"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.put(50)
+	e.svc.Tick()
+	mu.Lock()
+	if len(remote) > 0 {
+		t.Errorf("requests left this machine: %v", remote)
+	}
+	mu.Unlock()
+	if len(good.states()) != 1 {
+		t.Error("the local webhook wasn't notified")
+	}
+	if !e.alertLogHas("Not sent: oncall.example.com isn't on this machine") {
+		t.Errorf("no word about the remote webhook: %v", e.alertLog())
+	}
+	if !e.alertLogHas(`Uptime check "Production" checks shop.example.com, which isn't on this machine`) {
+		t.Errorf("no word about the remote uptime check: %v", e.alertLog())
+	}
+	if got := e.passed(); got != "" {
+		t.Errorf("the remote check recorded %q", got)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

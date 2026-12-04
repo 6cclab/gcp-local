@@ -71,3 +71,16 @@ func TestEmulatorConflicts(t *testing.T) {
 		t.Errorf("pubsub: %+v", got[1])
 	}
 }
+
+func TestIsLocalHost(t *testing.T) {
+	for _, h := range []string{"localhost", "LocalHost", "shop.localhost", "127.0.0.1", "127.9.9.9", "::1", "[::1]", "0.0.0.0"} {
+		if !IsLocalHost(h) {
+			t.Errorf("%s isn't local?", h)
+		}
+	}
+	for _, h := range []string{"", "example.com", "localhost.example.com", "10.0.0.5", "192.168.1.1", "hooks.slack.com", "127.0.0.1.example.com"} {
+		if IsLocalHost(h) {
+			t.Errorf("%s is local?", h)
+		}
+	}
+}

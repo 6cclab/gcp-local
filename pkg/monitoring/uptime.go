@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"fmt"
+	"gcp-local/pkg/gcplocal"
 	"io"
 	"net"
 	"net/http"
@@ -63,6 +64,12 @@ func (s *Service) runUptime(project string, c *monitoringpb.UptimeCheckConfig, n
 	host := res.Labels["host"]
 	if host == "" {
 		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q has no host in its monitored_resource labels, so it can't run.", c.DisplayName))
+		return
+	}
+	// A config copied from a real project checks real hosts; gcp-local
+	// mustn't probe production from a developer's machine.
+	if !gcplocal.IsLocalHost(host) {
+		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q checks %s, which isn't on this machine, so it doesn't run. gcp-local only checks hosts on this machine, such as localhost.", c.DisplayName, host))
 		return
 	}
 	passed, latency, responded := probe(c, host)
