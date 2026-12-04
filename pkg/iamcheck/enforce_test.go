@@ -427,6 +427,27 @@ func TestPubSubAcrossProjects(t *testing.T) {
 	defer st.Close()
 	_, err = st.SubscriptionAdminClient.Pull(ctx, &pubsubpb.PullRequest{Subscription: sub, MaxMessages: 1})
 	wantCode(t, err, codes.PermissionDenied, "not authorized")
+
+	// Streaming pull, which Receive uses: the worker gets the message, the
+	// stranger is refused.
+	if _, err := wp.TopicAdminClient.Publish(ctx, &pubsubpb.PublishRequest{Topic: topic, Messages: []*pubsubpb.PubsubMessage{{Data: []byte("streamed")}}}); err != nil {
+		t.Fatal(err)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second) // backstop
+	var got string
+	err = ws.Subscriber(sub).Receive(rctx, func(_ context.Context, m *pubsub.Message) {
+		got = string(m.Data)
+		m.Ack()
+		cancel()
+	})
+	cancel()
+	if err != nil || got != "streamed" {
+		t.Fatalf("the worker's streaming pull: %q %v", got, err)
+	}
+	rctx, cancel = context.WithTimeout(ctx, 30*time.Second) // backstop
+	defer cancel()
+	err = st.Subscriber(sub).Receive(rctx, func(context.Context, *pubsub.Message) { t.Error("the stranger received a message") })
+	wantCode(t, err, codes.PermissionDenied, "not authorized")
 }
 
 // TestServiceAccountTokens: the identity of a service account reaches the
