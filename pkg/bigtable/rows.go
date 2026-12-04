@@ -278,7 +278,7 @@ func (s *Service) loadRows(ctx context.Context) {
 		for _, file := range files {
 			instance := "projects/" + p + "/instances/" + strings.TrimSuffix(filepath.Base(file), ".rows")
 			if err := s.loadInstanceRows(ctx, instance, file); err != nil {
-				log.Printf("bigtable: couldn't load the saved rows of %s: %v. They stay in %s, and aren't overwritten until gcp-local restarts.", instance, err, file)
+				log.Printf("bigtable: couldn't load the saved rows of %s: %v. gcp-local leaves %s as it is while it runs. Fix or delete that file, then restart gcp-local.", instance, err, file)
 				s.blockSaves(instance)
 			}
 		}

@@ -409,7 +409,7 @@ func (s *Service) restoreProject(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("create database %s: %w", n.name, err)
 		}
 		if err := s.loadRows(ctx, n.name, spec.DDL, dialect == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
-			log.Printf("spanner: couldn't load the saved rows of %s: %v. They stay in %s, and aren't overwritten until gcp-local restarts.", n.name, err, s.rowsFile(n.name))
+			log.Printf("spanner: couldn't load the saved rows of %s: %v. gcp-local leaves %s as it is while it runs. Fix or delete that file, then restart gcp-local.", n.name, err, s.rowsFile(n.name))
 			s.blockSaves(n.name)
 		}
 	}
