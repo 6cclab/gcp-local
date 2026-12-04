@@ -391,7 +391,7 @@ func TestClientConsumersTagsAndPolicies(t *testing.T) {
 	if len(listing.Consumers) != 1 || aws.ToString(listing.Consumers[0].ConsumerARN) != *consumerARN || listing.NextToken == nil {
 		t.Fatalf("first consumer page: %+v", listing)
 	}
-	more, err := e.c.ListStreamConsumers(e.ctx, &sdk.ListStreamConsumersInput{NextToken: listing.NextToken})
+	more, err := e.c.ListStreamConsumers(e.ctx, &sdk.ListStreamConsumersInput{StreamARN: arn, NextToken: listing.NextToken})
 	check(t, err)
 	if len(more.Consumers) != 1 || aws.ToString(more.Consumers[0].ConsumerName) != "second" || more.NextToken != nil {
 		t.Fatalf("last consumer page: %+v", more)
