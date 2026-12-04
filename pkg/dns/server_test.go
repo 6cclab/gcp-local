@@ -1,7 +1,9 @@
 package dns
 
 import (
+	"context"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,42 @@ func serve(t *testing.T, e *env) queryer {
 	}
 	t.Cleanup(func() { stop() })
 	return queryer{t, pc.LocalAddr().String()}
+}
+
+// TestDNSOnEveryLoopback: "localhost" means 127.0.0.1 and ::1, and a
+// resolver asks the first address it gets, so both answer, on one port.
+func TestDNSOnEveryLoopback(t *testing.T) {
+	e := newEnv(t)
+	e.zone(t, "example", "example.com.")
+	e.add(t, "example", a("www.example.com.", "192.0.2.1"))
+	pcs, err := ListenUDP(context.Background(), "localhost", "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var addrs []string
+	for _, pc := range pcs {
+		stop, err := e.svc.ServeUDP(pc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { stop() })
+		addrs = append(addrs, pc.LocalAddr().String())
+	}
+	_, port, _ := net.SplitHostPort(addrs[0])
+	if want := []string{"127.0.0.1:" + port, "[::1]:" + port}; !slices.Equal(sorted(addrs), want) {
+		t.Fatalf("listening on %v, want %v", addrs, want)
+	}
+	for _, addr := range addrs {
+		if got := answers(queryer{t, addr}.ask("www.example.com.", mdns.TypeA)); len(got) != 1 || !strings.HasSuffix(got[0], "192.0.2.1") {
+			t.Errorf("%s answered %v", addr, got)
+		}
+	}
+}
+
+func sorted(s []string) []string {
+	s = slices.Clone(s)
+	slices.Sort(s)
+	return s
 }
 
 func TestDNSAnswersFromZoneRecords(t *testing.T) {

@@ -214,7 +214,7 @@ func TestCreateStartsAServer(t *testing.T) {
 	if c.Image != "redis:7.2" || c.Port != "6379" {
 		t.Errorf("container: %+v", c)
 	}
-	if got := strings.Join(c.Args, " "); got != "--appendonly yes --appendfsync always --protected-mode no" {
+	if got := strings.Join(c.Args, " "); got != "--appendonly no --protected-mode no" {
 		t.Errorf("server arguments: %s", got)
 	}
 	wantDir := filepath.Join(e.dir, "projects", "my-project", "redis", "europe-west1", "cache")
@@ -233,8 +233,10 @@ func TestCreateStartsAServer(t *testing.T) {
 	if len(running) != 1 || running[0] != c.Name {
 		t.Errorf("running: %v", running)
 	}
-	host, port, _ := net.SplitHostPort(e.redis.calls[0].addr)
-	if inst.Host != host || inst.Port != mustInt(port) || inst.Host != "127.0.0.1" {
+	// The name works on the host and in containers; local-stack itself
+	// talks to the server on loopback.
+	_, port, _ := net.SplitHostPort(e.redis.calls[0].addr)
+	if inst.Host != containers.HostName || inst.Port != mustInt(port) || e.redis.calls[0].addr != "127.0.0.1:"+port {
 		t.Errorf("host %s port %d, server at %s", inst.Host, inst.Port, e.redis.calls[0].addr)
 	}
 	if inst.State != redispb.Instance_READY || inst.Name != cacheName || inst.DisplayName != "Cache" || inst.Labels["team"] != "web" {
@@ -247,6 +249,7 @@ func TestCreateStartsAServer(t *testing.T) {
 	// The server was asked if it's up, then given its settings.
 	want := []string{
 		" PING",
+		" CONFIG SET save ",
 		" CONFIG SET maxmemory 1073741824",
 		" CONFIG SET maxmemory-policy allkeys-lru",
 	}
@@ -315,7 +318,7 @@ func TestCreateIgnoresOutputFields(t *testing.T) {
 	e := newEnv(t)
 	inst := e.create("cache", &redispb.Instance{MemorySizeGb: 1, Host: "8.8.8.8", Port: 1, State: redispb.Instance_REPAIRING, ReadEndpoint: "x", Name: "ignored",
 		Nodes: []*redispb.NodeInfo{{Id: "mine"}}, StatusMessage: "hi"})
-	if inst.Host != "127.0.0.1" || inst.Port == 1 || inst.State != redispb.Instance_READY || inst.ReadEndpoint != "" || inst.Name != cacheName ||
+	if inst.Host != containers.HostName || inst.Port == 1 || inst.State != redispb.Instance_READY || inst.ReadEndpoint != "" || inst.Name != cacheName ||
 		len(inst.Nodes) != 1 || inst.Nodes[0].Id != "node-0" || inst.StatusMessage != "" {
 		t.Errorf("instance: %v", inst)
 	}
@@ -665,12 +668,19 @@ func TestUpgrade(t *testing.T) {
 	_, err = e.client.UpgradeInstance(e.ctx, &redispb.UpgradeInstanceRequest{Name: cacheName, RedisVersion: "REDIS_9_0"})
 	wantCode(t, err, codes.InvalidArgument, "REDIS_7_2")
 
+	auth, _ := e.client.GetInstanceAuthString(e.ctx, &redispb.GetInstanceAuthStringRequest{Name: cacheName})
+	calls := e.redis.count()
 	op, err := e.client.UpgradeInstance(e.ctx, &redispb.UpgradeInstanceRequest{Name: cacheName, RedisVersion: "REDIS_7_0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res := e.done(op.Name()); res.GetError() != nil {
 		t.Fatal(res.GetError())
+	}
+	// The old server saves its data first, even without persistence, so the
+	// new one loads it.
+	if cmds := e.redis.commands(calls); len(cmds) == 0 || cmds[0] != auth.AuthString+" SAVE" {
+		t.Errorf("commands after the upgrade started: %v", cmds)
 	}
 	got := e.get(cacheName)
 	started := e.started()
@@ -683,6 +693,67 @@ func TestUpgrade(t *testing.T) {
 	}
 	if len(e.rt.Running()) != 1 {
 		t.Errorf("running: %v", e.rt.Running())
+	}
+}
+
+func TestUpgradeRefusedWhenTheDataCantBeSaved(t *testing.T) {
+	e := newEnv(t)
+	e.create("cache", &redispb.Instance{MemorySizeGb: 1, RedisVersion: "REDIS_6_X"})
+	e.redis.fail = func(args []string) error {
+		if args[0] == "SAVE" {
+			return errors.New("MISCONF disk full")
+		}
+		return nil
+	}
+	op, err := e.client.UpgradeInstance(e.ctx, &redispb.UpgradeInstanceRequest{Name: cacheName, RedisVersion: "REDIS_7_2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := e.done(op.Name())
+	if !strings.Contains(res.GetError().GetMessage(), "its data couldn't be saved first: MISCONF disk full") {
+		t.Errorf("operation: %v", res)
+	}
+	if got := e.get(cacheName); got.RedisVersion != "REDIS_6_X" || got.State != redispb.Instance_READY || len(e.started()) != 1 {
+		t.Errorf("after: %v, started %d", got, len(e.started()))
+	}
+}
+
+// TestPersistence: an RDB instance keeps its data across a restart (saved
+// when local-stack stops, since Docker kills the server); one without
+// persistence starts empty, as Memorystore's does.
+func TestPersistence(t *testing.T) {
+	e := newEnv(t)
+	kept := e.create("kept", &redispb.Instance{MemorySizeGb: 1, PersistenceConfig: rdb(redispb.PersistenceConfig_ONE_HOUR)})
+	e.create("lost", &redispb.Instance{MemorySizeGb: 1})
+	dir := func(id string) string {
+		return filepath.Join(e.dir, "projects", "my-project", "redis", "europe-west1", id)
+	}
+	for _, id := range []string{"kept", "lost"} {
+		if err := os.WriteFile(filepath.Join(dir(id), "dump.rdb"), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := e.redis.count()
+	e.close()
+	var saved []string
+	for _, c := range e.redis.calls[calls:] {
+		if c.args[0] == "SAVE" {
+			saved = append(saved, c.addr)
+		}
+	}
+	if want := "127.0.0.1:" + strconv.Itoa(int(kept.Port)); len(saved) != 1 || saved[0] != want {
+		t.Errorf("saved %v, want only %s", saved, want)
+	}
+
+	e.open()
+	eventually(t, "both instances to be READY", func() bool {
+		return e.get(loc+"/instances/kept").State == redispb.Instance_READY && e.get(loc+"/instances/lost").State == redispb.Instance_READY
+	})
+	if _, err := os.Stat(filepath.Join(dir("kept"), "dump.rdb")); err != nil {
+		t.Errorf("the RDB instance lost its snapshot: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir("lost"), "dump.rdb")); !os.IsNotExist(err) {
+		t.Errorf("the instance without persistence kept its data: %v", err)
 	}
 }
 
@@ -803,7 +874,7 @@ func TestInstancesRestartWhenLocalStackStarts(t *testing.T) {
 		return e.get(cacheName).State == redispb.Instance_READY && e.get(loc+"/instances/basic").State == redispb.Instance_READY
 	})
 	got = e.get(cacheName)
-	if got.StatusMessage != "" || got.Host != "127.0.0.1" || got.Port == 0 || got.MemorySizeGb != 2 || got.CreateTime == nil || !got.CreateTime.AsTime().Equal(first.CreateTime.AsTime()) {
+	if got.StatusMessage != "" || got.Host != containers.HostName || got.Port == 0 || got.MemorySizeGb != 2 || got.CreateTime == nil || !got.CreateTime.AsTime().Equal(first.CreateTime.AsTime()) {
 		t.Errorf("after: %v", got)
 	}
 	// The same server arguments, so the data and the AUTH string carry over; the settings are applied again.
@@ -927,7 +998,7 @@ func TestOperationsAreServedUnderV1(t *testing.T) {
 		Response struct{ Name, Host, State string }
 	}
 	json.NewDecoder(res.Body).Decode(&got)
-	if res.StatusCode != 200 || got.Name != op.Name() || !got.Done || got.Response.Name != cacheName || got.Response.State != "READY" || got.Response.Host != "127.0.0.1" {
+	if res.StatusCode != 200 || got.Name != op.Name() || !got.Done || got.Response.Name != cacheName || got.Response.State != "READY" || got.Response.Host != containers.HostName {
 		t.Errorf("%d %+v", res.StatusCode, got)
 	}
 }
@@ -955,7 +1026,7 @@ func TestRESTInstanceJSON(t *testing.T) {
 	json.NewDecoder(res.Body).Decode(&inst)
 	res.Body.Close()
 	pc, _ := inst["persistenceConfig"].(map[string]any)
-	for k, want := range map[string]any{"state": "READY", "tier": "STANDARD_HA", "redisVersion": "REDIS_7_0", "host": "127.0.0.1", "connectMode": "DIRECT_PEERING",
+	for k, want := range map[string]any{"state": "READY", "tier": "STANDARD_HA", "redisVersion": "REDIS_7_0", "host": containers.HostName, "connectMode": "DIRECT_PEERING",
 		"transitEncryptionMode": "DISABLED", "currentLocationId": "europe-west1-a", "alternativeLocationId": "europe-west1-b", "authEnabled": true, "replicaCount": float64(1)} {
 		if inst[k] != want {
 			t.Errorf("%s: %v, want %v", k, inst[k], want)

@@ -1,10 +1,13 @@
 package dns
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"net"
 	"slices"
 	"strings"
+	"syscall"
 
 	mdns "github.com/miekg/dns"
 )
@@ -16,6 +19,44 @@ type zoneRef struct {
 
 // maxCNAMEChain bounds how many CNAMEs one answer follows.
 const maxCNAMEChain = 8
+
+// ListenUDP opens a UDP socket on port of every address host resolves to,
+// so "localhost" answers on 127.0.0.1 and ::1 alike: resolvers such as dig
+// ask the first address and wait, where TCP clients would try the next.
+// Port 0 picks a free port on the first address and uses it for the rest.
+// An address the machine can't bind, such as ::1 without IPv6, is skipped.
+func ListenUDP(ctx context.Context, host, port string) ([]net.PacketConn, error) {
+	hosts := []string{host}
+	if host != "" && net.ParseIP(host) == nil {
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		hosts = hosts[:0]
+		for _, ip := range ips {
+			hosts = append(hosts, ip.IP.String())
+		}
+	}
+	var pcs []net.PacketConn
+	for _, h := range hosts {
+		pc, err := net.ListenPacket("udp", net.JoinHostPort(h, port))
+		if errors.Is(err, syscall.EADDRNOTAVAIL) && len(hosts) > 1 {
+			continue
+		}
+		if err != nil {
+			for _, pc := range pcs {
+				pc.Close()
+			}
+			return nil, err
+		}
+		pcs = append(pcs, pc)
+		_, port, _ = net.SplitHostPort(pc.LocalAddr().String())
+	}
+	if len(pcs) == 0 {
+		return nil, errors.New("none of the addresses " + strings.Join(hosts, ", ") + " can be used")
+	}
+	return pcs, nil
+}
 
 // ServeUDP answers DNS queries on a UDP socket from the records of every zone,
 // public and private, in every project. It returns once the server is

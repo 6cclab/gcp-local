@@ -395,17 +395,21 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return err
 	}
 
-	// Cloud DNS answers DNS queries over UDP on its API's port number.
+	// Cloud DNS answers DNS queries over UDP on its API's port number, on
+	// every address its host resolves to (IPv4 and IPv6 for localhost).
 	if cfg.Services["dns"].Enabled {
-		pc, err := net.ListenPacket("udp", sm.Addr("dns"))
-		var stopDNS func() error
-		if err == nil {
-			stopDNS, err = zones.ServeUDP(pc)
-		}
+		_, port, _ := net.SplitHostPort(sm.Addr("dns"))
+		pcs, err := dns.ListenUDP(context.Background(), cfg.Services["dns"].Listen, port)
 		if err != nil {
-			return fmt.Errorf("dns: %w\nAnother program is using UDP port %s. Stop it, or set port_base in %s or %s to use other ports", err, sm.Addr("dns"), configPath, localstack.EnvPortBase)
+			return fmt.Errorf("dns: %w\nAnother program is using UDP port %s. Stop it, or set port_base in %s or %s to use other ports", err, port, configPath, localstack.EnvPortBase)
 		}
-		defer stopDNS()
+		for _, pc := range pcs {
+			stop, err := zones.ServeUDP(pc)
+			if err != nil {
+				return fmt.Errorf("dns: %w", err)
+			}
+			defer stop()
+		}
 	}
 
 	rs := runState{localstack.RunState{PID: os.Getpid()}}

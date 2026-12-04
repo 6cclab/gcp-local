@@ -205,12 +205,18 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	return addr, nil
 }
 
+// HostName is the name local-stack gives the addresses it hands out (a
+// Redis instance's host, say), so they work both on the host and in the
+// containers it runs: the host resolves every *.localhost name to
+// loopback, and each container maps it to the host.
+const HostName = "local-stack.localhost"
+
 // containerArgs are docker run's options and arguments for c, after the
 // name and ports.
 func containerArgs(c Container) []string {
 	// Lets the container reach local-stack on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
-	args := []string{"--add-host", "host.docker.internal:host-gateway"}
+	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
 	if c.Platform != "" {
 		args = append(args, "--platform", c.Platform)
 	}

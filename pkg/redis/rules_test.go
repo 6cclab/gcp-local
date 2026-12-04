@@ -198,23 +198,35 @@ func TestConfigCommands(t *testing.T) {
 		want     []string
 	}{
 		{"a new server gets the size and the eviction default", nil, &redispb.Instance{MemorySizeGb: gb},
-			[]string{"maxmemory=2147483648", "maxmemory-policy=volatile-lru"}},
+			[]string{"save=", "maxmemory=2147483648", "maxmemory-policy=volatile-lru"}},
 		{"the user's settings win", nil, &redispb.Instance{MemorySizeGb: gb, RedisConfigs: map[string]string{"maxmemory-policy": "noeviction", "activedefrag": "yes"}},
-			[]string{"maxmemory=2147483648", "activedefrag=yes", "maxmemory-policy=noeviction"}},
+			[]string{"save=", "maxmemory=2147483648", "activedefrag=yes", "maxmemory-policy=noeviction"}},
 		{"maxmemory-gb sets maxmemory", nil, &redispb.Instance{MemorySizeGb: gb, RedisConfigs: map[string]string{"maxmemory-gb": "1.5"}},
-			[]string{"maxmemory=1610612736", "maxmemory-policy=volatile-lru"}},
+			[]string{"save=", "maxmemory=1610612736", "maxmemory-policy=volatile-lru"}},
 		{"a dropped setting goes back to its default", &redispb.Instance{MemorySizeGb: gb, RedisConfigs: map[string]string{"maxmemory-policy": "noeviction", "notify-keyspace-events": "KEA"}},
 			&redispb.Instance{MemorySizeGb: gb, RedisConfigs: map[string]string{"maxmemory-policy": "noeviction"}},
 			[]string{"maxmemory=2147483648", "maxmemory-policy=noeviction", "notify-keyspace-events="}},
 		{"a dropped maxmemory-gb goes back to the size", &redispb.Instance{MemorySizeGb: gb, RedisConfigs: map[string]string{"maxmemory-gb": "1"}},
 			&redispb.Instance{MemorySizeGb: gb}, []string{"maxmemory=2147483648"}},
 		{"a resize moves maxmemory", &redispb.Instance{MemorySizeGb: gb}, &redispb.Instance{MemorySizeGb: 4}, []string{"maxmemory=4294967296"}},
+		{"RDB snapshots each period", nil, &redispb.Instance{MemorySizeGb: gb, PersistenceConfig: rdb(redispb.PersistenceConfig_TWELVE_HOURS)},
+			[]string{"save=43200 1", "maxmemory=2147483648", "maxmemory-policy=volatile-lru"}},
+		{"RDB without a period snapshots daily", nil, &redispb.Instance{MemorySizeGb: gb, PersistenceConfig: rdb(0)},
+			[]string{"save=86400 1", "maxmemory=2147483648", "maxmemory-policy=volatile-lru"}},
+		{"turning persistence off stops snapshots", &redispb.Instance{MemorySizeGb: gb, PersistenceConfig: rdb(redispb.PersistenceConfig_ONE_HOUR)},
+			&redispb.Instance{MemorySizeGb: gb, PersistenceConfig: &redispb.PersistenceConfig{PersistenceMode: redispb.PersistenceConfig_DISABLED}}, []string{"save=", "maxmemory=2147483648"}},
+		{"a new period", &redispb.Instance{MemorySizeGb: gb, PersistenceConfig: rdb(redispb.PersistenceConfig_ONE_HOUR)},
+			&redispb.Instance{MemorySizeGb: gb, PersistenceConfig: rdb(redispb.PersistenceConfig_SIX_HOURS)}, []string{"save=21600 1", "maxmemory=2147483648"}},
 	}
 	for _, tt := range tests {
 		if got := cmdStrings(configCommands(tt.old, tt.new)); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s:\n got %v\nwant %v", tt.what, got, tt.want)
 		}
 	}
+}
+
+func rdb(p redispb.PersistenceConfig_SnapshotPeriod) *redispb.PersistenceConfig {
+	return &redispb.PersistenceConfig{PersistenceMode: redispb.PersistenceConfig_RDB, RdbSnapshotPeriod: p}
 }
 
 func TestImageFor(t *testing.T) {

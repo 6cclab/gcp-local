@@ -202,6 +202,7 @@ func (s *Service) recoverLocked(project string) ([]instanceName, error) {
 func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()
+	s.snapshot()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.StopAll(ctx, s.containerLabels())
@@ -210,6 +211,36 @@ func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeDBs()
+}
+
+// snapshot saves the data of the instances that persist, before their
+// servers stop: Docker kills them, so Redis can't save on shutdown.
+func (s *Service) snapshot() {
+	type server struct{ addr, auth string }
+	var servers []server
+	s.mu.Lock()
+	for _, db := range s.dbs {
+		insts, auths, err := s.listLocked(db, "")
+		if err != nil {
+			continue
+		}
+		for i, inst := range insts {
+			if persists(inst) && inst.State == redispb.Instance_READY && inst.Port != 0 {
+				servers = append(servers, server{serverAddr(inst), auths[i]})
+			}
+		}
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, sv := range servers {
+		s.opts.Client.Do(ctx, sv.addr, sv.auth, "SAVE")
+	}
+}
+
+// serverAddr is where local-stack itself reaches an instance's server.
+func serverAddr(inst *redispb.Instance) string {
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(inst.Port)))
 }
 
 func (s *Service) closeDBs() error {
@@ -357,11 +388,11 @@ func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Inst
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	// Redis keeps every write in an append-only file, synced on each write,
-	// so the data survives local-stack killing the container. Protected mode
-	// is off because Docker's port proxy connects from outside the
-	// container's loopback.
-	args := []string{"--appendonly", "yes", "--appendfsync", "always", "--protected-mode", "no"}
+	// Persistence is RDB snapshots or nothing, as in Memorystore: the save
+	// setting comes with the instance's settings below. Protected mode is
+	// off because Docker's port proxy connects from outside the container's
+	// loopback.
+	args := []string{"--appendonly", "no", "--protected-mode", "no"}
 	if auth != "" {
 		args = append(args, "--requirepass", auth)
 	}
@@ -412,16 +443,16 @@ func (s *Service) markReadyLocked(n instanceName, addr string, mutate func(*redi
 	if err != nil || inst.State == redispb.Instance_DELETING {
 		return nil, false
 	}
-	host, port, _ := net.SplitHostPort(addr)
+	_, port, _ := net.SplitHostPort(addr)
 	p, _ := strconv.Atoi(port)
 	if mutate != nil {
 		mutate(inst)
 	}
-	inst.Host, inst.Port = host, int32(p)
+	inst.Host, inst.Port = containers.HostName, int32(p)
 	inst.State, inst.StatusMessage = redispb.Instance_READY, ""
 	if inst.ReadReplicasMode == redispb.Instance_READ_REPLICAS_ENABLED {
 		// One server answers for the primary and the read endpoint.
-		inst.ReadEndpoint, inst.ReadEndpointPort = host, int32(p)
+		inst.ReadEndpoint, inst.ReadEndpointPort = inst.Host, inst.Port
 	} else {
 		inst.ReadEndpoint, inst.ReadEndpointPort = "", 0
 	}
@@ -448,6 +479,10 @@ func (s *Service) restart(n instanceName) {
 	s.mu.Unlock()
 	if err != nil {
 		return
+	}
+	if !persists(inst) {
+		// Without persistence, a restarted Memorystore server starts empty.
+		os.RemoveAll(s.dataDir(n))
 	}
 	addr, err := s.launch(s.ctx, n, inst, auth)
 	if s.ctx.Err() != nil {
@@ -694,7 +729,7 @@ func (s *Service) UpdateInstance(_ context.Context, r *redispb.UpdateInstanceReq
 	if newAuth != auth {
 		cmds = append(cmds, []string{"CONFIG", "SET", "requirepass", newAuth}) // last: the commands before it use the old one
 	}
-	addr := net.JoinHostPort(cur.Host, strconv.Itoa(int(cur.Port)))
+	addr := serverAddr(cur)
 	var applyErr error
 	for _, cmd := range cmds {
 		if _, applyErr = s.opts.Client.Do(s.ctx, addr, auth, cmd...); applyErr != nil {
@@ -775,6 +810,19 @@ func (s *Service) UpgradeInstance(_ context.Context, r *redispb.UpgradeInstanceR
 func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, before *redispb.Instance, auth, target string) {
 	upgraded := proto.Clone(before).(*redispb.Instance)
 	upgraded.RedisVersion = target
+	// An upgrade keeps the data, as Memorystore's does: the new server
+	// loads a snapshot of the old one.
+	if _, err := s.opts.Client.Do(s.ctx, serverAddr(before), auth, "SAVE"); err != nil && s.ctx.Err() == nil {
+		s.mu.Lock()
+		db, _ := s.db(n.Project)
+		s.failOpLocked(db, op, codes.FailedPrecondition, "Instance %s couldn't be upgraded: its data couldn't be saved first: %v", n.ID, err)
+		if cur, a, lerr := s.loadLocked(n); lerr == nil {
+			cur.State = redispb.Instance_READY
+			saveLocked(db, cur, a)
+		}
+		s.mu.Unlock()
+		return
+	}
 	addr, err := s.launch(s.ctx, n, upgraded, auth)
 	if s.ctx.Err() != nil {
 		return

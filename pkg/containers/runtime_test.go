@@ -14,7 +14,7 @@ import (
 func TestContainerArgs(t *testing.T) {
 	got := strings.Join(containerArgs(Container{Image: "app:1", Env: map[string]string{"B": "2", "A": "1"}, Labels: map[string]string{"k": "v"},
 		Command: []string{"/bin/task", "--fast"}, Args: []string{"x"}, User: "1000:1000"}), " ")
-	want := "--add-host host.docker.internal:host-gateway --user 1000:1000 --label k=v -e A=1 -e B=2 --entrypoint /bin/task app:1 --fast x"
+	want := "--add-host host.docker.internal:host-gateway --add-host local-stack.localhost:host-gateway --user 1000:1000 --label k=v -e A=1 -e B=2 --entrypoint /bin/task app:1 --fast x"
 	if got != want {
 		t.Errorf("args:\n%s\nwant\n%s", got, want)
 	}

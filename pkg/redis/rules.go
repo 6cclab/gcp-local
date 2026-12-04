@@ -161,9 +161,39 @@ func checkConfigs(configs map[string]string, memoryGB int32) error {
 // from old's settings to inst's: old is nil for a server that just started.
 // A setting dropped from redis_configs goes back to its default. maxmemory
 // is always set, from maxmemory-gb or else the instance's size.
+// snapshotPeriod is how often an RDB instance takes a snapshot (24 hours
+// unless set).
+func snapshotPeriod(p redispb.PersistenceConfig_SnapshotPeriod) time.Duration {
+	if d, ok := map[redispb.PersistenceConfig_SnapshotPeriod]time.Duration{
+		redispb.PersistenceConfig_ONE_HOUR: time.Hour, redispb.PersistenceConfig_SIX_HOURS: 6 * time.Hour,
+		redispb.PersistenceConfig_TWELVE_HOURS: 12 * time.Hour,
+	}[p]; ok {
+		return d
+	}
+	return 24 * time.Hour
+}
+
+// persists reports whether an instance keeps its data across restarts:
+// only with RDB snapshots, as in Memorystore.
+func persists(inst *redispb.Instance) bool {
+	return inst.GetPersistenceConfig().GetPersistenceMode() == redispb.PersistenceConfig_RDB
+}
+
+// saveSetting is Redis's save setting for an instance: a snapshot each
+// period once anything has changed, or none when persistence is off.
+func saveSetting(inst *redispb.Instance) string {
+	if !persists(inst) {
+		return ""
+	}
+	return strconv.Itoa(int(snapshotPeriod(inst.PersistenceConfig.RdbSnapshotPeriod).Seconds())) + " 1"
+}
+
 func configCommands(old, inst *redispb.Instance) [][]string {
 	var cmds [][]string
 	set := func(k, v string) { cmds = append(cmds, []string{"CONFIG", "SET", k, v}) }
+	if old == nil || saveSetting(old) != saveSetting(inst) {
+		set("save", saveSetting(inst))
+	}
 	gb := float64(inst.MemorySizeGb)
 	if v, ok := inst.RedisConfigs["maxmemory-gb"]; ok {
 		gb, _ = strconv.ParseFloat(v, 64)
@@ -316,14 +346,7 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 		inst.PersistenceConfig = &redispb.PersistenceConfig{PersistenceMode: redispb.PersistenceConfig_DISABLED}
 	case redispb.PersistenceConfig_RDB:
 		if pc.RdbNextSnapshotTime == nil {
-			period := map[redispb.PersistenceConfig_SnapshotPeriod]time.Duration{
-				redispb.PersistenceConfig_ONE_HOUR: time.Hour, redispb.PersistenceConfig_SIX_HOURS: 6 * time.Hour,
-				redispb.PersistenceConfig_TWELVE_HOURS: 12 * time.Hour,
-			}[pc.RdbSnapshotPeriod]
-			if period == 0 {
-				period = 24 * time.Hour
-			}
-			pc.RdbNextSnapshotTime = timestamppb.New(now.Add(period))
+			pc.RdbNextSnapshotTime = timestamppb.New(now.Add(snapshotPeriod(pc.RdbSnapshotPeriod)))
 		}
 	default:
 		return status.Errorf(codes.InvalidArgument, "Invalid persistence_mode %v.", pc.PersistenceMode)

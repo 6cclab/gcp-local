@@ -71,7 +71,7 @@ State: /Users/you/.local-stack
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
-| 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @127.0.0.1 -p 9016 www.example.com` |
+| 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
@@ -271,7 +271,7 @@ authoritatively; a name inside a zone that isn't there is NXDOMAIN, and a name o
 refused. A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA and PTR work, as do wildcards and ANY.
 
 ```sh
-dig @127.0.0.1 -p 9016 www.example.com A
+dig @localhost -p 9016 www.example.com A
 ```
 
 Policies, response policies and DNSSEC settings are stored, so Terraform applies and plans cleanly,
@@ -281,8 +281,10 @@ but they don't change what the server answers. See BRIEF.md for what isn't emula
 
 Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
 down to `REDIS_3_2`; an instance without `redis_version` gets the latest). The instance's `host` and
-`port` are where it listens, `127.0.0.1` and a port Docker picks, so Terraform outputs and clients
-that read them just work:
+`port` are where it listens: `local-stack.localhost` and a port Docker picks. That name works on
+your machine, which resolves every `*.localhost` name to itself, and in the containers local-stack
+runs (Cloud Run services, functions, jobs), which map it to your machine. So Terraform outputs work
+as they are, wherever the client runs:
 
 ```
 resource "google_redis_instance" "sessions" {
@@ -290,7 +292,7 @@ resource "google_redis_instance" "sessions" {
   memory_size_gb = 1
   auth_enabled   = true
 }
-# redis-cli -h 127.0.0.1 -p <google_redis_instance.sessions.port> -a <auth_string>
+# redis-cli -h local-stack.localhost -p <google_redis_instance.sessions.port> -a <auth_string>
 ```
 
 With `auth_enabled`, the server requires the AUTH string `GetInstanceAuthString` returns. `redis_configs`
@@ -299,15 +301,18 @@ are applied to the running server with `CONFIG SET` (the settings Memorystore su
 restarts it on the later version with the same data. Creating an instance pulls the image the first
 time, so the operation can take a while; it fails with the pull error if the image isn't available.
 
-Data is kept in an append-only file under the state directory, whatever `persistence_config` says, so
-it survives restarts. local-stack stops the servers when it stops and starts them when it starts: the
+Persistence follows `persistence_config`, as in Memorystore. Without it (the default), an instance
+starts empty each time local-stack starts. With `persistence_mode = "RDB"`, the server snapshots to
+the state directory at the `rdb_snapshot_period`, and local-stack takes a snapshot when it stops, so
+the data is back after a restart (a crash loses what came after the last snapshot). An upgrade keeps
+the data either way. local-stack stops the servers when it stops and starts them when it starts: the
 instance is `REPAIRING` until its server answers. The port can change across a restart, so read it
 again from the instance. Deleting an instance removes its data.
 
 Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected), export and import,
 maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
-server; failover swaps the zones the instance reports. Containers, such as Cloud Run services, can't
-reach `127.0.0.1` on your machine: from a container, use `host.docker.internal` and the instance's port.
+server; failover swaps the zones the instance reports. A container local-stack didn't start needs
+`--add-host local-stack.localhost:host-gateway` to use the instance's `host`.
 
 ## Artifact Registry
 

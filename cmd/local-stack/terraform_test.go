@@ -35,6 +35,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	mdns "github.com/miekg/dns"
 
+	"local-stack/pkg/containers"
 	"local-stack/pkg/iac"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/redis"
@@ -291,7 +292,7 @@ var examples = []example{
 // instances report: the session cache wants its AUTH string, and what's
 // written to the queue store is readable at its read endpoint.
 func checkRedis(t *testing.T, base int, output func(string) string) {
-	if output("sessions_host") != "127.0.0.1" {
+	if output("sessions_host") != containers.HostName {
 		t.Errorf("sessions_host: %s", output("sessions_host"))
 	}
 	sessions := net.JoinHostPort(output("sessions_host"), output("sessions_port"))
@@ -310,6 +311,14 @@ func checkRedis(t *testing.T, base int, output func(string) string) {
 	}
 	if out, err := do(sessions, auth, "GET", "user"); err != nil || out != "ann" {
 		t.Errorf("GET: %q %v", out, err)
+	}
+	// The same host and port work from a container local-stack runs, such
+	// as a Cloud Run service.
+	var fromContainer strings.Builder
+	code, err := (&containers.Docker{}).Run(context.Background(), containers.Container{Image: "redis:7.0", Name: fmt.Sprintf("local-stack-test-redis-client-%d", base),
+		Command: []string{"redis-cli", "-h", output("sessions_host"), "-p", output("sessions_port"), "--no-auth-warning", "-a", auth, "GET", "user"}}, &fromContainer)
+	if err != nil || code != 0 || strings.TrimSpace(fromContainer.String()) != "ann" {
+		t.Errorf("GET from a container: exit %d, %v, %q", code, err, fromContainer.String())
 	}
 	if out, err := do(sessions, auth, "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.0") {
 		t.Errorf("sessions version: %q %v", out, err)
@@ -378,6 +387,12 @@ func checkDNS(t *testing.T, base int, output func(string) string) {
 		if got := answers(c.name, c.qtype); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s: got %v, want %v", c.name, mdns.TypeToString[c.qtype], got, c.want)
 		}
+	}
+	// localhost is IPv6 too, and a resolver asks whichever address comes first.
+	m := new(mdns.Msg)
+	m.SetQuestion("www.example.com.", mdns.TypeA)
+	if r, _, err := (&mdns.Client{Net: "udp", Timeout: time.Minute}).Exchange(m, fmt.Sprintf("[::1]:%d", dnsPort(base))); err != nil || len(r.Answer) != 2 {
+		t.Errorf("over IPv6: %v, %v", r, err)
 	}
 	if r := ask("nothing.example.com.", mdns.TypeA); r.Rcode != mdns.RcodeNameError || !r.Authoritative {
 		t.Errorf("a name that isn't there: rcode %s", mdns.RcodeToString[r.Rcode])

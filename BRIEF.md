@@ -640,7 +640,8 @@ Built:
   a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
   without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
   response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/dns/server.go`): UDP on the API's port number, answering from the record sets
+- **DNS server** (`pkg/dns/server.go`): UDP on the API's port number, on every address the listen
+  host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
   of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
   with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
   type the API accepts is served.
@@ -668,8 +669,12 @@ Built:
   delete, `GetInstanceAuthString`, upgrade, failover.
 - **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
   `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
-  the instance), data in an append-only file under the state directory synced on every write, and
-  the published port reported as `host` (127.0.0.1) and `port`. Create, upgrade and restart run in
+  the instance), data under the state directory, and the published port reported as `port` with
+  `host` = `local-stack.localhost`: the host resolves `*.localhost` to loopback, and every
+  container local-stack runs maps the name to the host (`--add-host ...:host-gateway`).
+- **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
+  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when local-stack stops,
+  since Docker kills the server. An upgrade saves first, so the new version loads the data. Create, upgrade and restart run in
   the background; the operation stays open until the server answers `PING` and has its settings.
   A failed create removes the instance and finishes the operation with the reason.
 - **Settings**: `redis_configs` (`maxmemory-policy`, `notify-keyspace-events`, `activedefrag`,
@@ -690,11 +695,10 @@ Built:
 
 Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is empty), export and
 import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
-(a `STANDARD_HA` instance is one server, failover swaps the reported zones), persistence modes
-(data always persists, in an append-only file, and RDB snapshot times are stored only), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. `127.0.0.1` isn't
-reachable from containers (use `host.docker.internal`), and the port changes when a server
-restarts. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
+(a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
+(Memorystore for Redis has only RDB), networks
+(`authorized_network` and reserved ranges are filled, not used), and CMEK. The port changes when a server restarts. Reaching `local-stack.localhost` from a
+container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

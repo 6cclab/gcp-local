@@ -323,7 +323,7 @@ func TestDashboard(t *testing.T) {
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>run.googleapis.com/stderr</code>`, `filter=log_id%28%22run.googleapis.com%2Fstderr%22%29`,
 		`<code>orders-to-web</code>`, `<code>google.cloud.pubsub.topic.v1.messagePublished</code>`, `<td>topic orders</td>`, `<td>Cloud Run: web/events</td>`,
-		`<code>sessions</code>`, `<td class="ok">ready</td>`, `<code>REDIS_7_0</code>`, `<td>STANDARD_HA</td>`, `<td class="num">2 GB</td>`, `<code>127.0.0.1:`,
+		`<code>sessions</code>`, `<td class="ok">ready</td>`, `<code>REDIS_7_0</code>`, `<td>STANDARD_HA</td>`, `<td class="num">2 GB</td>`, `<code>local-stack.localhost:`,
 		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
 		`task 1</a> <span class="ok">succeeded</span>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
