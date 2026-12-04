@@ -17,6 +17,8 @@ functions.cloudEvent('recordOrder', async (event) => {
     .bucket(process.env.ORDERS_BUCKET)
     .file(`orders/${message.messageId}.json`)
     .save(order, {contentType: 'application/json'});
+  // A structured log line: Cloud Logging reads severity and message from it.
+  console.log(JSON.stringify({severity: 'NOTICE', message: 'order recorded', messageId: message.messageId}));
 });
 
 // Runs for each new object in the orders bucket, and writes an audit entry

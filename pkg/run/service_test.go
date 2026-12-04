@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/logging/apiv2/loggingpb"
+	ltype "google.golang.org/genproto/googleapis/logging/type"
+
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	run "cloud.google.com/go/run/apiv2"
@@ -44,6 +47,46 @@ type env struct {
 	execs    *run.ExecutionsClient
 	tasks    *run.TasksClient
 	timers   *timers
+	logs     *logCollector
+}
+
+// logCollector keeps the entries Cloud Run writes.
+type logCollector struct {
+	mu      sync.Mutex
+	entries []*loggingpb.LogEntry
+	added   chan struct{} // signalled on each write
+}
+
+func (l *logCollector) Write(e ...*loggingpb.LogEntry) {
+	l.mu.Lock()
+	l.entries = append(l.entries, e...)
+	l.mu.Unlock()
+	select {
+	case l.added <- struct{}{}:
+	default:
+	}
+}
+
+// waitFor returns the first entry in log (run.googleapis.com/LOG) that
+// match accepts, waiting for it to be written.
+func (l *logCollector) waitFor(t *testing.T, log string, match func(*loggingpb.LogEntry) bool) *loggingpb.LogEntry {
+	t.Helper()
+	backstop := time.After(30 * time.Second)
+	for {
+		l.mu.Lock()
+		for _, e := range l.entries {
+			if strings.HasSuffix(e.LogName, "/logs/run.googleapis.com%2F"+log) && match(e) {
+				l.mu.Unlock()
+				return e
+			}
+		}
+		l.mu.Unlock()
+		select {
+		case <-l.added:
+		case <-backstop:
+			t.Fatalf("no %s entry like that was written", log)
+		}
+	}
 }
 
 // timers stands in for task timeouts: the test fires them.
@@ -85,9 +128,10 @@ func newEnv(t *testing.T) *env {
 	}
 	rt := containerstest.New()
 	tm := &timers{added: make(chan time.Duration, 100)}
+	logs := &logCollector{added: make(chan struct{}, 1)}
 	srv := httptest.NewUnstartedServer(nil)
 	svc, err := Open(dir, Options{
-		After:   tm.after,
+		After: tm.after, Logs: logs,
 		BaseURL: "http://" + srv.Listener.Addr().String(), Runtime: rt, Secrets: sm,
 		ContainerEnv: map[string]string{"PUBSUB_EMULATOR_HOST": "host.docker.internal:9002"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
@@ -136,7 +180,7 @@ func newEnv(t *testing.T) *env {
 		svc.Close()
 		sm.Close()
 	})
-	return &env{t: t, svc: svc, rt: rt, srv: srv, services: services, revs: revs, secrets: sm, jobs: jobs, execs: execs, tasks: tasks, timers: tm}
+	return &env{t: t, svc: svc, rt: rt, srv: srv, services: services, revs: revs, secrets: sm, jobs: jobs, execs: execs, tasks: tasks, timers: tm, logs: logs}
 }
 
 // wait waits for an operation to finish and returns it.
@@ -264,6 +308,55 @@ func TestDeployAndCall(t *testing.T) {
 	}
 	if code, _ := e.call("GET", "", "/my-project/europe-west1/missing"); code != 404 {
 		t.Errorf("missing service: %d", code)
+	}
+}
+
+// What a service prints, and each request it answers, are logged as Cloud
+// Run logs them: about the revision, in run.googleapis.com/stdout, stderr
+// and requests.
+func TestServiceLogs(t *testing.T) {
+	e := newEnv(t)
+	got := e.create("web", webService("example.com/web:1"))
+	revision := got.LatestReadyRevision[strings.LastIndex(got.LatestReadyRevision, "/")+1:]
+	req, _ := http.NewRequest("POST", e.srv.URL+"/my-project/europe-west1/web/print", strings.NewReader("plain line\n"+`{"severity":"ERROR","message":"card declined"}`+"\n"))
+	req.Header.Set("X-Cloud-Trace-Context", "abc123/7;o=1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	e.call("POST", "", "/my-project/europe-west1/web/fail")
+	big := strings.Repeat("x", 100<<10)
+	if res, err := http.Post(e.srv.URL+"/my-project/europe-west1/web/print-stderr", "text/plain", strings.NewReader(big+"\n")); err == nil {
+		res.Body.Close()
+	}
+	e.logs.waitFor(t, "stderr", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == big })
+	// The echo's response holds the body, so it's written in several parts.
+	stderrCall := e.logs.waitFor(t, "requests", func(x *loggingpb.LogEntry) bool { return strings.HasSuffix(x.HttpRequest.GetRequestUrl(), "/print-stderr") })
+	if stderrCall.HttpRequest.ResponseSize < 100<<10 {
+		t.Errorf("response size: %d", stderrCall.HttpRequest.ResponseSize)
+	}
+
+	started := e.logs.waitFor(t, "stdout", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == "started example.com/web:1" })
+	r := started.Resource
+	if r.Type != "cloud_run_revision" || r.Labels["service_name"] != "web" || r.Labels["revision_name"] != revision || r.Labels["location"] != "europe-west1" ||
+		r.Labels["project_id"] != "my-project" || started.LogName != "projects/my-project/logs/run.googleapis.com%2Fstdout" {
+		t.Errorf("started: %v", started)
+	}
+	e.logs.waitFor(t, "stdout", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == "plain line" })
+	structured := e.logs.waitFor(t, "stdout", func(x *loggingpb.LogEntry) bool { return x.GetJsonPayload() != nil })
+	if structured.Severity != ltype.LogSeverity_ERROR || structured.GetJsonPayload().AsMap()["message"] != "card declined" {
+		t.Errorf("structured: %v", structured)
+	}
+	printed := e.logs.waitFor(t, "requests", func(x *loggingpb.LogEntry) bool { return strings.HasSuffix(x.HttpRequest.GetRequestUrl(), "/print") })
+	h := printed.HttpRequest
+	if h.RequestMethod != "POST" || h.Status != 200 || h.RequestUrl != e.srv.URL+"/my-project/europe-west1/web/print" || h.RequestSize == 0 || h.ResponseSize == 0 ||
+		printed.Severity != ltype.LogSeverity_INFO || printed.Trace != "projects/my-project/traces/abc123" || printed.Resource.Labels["service_name"] != "web" {
+		t.Errorf("request log: %v", printed)
+	}
+	failed := e.logs.waitFor(t, "requests", func(x *loggingpb.LogEntry) bool { return strings.HasSuffix(x.HttpRequest.GetRequestUrl(), "/fail") })
+	if failed.HttpRequest.Status != 500 || failed.Severity != ltype.LogSeverity_ERROR {
+		t.Errorf("failed request log: %v", failed)
 	}
 }
 

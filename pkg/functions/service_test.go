@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/logging/apiv2/loggingpb"
+
 	functions "cloud.google.com/go/functions/apiv2"
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
@@ -47,6 +49,45 @@ type env struct {
 	secrets *secretmanager.Service
 	client  *functions.FunctionClient
 	fs      *fakeFirestore
+	logs    *logCollector
+}
+
+// logCollector keeps the entries functions write, and signals each write.
+type logCollector struct {
+	mu      sync.Mutex
+	entries []*loggingpb.LogEntry
+	added   chan struct{}
+}
+
+func (l *logCollector) Write(e ...*loggingpb.LogEntry) {
+	l.mu.Lock()
+	l.entries = append(l.entries, e...)
+	l.mu.Unlock()
+	select {
+	case l.added <- struct{}{}:
+	default:
+	}
+}
+
+// waitFor returns the first entry match accepts, waiting for it.
+func (l *logCollector) waitFor(t *testing.T, match func(*loggingpb.LogEntry) bool) *loggingpb.LogEntry {
+	t.Helper()
+	backstop := time.After(30 * time.Second)
+	for {
+		l.mu.Lock()
+		for _, e := range l.entries {
+			if match(e) {
+				l.mu.Unlock()
+				return e
+			}
+		}
+		l.mu.Unlock()
+		select {
+		case <-l.added:
+		case <-backstop:
+			t.Fatal("no entry like that was written")
+		}
+	}
 }
 
 // fakeFirestore records the triggers functions set up in Firestore.
@@ -92,7 +133,9 @@ func newEnv(t *testing.T) *env {
 	rt := containerstest.New()
 	fs := &fakeFirestore{triggers: map[string]firestore.Trigger{}}
 	srv := httptest.NewUnstartedServer(nil)
+	logs := &logCollector{added: make(chan struct{}, 1)}
 	svc, err := Open(dir, Options{
+		Logs:    logs,
 		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
 		Runtime: rt, Storage: st, PubSub: ps, Secrets: sm, Firestore: fs,
 		ContainerEnv: map[string]string{"STORAGE_EMULATOR_HOST": "host.docker.internal:9001"},
@@ -111,7 +154,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t, svc, rt, srv, stSrv, ps, sm, client, fs}
+	e := &env{t, svc, rt, srv, stSrv, ps, sm, client, fs, logs}
 	t.Cleanup(func() {
 		client.Close()
 		srv.Close()
@@ -226,6 +269,25 @@ func TestDeployAndCall(t *testing.T) {
 	}
 	if code, _ := e.call("GET", "/my-project/europe-west1/missing", ""); code != 404 {
 		t.Errorf("missing function: %d", code)
+	}
+}
+
+// What a function prints, and each call, are logged as Cloud Run logs
+// them for the service a function runs on.
+func TestFunctionLogs(t *testing.T) {
+	e := newEnv(t)
+	e.deploy("hello", httpFunction(e.upload(map[string]string{"index.js": "v1"})))
+	e.call("POST", "/my-project/europe-west1/hello/print", "handled order 42\n")
+	printed := e.logs.waitFor(t, func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == "handled order 42" })
+	r := printed.Resource
+	if printed.LogName != "projects/my-project/logs/run.googleapis.com%2Fstdout" || r.Type != "cloud_run_revision" || r.Labels["service_name"] != "hello" ||
+		r.Labels["revision_name"] != "hello-00001-lcl" || r.Labels["location"] != "europe-west1" {
+		t.Errorf("output entry: %v", printed)
+	}
+	call := e.logs.waitFor(t, func(x *loggingpb.LogEntry) bool { return x.HttpRequest != nil })
+	if call.LogName != "projects/my-project/logs/run.googleapis.com%2Frequests" || call.HttpRequest.Status != 200 || call.HttpRequest.RequestMethod != "POST" ||
+		!strings.HasSuffix(call.HttpRequest.RequestUrl, "/my-project/europe-west1/hello/print") || call.Resource.Labels["service_name"] != "hello" {
+		t.Errorf("request entry: %v", call)
 	}
 }
 

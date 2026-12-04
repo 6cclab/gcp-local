@@ -54,12 +54,22 @@ type Request struct {
 	Body           []byte
 	// Timeout bounds the request once the container is up.
 	Timeout time.Duration
+	// Done, when set, is told how the request ended: the status sent (500
+	// or 502 when the container couldn't start or answer), the response's
+	// size, and how long it took.
+	Done func(status int, size int64, latency time.Duration)
 }
 
 // Forward sends r to the service's container, starting it first if needed,
 // and copies the response to w. Errors are reported to w as 500 (couldn't
 // start) or 502 (didn't answer).
 func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Request) {
+	if r.Done != nil {
+		cw := &countingWriter{ResponseWriter: w}
+		w = cw
+		start := time.Now()
+		defer func() { r.Done(cw.status(), cw.size, time.Since(start)) }()
+	}
 	timeout := r.Timeout
 	if timeout <= 0 {
 		timeout = time.Minute
@@ -114,6 +124,34 @@ func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Re
 	}
 	w.WriteHeader(res.StatusCode)
 	io.Copy(w, res.Body)
+}
+
+// countingWriter records a response's status and size.
+type countingWriter struct {
+	http.ResponseWriter
+	code int
+	size int64
+}
+
+func (c *countingWriter) WriteHeader(code int) {
+	c.code = code
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *countingWriter) Write(b []byte) (int, error) {
+	if c.code == 0 {
+		c.code = http.StatusOK
+	}
+	n, err := c.ResponseWriter.Write(b)
+	c.size += int64(n)
+	return n, err
+}
+
+func (c *countingWriter) status() int {
+	if c.code == 0 {
+		return http.StatusOK
+	}
+	return c.code
 }
 
 func (p *Pool) coldStart() time.Duration {

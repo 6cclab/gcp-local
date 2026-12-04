@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,6 +62,18 @@ type Container struct {
 	Mounts map[string]string
 	// User runs the container as uid:gid; empty means the image's user.
 	User string
+	// Stdout and Stderr, when set, receive what the container prints. The
+	// runtime closes them (if they're io.Closers) when its output ends.
+	Stdout, Stderr io.Writer
+}
+
+// closeOutput closes a container's output writers.
+func closeOutput(c Container) {
+	for _, w := range []io.Writer{c.Stdout, c.Stderr} {
+		if cl, ok := w.(io.Closer); ok {
+			cl.Close()
+		}
+	}
 }
 
 // Labels on every container local-stack starts.
@@ -177,6 +190,18 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if addr == "" {
 		return "", fmt.Errorf("Docker didn't publish a port for container %s", c.Name)
 	}
+	if c.Stdout != nil || c.Stderr != nil {
+		// docker logs follows the container until it's removed, with its
+		// stdout and stderr kept apart.
+		logs := exec.Command(d.bin(), "logs", "--follow", c.Name)
+		logs.Stdout, logs.Stderr = orDiscard(c.Stdout), orDiscard(c.Stderr)
+		if logs.Start() == nil {
+			go func() {
+				logs.Wait()
+				closeOutput(c)
+			}()
+		}
+	}
 	return addr, nil
 }
 
@@ -211,6 +236,25 @@ func containerArgs(c Container) []string {
 	return append(args, c.Args...)
 }
 
+// lockedWriter serializes writes.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func orDiscard(w io.Writer) io.Writer {
+	if w == nil {
+		return io.Discard
+	}
+	return w
+}
+
 // dockerFailed is docker run's exit code when it couldn't start the
 // container at all (as opposed to the container's own exit code).
 const dockerFailed = 125
@@ -219,7 +263,11 @@ func (d *Docker) Run(ctx context.Context, c Container, log io.Writer) (int, erro
 	d.Stop(ctx, c.Name) // a leftover from an earlier run
 	var out bytes.Buffer
 	cmd := exec.Command(d.bin(), append([]string{"run", "--rm", "--name", c.Name}, containerArgs(c)...)...)
-	cmd.Stdout, cmd.Stderr = io.MultiWriter(log, &out), io.MultiWriter(log, &out)
+	// exec copies stdout and stderr on separate goroutines, so what both
+	// write to is locked.
+	both := &lockedWriter{w: io.MultiWriter(log, &out)}
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(both, orDiscard(c.Stdout)), io.MultiWriter(both, orDiscard(c.Stderr))
+	defer closeOutput(c)
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("local-stack runs containers with Docker, and the docker command couldn't start: %w", err)
 	}

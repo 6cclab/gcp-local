@@ -222,7 +222,11 @@ delivered since local-stack started, and what the last one got back.
 ## Cloud Logging
 
 Entries written with Google's logging libraries or `entries:write` are kept per project and read back
-with the Logging query language, through `ListLogEntries` or the dashboard. Sinks route them
+with the Logging query language, through `ListLogEntries` or the dashboard. Cloud Run services,
+functions and job tasks log what they print as Cloud Run does: each line in
+`run.googleapis.com/stdout` or `stderr`, a JSON line as a structured entry (its `severity`,
+`message`, `logging.googleapis.com/labels`, `logging.googleapis.com/trace` and so on), and one entry per
+request in `run.googleapis.com/requests`. Sinks route them
 as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
 Cloud Storage buckets, as one file per log and hour. Exclusions, views, retention and locked buckets
 work; `TailLogEntries` streams new entries. Log-based metrics are stored. BigQuery sinks are accepted

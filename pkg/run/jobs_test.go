@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/logging/apiv2/loggingpb"
+
 	"cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -171,6 +173,34 @@ func TestJobExecution(t *testing.T) {
 	if ex := e.execution(exec2); ex.TaskCount != 1 {
 		t.Errorf("overridden execution: %d tasks", ex.TaskCount)
 	}
+}
+
+// What a task prints is logged about its job, labelled with the
+// execution, task and attempt, as Cloud Run logs it.
+func TestJobLogs(t *testing.T) {
+	e := newEnv(t)
+	e.rt.RunFunc = func(_ context.Context, c containers.Container, log io.Writer) (int, error) {
+		fmt.Fprintf(log, "task %s says hi\n", c.Env["CLOUD_RUN_TASK_INDEX"])
+		if c.Env["CLOUD_RUN_TASK_INDEX"] == "0" && c.Env["CLOUD_RUN_TASK_ATTEMPT"] == "0" {
+			return 1, nil // task 0 fails once
+		}
+		return 0, nil
+	}
+	j := jobOf("example.com/worker:1")
+	j.Template.TaskCount = 2
+	job := e.createJob("reindex", j)
+	opName, execName := e.runJob(job.Name, nil)
+	e.wait(opName)
+	execID := execName[strings.LastIndex(execName, "/")+1:]
+	second := e.logs.waitFor(t, "stdout", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == "task 1 says hi" })
+	if second.Resource.Type != "cloud_run_job" || second.Resource.Labels["job_name"] != "reindex" || second.Resource.Labels["location"] != "europe-west1" ||
+		second.Labels["run.googleapis.com/execution_name"] != execID || second.Labels["run.googleapis.com/task_index"] != "1" ||
+		second.Labels["run.googleapis.com/task_attempt"] != "0" {
+		t.Errorf("task log entry: %v", second)
+	}
+	e.logs.waitFor(t, "stdout", func(x *loggingpb.LogEntry) bool {
+		return x.GetTextPayload() == "task 0 says hi" && x.Labels["run.googleapis.com/task_attempt"] == "1"
+	})
 }
 
 func TestJobRetriesAndTimeouts(t *testing.T) {

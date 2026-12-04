@@ -46,7 +46,21 @@ type Runtime struct {
 	// servers accept unencrypted HTTP/2, so gRPC works too.
 	Handler func(c containers.Container) http.Handler
 
-	servers map[string]*httptest.Server
+	servers map[string]*server
+}
+
+// server is a container being served.
+type server struct {
+	srv *httptest.Server
+	c   containers.Container
+}
+
+func closeOutput(c containers.Container) {
+	for _, w := range []io.Writer{c.Stdout, c.Stderr} {
+		if cl, ok := w.(io.Closer); ok {
+			cl.Close()
+		}
+	}
 }
 
 // New returns a fake with room for 10 events.
@@ -119,7 +133,8 @@ func (l *droppingListener) Accept() (net.Conn, error) {
 
 // Start serves the container in-process. Paths /hang-up (drops the
 // connection) and /fail (answers 500), and CloudEvents with ID "fail",
-// simulate a failing app.
+// simulate a failing app. It prints "started IMAGE" when it starts, and
+// the bodies of requests to /print and /print-stderr.
 func (f *Runtime) Start(_ context.Context, c containers.Container) (string, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -144,6 +159,10 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 			}
 		}
 		switch {
+		case r.URL.Path == "/print" && c.Stdout != nil:
+			c.Stdout.Write(body)
+		case r.URL.Path == "/print-stderr" && c.Stderr != nil:
+			c.Stderr.Write(body)
 		case r.URL.Path == "/hang-up":
 			conn, _, _ := w.(http.Hijacker).Hijack()
 			conn.Close()
@@ -162,12 +181,16 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 	srv.Listener = &droppingListener{Listener: srv.Listener, n: f.Resets}
 	srv.Start()
 	if f.servers == nil {
-		f.servers = map[string]*httptest.Server{}
+		f.servers = map[string]*server{}
 	}
 	if old, ok := f.servers[c.Name]; ok {
-		old.Close()
+		old.srv.Close()
+		closeOutput(old.c)
 	}
-	f.servers[c.Name] = srv
+	f.servers[c.Name] = &server{srv, c}
+	if c.Stdout != nil {
+		fmt.Fprintf(c.Stdout, "started %s\n", c.Image)
+	}
 	return srv.Listener.Addr().String(), nil
 }
 
@@ -176,6 +199,11 @@ func (f *Runtime) Run(ctx context.Context, c containers.Container, log io.Writer
 	f.Ran = append(f.Ran, c)
 	run := f.RunFunc
 	f.Mu.Unlock()
+	// Output goes to the container's writers too, as Docker's does.
+	defer closeOutput(c)
+	if c.Stdout != nil {
+		log = io.MultiWriter(log, c.Stdout)
+	}
 	if run != nil {
 		return run(ctx, c, log)
 	}
@@ -186,8 +214,9 @@ func (f *Runtime) Run(ctx context.Context, c containers.Container, log io.Writer
 func (f *Runtime) Stop(_ context.Context, name string) error {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
-	if srv, ok := f.servers[name]; ok {
-		srv.Close()
+	if s, ok := f.servers[name]; ok {
+		s.srv.Close()
+		closeOutput(s.c)
 		delete(f.servers, name)
 	}
 	return nil
@@ -200,8 +229,9 @@ func (f *Runtime) RemoveImages(context.Context, string) (int, error) { return 0,
 func (f *Runtime) StopAll(context.Context, map[string]string) error {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
-	for name, srv := range f.servers {
-		srv.Close()
+	for name, s := range f.servers {
+		s.srv.Close()
+		closeOutput(s.c)
 		delete(f.servers, name)
 	}
 	return nil

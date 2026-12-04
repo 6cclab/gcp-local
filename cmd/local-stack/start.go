@@ -71,6 +71,21 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return fmt.Errorf("open Pub/Sub state: %w", err)
 	}
 	defer ps.Close()
+	logs, err := logging.Open(cfg.StateDir, logging.Options{PubSub: ps, Storage: store})
+	if err != nil {
+		return fmt.Errorf("open Cloud Logging state: %w", err)
+	}
+	defer logs.Close()
+	loggingHandler, err := logs.Handler()
+	if err != nil {
+		return err
+	}
+	// Services log only when Cloud Logging runs, so nothing is kept that
+	// can't be read.
+	var logWriter logging.Writer
+	if cfg.Services["logging"].Enabled {
+		logWriter = logs
+	}
 	psHandler, err := ps.Handler()
 	if err != nil {
 		return err
@@ -126,6 +141,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		Firestore:    fsTriggers,
 		Secrets:      secrets,
 		ContainerEnv: containerEnv(cfg),
+		Logs:         logWriter,
 	})
 	if err != nil {
 		return fmt.Errorf("open Cloud Run functions state: %w", err)
@@ -163,6 +179,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		Runtime:      docker,
 		Secrets:      secrets,
 		ContainerEnv: containerEnv(cfg),
+		Logs:         logWriter,
 	})
 	if err != nil {
 		return fmt.Errorf("open Cloud Run state: %w", err)
@@ -228,15 +245,6 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	defer keys.Close()
 	kmsHandler, err := keys.Handler()
-	if err != nil {
-		return err
-	}
-	logs, err := logging.Open(cfg.StateDir, logging.Options{PubSub: ps, Storage: store})
-	if err != nil {
-		return fmt.Errorf("open Cloud Logging state: %w", err)
-	}
-	defer logs.Close()
-	loggingHandler, err := logs.Handler()
 	if err != nil {
 		return err
 	}

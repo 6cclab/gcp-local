@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/status"
 
 	"local-stack/pkg/containers"
+	"local-stack/pkg/logging"
 )
 
 // maxRequestBytes caps a request body, as Cloud Run does (32 MiB).
@@ -70,7 +74,7 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "local-stack can't run Cloud Run services: no container runtime is set up.", http.StatusServiceUnavailable)
 		return
 	}
-	s.pool.Forward(w, r, n.String(), containers.Request{
+	req := containers.Request{
 		Label:   "Service " + n.ID,
 		Version: revision,
 		Container: func(ctx context.Context) (containers.Container, error) {
@@ -78,7 +82,18 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		},
 		Path: path, RawQuery: r.URL.RawQuery, Header: r.Header, Body: body,
 		Timeout: svc.GetTemplate().GetTimeout().AsDuration(),
-	})
+	}
+	if s.opts.Logs != nil {
+		src := revisionSource(n, revision)
+		req.Done = func(code int, size int64, latency time.Duration) {
+			s.opts.Logs.Write(logging.RequestEntry(src, logging.Request{
+				Method: r.Method, URL: "http://" + r.Host + r.URL.RequestURI(), UserAgent: r.UserAgent(), Referer: r.Referer(),
+				RemoteIP: remoteIP(r), Protocol: r.Proto, TraceHeader: r.Header.Get("X-Cloud-Trace-Context"),
+				RequestSize: int64(len(body)), Status: code, ResponseSize: size, Latency: latency,
+			}, s.opts.Now()))
+		}
+	}
+	s.pool.Forward(w, r, n.String(), req)
 }
 
 // container is the container for a service's revision: its image, command
@@ -96,11 +111,34 @@ func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Servi
 	env["K_REVISION"] = revision[strings.LastIndex(revision, "/")+1:]
 	env["K_CONFIGURATION"] = n.ID
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project
-	return containers.Container{
+	out := containers.Container{
 		Image: s.localImage(c.Image), Name: "local-stack-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
 		Env: env, Port: port, Command: c.Command, Args: c.Args,
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.service": n.String()},
-	}, nil
+	}
+	if s.opts.Logs != nil {
+		src := revisionSource(n, revision)
+		out.Stdout = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stdout")
+		out.Stderr = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stderr")
+	}
+	return out, nil
+}
+
+// revisionSource is what a service's logs are about: its revision, as
+// Cloud Run's cloud_run_revision resource.
+func revisionSource(n serviceName, revision string) logging.Source {
+	return logging.Source{Project: n.Project, Resource: &monitoredres.MonitoredResource{Type: "cloud_run_revision", Labels: map[string]string{
+		"project_id": n.Project, "service_name": n.ID, "revision_name": revision[strings.LastIndex(revision, "/")+1:],
+		"location": n.Location, "configuration_name": n.ID,
+	}}}
+}
+
+// remoteIP is the address a request came from, without its port.
+func remoteIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
 
 // containerEnv is a container's environment: local-stack's service

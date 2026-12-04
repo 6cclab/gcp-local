@@ -18,6 +18,7 @@ import (
 
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/run/apiv2/runpb"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,10 +26,12 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"local-stack/pkg/containers"
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/logging"
+
+	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 )
 
 // maxTaskLog caps what's kept of one task's output.
@@ -643,11 +646,22 @@ func (s *Service) attemptTask(ctx context.Context, n jobName, execution string, 
 		case <-attemptCtx.Done():
 		}
 	}()
-	code, err = s.opts.Runtime.Run(attemptCtx, containers.Container{
+	ctr := containers.Container{
 		Image: s.localImage(c.Image), Command: c.Command, Args: c.Args, Env: env,
 		Name:   "local-stack-job-" + s.stateKey + "-" + n.Project + "-" + execID + "-" + strconv.Itoa(int(t.Index)),
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.execution": execution},
-	}, log)
+	}
+	if s.opts.Logs != nil {
+		// As Cloud Run logs a task: about its job, labelled with the
+		// execution, task and attempt.
+		src := logging.Source{Project: n.Project,
+			Resource: &monitoredres.MonitoredResource{Type: "cloud_run_job", Labels: map[string]string{"project_id": n.Project, "job_name": n.ID, "location": n.Location}},
+			Labels: map[string]string{"run.googleapis.com/execution_name": execID, "run.googleapis.com/task_index": strconv.Itoa(int(t.Index)),
+				"run.googleapis.com/task_attempt": strconv.Itoa(attempt)}}
+		ctr.Stdout = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stdout")
+		ctr.Stderr = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stderr")
+	}
+	code, err = s.opts.Runtime.Run(attemptCtx, ctr, log)
 	select {
 	case <-expired:
 		return code, true, nil

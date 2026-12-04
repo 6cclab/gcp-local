@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -28,9 +29,13 @@ func fakeDocker(t *testing.T) (*Docker, string) {
 dir="` + dir + `"
 case "$1" in
 rm) touch "$dir/removed-$3"; exit 0 ;;
+port) echo "127.0.0.1:32768"; exit 0 ;;
+logs) echo "listening"; echo "warning: slow" >&2; exit 0 ;;
 run)
+  [ "$2" = "-d" ] && { echo container-id; exit 0; }
   for last; do :; done
   case "$last" in
+  split) echo "to stdout"; echo "to stderr" >&2; exit 0 ;;
   block) echo started > "$dir/started"; while [ ! -e "$dir/removed-job" ]; do :; done; exit 137 ;;
   broken) echo "Unable to find image" >&2; exit 125 ;;
   *) echo "output of $last"; exit "$last" ;;
@@ -42,6 +47,66 @@ esac
 		t.Fatal(err)
 	}
 	return &Docker{Binary: bin}, dir
+}
+
+// closingBuffer records what's written and whether it was closed.
+type closingBuffer struct {
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	closed chan struct{}
+}
+
+func newClosingBuffer() *closingBuffer { return &closingBuffer{closed: make(chan struct{})} }
+
+func (b *closingBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *closingBuffer) Close() error { close(b.closed); return nil }
+
+func (b *closingBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *closingBuffer) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-b.closed:
+	case <-time.After(30 * time.Second): // backstop
+		t.Fatal("the output writer was never closed")
+	}
+}
+
+// A container's stdout and stderr reach their own writers, which are
+// closed when its output ends: followed with docker logs for a started
+// container, and alongside the log for a run one.
+func TestDockerOutput(t *testing.T) {
+	d, _ := fakeDocker(t)
+	out, errOut := newClosingBuffer(), newClosingBuffer()
+	addr, err := d.Start(context.Background(), Container{Name: "web", Image: "img", Stdout: out, Stderr: errOut})
+	if err != nil || addr != "127.0.0.1:32768" {
+		t.Fatalf("start: %s %v", addr, err)
+	}
+	out.wait(t)
+	errOut.wait(t)
+	if out.String() != "listening\n" || errOut.String() != "warning: slow\n" {
+		t.Errorf("started container's output: %q %q", out.String(), errOut.String())
+	}
+
+	out, errOut = newClosingBuffer(), newClosingBuffer()
+	var log bytes.Buffer
+	if code, err := d.Run(context.Background(), Container{Name: "job", Image: "img", Args: []string{"split"}, Stdout: out, Stderr: errOut}, &log); err != nil || code != 0 {
+		t.Fatalf("run: %d %v", code, err)
+	}
+	out.wait(t)
+	errOut.wait(t)
+	if out.String() != "to stdout\n" || errOut.String() != "to stderr\n" || !strings.Contains(log.String(), "to stdout") || !strings.Contains(log.String(), "to stderr") {
+		t.Errorf("run container's output: %q %q, log %q", out.String(), errOut.String(), log.String())
+	}
 }
 
 func TestDockerRun(t *testing.T) {

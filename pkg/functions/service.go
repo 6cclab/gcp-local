@@ -42,6 +42,7 @@ import (
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/logging"
 	"local-stack/pkg/lro"
 	"local-stack/pkg/rest"
 	"local-stack/pkg/storage"
@@ -115,6 +116,9 @@ type Options struct {
 	Now func() time.Time
 	// ColdStart caps how long a call waits for a new container to listen.
 	ColdStart time.Duration
+	// Logs receives what functions print and a request log per call; nil
+	// drops them.
+	Logs logging.Writer
 }
 
 // Service is the Cloud Functions emulator.

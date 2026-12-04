@@ -268,6 +268,9 @@ func checkRunJob(t *testing.T, base int, _ func(string) string) {
 	if !done.Done || done.Error != nil || done.Response.SucceededCount != 2 {
 		t.Errorf("execution: %+v", done)
 	}
+	// What each task printed is in Cloud Logging, labelled with its task.
+	waitForEntry(t, base, `log_id("run.googleapis.com/stdout") resource.type="cloud_run_job" resource.labels.job_name="nightly-report" `+
+		`labels."run.googleapis.com/task_index"="1" textPayload:"task 1 of 2"`)
 }
 
 // checkArtifactRegistry pushes an image to the Docker repository Terraform
@@ -505,6 +508,30 @@ func checkRun(t *testing.T, base int, output func(string) string) {
 			t.Errorf("%s: %d %.200s", u, res.StatusCode, body)
 		}
 	}
+	// Each request is in Cloud Logging, as Cloud Run logs it.
+	waitForEntry(t, base, `log_id("run.googleapis.com/requests") resource.type="cloud_run_revision" resource.labels.service_name="web" httpRequest.status=200`)
+}
+
+// waitForEntry polls Cloud Logging until an entry matches filter, and
+// returns what it read.
+func waitForEntry(t *testing.T, base int, filter string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"resourceNames": []string{"projects/my-project"}, "filter": filter})
+	backstop := time.Now().Add(2 * time.Minute)
+	for {
+		res, err := http.Post(fmt.Sprintf("http://localhost:%d/v2/entries:list", base+14), "application/json", strings.NewReader(string(body)))
+		if err == nil {
+			got, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if res.StatusCode == 200 && strings.Contains(string(got), `"insertId"`) {
+				return string(got)
+			}
+		}
+		if time.Now().After(backstop) {
+			t.Fatalf("no log entry matches %s", filter)
+		}
+		time.Sleep(time.Second) // polling for the outcome; the backstop above bounds it
+	}
 }
 
 // checkFunctions calls the HTTP function, and publishes an order for the
@@ -544,6 +571,9 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 	if got := waitForObject(t, audit); !strings.Contains(got, `"bucket":"my-project-orders"`) || !strings.Contains(got, `"size":"11"`) {
 		t.Errorf("audit entry: %s", got)
 	}
+	// The function's structured log line is in Cloud Logging, read from the
+	// container's output.
+	waitForEntry(t, base, `log_id("run.googleapis.com/stdout") resource.labels.service_name="record-order" severity=NOTICE jsonPayload.message="order recorded"`)
 }
 
 // checkLogging writes entries as a client library would, then finds each

@@ -579,6 +579,11 @@ Built:
   on `_Default`, writer identities. Retention per bucket on the injected clock.
 - **Config**: sinks, buckets (sync and async create and update, locking), views, exclusions,
   settings, log-based metrics (descriptor filled as Cloud Logging fills it).
+- **Service logs**: Cloud Run services and functions (`cloud_run_revision`) and job tasks
+  (`cloud_run_job`, labelled with execution, task and attempt) log each line of output to
+  `run.googleapis.com/stdout` and `stderr`, structured when it's JSON (Cloud Logging's special
+  fields), and each request to `run.googleapis.com/requests` with its status, sizes, latency and
+  trace. Container output comes from `docker logs --follow`, or alongside a job task's log.
 - **Dashboard**: logs with entry counts, and a page of newest entries with a filter box.
 - **IaC**: `examples/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.

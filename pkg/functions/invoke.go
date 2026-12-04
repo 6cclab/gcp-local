@@ -8,12 +8,15 @@ import (
 	"local-stack/pkg/containers"
 	"local-stack/pkg/events"
 	"local-stack/pkg/firestore"
+	"local-stack/pkg/logging"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/status"
 )
 
@@ -190,7 +193,8 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 		http.Error(w, msg, http.StatusServiceUnavailable)
 		return
 	}
-	s.pool.Forward(w, r, n.String(), containers.Request{
+	src := functionSource(n, rec.fn)
+	req := containers.Request{
 		Label:   "Function " + n.ID,
 		Version: rec.image,
 		Container: func(ctx context.Context) (containers.Container, error) {
@@ -198,15 +202,47 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 			if err != nil {
 				return containers.Container{}, err
 			}
-			return containers.Container{
+			c := containers.Container{
 				Image: rec.image, Name: containerName(s.stateKey, n), Env: env,
 				Labels:   map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction, "local-stack.function": n.String()},
 				Platform: "linux/amd64", // the buildpacks builder only makes amd64 images
-			}, nil
+			}
+			if s.opts.Logs != nil {
+				c.Stdout = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stdout")
+				c.Stderr = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stderr")
+			}
+			return c, nil
 		},
 		Path: path, RawQuery: r.URL.RawQuery, Header: header, Body: body,
 		Timeout: time.Duration(rec.fn.GetServiceConfig().GetTimeoutSeconds()) * time.Second,
-	})
+	}
+	if s.opts.Logs != nil {
+		req.Done = func(code int, size int64, latency time.Duration) {
+			ip := r.RemoteAddr
+			if host, _, err := net.SplitHostPort(ip); err == nil {
+				ip = host
+			}
+			s.opts.Logs.Write(logging.RequestEntry(src, logging.Request{
+				Method: r.Method, URL: "http://" + r.Host + r.URL.RequestURI(), UserAgent: r.UserAgent(), Referer: r.Referer(),
+				RemoteIP: ip, Protocol: r.Proto, TraceHeader: header.Get("X-Cloud-Trace-Context"),
+				RequestSize: int64(len(body)), Status: code, ResponseSize: size, Latency: latency,
+			}, s.opts.Now()))
+		}
+	}
+	s.pool.Forward(w, r, n.String(), req)
+}
+
+// functionSource is what a function's logs are about: as Cloud Run
+// functions run on Cloud Run, the revision of a service named after the
+// function.
+func functionSource(n functionName, f *functionspb.Function) logging.Source {
+	revision := f.GetServiceConfig().GetRevision()
+	if revision == "" {
+		revision = n.ID
+	}
+	return logging.Source{Project: n.Project, Resource: &monitoredres.MonitoredResource{Type: "cloud_run_revision", Labels: map[string]string{
+		"project_id": n.Project, "service_name": n.ID, "revision_name": revision, "location": n.Location, "configuration_name": n.ID,
+	}}}
 }
 
 func firstMessage(f *functionspb.Function) string {

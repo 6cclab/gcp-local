@@ -32,6 +32,7 @@ import (
 	"local-stack/pkg/containers"
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/logging"
 	"local-stack/pkg/lro"
 	"local-stack/pkg/rest"
 )
@@ -91,6 +92,9 @@ type Options struct {
 	// Registry images come from local-stack's registry. Nil leaves images
 	// as they are.
 	Images func(image string) string
+	// Logs receives what containers print and a request log per request;
+	// nil drops them.
+	Logs logging.Writer
 }
 
 // Service is the Cloud Run emulator.
