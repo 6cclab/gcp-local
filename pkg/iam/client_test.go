@@ -19,6 +19,7 @@ import (
 
 	admin "cloud.google.com/go/iam/admin/apiv1"
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
+	"cloud.google.com/go/iam/apiv1/iampb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -260,5 +261,30 @@ func TestDefaultAccounts(t *testing.T) {
 	}
 	if _, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: "projects/-/serviceAccounts/999-compute@developer.gserviceaccount.com"}); status.Code(err) != codes.NotFound {
 		t.Errorf("an unknown project number: %v", err)
+	}
+}
+
+// A config that sets a project's real number: the compute default account
+// named by that number exists, even in a project with no state yet, as in
+// a grant on it from Terraform (BUGS.md).
+func TestDefaultAccountWithConfiguredNumber(t *testing.T) {
+	ctx := context.Background()
+	e := startEmulator(t, t.TempDir())
+	cfg := &gcplocal.Config{Projects: map[string]gcplocal.ProjectConfig{"shop-dev": {Number: "371272199218"}}}
+	cfg.UseProjectNumbers()
+	t.Cleanup(func() { (&gcplocal.Config{}).UseProjectNumbers() })
+
+	name := "projects/shop-dev/serviceAccounts/371272199218-compute@developer.gserviceaccount.com"
+	policy, err := e.client.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+	if err != nil {
+		t.Fatalf("policy of the compute default account: %v", err)
+	}
+	policy.Add("serviceAccount:371272199218-compute@developer.gserviceaccount.com", "roles/iam.serviceAccountUser")
+	if _, err := e.client.SetIamPolicy(ctx, &admin.SetIamPolicyRequest{Resource: name, Policy: policy}); err != nil {
+		t.Fatalf("grant on it: %v", err)
+	}
+	sa, err := e.client.GetServiceAccount(ctx, &adminpb.GetServiceAccountRequest{Name: name})
+	if err != nil || sa.ProjectId != "shop-dev" {
+		t.Errorf("get: %v %v", sa, err)
 	}
 }

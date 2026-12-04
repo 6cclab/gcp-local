@@ -95,6 +95,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
+	cfg.UseProjectNumbers()
 	if rs, err := readRunState(); err == nil && rs.running() {
 		return fmt.Errorf("gcp-local is already running (pid %d). Stop it with `gcp-local stop`", rs.PID)
 	}

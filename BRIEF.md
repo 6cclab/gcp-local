@@ -1267,8 +1267,13 @@ repro config; the DCL resources fail in under a second on 6.50.0 and 8.12.0.
 
 Not done yet (the report's gaps): Compute regional backend services, health checks, SSL policies
 and regional SSL certificates, Certificate Manager, Serverless VPC Access, Network Connectivity
-service connection policies, default service accounts created when an API is enabled, and project
-numbers set in the config.
+service connection policies.
+
+Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID": {"number": "…"}}`,
+`Config.UseProjectNumbers`, read by `ProjectNumber` and `ResolveProject`). The report's missing
+**default service account** (a 404 on `371272199218-compute@developer.gserviceaccount.com`) came
+from the number: default accounts were already created on first use (`pkg/iam` `defaultAccount`),
+but only for gcp-local's derived number.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

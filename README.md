@@ -1034,9 +1034,16 @@ run `gcp-local start` first. Its tools:
   "default_project": "my-project",
   "port_base": 9000,
   "state_dir": "/Users/you/.gcp-local",
-  "services": { "functions": { "enabled": false } }
+  "services": { "functions": { "enabled": false } },
+  "projects": { "my-project": { "number": "371272199218" } }
 }
 ```
+
+gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
+hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
+a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+already has the old number in it, such as a default account gcp-local created, keeps it until
+`gcp-local reset --project my-project`.
 
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `GCP_LOCAL_HOME` (where the config and state live),
