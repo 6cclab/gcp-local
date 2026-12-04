@@ -132,6 +132,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	registry, err := artifactregistry.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Artifact Registry state: %w", err)
+	}
+	defer registry.Close()
+	registryHandler, err := registry.Handler()
+	if err != nil {
+		return err
+	}
 	// Created before the services: Cloud Run asks it where the registry
 	// listens when it deploys.
 	sm := localstack.NewServerManager()
@@ -146,7 +155,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return "localhost:" + port
 	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
-		Images:       func(image string) string { return artifactregistry.LocalImage(image, registryHost()) },
+		Images:       func(image string) string { return registry.LocalImage(image, registryHost()) },
 		BaseURL:      cfg.Services["run"].EndpointURL(),
 		Runtime:      docker,
 		Secrets:      secrets,
@@ -216,15 +225,6 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	defer keys.Close()
 	kmsHandler, err := keys.Handler()
-	if err != nil {
-		return err
-	}
-	registry, err := artifactregistry.Open(cfg.StateDir, nil)
-	if err != nil {
-		return fmt.Errorf("open Artifact Registry state: %w", err)
-	}
-	defer registry.Close()
-	registryHandler, err := registry.Handler()
 	if err != nil {
 		return err
 	}

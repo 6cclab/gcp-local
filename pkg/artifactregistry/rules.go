@@ -221,14 +221,17 @@ func (m manifest) blobs() []descriptor {
 	return append(out, m.Layers...)
 }
 
-// LocalImage maps an Artifact Registry image reference
-// (LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE[:TAG|@DIGEST]) to the same
-// image in local-stack's registry at registryHost. Other references are
-// returned unchanged.
-func LocalImage(ref, registryHost string) string {
-	host, rest, ok := strings.Cut(ref, "/")
-	if !ok || !arHost.MatchString(host) || registryHost == "" {
-		return ref
+// parseImageRef splits an Artifact Registry image reference
+// (LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE[:TAG|@DIGEST]) into its
+// project, repository, and what follows the host.
+func parseImageRef(ref string) (project, repo, path string, ok bool) {
+	host, path, found := strings.Cut(ref, "/")
+	if !found || !arHost.MatchString(host) {
+		return "", "", "", false
 	}
-	return registryHost + "/" + rest
+	parts := strings.SplitN(path, "/", 3)
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], path, true
 }

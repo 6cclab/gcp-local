@@ -9,6 +9,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"io"
 	"local-stack/pkg/artifactregistry"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/scheduler"
@@ -51,6 +52,8 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"bytes": humanBytes,
 	"when":  func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
 	"last":  func(name string) string { return name[strings.LastIndex(name, "/")+1:] },
+	// taskLog links to a Cloud Run job task's output.
+	"taskLog": func(task string) string { return Prefix + "task-log?task=" + url.QueryEscape(task) },
 }).ParseFS(templateFS, "templates/*.html"))
 
 // Dashboard reads the services directly. A nil service is shown as not running.
@@ -104,6 +107,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, Prefix+"projects/"+d.DefaultProject, http.StatusFound)
 	case path == "build-log":
 		d.serveBuildLog(w, r.URL.Query().Get("function"))
+	case path == "task-log":
+		d.serveTaskLog(w, r.URL.Query().Get("task"))
 	case len(parts) == 2 && parts[0] == "projects":
 		d.serveProject(w, parts[1])
 	case len(parts) == 4 && parts[0] == "projects" && parts[2] == "buckets":
@@ -125,6 +130,7 @@ type projectPage struct {
 	Accounts  section[accountRow]
 	Functions section[functionRow]
 	Services  section[serviceRow]
+	RunJobs   section[run.JobSummary]
 	Firestore firestoreSection
 	LBs       section[compute.Summary]
 	Queues    section[tasks.QueueSummary]
@@ -279,6 +285,11 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.Firestore.State, p.Firestore.Error, p.Firestore.Rows = sum.State, sum.Error, sum.Databases
 	}
 	if d.Run != nil {
+		p.RunJobs.Running = true
+		rows, err := d.Run.JobSummaries(project)
+		p.RunJobs.Rows, p.RunJobs.Err = rows, errText(err)
+	}
+	if d.Run != nil {
 		p.Services.Running = true
 		sums, err := d.Run.Summaries(project)
 		p.Services.Err = errText(err)
@@ -374,6 +385,24 @@ func (d *Dashboard) serveBuildLog(w http.ResponseWriter, function string) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write(data)
+}
+
+// serveTaskLog shows what a Cloud Run job's task printed.
+func (d *Dashboard) serveTaskLog(w http.ResponseWriter, task string) {
+	if d.Run == nil {
+		http.Error(w, "Cloud Run isn't running.", http.StatusNotFound)
+		return
+	}
+	log, err := d.Run.TaskLog(task)
+	if err != nil {
+		http.Error(w, "This task has no log.", http.StatusNotFound)
+		return
+	}
+	if log == "" {
+		log = "The task hasn't printed anything yet.\n"
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	io.WriteString(w, log)
 }
 
 // triggerText describes what calls a function: "HTTP", "Pub/Sub: orders" or

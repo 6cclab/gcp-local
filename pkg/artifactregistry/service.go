@@ -941,6 +941,21 @@ func (s *Service) TestIamPermissions(_ context.Context, r *iampb.TestIamPermissi
 	return iampolicy.Test(r.GetPermissions()), nil
 }
 
+// LocalImage maps an image in one of local-stack's Docker repositories
+// (LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE[:TAG|@DIGEST]) to the same
+// image in the local registry at registryHost. Other references, such as
+// Google's public images, are returned unchanged.
+func (s *Service) LocalImage(ref, registryHost string) string {
+	project, repo, path, ok := parseImageRef(ref)
+	if !ok || registryHost == "" {
+		return ref
+	}
+	if _, err := s.dockerRepo(registryPath{Project: project, Repo: repo}); err != nil {
+		return ref
+	}
+	return registryHost + "/" + path
+}
+
 // ---- Dashboard ----
 
 // RepositorySummary describes a repository for the dashboard.

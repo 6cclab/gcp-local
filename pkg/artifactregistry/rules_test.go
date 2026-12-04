@@ -60,15 +60,12 @@ func TestParseManifest(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	if got := LocalImage("europe-west1-docker.pkg.dev/my-project/docker/app:v1", "localhost:9012"); got != "localhost:9012/my-project/docker/app:v1" {
-		t.Errorf("Artifact Registry image: %s", got)
+	if p, r, path, ok := parseImageRef("europe-west1-docker.pkg.dev/my-project/docker/team/api:v1"); !ok || p != "my-project" || r != "docker" || path != "my-project/docker/team/api:v1" {
+		t.Errorf("image ref: %s %s %s %v", p, r, path, ok)
 	}
-	if got := LocalImage("us-docker.pkg.dev/my-project/docker/team/api@sha256:abc", "localhost:9012"); got != "localhost:9012/my-project/docker/team/api@sha256:abc" {
-		t.Errorf("multi-region: %s", got)
-	}
-	for _, other := range []string{"nginx:1.27", "gcr.io/my-project/app", "ghcr.io/x/y:1", "europe-west1-npm.pkg.dev/p/r/x"} {
-		if got := LocalImage(other, "localhost:9012"); got != other {
-			t.Errorf("%s mapped to %s", other, got)
+	for _, other := range []string{"nginx:1.27", "gcr.io/my-project/app", "ghcr.io/x/y:1", "europe-west1-npm.pkg.dev/p/r/x", "us-docker.pkg.dev/p/r"} {
+		if _, _, _, ok := parseImageRef(other); ok {
+			t.Errorf("%s parsed as an Artifact Registry image", other)
 		}
 	}
 	if packageID("team/api") != "team%2Fapi" {

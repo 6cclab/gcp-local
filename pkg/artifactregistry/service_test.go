@@ -227,6 +227,17 @@ func TestPushPull(t *testing.T) {
 		t.Errorf("repository size: %d, then %d (manifest %d)", before, after, len(m))
 	}
 
+	// Images in local repositories map to the local registry; others, like
+	// Google's public ones, don't.
+	if got := e.svc.LocalImage("europe-west1-docker.pkg.dev/my-project/docker/team/api:v1", "localhost:9012"); got != "localhost:9012/my-project/docker/team/api:v1" {
+		t.Errorf("local image: %s", got)
+	}
+	for _, other := range []string{"us-docker.pkg.dev/cloudrun/container/hello", "europe-west1-docker.pkg.dev/my-project/missing/app:1", "nginx:1.27"} {
+		if got := e.svc.LocalImage(other, "localhost:9012"); got != other {
+			t.Errorf("%s mapped to %s", other, got)
+		}
+	}
+
 	// Everything survives a restart.
 	e.close()
 	e.open()

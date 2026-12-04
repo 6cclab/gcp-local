@@ -55,6 +55,22 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud Run jobs</h2>
+{{with .RunJobs}}{{if not .Running}}<p class="empty">Cloud Run isn't running.</p>
+{{else if .Err}}<p class="bad">Couldn't read jobs: {{.Err}}</p>
+{{else if not .Rows}}<p class="empty">No jobs in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Job</th><th>Region</th><th>State</th><th>Image</th><th>Latest execution</th><th>Tasks</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Location}}</td>
+  <td class="{{if eq .State "ready"}}ok{{else if eq .State "failed"}}bad{{else}}warn{{end}}">{{.State}}{{if .Message}}<div class="muted">{{.Message}}</div>{{end}}</td>
+  <td><code>{{.Image}}</code></td>
+  <td>{{if .Last}}<code>{{.Last}}</code> <span class="{{if eq .LastStatus "succeeded"}}ok{{else if or (eq .LastStatus "failed") (eq .LastStatus "cancelled")}}bad{{else}}warn{{end}}">{{.LastStatus}}</span><div class="muted">{{.LastStarted.Format "2006-01-02 15:04 MST"}} · {{.Executions}} in all</div>{{else}}<span class="muted">not run yet</span>{{end}}</td>
+  <td>{{range .Tasks}}<div><a href="{{taskLog .Name}}">task {{.Index}}</a> <span class="{{if eq .Status "succeeded"}}ok{{else if or (eq .Status "failed") (eq .Status "cancelled")}}bad{{else}}warn{{end}}">{{.Status}}</span>{{if .Retried}} <span class="muted">after {{.Retried}} {{if eq .Retried 1}}retry{{else}}retries{{end}}</span>{{end}}</div>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Tasks</h2>
 {{with .Queues}}{{if not .Running}}<p class="empty">Cloud Tasks isn't running.</p>
 {{else if not .Rows}}<p class="empty">No queues in {{$.Project}}.</p>

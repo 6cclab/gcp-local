@@ -1,7 +1,7 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore, Cloud Tasks,
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Cloud Tasks,
 Cloud Scheduler, Cloud KMS, Artifact Registry, external Application Load Balancers and VPC networks.
 Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
@@ -67,7 +67,8 @@ State: /Users/you/.local-stack
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
-tasks, Cloud Scheduler jobs with their next and last runs, Cloud KMS keys, Artifact Registry
+tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
+their next and last runs, Cloud KMS keys, Artifact Registry
 repositories with their push addresses, and load balancers with their local URLs.
 
 ## Use it from code
@@ -114,7 +115,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
 [load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
-[Cloud KMS keys](examples/terraform/kms) and [Artifact Registry repositories](examples/terraform/artifactregistry).
+[Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry)
+and a [Cloud Run job](examples/terraform/runjob).
 
 ## Functions
 
@@ -189,6 +191,16 @@ Failed attempts are retried as the job's retry policy says, never past its next 
 while local-stack was stopped are skipped. To run a job now, use `RunJob`
 (`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
 
+## Cloud Run jobs
+
+Running a job (`gcloud run jobs execute`, or `POST .../jobs/JOB:run` on port 9006) starts an
+execution: each task runs the job's image in Docker until it exits, with `CLOUD_RUN_TASK_INDEX`,
+`CLOUD_RUN_TASK_COUNT` and the rest of Cloud Run's variables, the job's environment and secrets.
+Tasks run with the job's parallelism; a task that exits non-zero or outlives its timeout is retried
+up to `max_retries` times. The operation `RunJob` returns finishes when the execution does, so
+`--wait` works. Cancelling an execution stops its running containers. Each task's output is on the
+dashboard. An execution local-stack stops in the middle of is marked failed.
+
 ## Artifact Registry
 
 Docker repositories have a registry that `docker push` and `docker pull` work with, at
@@ -201,8 +213,10 @@ docker push localhost:9012/my-project/containers/my-app:1
 ```
 
 Repositories report Google Cloud's `registry_uri` (`europe-west1-docker.pkg.dev/my-project/containers`),
-so configs that build image names from it don't change. A Cloud Run service whose image is
-`europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Immutable
+so configs that build image names from it don't change. A Cloud Run service or job whose image is
+`europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Images in
+repositories local-stack doesn't have, like Google's public `us-docker.pkg.dev/cloudrun/...`, are
+pulled from Google as usual. Immutable
 tags are enforced. Other formats (npm, Maven, Python and so on), remote and virtual repositories,
 and cleanup policies are stored for Terraform but not served or applied. Since the location isn't in
 the local address, two repositories with the same ID in different locations of one project can't be

@@ -30,6 +30,10 @@ type Runtime struct {
 	Hold    map[string]chan struct{}
 	// Started records each container started.
 	Started []containers.Container
+	// Ran records each container run to completion; RunFunc, when set,
+	// decides what one does (by default it prints a line and exits 0).
+	Ran     []containers.Container
+	RunFunc func(ctx context.Context, c containers.Container, log io.Writer) (int, error)
 	// Resets is how many connections a new container drops before serving,
 	// like a container whose app isn't listening yet.
 	Resets int
@@ -165,6 +169,18 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 	}
 	f.servers[c.Name] = srv
 	return srv.Listener.Addr().String(), nil
+}
+
+func (f *Runtime) Run(ctx context.Context, c containers.Container, log io.Writer) (int, error) {
+	f.Mu.Lock()
+	f.Ran = append(f.Ran, c)
+	run := f.RunFunc
+	f.Mu.Unlock()
+	if run != nil {
+		return run(ctx, c, log)
+	}
+	fmt.Fprintf(log, "ran %s\n", c.Image)
+	return 0, nil
 }
 
 func (f *Runtime) Stop(_ context.Context, name string) error {

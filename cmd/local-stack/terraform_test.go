@@ -162,6 +162,17 @@ var examples = []example{
 		afterApply: checkTasks,
 	},
 	{
+		dir: "runjob", files: []string{"main.tf"}, resources: 5, docker: true,
+		imports: []importCheck{{"google_cloud_run_v2_job.nightly_report", "projects/my-project/locations/europe-west1/jobs/nightly-report",
+			[]string{`"alpine:3.20"`, `"300s"`, `"REGION"`}}},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/europe-west1/jobs", base+6)
+		},
+		listKey:    "jobs",
+		afterApply: checkRunJob,
+	},
+	{
 		dir: "artifactregistry", files: []string{"main.tf"}, resources: 6,
 		imports: []importCheck{{"google_artifact_registry_repository.releases", "projects/my-project/locations/europe-west1/repositories/releases",
 			[]string{"immutable_tags = true", `"europe-west1-docker.pkg.dev/my-project/releases"`}}},
@@ -206,6 +217,34 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkRunJob runs the job and waits for its execution: both tasks run in
+// Docker and read the secret.
+func checkRunJob(t *testing.T, base int, _ func(string) string) {
+	api := fmt.Sprintf("http://localhost:%d/v2/", base+6)
+	res, err := http.Post(api+"projects/my-project/locations/europe-west1/jobs/nightly-report:run", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var op struct{ Name string }
+	json.NewDecoder(res.Body).Decode(&op)
+	res.Body.Close()
+	// WaitOperation holds the request until the execution finishes.
+	res, err = http.Post(api+op.Name+":wait", "application/json", strings.NewReader(`{"timeout":"300s"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done struct {
+		Done     bool
+		Error    *struct{ Message string }
+		Response struct{ SucceededCount int }
+	}
+	json.NewDecoder(res.Body).Decode(&done)
+	res.Body.Close()
+	if !done.Done || done.Error != nil || done.Response.SucceededCount != 2 {
+		t.Errorf("execution: %+v", done)
+	}
 }
 
 // checkArtifactRegistry pushes an image to the Docker repository Terraform

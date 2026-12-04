@@ -86,32 +86,9 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 // addresses, and its variables, secrets read from Secret Manager.
 func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Service, revision string) (containers.Container, error) {
 	c := svc.Template.Containers[0]
-	env := map[string]string{}
-	for k, v := range s.opts.ContainerEnv {
-		env[k] = v
-	}
-	for _, e := range c.Env {
-		ref := e.GetValueSource().GetSecretKeyRef()
-		if ref == nil {
-			env[e.Name] = e.GetValue()
-			continue
-		}
-		if s.opts.Secrets == nil {
-			return containers.Container{}, fmt.Errorf("Secret Manager isn't running, so secret %s can't be read", ref.Secret)
-		}
-		name := ref.Secret
-		if !strings.HasPrefix(name, "projects/") {
-			name = "projects/" + n.Project + "/secrets/" + name
-		}
-		version := ref.Version
-		if version == "" {
-			version = "latest"
-		}
-		res, err := s.opts.Secrets.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/" + version})
-		if err != nil {
-			return containers.Container{}, fmt.Errorf("secret %s (for %s) can't be read: %s", ref.Secret, e.Name, status.Convert(err).Message())
-		}
-		env[e.Name] = string(res.GetPayload().GetData())
+	env, err := s.containerEnv(ctx, n.Project, c)
+	if err != nil {
+		return containers.Container{}, err
 	}
 	port := containerPort(svc)
 	env["PORT"] = port
@@ -124,4 +101,37 @@ func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Servi
 		Env: env, Port: port, Command: c.Command, Args: c.Args,
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "local-stack.service": n.String()},
 	}, nil
+}
+
+// containerEnv is a container's environment: local-stack's service
+// addresses, then its variables, with secrets read from Secret Manager.
+func (s *Service) containerEnv(ctx context.Context, project string, c *runpb.Container) (map[string]string, error) {
+	env := map[string]string{}
+	for k, v := range s.opts.ContainerEnv {
+		env[k] = v
+	}
+	for _, e := range c.Env {
+		ref := e.GetValueSource().GetSecretKeyRef()
+		if ref == nil {
+			env[e.Name] = e.GetValue()
+			continue
+		}
+		if s.opts.Secrets == nil {
+			return nil, fmt.Errorf("Secret Manager isn't running, so secret %s can't be read", ref.Secret)
+		}
+		name := ref.Secret
+		if !strings.HasPrefix(name, "projects/") {
+			name = "projects/" + project + "/secrets/" + name
+		}
+		version := ref.Version
+		if version == "" {
+			version = "latest"
+		}
+		res, err := s.opts.Secrets.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/" + version})
+		if err != nil {
+			return nil, fmt.Errorf("secret %s (for %s) can't be read: %s", ref.Secret, e.Name, status.Convert(err).Message())
+		}
+		env[e.Name] = string(res.GetPayload().GetData())
+	}
+	return env, nil
 }

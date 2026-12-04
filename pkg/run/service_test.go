@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,39 @@ type env struct {
 	services *run.ServicesClient
 	revs     *run.RevisionsClient
 	secrets  *secretmanager.Service
+	jobs     *run.JobsClient
+	execs    *run.ExecutionsClient
+	tasks    *run.TasksClient
+	timers   *timers
+}
+
+// timers stands in for task timeouts: the test fires them.
+type timers struct {
+	mu      sync.Mutex
+	pending []chan time.Time
+	added   chan time.Duration
+}
+
+func (tm *timers) after(d time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	tm.mu.Lock()
+	tm.pending = append(tm.pending, ch)
+	tm.mu.Unlock()
+	select {
+	case tm.added <- d:
+	default:
+	}
+	return ch
+}
+
+// fire ends every timeout started so far.
+func (tm *timers) fire() {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	for _, ch := range tm.pending {
+		ch <- time.Time{}
+	}
+	tm.pending = nil
 }
 
 func newEnv(t *testing.T) *env {
@@ -50,8 +84,10 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	rt := containerstest.New()
+	tm := &timers{added: make(chan time.Duration, 100)}
 	srv := httptest.NewUnstartedServer(nil)
 	svc, err := Open(dir, Options{
+		After:   tm.after,
 		BaseURL: "http://" + srv.Listener.Addr().String(), Runtime: rt, Secrets: sm,
 		ContainerEnv: map[string]string{"PUBSUB_EMULATOR_HOST": "host.docker.internal:9002"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
@@ -78,14 +114,29 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	jobs, err := run.NewJobsRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execs, err := run.NewExecutionsRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := run.NewTasksRESTClient(ctx, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		services.Close()
 		revs.Close()
+		jobs.Close()
+		execs.Close()
+		tasks.Close()
 		srv.Close()
 		svc.Close()
 		sm.Close()
 	})
-	return &env{t, svc, rt, srv, services, revs, sm}
+	return &env{t: t, svc: svc, rt: rt, srv: srv, services: services, revs: revs, secrets: sm, jobs: jobs, execs: execs, tasks: tasks, timers: tm}
 }
 
 // wait waits for an operation to finish and returns it.

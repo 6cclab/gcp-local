@@ -9,10 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Runtime builds images and runs containers. Docker is the real one; tests
@@ -27,6 +29,10 @@ type Runtime interface {
 	// Start runs a container and returns the host address ("127.0.0.1:port")
 	// its port is reachable at.
 	Start(ctx context.Context, c Container) (string, error)
+	// Run runs a container until it exits, writing its output to log, and
+	// returns its exit code. When ctx ends first, the container is removed
+	// and Run returns ctx's error.
+	Run(ctx context.Context, c Container, log io.Writer) (int, error)
 	// Stop removes a container, if it exists.
 	Stop(ctx context.Context, name string) error
 	// RemoveImage deletes an image, if it exists.
@@ -158,12 +164,28 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := []string{"run", "-d", "--rm", "--name", c.Name,
-		"-p", "127.0.0.1::" + port,
-		// Lets the container reach local-stack on the host (Docker Desktop
-		// and OrbStack define it already; on Linux this adds it).
-		"--add-host", "host.docker.internal:host-gateway",
+	args := append([]string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1::" + port}, containerArgs(c)...)
+	if err := d.run(ctx, nil, args...); err != nil {
+		return "", err
 	}
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "port", c.Name, port+"/tcp"); err != nil {
+		return "", err
+	}
+	// "127.0.0.1:32768", possibly followed by an IPv6 line.
+	addr := strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0])
+	if addr == "" {
+		return "", fmt.Errorf("Docker didn't publish a port for container %s", c.Name)
+	}
+	return addr, nil
+}
+
+// containerArgs are docker run's options and arguments for c, after the
+// name and ports.
+func containerArgs(c Container) []string {
+	// Lets the container reach local-stack on the host (Docker Desktop and
+	// OrbStack define it already; on Linux this adds it).
+	args := []string{"--add-host", "host.docker.internal:host-gateway"}
 	if c.Platform != "" {
 		args = append(args, "--platform", c.Platform)
 	}
@@ -186,20 +208,43 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if len(c.Command) > 1 {
 		args = append(args, c.Command[1:]...)
 	}
-	args = append(args, c.Args...)
-	if err := d.run(ctx, nil, args...); err != nil {
-		return "", err
-	}
+	return append(args, c.Args...)
+}
+
+// dockerFailed is docker run's exit code when it couldn't start the
+// container at all (as opposed to the container's own exit code).
+const dockerFailed = 125
+
+func (d *Docker) Run(ctx context.Context, c Container, log io.Writer) (int, error) {
+	d.Stop(ctx, c.Name) // a leftover from an earlier run
 	var out bytes.Buffer
-	if err := d.run(ctx, &out, "port", c.Name, port+"/tcp"); err != nil {
-		return "", err
+	cmd := exec.Command(d.bin(), append([]string{"run", "--rm", "--name", c.Name}, containerArgs(c)...)...)
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(log, &out), io.MultiWriter(log, &out)
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("local-stack runs containers with Docker, and the docker command couldn't start: %w", err)
 	}
-	// "127.0.0.1:32768", possibly followed by an IPv6 line.
-	addr := strings.TrimSpace(strings.SplitN(out.String(), "\n", 2)[0])
-	if addr == "" {
-		return "", fmt.Errorf("Docker didn't publish a port for container %s", c.Name)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		var exit *exec.ExitError
+		switch {
+		case err == nil:
+			return 0, nil
+		case errors.As(err, &exit) && exit.ExitCode() != dockerFailed:
+			return exit.ExitCode(), nil
+		default:
+			return 0, fmt.Errorf("docker run: %w: %s", err, LastLines(out.String(), 5))
+		}
+	case <-ctx.Done():
+		// Stopping the docker command leaves the container running; remove
+		// it, then wait for the command to see it go.
+		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		d.Stop(stop, c.Name)
+		cancel()
+		<-done
+		return 0, ctx.Err()
 	}
-	return addr, nil
 }
 
 func (d *Docker) Stop(ctx context.Context, name string) error {

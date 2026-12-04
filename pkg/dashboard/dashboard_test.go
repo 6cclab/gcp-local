@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,25 @@ func TestDashboard(t *testing.T) {
 	if done, err := rs.WaitOperation(ctx, &longrunningpb.WaitOperationRequest{Name: op.Name}); err != nil || !done.Done {
 		t.Fatalf("deploy: %v %v", done, err)
 	}
+
+	jop, err := rs.CreateJob(ctx, &runpb.CreateJobRequest{Parent: "projects/my-project/locations/europe-west1", JobId: "reindex",
+		Job: &runpb.Job{Template: &runpb.ExecutionTemplate{TaskCount: 2, Template: &runpb.TaskTemplate{Containers: []*runpb.Container{{Image: "example.com/reindex:1"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := rs.WaitOperation(ctx, &longrunningpb.WaitOperationRequest{Name: jop.Name}); err != nil || !done.Done {
+		t.Fatalf("create job: %v %v", done, err)
+	}
+	rop, err := rs.RunJob(ctx, &runpb.RunJobRequest{Name: "projects/my-project/locations/europe-west1/jobs/reindex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran, err := rs.WaitOperation(ctx, &longrunningpb.WaitOperationRequest{Name: rop.Name})
+	if err != nil || !ran.Done {
+		t.Fatalf("run job: %v %v", ran, err)
+	}
+	execution := &runpb.Execution{}
+	rop.Metadata.UnmarshalTo(execution)
 
 	fs, err := firestore.Open(dir, firestore.Options{Runtime: containerstest.New(), ExportDelay: time.Hour})
 	if err != nil {
@@ -207,6 +227,8 @@ func TestDashboard(t *testing.T) {
 		`app-runner@my-project.iam.gserviceaccount.com`,
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
+		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
+		`task 1</a> <span class="ok">succeeded</span>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
 		`<code>containers</code><div class="muted">europe-west1-docker.pkg.dev/my-project/containers</div>`, `<code>localhost:9012/my-project/containers/IMAGE</code>`,
@@ -241,6 +263,12 @@ func TestDashboard(t *testing.T) {
 	}
 	if code, _ := get(t, h, "POST", "/_local-stack/projects/my-project"); code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: %d", code)
+	}
+	if code, log := get(t, h, "GET", "/_local-stack/task-log?task="+url.QueryEscape(execution.Name+"/tasks/"+execution.Name[strings.LastIndex(execution.Name, "/")+1:]+"-task1")); code != 200 || log != "--- attempt 1 ---\nran example.com/reindex:1\n" {
+		t.Errorf("task log: %d %q", code, log)
+	}
+	if code, _ := get(t, h, "GET", "/_local-stack/task-log?task=nonsense"); code != 404 {
+		t.Errorf("bad task log: %d", code)
 	}
 	if code, _ := get(t, h, "GET", "/_local-stack/build-log?function=projects/my-project/locations/europe-west1/functions/x"); code != 404 {
 		t.Errorf("build log without functions: %d", code)

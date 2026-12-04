@@ -50,7 +50,22 @@ CREATE TABLE run_revisions (
 	service TEXT NOT NULL,
 	spec    TEXT NOT NULL
 );
-` + lro.Schema("run_operations")}
+` + lro.Schema("run_operations"), `
+CREATE TABLE run_jobs (
+	name TEXT PRIMARY KEY,
+	spec TEXT NOT NULL
+);
+CREATE TABLE run_executions (
+	name TEXT PRIMARY KEY,
+	job  TEXT NOT NULL,
+	spec TEXT NOT NULL
+);
+CREATE TABLE run_tasks (
+	name      TEXT PRIMARY KEY,
+	execution TEXT NOT NULL,
+	spec      TEXT NOT NULL
+);
+`}
 
 // Secrets resolves secret environment variables.
 type Secrets interface {
@@ -70,6 +85,8 @@ type Options struct {
 	Now func() time.Time
 	// ColdStart caps how long a request waits for a new container to listen.
 	ColdStart time.Duration
+	// After is the clock for task timeouts; nil means time.After.
+	After func(time.Duration) <-chan time.Time
 	// Images maps a service's image to the one to pull and run: Artifact
 	// Registry images come from local-stack's registry. Nil leaves images
 	// as they are.
@@ -80,15 +97,20 @@ type Options struct {
 type Service struct {
 	runpb.UnimplementedServicesServer
 	runpb.UnimplementedRevisionsServer
+	runpb.UnimplementedJobsServer
+	runpb.UnimplementedExecutionsServer
+	runpb.UnimplementedTasksServer
 	*lro.Store // the Operations API
 
 	opts     Options
 	stateDir string
 	stateKey string // short hash of stateDir, in container names and labels
 
-	mu   sync.Mutex
-	dbs  map[string]*sql.DB
-	pool *containers.Pool
+	mu  sync.Mutex
+	dbs map[string]*sql.DB
+	// executions are the job executions running, by name.
+	executions map[string]*running
+	pool       *containers.Pool
 
 	ctx    context.Context // ends when the service closes
 	cancel context.CancelFunc
@@ -104,7 +126,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: localstack.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
+		dbs: map[string]*sql.DB{}, executions: map[string]*running{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "run_operations", Lock: &s.mu, DB: s.db}
@@ -157,7 +179,7 @@ func (s *Service) recoverLocked(project string) error {
 			}
 		}
 	}
-	return nil
+	return s.recoverJobsLocked(db)
 }
 
 // Close stops deploys in progress, removes running containers and closes
@@ -211,12 +233,18 @@ func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	runpb.RegisterServicesServer(g, s)
 	runpb.RegisterRevisionsServer(g, s)
+	runpb.RegisterJobsServer(g, s)
+	runpb.RegisterExecutionsServer(g, s)
+	runpb.RegisterTasksServer(g, s)
 	longrunningpb.RegisterOperationsServer(g, s)
 
 	r := &rest.Handler{}
 	for _, sd := range []protoreflect.ServiceDescriptor{
 		runpb.File_google_cloud_run_v2_service_proto.Services().ByName("Services"),
 		runpb.File_google_cloud_run_v2_revision_proto.Services().ByName("Revisions"),
+		runpb.File_google_cloud_run_v2_job_proto.Services().ByName("Jobs"),
+		runpb.File_google_cloud_run_v2_execution_proto.Services().ByName("Executions"),
+		runpb.File_google_cloud_run_v2_task_proto.Services().ByName("Tasks"),
 	} {
 		if err := r.Register(sd, s); err != nil {
 			return nil, err
@@ -643,7 +671,16 @@ func (s *Service) ListRevisions(_ context.Context, r *runpb.ListRevisionsRequest
 
 // ---- IAM ----
 
+// policyDB finds the service or job a policy is on.
 func (s *Service) policyDB(resource string) (*sql.DB, error) {
+	if strings.Contains(resource, "/jobs/") {
+		n, err := parseJobName(resource)
+		if err != nil {
+			return nil, err
+		}
+		db, _, err := s.jobLocked(n)
+		return db, err
+	}
 	n, err := parseServiceName(resource)
 	if err != nil {
 		return nil, err

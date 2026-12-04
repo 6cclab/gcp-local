@@ -510,13 +510,34 @@ Built:
   indexes (Docker and OCI) by tag or digest, references checked on push, tag listing with paging,
   deletes by digest or tag, immutable tags. Blobs are content-addressed per project under its state
   directory; unreferenced ones are deleted an hour after upload, at the next delete.
-- **Cloud Run**: images at `LOCATION-docker.pkg.dev/...` are pulled from the local registry.
+- **Cloud Run**: images at `LOCATION-docker.pkg.dev/PROJECT/REPO/...` are pulled from the local
+  registry when that repository exists in local-stack; others (Google's public images) from Google.
 - **IaC**: `examples/terraform/artifactregistry`: Docker repositories (cleanup policy, immutable
   tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
   `docker pull` and a Cloud Run deploy of the pushed image.
 
 Not emulated: formats other than Docker (stored, not served), remote and virtual repositories (stored,
 not proxied), cleanup policies (stored, not applied), vulnerability scanning, attachments and rules.
+
+### Phase 14: Cloud Run jobs
+- **Jobs** that run tasks to completion, for batch work
+
+Built:
+- **Jobs, Executions and Tasks APIs** (Cloud Run Admin API v2, gRPC and REST on port 9006): jobs
+  (create and update pull the image; delete stops running executions), run with overrides (args,
+  env, task count, timeout), executions (get, list newest first, cancel, delete) and tasks, IAM on
+  jobs. `start_execution_token` and `run_execution_token` run the job when they change.
+- **Running**: each task runs its container to completion through `Runtime.Run` (Docker removes the
+  container if the run is cancelled), with Cloud Run's task variables, the job's env and secrets,
+  and Artifact Registry images from the local registry. Parallelism caps concurrent tasks; non-zero
+  exits and timeouts (on an injected clock) are retried up to `max_retries`. Executions and tasks
+  report counts, conditions and attempt results as Cloud Run does; the job tracks its latest
+  execution. Output is kept per task (first 1 MiB) and shown on the dashboard.
+- **Restarts**: executions stopped by local-stack, cleanly or not, are marked failed.
+- **IaC**: `examples/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
+
+Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes,
+sidecars, GPUs, and delayed executions.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
