@@ -86,6 +86,7 @@ func TestEventHeaders(t *testing.T) {
 	in.Set("Ce-Source", "//firestore.googleapis.com/projects/projects/my-project/databases/(default)")
 	in.Set("Ce-Document", "orders/o1")
 	in.Set("Ce-Subject", "documents/orders/o1")
+	in.Set("Ce-Datacontenttype", "application/protobuf")
 	in.Set("User-Agent", "Google-HTTP-Java-Client")
 	in.Set("Content-Type", "application/protobuf")
 	got := EventHeaders(in)
@@ -94,6 +95,9 @@ func TestEventHeaders(t *testing.T) {
 	}
 	if got.Get("Ce-Document") != "orders/o1" || got.Get("Ce-Subject") != "documents/orders/o1" || got.Get("Content-Type") != "application/protobuf" {
 		t.Errorf("headers: %v", got)
+	}
+	if got.Get("Ce-Datacontenttype") != "" {
+		t.Errorf("ce-datacontenttype was kept next to content-type: %v", got)
 	}
 	if got.Get("User-Agent") != "" {
 		t.Errorf("a header that isn't a CloudEvent's was kept: %v", got)

@@ -120,7 +120,7 @@ resource "google_cloudfunctions2_function" "on_order_created" {
 # The same changes, delivered to a Cloud Run service by an Eventarc trigger:
 # any write to an order document, as a protobuf DocumentEventData.
 resource "google_service_account" "events" {
-  account_id   = "event-delivery"
+  account_id   = "firestore-events"
   display_name = "Delivers Firestore events to the auditor"
 }
 

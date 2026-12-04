@@ -36,7 +36,9 @@ const (
 )
 
 // EventHeaders returns the CloudEvent headers of an emulator event as
-// Eventarc sends them: the emulator doubles "projects/" in ce-source.
+// Eventarc sends them: the emulator doubles "projects/" in ce-source, and
+// sends ce-datacontenttype next to content-type, which a CloudEvents receiver
+// (the Cloud Run hello image, for one) refuses as a conflict.
 func EventHeaders(in http.Header) http.Header {
 	h := http.Header{}
 	for k, v := range in {
@@ -45,6 +47,7 @@ func EventHeaders(in http.Header) http.Header {
 		}
 	}
 	h.Set("Ce-Source", strings.Replace(h.Get("Ce-Source"), "/projects/projects/", "/projects/", 1))
+	h.Del("Ce-Datacontenttype")
 	h.Set("Content-Type", "application/protobuf")
 	return h
 }

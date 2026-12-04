@@ -1102,6 +1102,10 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 
 	var active []example
 	for _, ex := range examples {
+		// LOCAL_STACK_EXAMPLES=firestore,run runs just those examples.
+		if only := os.Getenv("LOCAL_STACK_EXAMPLES"); only != "" && !slices.Contains(strings.Split(only, ","), ex.dir) {
+			continue
+		}
 		if !ex.docker || (os.Getenv("LOCAL_STACK_DOCKER_TESTS") == "1" && tool == "terraform") {
 			active = append(active, ex)
 		}
