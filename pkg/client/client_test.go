@@ -76,6 +76,7 @@ func startStack(t *testing.T, pid int) {
 		t.Fatal(err)
 	}
 	// BigQuery: an answer to a datasets list, recording the path asked.
+	bigqueryPaths = nil
 	bq := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bigqueryPaths = append(bigqueryPaths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
