@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	kin "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	sdk "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -23,6 +24,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/awstest"
+	"gcp-local/pkg/aws/kinesis"
 	"gcp-local/pkg/aws/lambda"
 	"gcp-local/pkg/aws/s3"
 	"gcp-local/pkg/aws/sqs"
@@ -391,4 +393,112 @@ func TestClientMappingConfiguration(t *testing.T) {
 	checkError(t, err, "ResourceNotFoundException")
 	_, err = c.ListTags(ctx, &sdk.ListTagsInput{Resource: mappingArn})
 	checkError(t, err, "ResourceNotFoundException")
+}
+
+func TestClientKinesisMapping(t *testing.T) {
+	ctx := t.Context()
+	edge := awstest.New(t)
+	clock := awstest.NewClock()
+	streams := kinesis.Open(edge.StateDir, clock.Now)
+	t.Cleanup(func() { streams.Close() })
+	edge.Edge.Handle("kinesis", streams.Handler(), kinesis.TargetPrefix)
+	fake := containerstest.New()
+	svc := must[*lambda.Service](t)(lambda.Open(edge.StateDir, lambda.Options{Runtime: fake, Now: clock.Now, Kinesis: streams}))
+	t.Cleanup(func() { svc.Close() })
+	edge.Edge.Handle("lambda", svc.Handler())
+	c := sdk.NewFromConfig(edge.Config())
+	k := kin.NewFromConfig(edge.Config())
+	name := aws.String("worker")
+	must[*kin.CreateStreamOutput](t)(k.CreateStream(ctx, &kin.CreateStreamInput{StreamName: name, ShardCount: aws.Int32(1)}))
+	arn := "arn:aws:kinesis:" + edge.Config().Region + ":000000000000:stream/worker"
+	must[*sdk.CreateFunctionOutput](t)(c.CreateFunction(ctx, input(*name, &types.FunctionCode{ZipFile: archive(t, "main.py", "pass")})))
+	mapping := &sdk.CreateEventSourceMappingInput{FunctionName: name, EventSourceArn: aws.String(arn), StartingPosition: types.EventSourcePositionAtTimestamp}
+	_, err := c.CreateEventSourceMapping(ctx, mapping)
+	checkError(t, err, "InvalidParameterValueException")
+	mapping.StartingPosition = types.EventSourcePositionTrimHorizon
+	created := must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, mapping))
+	if aws.ToInt32(created.BatchSize) != 100 {
+		t.Fatalf("default batch size = %v", created.BatchSize)
+	}
+	data := [][]byte{[]byte("one"), {0, 255}}
+	var puts []*kin.PutRecordOutput
+	for _, payload := range data {
+		puts = append(puts, must[*kin.PutRecordOutput](t)(k.PutRecord(ctx, &kin.PutRecordInput{
+			StreamARN: aws.String(arn), PartitionKey: aws.String("key"), Data: payload,
+		})))
+	}
+	arrival := float64(clock.Now().UnixMilli()) / 1000
+	events := make(chan []byte, 3)
+	fake.Handler = func(_ containers.Container) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			events <- body
+			fmt.Fprint(w, `{}`)
+		})
+	}
+	clock.Advance(time.Second)
+	svc.Tick(ctx)
+	svc.Tick(ctx)
+	if len(events) != 1 {
+		t.Fatalf("received %d events, want 1", len(events))
+	}
+	var event struct {
+		Records []struct {
+			Kinesis struct {
+				KinesisSchemaVersion, PartitionKey, SequenceNumber, Data string
+				ApproximateArrivalTimestamp                              float64
+			}
+			EventSource, EventVersion, EventID, EventName, InvokeIdentityArn, AWSRegion, EventSourceARN string
+		}
+	}
+	body := <-events
+	if err := json.Unmarshal(body, &event); err != nil || len(event.Records) != len(data) {
+		t.Fatalf("event = %s: %v", body, err)
+	}
+	for i, rec := range event.Records {
+		seq := aws.ToString(puts[i].SequenceNumber)
+		if rec.EventSource != "aws:kinesis" || rec.EventVersion != "1.0" ||
+			rec.EventID != aws.ToString(puts[i].ShardId)+":"+seq || rec.EventName != "aws:kinesis:record" ||
+			rec.InvokeIdentityArn != role || rec.AWSRegion != edge.Config().Region || rec.EventSourceARN != arn ||
+			rec.Kinesis.KinesisSchemaVersion != "1.0" || rec.Kinesis.PartitionKey != "key" || rec.Kinesis.SequenceNumber != seq ||
+			rec.Kinesis.Data != base64.StdEncoding.EncodeToString(data[i]) || rec.Kinesis.ApproximateArrivalTimestamp != arrival {
+			t.Errorf("record %d = %+v", i, rec)
+		}
+	}
+	must[*kin.SplitShardOutput](t)(k.SplitShard(ctx, &kin.SplitShardInput{
+		StreamARN: aws.String(arn), ShardToSplit: puts[0].ShardId,
+		NewStartingHashKey: aws.String("170141183460469231731687303715884105728"),
+	}))
+	child := must[*kin.PutRecordOutput](t)(k.PutRecord(ctx, &kin.PutRecordInput{
+		StreamARN: aws.String(arn), PartitionKey: aws.String("key"), Data: []byte("child"),
+	}))
+	svc.Tick(ctx)
+	svc.Tick(ctx)
+	if len(events) != 1 {
+		t.Fatalf("received %d child shard events, want 1", len(events))
+	}
+	body = <-events
+	if err := json.Unmarshal(body, &event); err != nil || len(event.Records) != 1 ||
+		event.Records[0].EventID != aws.ToString(child.ShardId)+":"+aws.ToString(child.SequenceNumber) {
+		t.Fatalf("child shard event = %s: %v", body, err)
+	}
+
+	must[*sdk.DeleteEventSourceMappingOutput](t)(c.DeleteEventSourceMapping(ctx, &sdk.DeleteEventSourceMappingInput{UUID: created.UUID}))
+	mapping.StartingPosition = types.EventSourcePositionAtTimestamp
+	mapping.StartingPositionTimestamp = aws.Time(clock.Now())
+	must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, mapping))
+	svc.Tick(ctx)
+	svc.Tick(ctx)
+	if len(events) != 1 {
+		t.Fatalf("received %d AT_TIMESTAMP events, want 1", len(events))
+	}
+	body = <-events
+	if err := json.Unmarshal(body, &event); err != nil || len(event.Records) != 1 ||
+		event.Records[0].EventID != aws.ToString(child.ShardId)+":"+aws.ToString(child.SequenceNumber) {
+		t.Fatalf("AT_TIMESTAMP event = %s: %v", body, err)
+	}
+
 }

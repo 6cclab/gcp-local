@@ -227,3 +227,15 @@ func TestConsolePersistenceAndRegion(t *testing.T) {
 		t.Fatalf("function visible in a different region: %v", err)
 	}
 }
+
+func TestKinesisEvent(t *testing.T) {
+	const arn = "arn:aws:kinesis:us-west-2:000000000000:stream/events"
+	const role = "arn:aws:iam::000000000000:role/worker"
+	got := mustJSON(kinesisEvent(arn, role, "shard-1", []doc{{
+		"SequenceNumber": "42", "PartitionKey": "key", "Data": "AP8=", "ApproximateArrivalTimestamp": 123.25,
+	}}))
+	want := `{"Records":[{"awsRegion":"us-west-2","eventID":"shard-1:42","eventName":"aws:kinesis:record","eventSource":"aws:kinesis","eventSourceARN":"arn:aws:kinesis:us-west-2:000000000000:stream/events","eventVersion":"1.0","invokeIdentityArn":"arn:aws:iam::000000000000:role/worker","kinesis":{"approximateArrivalTimestamp":123.25,"data":"AP8=","kinesisSchemaVersion":"1.0","partitionKey":"key","sequenceNumber":"42"}}]}`
+	if string(got) != want {
+		t.Fatalf("event = %s, want %s", got, want)
+	}
+}

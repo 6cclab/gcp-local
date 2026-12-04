@@ -56,3 +56,13 @@ func TestObjectKey(t *testing.T) {
 		t.Errorf("key for a non-UTC time = %q, want it in UTC", got)
 	}
 }
+
+func TestDecodeKinesisRecord(t *testing.T) {
+	rec, err := decodeKinesisRecord([]byte(`{"Data":"AP8K","SequenceNumber":"42","ApproximateArrivalTimestamp":123.25,"PartitionKey":"key"}`))
+	if err != nil || rec.SequenceNumber != "42" || rec.Arrival.UnixMilli() != 123250 || string(rec.Data) != "\x00\xff\n" {
+		t.Fatalf("record = %+v, err = %v", rec, err)
+	}
+	if _, err := decodeKinesisRecord([]byte(`{"Data":"*"}`)); err == nil {
+		t.Fatal("invalid base64 was accepted")
+	}
+}

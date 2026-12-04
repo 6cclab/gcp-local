@@ -33,6 +33,8 @@ import (
 // TargetPrefix is the X-Amz-Target prefix of Firehose.
 const TargetPrefix = "Firehose_20150804"
 
+const kinesisSource = "KinesisStreamAsSource"
+
 // ObjectWriter stores a delivered batch as an S3 object.
 type ObjectWriter interface {
 	PutObject(ctx context.Context, account, region, bucket, key string, body []byte) error
@@ -53,6 +55,14 @@ var steps = []string{
 		data BLOB NOT NULL
 	)`,
 	`CREATE INDEX firehose_buffer_by_stream ON firehose_buffer (region, stream, id)`,
+	`CREATE TABLE firehose_kinesis_checkpoints (
+		region TEXT NOT NULL,
+		stream TEXT NOT NULL,
+		shard TEXT NOT NULL,
+		sequence TEXT NOT NULL,
+		drained BOOLEAN NOT NULL,
+		PRIMARY KEY (region, stream, shard)
+	)`,
 }
 
 type object = map[string]any
@@ -76,6 +86,7 @@ type failure struct {
 }
 
 type streamRec struct {
+	ID         string            `json:"id,omitempty"`
 	Type       string            `json:"type"`
 	Version    int               `json:"version"`
 	Created    int64             `json:"created"`
@@ -94,8 +105,10 @@ type Service struct {
 	now   func() time.Time
 	table *protocol.Table
 
-	mu     sync.Mutex
-	writer ObjectWriter
+	mu      sync.Mutex
+	writer  ObjectWriter
+	kinesis KinesisReader
+	tickMu  sync.Mutex
 }
 
 // Open opens the service's state.
@@ -357,12 +370,12 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 	if typ == "" {
 		typ = "DirectPut"
 	}
-	if typ != "DirectPut" && typ != "KinesisStreamAsSource" && typ != "MSKAsSource" && typ != "DatabaseAsSource" {
+	if typ != "DirectPut" && typ != kinesisSource && typ != "MSKAsSource" && typ != "DatabaseAsSource" {
 		return nil, invalidArg("1 validation error detected: Value '%s' at 'deliveryStreamType' failed to satisfy constraint: Member must satisfy enum value set: [DirectPut, KinesisStreamAsSource, MSKAsSource, DatabaseAsSource]", typ)
 	}
 	c := protocol.CallerFrom(ctx)
 	now := s.now()
-	rec := streamRec{Type: typ, Version: 1, Created: now.UnixMilli(), Updated: now.UnixMilli()}
+	rec := streamRec{ID: uuid.NewString(), Type: typ, Version: 1, Created: now.UnixMilli(), Updated: now.UnixMilli()}
 	keys := make([]string, 0, len(*in))
 	for k := range *in {
 		keys = append(keys, k)
@@ -384,7 +397,7 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 	if len(rec.Dests) == 0 {
 		return nil, invalidArg("A destination configuration is required, like ExtendedS3DestinationConfiguration.")
 	}
-	if typ == "KinesisStreamAsSource" && rec.Source == nil {
+	if typ == kinesisSource && rec.Source == nil {
 		return nil, invalidArg("KinesisStreamSourceConfiguration is required for a KinesisStreamAsSource stream.")
 	}
 	if tags, ok := (*in)["Tags"].([]any); ok {
@@ -393,6 +406,14 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 			if m, ok := t.(object); ok {
 				rec.Tags[str(m, "Key")] = str(m, "Value")
 			}
+		}
+	}
+	var checkpoints map[string]string
+	if reader := s.kinesisReader(); typ == kinesisSource && reader != nil {
+		var err error
+		checkpoints, err = latestKinesisCheckpoints(ctx, reader, rec)
+		if err != nil {
+			return nil, err
 		}
 	}
 	db, err := s.db(c.Account)
@@ -408,6 +429,11 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 		return nil, err
 	} else if ok {
 		return nil, protocol.Errorf(http.StatusBadRequest, "ResourceInUseException", "Firehose %s under accountId %s already exists", name, c.Account)
+	}
+	for shard, sequence := range checkpoints {
+		if err := saveCheckpoint(ctx, tx, c.Region, name, shard, sequence, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := putStream(ctx, tx, c.Region, name, rec); err != nil {
 		return nil, err
@@ -576,6 +602,9 @@ func (s *Service) delete(ctx context.Context, in *deleteIn) (*empty, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_buffer WHERE region = ? AND stream = ?`, c.Region, in.DeliveryStreamName); err != nil {
 		return nil, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_kinesis_checkpoints WHERE region = ? AND stream = ?`, c.Region, in.DeliveryStreamName); err != nil {
+		return nil, err
+	}
 	return nil, tx.Commit()
 }
 
@@ -698,10 +727,13 @@ func (s *Service) add(ctx context.Context, account, region, name string, records
 	if err != nil {
 		return false, err
 	}
+	if r.Type == kinesisSource {
+		return false, invalidArg("Direct puts are unavailable for a KinesisStreamAsSource delivery stream.")
+	}
 	if _, ok := r.s3Dest(); ok {
 		now := s.now().UnixMilli()
 		for _, d := range records {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO firehose_buffer (region, stream, ts, data) VALUES (?, ?, ?, ?)`, region, name, now, d); err != nil {
+			if err := bufferRecord(ctx, tx, region, name, now, d); err != nil {
 				return false, err
 			}
 		}
@@ -826,14 +858,20 @@ type bufferStats struct {
 	Buffered
 }
 
-// Tick writes out the buffers that are due.
+// Tick reads Kinesis sources and writes out the buffers that are due.
 func (s *Service) Tick(ctx context.Context) {
+	s.tickMu.Lock()
+	defer s.tickMu.Unlock()
+	reader := s.kinesisReader()
 	now := s.now()
 	accounts, _ := awslocal.ListAccounts(s.state)
 	for _, account := range accounts {
 		db, err := s.db(account)
 		if err != nil {
 			continue
+		}
+		if reader != nil {
+			pollKinesisSources(ctx, reader, db)
 		}
 		rows, err := db.QueryContext(ctx, `SELECT region, stream, COUNT(*), SUM(LENGTH(data)), MIN(ts) FROM firehose_buffer GROUP BY region, stream`)
 		if err != nil {

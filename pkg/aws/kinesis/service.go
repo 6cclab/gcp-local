@@ -100,7 +100,15 @@ func Open(stateDir string, now func() time.Time) *Service {
 	return s
 }
 
-func (s *Service) Close() error           { return s.dbs.Close() }
+func (s *Service) Close() error { return s.dbs.Close() }
+
+type internalCallKey struct{}
+
+// Call invokes a Kinesis operation for another local service.
+func (s *Service) Call(ctx context.Context, op string, body []byte) ([]byte, error) {
+	return s.table.CallJSON(context.WithValue(ctx, internalCallKey{}, true), op, body)
+}
+
 func (s *Service) Table() *protocol.Table { return s.table }
 func (s *Service) Handler() http.Handler  { return protocol.JSONHandler(s.table, TargetPrefix, "1.1") }
 
