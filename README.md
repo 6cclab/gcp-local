@@ -186,6 +186,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
 [Cloud Logging sinks, buckets and metrics](examples/terraform/logging),
 [Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring),
+[Cloud Monitoring alerts that fire](examples/terraform/monitoring-alerts),
 [Cloud DNS zones, records and policies](examples/terraform/dns),
 [Memorystore for Redis instances](examples/terraform/redis) and
 [Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users),
@@ -586,10 +587,45 @@ point per minute, with their label and value extractors applied.
 
 Alert policies, notification channels, groups, uptime checks, services and SLOs, snoozes and
 dashboards are stored, validated and returned as Cloud Monitoring returns them, so Terraform manages
-them without drift. Nothing evaluates them: alerts don't fire, uptime checks don't run, and SLOs
-aren't computed. Channels can't be reached either, so `GetNotificationChannelVerificationCode`
-returns gcp-local's code, `G-000000`, for `VerifyNotificationChannel`. Google's metrics for its own
-services (`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
+them without drift. `GetNotificationChannelVerificationCode` returns gcp-local's code, `G-000000`, for
+`VerifyNotificationChannel`. SLOs aren't computed. Google's metrics for its own services
+(`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
+
+Alerting runs: about every 10 seconds, gcp-local judges each enabled alert policy against the
+series it stores, opens and closes incidents, notifies channels, and runs the uptime checks that are
+due.
+
+- **Conditions**: `conditionThreshold` (filter, aggregations, comparison, threshold, duration, trigger
+  count or percent, `denominatorFilter`, `evaluationMissingData`), `conditionAbsent` and
+  `conditionMatchedLog` (with the policy's `notificationRateLimit`). An `OR` policy opens an incident
+  per condition and per series (per `group_by_fields` label set); an `AND` policy opens one incident
+  once every condition is violated.
+- **Incidents** open when a condition is violated for its whole `duration`, and close when it isn't.
+  An incident whose series stops reporting stays open until `alertStrategy.autoClose` (7 days by
+  default). Disabling or deleting a policy closes its incidents. Open incidents survive a restart.
+  Cloud Monitoring has no public incidents API, so each opening, closing and notification goes to
+  the Cloud Logging log `gcp-local-alerts` (`logName="projects/PROJECT/logs/gcp-local-alerts"`).
+- **Notifications** go out when an incident opens, and when it closes unless
+  `alertStrategy.notificationPrompts` says otherwise (a log match incident only when it opens).
+  `webhook_tokenauth` and `webhook_basicauth` channels get a POST of Google's incident JSON (version
+  1.2), and `pubsub` channels get the same JSON published to their topic. `email`, `sms`, `slack`,
+  `pagerduty` and `google_chat` channels are recorded in the log, not sent. A snoozed policy still
+  opens incidents but notifies nobody.
+- **Uptime checks** run on their `period` against the `host` of their `monitored_resource`, with the
+  `http_check` port and path (or the `tcp_check` port): accepted status codes (any 2xx by default),
+  content matchers, basic auth, headers, method and body. Each run writes
+  `uptime_check/check_passed` and `request_latency`, so alert policies on them work.
+- **Only this machine is contacted.** Uptime checks run only against hosts on this machine (localhost,
+  `*.localhost`, loopback addresses), and webhooks are sent only there, so a config copied from a real
+  project can't probe production or page a real on-call system. A check of another host doesn't run,
+  and the log says so once; a webhook to another host is logged as not sent.
+
+Not emulated in alerting: MQL and PromQL conditions (logged as unsupported; they never fire), forecast
+conditions, `notificationChannelStrategy`, label extractors on log match conditions, aggregations on
+absence conditions, aligners and reducers beyond those `ListTimeSeries` has, uptime checks of resource
+groups, JSON path content matchers and SSL certificate checks. `AND_WITH_MATCHING_RESOURCE` is judged
+like `AND`. [`examples/terraform/monitoring-alerts`](examples/terraform/monitoring-alerts) alerts on a
+custom metric through Pub/Sub and a webhook, and on an uptime check.
 
 ## Cloud DNS
 

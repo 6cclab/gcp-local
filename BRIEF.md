@@ -626,8 +626,21 @@ Built:
   metric, email and webhook channels, an uptime check, a group, a service with an SLO, and a
   dashboard.
 
-Not emulated: evaluating anything (alerts don't fire or notify, uptime checks don't run, SLOs aren't
-computed), Google's own service metrics (`run.googleapis.com/request_count` and the like), MQL
+Built later (wave 2): alerting. A loop (`Options.EvalEvery`, 10 s; `Tick()` runs one pass, tests step
+the clock and call it) judges enabled policies with the code `ListTimeSeries` uses (`Service.query`):
+threshold (aggregations, a one-minute NEXT_OLDER when none, duration as aligned points that must all
+violate, `evaluationMissingData`, trigger count and percent, `denominatorFilter`), absence (24 h
+lookback) and log match (entries since the last pass, never gcp-local's own alert log). Incidents per
+condition and series (`AND`: per policy), `autoClose`, `notificationPrompts`,
+`notificationRateLimit`, snoozes; stored in `monitoring_incidents`, logged to `gcp-local-alerts`;
+`Service.Incidents` and `OpenIncidents` for the console. Webhook and Pub/Sub channels get Google's
+incident JSON 1.2; other types are logged. HTTP(S) and TCP uptime checks write `check_passed` and
+`request_latency`. Uptime checks and webhooks reach only this machine (`gcplocal.IsLocalHost`).
+`examples/terraform/monitoring-alerts`.
+
+Not emulated: SLO computation, MQL and PromQL alert conditions, forecast conditions, delivery for
+email, SMS, Slack, PagerDuty and Google Chat, uptime checks of other hosts and of resource groups,
+Google's own service metrics (`run.googleapis.com/request_count` and the like), MQL
 (`QueryTimeSeries`) and PromQL, metrics scopes (`google_monitoring_monitored_project`), DELTA and
 MONEY custom metrics, and synthetic monitors.
 
