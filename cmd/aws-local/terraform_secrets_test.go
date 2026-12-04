@@ -29,7 +29,7 @@ func TestSecretsImportByRandomIDs(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
 			inst := startInstance(t)
-			inst.env = append(inst.env, "TF_PLUGIN_CACHE_DIR="+pluginCache(t, tool), "TF_IN_AUTOMATION=1")
+			inst.env = append(inst.env, tfEnv(t, tool)...)
 			dir := t.TempDir()
 			copyDir(t, filepath.Join("..", "..", "examples", "aws", "terraform", "secrets"), dir)
 			tf := func(args ...string) string {

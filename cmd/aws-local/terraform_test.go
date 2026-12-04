@@ -69,6 +69,18 @@ func pluginCache(t *testing.T, tool string) string {
 	return dir
 }
 
+// tfEnv points a test's Terraform or OpenTofu at the shared plugin cache.
+//
+// Every example runs the cached provider itself: init links the example's
+// provider directory to the cache. With no lock file, Terraform's init
+// reinstalls the provider into the cache, rewriting in place a file other
+// examples are running, and their providers die mid-handshake. Allowing the
+// cache to stand in for the lock file makes init reuse it untouched.
+func tfEnv(t *testing.T, tool string) []string {
+	return []string{"TF_PLUGIN_CACHE_DIR=" + pluginCache(t, tool), "TF_IN_AUTOMATION=1",
+		"TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true"}
+}
+
 // lockCache holds an exclusive lock on a tool's plugin cache while init
 // fills it: two inits writing the same provider at once corrupt it, and test
 // runs in other processes share the cache.
@@ -112,7 +124,7 @@ func copyDir(t *testing.T, src, dst string) {
 
 func acceptance(t *testing.T, tool string, ex awsExample) {
 	inst := startInstance(t)
-	inst.env = append(inst.env, "TF_PLUGIN_CACHE_DIR="+pluginCache(t, tool), "TF_IN_AUTOMATION=1")
+	inst.env = append(inst.env, tfEnv(t, tool)...)
 	dir := t.TempDir()
 	copyDir(t, filepath.Join("..", "..", "examples", "aws", "terraform", ex.dir), dir)
 
@@ -188,7 +200,7 @@ func TestTerraformBlocksCallsToAWS(t *testing.T) {
 		t.Skipf("%s isn't installed", tool)
 	}
 	inst := startInstance(t)
-	inst.env = append(inst.env, "TF_PLUGIN_CACHE_DIR="+pluginCache(t, tool), "TF_IN_AUTOMATION=1")
+	inst.env = append(inst.env, tfEnv(t, tool)...)
 	dir := t.TempDir()
 	config := `
 terraform {
