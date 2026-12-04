@@ -669,7 +669,8 @@ Built:
   delete, `GetInstanceAuthString`, upgrade, failover.
 - **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
   `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
-  the instance), data under the state directory, and the published port reported as `port` with
+  the instance), data under the state directory, and the published port (6379 first, any free one if that's taken, then
+  kept across restarts and upgrades) reported as `port` with
   `host` = `local-stack.localhost`: the host resolves `*.localhost` to loopback, and every
   container local-stack runs maps the name to the host (`--add-host ...:host-gateway`).
 - **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
@@ -697,7 +698,7 @@ Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is 
 import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
 (a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
 (Memorystore for Redis has only RDB), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. The port changes when a server restarts. Reaching `local-stack.localhost` from a
+(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `local-stack.localhost` from a
 container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
 
 ### Phase 20: Cloud SQL

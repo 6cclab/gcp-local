@@ -28,8 +28,10 @@ type Runtime struct {
 	Pulls   []string
 	Missing map[string]bool
 	Hold    map[string]chan struct{}
-	// Started records each container started.
-	Started []containers.Container
+	// Started records each container started, or asked to start; StartErr,
+	// when set, fails the starts it returns an error for.
+	Started  []containers.Container
+	StartErr func(containers.Container) error
 	// Ran records each container run to completion; RunFunc, when set,
 	// decides what one does (by default it prints a line and exits 0).
 	Ran     []containers.Container
@@ -139,6 +141,11 @@ func (f *Runtime) Start(_ context.Context, c containers.Container) (string, erro
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	f.Started = append(f.Started, c)
+	if f.StartErr != nil {
+		if err := f.StartErr(c); err != nil {
+			return "", err
+		}
+	}
 	if f.Requests == nil {
 		f.Requests = map[string]int{}
 	}

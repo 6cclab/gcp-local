@@ -396,12 +396,24 @@ func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Inst
 	if auth != "" {
 		args = append(args, "--requirepass", auth)
 	}
-	addr, err := rt.Start(ctx, containers.Container{
+	// A server keeps its port across restarts and upgrades, so clients
+	// configured with it keep working; a new one asks for Redis's own port.
+	// When the port is taken, any free one will do.
+	c := containers.Container{
 		Image: image, Name: s.containerName(n), Port: redisPort, Args: args,
-		Mounts: map[string]string{dir: dataMount},
-		User:   fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
-		Labels: s.containerLabels(),
-	})
+		HostPort: redisPort,
+		Mounts:   map[string]string{dir: dataMount},
+		User:     fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
+		Labels:   s.containerLabels(),
+	}
+	if inst.Port != 0 {
+		c.HostPort = strconv.Itoa(int(inst.Port))
+	}
+	addr, err := rt.Start(ctx, c)
+	if err != nil && ctx.Err() == nil {
+		c.HostPort = ""
+		addr, err = rt.Start(ctx, c)
+	}
 	if err != nil {
 		return "", fmt.Errorf("the server couldn't start: %v", err)
 	}

@@ -721,6 +721,44 @@ func TestUpgradeRefusedWhenTheDataCantBeSaved(t *testing.T) {
 // TestPersistence: an RDB instance keeps its data across a restart (saved
 // when local-stack stops, since Docker kills the server); one without
 // persistence starts empty, as Memorystore's does.
+// TestServerPorts: a new server asks for 6379, takes any free port when
+// that's taken, and keeps its port when it restarts.
+func TestServerPorts(t *testing.T) {
+	e := newEnv(t)
+	first := e.create("cache", &redispb.Instance{MemorySizeGb: 1})
+	e.rt.Mu.Lock()
+	e.rt.StartErr = func(c containers.Container) error {
+		if c.HostPort == "6379" {
+			return errors.New("port is already allocated")
+		}
+		return nil
+	}
+	e.rt.Mu.Unlock()
+	e.create("queue", &redispb.Instance{MemorySizeGb: 1})
+	var asked []string
+	for _, c := range e.started() {
+		asked = append(asked, c.HostPort)
+	}
+	if strings.Join(asked, ",") != "6379,6379," {
+		t.Errorf("host ports asked for: %q", asked)
+	}
+	e.rt.Mu.Lock()
+	e.rt.StartErr = nil
+	e.rt.Mu.Unlock()
+	e.close()
+	e.open()
+	eventually(t, "the instance to be READY", func() bool { return e.get(cacheName).State == redispb.Instance_READY })
+	var again string
+	for _, c := range e.started() {
+		if strings.HasSuffix(c.Name, "-cache") {
+			again = c.HostPort
+		}
+	}
+	if again != strconv.Itoa(int(first.Port)) {
+		t.Errorf("restarted on port %q, want %d", again, first.Port)
+	}
+}
+
 func TestPersistence(t *testing.T) {
 	e := newEnv(t)
 	kept := e.create("kept", &redispb.Instance{MemorySizeGb: 1, PersistenceConfig: rdb(redispb.PersistenceConfig_ONE_HOUR)})

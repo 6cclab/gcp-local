@@ -341,7 +341,8 @@ but they don't change what the server answers. See BRIEF.md for what isn't emula
 
 Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
 down to `REDIS_3_2`; an instance without `redis_version` gets the latest). The instance's `host` and
-`port` are where it listens: `local-stack.localhost` and a port Docker picks. That name works on
+`port` are where it listens: `local-stack.localhost`, and 6379 (or a free port when 6379 is taken),
+which the instance keeps across restarts. That name works on
 your machine, which resolves every `*.localhost` name to itself, and in the containers local-stack
 runs (Cloud Run services, functions, jobs), which map it to your machine. So Terraform outputs work
 as they are, wherever the client runs:
@@ -366,8 +367,7 @@ starts empty each time local-stack starts. With `persistence_mode = "RDB"`, the 
 the state directory at the `rdb_snapshot_period`, and local-stack takes a snapshot when it stops, so
 the data is back after a restart (a crash loses what came after the last snapshot). An upgrade keeps
 the data either way. local-stack stops the servers when it stops and starts them when it starts: the
-instance is `REPAIRING` until its server answers. The port can change across a restart, so read it
-again from the instance. Deleting an instance removes its data.
+instance is `REPAIRING` until its server answers, on the same port as before. Deleting an instance removes its data.
 
 Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected), export and import,
 maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
