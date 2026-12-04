@@ -27,6 +27,7 @@ func fakeDocker(t *testing.T) (*Docker, string) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 dir="` + dir + `"
+[ "$1" = run ] && echo "$@" > "$dir/run-args"
 case "$1" in
 rm) touch "$dir/removed-$3"; exit 0 ;;
 port) echo "127.0.0.1:32768"; exit 0 ;;
@@ -47,6 +48,21 @@ esac
 		t.Fatal(err)
 	}
 	return &Docker{Binary: bin}, dir
+}
+
+// A container's port is published on the host port the container asks for,
+// or on any free one.
+func TestDockerHostPort(t *testing.T) {
+	d, dir := fakeDocker(t)
+	for hostPort, want := range map[string]string{"": "-p 127.0.0.1::5432 ", "15432": "-p 127.0.0.1:15432:5432 "} {
+		if _, err := d.Start(context.Background(), Container{Name: "db", Image: "img", Port: "5432", HostPort: hostPort}); err != nil {
+			t.Fatal(err)
+		}
+		args, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+		if !strings.Contains(string(args), want) {
+			t.Errorf("host port %q: docker run %s, want %q", hostPort, args, want)
+		}
+	}
 }
 
 // closingBuffer records what's written and whether it was closed.

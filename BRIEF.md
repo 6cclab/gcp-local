@@ -700,6 +700,42 @@ import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and ver
 (`authorized_network` and reserved ranges are filled, not used), and CMEK. The port changes when a server restarts. Reaching `local-stack.localhost` from a
 container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
 
+### Phase 20: Cloud SQL
+- **Real PostgreSQL and MySQL servers**: `google_sql_database_instance`, `google_sql_database` and
+  `google_sql_user` create a server, database and user in Docker that you can log in to
+
+Built:
+- **Cloud SQL Admin API v1beta4** (a discovery REST API, port 9018, `pkg/cloudsql`): instances
+  (insert, get, list, patch, update, delete, restart), databases (insert, get, list, delete), users
+  (insert, get, list, update, delete), operations (get, list), tiers and flags lists.
+- **Servers**: `POSTGRES_14`, `15`, `16` and `MYSQL_8_0` run `postgres:<v>` and `mysql:8.0`. A new
+  server runs a setup script once: the `postgres` role (a member of `cloudsqlsuperuser`, which owns
+  the databases) or MySQL's `root@%`, with `rootPassword`, and an admin account of local-stack's own
+  (`local_stack_admin`, never listed, so deleting `root@%`, which Terraform does, is safe). Databases and
+  users are made over the database's own protocol (`pgx`, `go-sql-driver/mysql`). Data is under the
+  project's state directory and survives restarts; local-stack starts each instance's server again
+  when it starts.
+- **Operations**: insert is asynchronous (PENDING_CREATE until the server accepts logins, then
+  RUNNABLE; FAILED, with the operation's error, when the image or server doesn't start); the rest
+  finish at once, restart asynchronously.
+- **Fields as GCP fills them**: `connectionName`, `ipAddresses` (PRIMARY, 127.0.0.1),
+  `serviceAccountEmailAddress`, `settings` defaults, `settingsVersion` raised on each change (a stale
+  one is refused with 412), `deletionProtectionEnabled` (blocks delete).
+- **Ports**: a new server asks for its engine's usual port, falls back to any free one, and keeps
+  the port (`containers.Container.HostPort`). The port is `localStackPort` in the instance JSON, a
+  field Cloud SQL doesn't have, and on the dashboard.
+- **Dashboard**: instances with version, state, address and databases.
+- **IaC**: `examples/terraform/sql`: a PostgreSQL and a MySQL instance, each with a database and a
+  user; the e2e logs in as each user, and creates and reads a table.
+
+Not emulated: Cloud SQL connectors, the Auth Proxy and `connectSettings` / `generateEphemeralCert`
+(port 3307, TLS), SSL certificates, read replicas, failover, clone, backups and restores, import and
+export, SQL Server, other PostgreSQL and MySQL versions, changing `databaseVersion` of an instance,
+IAM and Cloud IAM group users, `PRIVATE` networking (a private-only instance still listens on
+127.0.0.1), tiers, disk size, flags, maintenance windows, insights and the other settings (stored and
+returned, not applied), changing a database's charset or collation, and CMEK. Instance names can be
+reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -716,7 +752,7 @@ container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the ful
 
 ## Future (Post-MVP)
 - BigQuery emulation
-- Cloud SQL / Spanner emulation
+- Spanner emulation
 - Compute Engine (minimal VM/instance management)
 - Vertex AI model serving proxy
 - Dashboard: function logs, message contents, editing state

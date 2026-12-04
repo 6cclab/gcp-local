@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Memorystore for Redis,
+Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, Memorystore for Redis, Cloud SQL (PostgreSQL and MySQL),
 external Application Load Balancers and VPC networks.
 Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
@@ -12,8 +12,8 @@ It's a development tool: there's no authentication, and IAM policies are stored 
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and Firestore also
-need Docker.
+You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services, Firestore and Cloud SQL
+also need Docker.
 
 ```sh
 git clone <this repo> && cd local-stack
@@ -47,6 +47,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   monitoring     http://localhost:9015
   dns            http://localhost:9016
   redis          http://localhost:9017
+  sql            http://localhost:9018
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -73,6 +74,7 @@ State: /Users/you/.local-stack
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
 | 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
+| 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown on the dashboard | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -80,7 +82,7 @@ backlogs, secrets (not their values), service accounts, functions with their bui
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
 their next and last runs, Cloud DNS zones with their record set counts, Cloud KMS keys, Artifact Registry
-repositories with their push addresses, Eventarc triggers with what each delivered, each log with a
+repositories with their push addresses, Eventarc triggers with what each delivered, Cloud SQL instances with their address and databases, each log with a
 page of its newest entries (filtered with the Logging query language), the metrics written to Cloud
 Monitoring, Redis instances with their addresses, and load balancers with their local URLs.
 
@@ -131,8 +133,10 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
 a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
 [Cloud Logging sinks, buckets and metrics](examples/terraform/logging),
-[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring) and
-[Cloud DNS zones, records and policies](examples/terraform/dns).
+[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring),
+[Cloud DNS zones, records and policies](examples/terraform/dns),
+[Memorystore for Redis instances](examples/terraform/redis) and
+[Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users).
 
 ## Functions
 
@@ -313,6 +317,31 @@ Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected),
 maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
 server; failover swaps the zones the instance reports. A container local-stack didn't start needs
 `--add-host local-stack.localhost:host-gateway` to use the instance's `host`.
+
+## Cloud SQL
+
+`google_sql_database_instance`, `google_sql_database` and `google_sql_user` (or the Cloud SQL Admin
+API, v1beta4) create a real server in Docker: `postgres:14`, `15` or `16` for `POSTGRES_14` to
+`POSTGRES_16`, and `mysql:8.0` for `MYSQL_8_0`. The first instance of a version pulls its image.
+Databases and users are made inside the server, so they work as they would in Cloud SQL: log in with
+the user's name and password, create tables. `root_password` is the password of `postgres` (or MySQL's
+`root`). Data lives under the state directory and is there again when local-stack restarts.
+
+Connect to the instance's address, `127.0.0.1`, and its port. A new server takes its engine's usual
+port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
+on the dashboard and in the instance's `localStackPort` field (`GET
+/sql/v1beta4/projects/PROJECT/instances/NAME`). There is no TLS, and the Cloud SQL connectors and the
+Auth Proxy don't work: connect to the host and port directly.
+
+```
+psql "host=127.0.0.1 port=5432 user=app dbname=orders"
+```
+
+Tiers, disk size, flags, backups, maintenance windows and the like are stored and returned, so a
+re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
+applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
+Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
+directory (under `~/.local-stack/projects/PROJECT/sql/`) that only root can remove.
 
 ## Artifact Registry
 

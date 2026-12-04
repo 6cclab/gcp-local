@@ -113,6 +113,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud SQL</h2>
+{{with .SQL}}{{if not .Running}}<p class="empty">Cloud SQL isn't running.</p>
+{{else if not .Rows}}<p class="empty">No instances in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Instance</th><th>Region</th><th>Version</th><th>State</th><th>Connect to</th><th>Databases</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Region}}</td>
+  <td><code>{{.Version}}</code></td>
+  <td class="{{if eq .State "RUNNABLE"}}ok{{else if eq .State "FAILED"}}bad{{else}}warn{{end}}">{{.State}}{{if .Err}}<div class="muted">{{.Err}}</div>{{end}}</td>
+  <td>{{if .Address}}<code>{{.Address}}</code>{{end}}</td>
+  <td>{{range .Databases}}<div><code>{{.}}</code></div>{{else}}<span class="muted">none yet</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Eventarc</h2>
 {{with .Triggers}}{{if not .Running}}<p class="empty">Eventarc isn't running.</p>
 {{else if not .Rows}}<p class="empty">No triggers in {{$.Project}}.</p>

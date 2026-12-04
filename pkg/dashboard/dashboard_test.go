@@ -20,6 +20,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/dns"
@@ -67,6 +68,14 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(2 * time.Millisecond)
 	}
 }
+
+// sqlServer is a database server with no databases but its own.
+type sqlServer struct{ cloudsql.Server }
+
+func (sqlServer) Databases(context.Context) ([]cloudsql.Database, error) {
+	return []cloudsql.Database{{Name: "postgres"}}, nil
+}
+func (sqlServer) Close() error { return nil }
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
 	t.Helper()
@@ -303,7 +312,29 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 
-	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
+	sqlSvc, err := cloudsql.Open(dir, cloudsql.Options{Runtime: containerstest.New(), Dial: func(context.Context, string, string, string) (cloudsql.Server, error) {
+		return sqlServer{}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlSvc.Close()
+	sqlAPI, err := sqlSvc.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlReq := httptest.NewRequest("POST", "/sql/v1beta4/projects/my-project/instances", strings.NewReader(
+		`{"name":"orders-db","region":"europe-west1","databaseVersion":"POSTGRES_16","settings":{"tier":"db-f1-micro"}}`))
+	if rec := httptest.NewRecorder(); func() int { sqlAPI.ServeHTTP(rec, sqlReq); return rec.Code }() != 200 {
+		t.Fatalf("create instance: %s", rec.Body)
+	}
+	for deadline := time.Now().Add(30 * time.Second); len(sqlSvc.Summaries("my-project")) == 0 || sqlSvc.Summaries("my-project")[0].State != "RUNNABLE"; time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the instance never became RUNNABLE")
+		}
+	}
+
+	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001", CloudSQL: sqlSvc,
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
 		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, Monitoring: mon, DNS: zs, Redis: rd, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
@@ -330,6 +361,10 @@ func TestDashboard(t *testing.T) {
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
 		`<code>containers</code><div class="muted">europe-west1-docker.pkg.dev/my-project/containers</div>`, `<code>localhost:9012/my-project/containers/IMAGE</code>`,
 		`<td>npm</td>`, `local-stack serves Docker repositories only`,
+		`<code>orders-db</code></td>
+  <td>europe-west1</td>
+  <td><code>POSTGRES_16</code></td>
+  <td class="ok">RUNNABLE</td>`, `<code>127.0.0.1:`, `none yet`,
 		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`0 alert policies · 1 notification channel · 0 uptime checks · 0 dashboards`, `<code>custom.googleapis.com/queue_depth</code></td>` + "\n  <td class=\"num\">1</td>",

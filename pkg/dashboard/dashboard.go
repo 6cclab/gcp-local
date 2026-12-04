@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"io"
 	"local-stack/pkg/artifactregistry"
+	"local-stack/pkg/cloudsql"
 	"local-stack/pkg/compute"
 	"local-stack/pkg/scheduler"
 	"local-stack/pkg/tasks"
@@ -91,6 +92,7 @@ type Dashboard struct {
 	Monitoring       *monitoring.Service
 	DNS              *dns.Service
 	Redis            *redis.Service
+	CloudSQL         *cloudsql.Service
 	RegistryHost     func() string
 }
 
@@ -159,6 +161,7 @@ type projectPage struct {
 	Alerting  monitoring.ConfigCounts
 	Zones     section[dns.ZoneSummary]
 	Instances section[redis.InstanceSummary]
+	SQL       section[cloudsql.InstanceSummary]
 }
 
 type serviceRow struct {
@@ -349,6 +352,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.Zones.Running = true
 		rows, err := d.DNS.Summaries(project)
 		p.Zones.Rows, p.Zones.Err = rows, errText(err)
+	}
+	if d.CloudSQL != nil {
+		p.SQL.Running, p.SQL.Rows = true, d.CloudSQL.Summaries(project)
 	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
