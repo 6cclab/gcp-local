@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/bigtable"
 	"google.golang.org/grpc/codes"
@@ -79,19 +80,31 @@ func TestRealEmulator(t *testing.T) {
 	defer client.Close()
 	tbl := client.Open("events")
 	mut := bigtable.NewMutation()
-	mut.Set("cf1", "name", bigtable.Now(), []byte("signup"))
+	stamp := bigtable.Time(time.Unix(1_700_000_000, 0))
+	mut.Set("cf1", "name", stamp, []byte("signup"))
+	mut.Set("cf1", "plan\x00", stamp, []byte{0, 1, 255})
 	if err := tbl.Apply(ctx, "user#1", mut); err != nil {
 		t.Fatal(err)
 	}
+	if err := tbl.Apply(ctx, "user#2", mut); err != nil {
+		t.Fatal(err)
+	}
+	// Two versions of a cell. The emulator collects garbage lazily, so both
+	// are there to read, and both must come back.
+	newer := bigtable.NewMutation()
+	newer.Set("cf1", "name", stamp+2000, []byte("signup-2"))
+	if err := tbl.Apply(ctx, "user#2", newer); err != nil {
+		t.Fatal(err)
+	}
 	rows := 0
-	if err := tbl.ReadRows(ctx, bigtable.PrefixRange("user#"), func(r bigtable.Row) bool { rows++; return true }); err != nil || rows != 1 {
+	if err := tbl.ReadRows(ctx, bigtable.PrefixRange("user#"), func(r bigtable.Row) bool { rows++; return true }); err != nil || rows != 2 {
 		t.Fatalf("read rows: %d %v", rows, err)
 	}
 	if sum, _ := svc.Summary(ctx, project); len(sum.Instances) != 1 || strings.Join(sum.Instances[0].Tables, ",") != "events" {
 		t.Errorf("summary: %+v", sum)
 	}
 
-	// A restart brings the table back with its settings, and no rows.
+	// A restart brings the table back with its settings, and its rows.
 	client.Close()
 	ta.Close()
 	ia.Close()
@@ -110,7 +123,27 @@ func TestRealEmulator(t *testing.T) {
 	client2, _ := bigtable.NewClient(ctx, project, "orders-db")
 	defer client2.Close()
 	rows = 0
-	if err := client2.Open("events").ReadRows(ctx, bigtable.PrefixRange("user#"), func(r bigtable.Row) bool { rows++; return true }); err != nil || rows != 0 {
+	if err := client2.Open("events").ReadRows(ctx, bigtable.PrefixRange("user#"), func(r bigtable.Row) bool { rows++; return true }); err != nil || rows != 2 {
 		t.Errorf("rows after a restart: %d %v", rows, err)
+	}
+	row, err := client2.Open("events").ReadRow(ctx, "user#2")
+	if err != nil || len(row["cf1"]) != 3 {
+		t.Fatalf("row after a restart: %v %v", row, err)
+	}
+	versions := map[int64]string{}
+	for _, item := range row["cf1"] {
+		switch item.Column {
+		case "cf1:name":
+			versions[int64(item.Timestamp)] = string(item.Value)
+		case "cf1:plan\x00":
+			if string(item.Value) != "\x00\x01\xff" || item.Timestamp != stamp {
+				t.Errorf("plan after a restart: %q at %d", item.Value, item.Timestamp)
+			}
+		default:
+			t.Errorf("unexpected cell %s", item.Column)
+		}
+	}
+	if versions[int64(stamp)] != "signup" || versions[int64(stamp)+2000] != "signup-2" {
+		t.Errorf("versions of name after a restart: %v", versions)
 	}
 }

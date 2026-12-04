@@ -9,8 +9,9 @@
 // request, so a stack that doesn't use Spanner doesn't pay for it. It keeps
 // everything in memory. So that instances and databases outlast it,
 // gcp-local records them (with each database's DDL) after every admin
-// write, and creates them again when the emulator starts. Rows don't
-// survive.
+// write, and creates them again when the emulator starts. Rows are saved to
+// a file a few seconds after a write and when gcp-local stops, and loaded
+// back after the databases are created (rows.go).
 package spanner
 
 import (
@@ -78,6 +79,9 @@ type Options struct {
 	Image string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// SaveDelay is how long after a write a database's rows are saved; zero
+	// means DefaultSaveDelay.
+	SaveDelay time.Duration
 }
 
 // Service is the Spanner emulator and what gcp-local adds to it.
@@ -92,6 +96,13 @@ type Service struct {
 
 	// snapMu keeps the saves of the emulator's state in order.
 	snapMu sync.Mutex
+
+	// Rows: the databases written since they were saved, those whose saved
+	// rows couldn't be loaded (and so aren't overwritten), and a lock that
+	// keeps saves of rows one at a time.
+	dirty  *gcplocal.Dirty
+	noSave map[string]bool
+	rowsMu sync.Mutex
 
 	// The emulator: ready closes once it answers (addresses and clients
 	// set) or fails to start (startErr set).
@@ -119,16 +130,26 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.SaveDelay == 0 {
+		opts.SaveDelay = DefaultSaveDelay
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, ready: make(chan struct{}),
+		dirty:  &gcplocal.Dirty{Delay: opts.SaveDelay, Now: opts.Now},
+		noSave: map[string]bool{},
+		dbs:    map[string]*sql.DB{}, ready: make(chan struct{}),
 		client: &http.Client{Timeout: time.Minute}, ctx: ctx, cancel: cancel,
 	}
 	s.ops = &lro.Store{Table: "spanner_operations", Lock: &s.mu, DB: s.db}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels()) // a leftover from an earlier run
 	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.saveLoop()
+	}()
 	return s, nil
 }
 
@@ -166,13 +187,15 @@ func (s *Service) projectDB(project string) (*sql.DB, error) {
 	return s.db(project)
 }
 
-// Close stops the emulator.
+// Close saves the rows written since they were saved, then stops the
+// emulator.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	s.cancel()
 	s.mu.Unlock()
 	s.wg.Wait()
 	if s.emulatorRunning() {
+		s.saveRows(context.Background(), true)
 		s.conn.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.Stop(ctx, s.containerName())
@@ -385,8 +408,17 @@ func (s *Service) restoreProject(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("create database %s: %w", n.name, err)
 		}
+		if err := s.loadRows(ctx, n.name, spec.DDL, dialect == databasepb.DatabaseDialect_POSTGRESQL); err != nil {
+			log.Printf("spanner: couldn't load the saved rows of %s: %v. gcp-local leaves %s as it is while it runs. Fix or delete that file, then restart gcp-local.", n.name, err, s.rowsFile(n.name))
+			s.blockSaves(n.name)
+		}
 	}
 	return nil
+}
+
+func (s *Service) rowsFile(db string) string {
+	path, _ := s.rowsPath(db)
+	return path
 }
 
 // record saves a project's instances and databases, as the emulator has them
@@ -437,14 +469,18 @@ func (s *Service) record(ctx context.Context, project string) error {
 	}
 	defer tx.Rollback()
 	var gone []string
+	oldDBs := map[string]string{}
 	for _, table := range []string{"spanner_instances", "spanner_databases"} {
-		rows, err := tx.Query(`SELECT name FROM ` + table)
+		rows, err := tx.Query(`SELECT name, spec FROM ` + table)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var name string
-			rows.Scan(&name)
+			var name, spec string
+			rows.Scan(&name, &spec)
+			if table == "spanner_databases" {
+				oldDBs[name] = spec
+			}
 			if _, ok := insts[name]; !ok {
 				if _, ok := dbs[name]; !ok {
 					gone = append(gone, name)
@@ -471,6 +507,14 @@ func (s *Service) record(ctx context.Context, project string) error {
 	}
 	for _, name := range gone {
 		iampolicy.Delete(db, name)
+		s.forgetRows(name)
+	}
+	// A schema change can leave saved rows that no longer fit (a dropped
+	// column or table): save them again.
+	for name, spec := range dbs {
+		if oldDBs[name] != spec {
+			s.writeTo(name)
+		}
 	}
 	return nil
 }

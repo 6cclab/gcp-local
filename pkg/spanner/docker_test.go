@@ -122,7 +122,7 @@ func TestRealEmulator(t *testing.T) {
 	}
 	res.Body.Close()
 
-	// Instances, databases and DDL survive a restart; rows don't.
+	// Instances, databases, DDL and rows survive a restart.
 	c.Close()
 	svc.Close()
 	srv.Close()
@@ -151,8 +151,11 @@ func TestRealEmulator(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c2.Close()
-	if n := countOrders(t, c2, "new"); n != 0 {
-		t.Errorf("rows after a restart: %d, want none (the emulator keeps rows in memory)", n)
+	if n := countOrders(t, c2, "new"); n != 1 {
+		t.Errorf("orders with status new after a restart: %d, want 1", n)
+	}
+	if n := countOrders(t, c2, "paid"); n != 1 {
+		t.Errorf("orders with status paid after a restart: %d, want 1", n)
 	}
 	if _, err := c2.Apply(ctx, []*spanner.Mutation{spanner.InsertMap("orders", map[string]any{"id": 3, "status": "new"})}); err != nil {
 		t.Errorf("write after a restart: %v", err)

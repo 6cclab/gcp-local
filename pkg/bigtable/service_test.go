@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,7 +40,13 @@ type env struct {
 	srv  *httptest.Server
 	rt   *containerstest.Runtime
 	emus []*bttest.Server
+	// clock is the service's time, in Unix nanoseconds: it moves when a test
+	// calls step.
+	clock atomic.Int64
 }
+
+// step moves the service's clock.
+func (e *env) step(d time.Duration) { e.clock.Add(int64(d)) }
 
 func start(t *testing.T, dir string) *env {
 	t.Helper()
@@ -61,7 +68,8 @@ func start(t *testing.T, dir string) *env {
 		}))
 		return http.HandlerFunc(g.ServeHTTP)
 	}
-	svc, err := Open(dir, Options{Runtime: e.rt, Now: func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }})
+	e.clock.Store(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).UnixNano())
+	svc, err := Open(dir, Options{Runtime: e.rt, SaveDelay: 5 * time.Second, Now: func() time.Time { return time.Unix(0, e.clock.Load()).UTC() }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +443,7 @@ func TestTablesAndData(t *testing.T) {
 	}
 
 	// A restart starts a fresh emulator: the tables come back with their
-	// families, GC rules and protection; the rows don't.
+	// families, GC rules and protection, and the rows with them.
 	client.Close()
 	e.stop()
 	e = start(t, dir)
@@ -457,8 +465,8 @@ func TestTablesAndData(t *testing.T) {
 	}
 	client, _ = bigtable.NewClient(ctx, project, "data-db1")
 	defer client.Close()
-	if row, err := client.Open("events").ReadRow(ctx, "user#1"); err != nil || len(row) != 0 {
-		t.Errorf("rows after restart: %v %v", row, err)
+	if row, err := client.Open("events").ReadRow(ctx, "user#1"); err != nil || len(row["cf1"]) != 1 || string(row["cf1"][0].Value) != "signup" {
+		t.Errorf("row after restart: %v %v", row, err)
 	}
 
 	// A protected table can't be deleted, but deleting its instance removes it.
@@ -476,6 +484,17 @@ func TestTablesAndData(t *testing.T) {
 	e.createInstance("data-db1", 1)
 	if tables, err := e.tableAdmin("data-db1").Tables(ctx); err != nil || len(tables) != 0 {
 		t.Errorf("tables of a new instance: %v %v", tables, err)
+	}
+	// ...and no rows once it has a table of the old name, even after a restart.
+	if err := e.tableAdmin("data-db1").CreateTable(ctx, "events"); err != nil {
+		t.Fatal(err)
+	}
+	e.stop()
+	e = start(t, dir)
+	client, _ = bigtable.NewClient(ctx, project, "data-db1")
+	defer client.Close()
+	if row, err := client.Open("events").ReadRow(ctx, "user#1"); err != nil || len(row) != 0 {
+		t.Errorf("row of a deleted instance came back: %v %v", row, err)
 	}
 }
 

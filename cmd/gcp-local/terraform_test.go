@@ -79,6 +79,9 @@ type example struct {
 	docker bool
 	// afterApply checks what the example built, once apply has finished.
 	afterApply func(t *testing.T, base int, output func(name string) string)
+	// afterRestart, when set, runs after the stack is stopped and started
+	// again following afterApply: it checks what has to survive a restart.
+	afterRestart func(t *testing.T, base int, output func(name string) string)
 	// beforeDestroy undoes what afterApply or the config made that destroy
 	// can't remove, such as holds on objects.
 	beforeDestroy func(t *testing.T, base int)
@@ -361,8 +364,9 @@ var examples = []example{
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/instances", spannerPort(base))
 		},
-		listKey:    "instances",
-		afterApply: checkSpanner,
+		listKey:      "instances",
+		afterApply:   checkSpanner,
+		afterRestart: checkSpannerRows,
 	},
 	{
 		dir: "bigtable", files: []string{"main.tf"}, resources: 6, docker: true,
@@ -374,8 +378,9 @@ var examples = []example{
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/instances", base+portIndex("bigtable"))
 		},
-		listKey:    "instances",
-		afterApply: checkBigtable,
+		listKey:      "instances",
+		afterApply:   checkBigtable,
+		afterRestart: checkBigtableRows,
 	},
 	{
 		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
@@ -482,6 +487,26 @@ func checkBigtable(t *testing.T, base int, _ func(string) string) {
 	row, err := tbl.ReadRow(ctx, "user#1")
 	if err != nil || len(row["cf1"]) != 1 || string(row["cf1"][0].Value) != "signup" {
 		t.Errorf("row: %v %v", row, err)
+	}
+}
+
+// checkBigtableRows reads the row checkBigtable wrote, after the stack
+// stopped and started again: Bigtable's rows are saved when it stops.
+func checkBigtableRows(t *testing.T, base int, _ func(string) string) {
+	ctx := context.Background()
+	conn, err := grpc.NewClient(fmt.Sprintf("localhost:%d", base+portIndex("bigtable")), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client, err := bigtable.NewClientWithConfig(ctx, "my-project", "orders-bt", bigtable.ClientConfig{MetricsProvider: bigtable.NoopMetricsProvider{}}, option.WithGRPCConn(conn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	row, err := client.Open("events").ReadRow(ctx, "user#1")
+	if err != nil || len(row["cf1"]) != 1 || string(row["cf1"][0].Value) != "signup" {
+		t.Errorf("row after a restart: %v %v", row, err)
 	}
 }
 
@@ -1315,15 +1340,22 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				t.Fatalf("apply:\n%s", out)
 			}
 
+			output := func(name string) string {
+				// The output is the last line; the wrapper's notice (on stderr,
+				// which runIn merges) comes before it.
+				out := strings.Split(strings.TrimSpace(mustTF("output", "-raw", name)), "\n")
+				return out[len(out)-1]
+			}
 			// The checks use clients without a token: with
 			// GCP_LOCAL_IAM_ENFORCE=1 only the Terraform side is verified.
-			if ex.afterApply != nil && os.Getenv(gcplocal.EnvIAMEnforce) == "" {
-				ex.afterApply(t, s.base, func(name string) string {
-					// The output is the last line; the wrapper's notice (on stderr,
-					// which runIn merges) comes before it.
-					out := strings.Split(strings.TrimSpace(mustTF("output", "-raw", name)), "\n")
-					return out[len(out)-1]
-				})
+			checks := os.Getenv(gcplocal.EnvIAMEnforce) == ""
+			if ex.afterApply != nil && checks {
+				ex.afterApply(t, s.base, output)
+			}
+			if ex.afterRestart != nil && checks {
+				s.stop()
+				s.start()
+				ex.afterRestart(t, s.base, output)
 			}
 
 			// No drift: the emulator returns what the provider wrote. Exit code 0

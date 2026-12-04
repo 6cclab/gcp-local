@@ -8,7 +8,9 @@
 // stack that doesn't use Bigtable doesn't pay for it. It keeps everything in
 // memory: gcp-local records each table's schema (column families, garbage
 // collection rules, deletion protection) and creates the tables again when
-// the emulator starts, but rows don't survive a restart.
+// the emulator starts. Rows are saved to a file a few seconds after a write
+// and when gcp-local stops, and loaded back after the tables are created
+// (rows.go).
 package bigtable
 
 import (
@@ -85,6 +87,9 @@ type Options struct {
 	Image string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// SaveDelay is how long after a write an instance's rows are saved;
+	// zero means DefaultSaveDelay.
+	SaveDelay time.Duration
 }
 
 // Service is the Bigtable emulator and the Instance Admin API.
@@ -112,6 +117,13 @@ type Service struct {
 	// read after a newer one.
 	syncMu sync.Mutex
 
+	// Rows: the instances written since they were saved, those whose saved
+	// rows couldn't be loaded (and so aren't overwritten), and a lock that
+	// keeps saves of rows one at a time.
+	dirty  *gcplocal.Dirty
+	noSave map[string]bool
+	rowsMu sync.Mutex
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -126,15 +138,25 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Image == "" {
 		opts.Image = DefaultImage
 	}
+	if opts.SaveDelay == 0 {
+		opts.SaveDelay = DefaultSaveDelay
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, ready: make(chan struct{}), ctx: ctx, cancel: cancel,
+		dirty:  &gcplocal.Dirty{Delay: opts.SaveDelay, Now: opts.Now},
+		noSave: map[string]bool{},
+		dbs:    map[string]*sql.DB{}, ready: make(chan struct{}), ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "bt_operations", Lock: &s.mu, DB: s.db}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels())
 	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.saveLoop()
+	}()
 	return s, nil
 }
 
@@ -168,13 +190,15 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Close stops the emulator and closes the databases.
+// Close saves the rows written since they were saved, stops the emulator and
+// closes the databases.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	s.cancel()
 	s.mu.Unlock()
 	s.wg.Wait()
 	if s.emulatorAddr() != "" {
+		s.saveRows(context.Background(), true)
 		s.conn.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.Stop(ctx, s.containerName())
@@ -291,7 +315,9 @@ func (s *Service) startEmulator() (string, error) {
 		}
 	}
 	s.conn, s.tables = conn, tables
+	s.addr = addr // read by others only once ready is closed
 	s.replayTables()
+	s.loadRows(s.ctx)
 	return addr, nil
 }
 
@@ -384,6 +410,13 @@ func (s *Service) proxyStream(_ any, ss grpc.ServerStream) error {
 		return status.Error(codes.Unavailable, err.Error())
 	}
 
+	// Rows written are saved shortly after: marked when the call starts, and
+	// again when it ends, in case a save came in between.
+	md, _ := metadata.FromIncomingContext(ctx)
+	if inst, write := writtenInstance(method, md, changes); write {
+		s.writeTo(inst)
+		defer s.writeTo(inst)
+	}
 	return relay(ss, s.conn, method, first, func() {
 		if changes != "" {
 			s.syncTable(changes)
@@ -487,6 +520,8 @@ func (s *Service) checkTableCall(method string, body []byte) (string, error) {
 		msg = &adminpb.UpdateTableRequest{}
 	case "DeleteTable":
 		msg = &adminpb.DeleteTableRequest{}
+	case "DropRowRange":
+		msg = &adminpb.DropRowRangeRequest{}
 	default:
 		return "", nil
 	}
@@ -508,6 +543,8 @@ func (s *Service) checkTableCall(method string, body []byte) (string, error) {
 	case *adminpb.UpdateTableRequest:
 		return m.GetTable().GetName(), nil
 	case *adminpb.DeleteTableRequest:
+		return m.Name, nil
+	case *adminpb.DropRowRangeRequest:
 		return m.Name, nil
 	}
 	return "", nil
