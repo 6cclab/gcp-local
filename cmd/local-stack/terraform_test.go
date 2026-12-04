@@ -145,6 +145,16 @@ var examples = []example{
 		afterApply: checkNetwork,
 	},
 	{
+		dir: "tasks", files: []string{"main.tf"}, resources: 4,
+		imports: []importCheck{{"google_cloud_tasks_queue.emails", "projects/my-project/locations/europe-west1/queues/emails",
+			[]string{"max_dispatches_per_second = 5", `max_backoff        = "60s"`}}},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/europe-west1/queues", base+9)
+		},
+		listKey:    "queues",
+		afterApply: checkTasks,
+	},
+	{
 		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
@@ -156,6 +166,25 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkTasks adds a task to the queue Terraform made, aimed at local-stack's
+// own Cloud Storage upload URL: the object appearing proves the task was
+// delivered with its body.
+func checkTasks(t *testing.T, base int, output func(string) string) {
+	upload := fmt.Sprintf("http://localhost:%d/upload/storage/v1/b/my-project-outbox/o?uploadType=media&name=emails/ann.json", base+1)
+	body := `{"task":{"httpRequest":{"url":"` + upload + `","body":"` + base64.StdEncoding.EncodeToString([]byte(`{"to":"ann"}`)) + `"}}}`
+	res, err := http.Post(fmt.Sprintf("http://localhost:%d/v2/%s/tasks", base+9, output("queue")), "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("create task: %d", res.StatusCode)
+	}
+	if got := waitForObject(t, fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-outbox/o/emails%%2Fann.json?alt=media", base+1)); got != `{"to":"ann"}` {
+		t.Errorf("delivered object: %s", got)
+	}
 }
 
 // checkNetwork reads what Terraform built: the peering is active on both

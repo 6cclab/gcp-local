@@ -55,6 +55,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud Tasks</h2>
+{{with .Queues}}{{if not .Running}}<p class="empty">Cloud Tasks isn't running.</p>
+{{else if not .Rows}}<p class="empty">No queues in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Queue</th><th>Location</th><th>State</th><th class="num">Per second</th><th class="num">Waiting</th><th class="num">Running</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code></td>
+  <td>{{.Location}}</td>
+  <td class="{{if eq .State "running"}}ok{{else}}warn{{end}}">{{.State}}</td>
+  <td class="num">{{.Rate}}</td>
+  <td class="num">{{.Waiting}}</td>
+  <td class="num">{{.Running}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Load balancers</h2>
 {{with .LBs}}{{if not .Running}}<p class="empty">The Compute API (load balancing) isn't running.</p>
 {{else if .Err}}<p class="bad">Couldn't read load balancers: {{.Err}}</p>

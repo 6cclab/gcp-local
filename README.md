@@ -1,8 +1,8 @@
 # local-stack
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore and external
-Application Load Balancers. Each service
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore, Cloud Tasks,
+external Application Load Balancers and VPC networks. Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -36,6 +36,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   run            http://localhost:9006
   firestore      http://localhost:9007    export FIRESTORE_EMULATOR_HOST=localhost:9007
   compute        http://localhost:9008
+  tasks          http://localhost:9009
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -53,11 +54,13 @@ State: /Users/you/.local-stack
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
 | 9008 | Compute API: load balancers and VPC networking | endpoint option |
+| 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
-services, Firestore databases with their root collections, and load balancers with their local URLs.
+services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
+tasks, and load balancers with their local URLs.
 
 ## Use it from code
 
@@ -101,7 +104,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
-[load balancer](examples/terraform/loadbalancer) and a [VPC network](examples/terraform/network).
+[load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network) and a
+[Cloud Tasks queue](examples/terraform/tasks).
 
 ## Functions
 
@@ -151,6 +155,21 @@ Server client libraries, gcloud and Terraform get admin access. A request with a
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
 them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
 `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+
+## Cloud Tasks
+
+Each HTTP task is sent to its URL when it's due, from your machine, so it can reach a Cloud Run
+service or function in local-stack, or any app you run locally. Queues apply their rate limits,
+concurrency and retry policy as Cloud Tasks does: a task that doesn't get a 2xx answer is retried
+with backoff, and dropped once it's out of attempts. Requests carry Cloud Tasks' headers
+(`X-CloudTasks-TaskName`, `X-CloudTasks-TaskRetryCount` and the rest). A task with an OIDC token gets
+a token with Google's claims, but it isn't signed by Google: skip verifying it locally. A queue's
+URI override can send every task to a local URL, so a task created for a `*.run.app` URL reaches
+your local service. Waiting tasks survive a restart.
+
+Point the client at `localhost:9009`, over gRPC without TLS (Go:
+`option.WithEndpoint("localhost:9009")`, `option.WithoutAuthentication()` and insecure transport
+credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emulated.
 
 ## Load balancers
 

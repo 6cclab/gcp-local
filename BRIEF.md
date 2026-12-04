@@ -421,6 +421,36 @@ Not emulated for Service Usage: service dependencies (disabling never cascades, 
 nothing), usage checks, the list of every available service (a list shows the ones a project has
 enabled or disabled), and consumer quotas.
 
+### Phase 10: Cloud Tasks
+- **Queues and HTTP tasks** — tasks delivered to their URL with Cloud Tasks' rate limits and retries
+
+Built:
+- **Cloud Tasks API v2** (gRPC and REST on port 9009): queues (create, get, list with a state
+  filter, update with or without a mask, delete, pause, resume, purge, IAM policies stored), tasks
+  (create, with a name or a generated ID; get and list in BASIC or FULL view; delete; run).
+  Defaults Cloud Tasks fills in come back the same (500/s, burst 100, 1000 concurrent, 100 attempts,
+  0.1s to 1h backoff, 16 doublings), so plans after apply show nothing.
+- **Dispatching** (`pkg/tasks/dispatch.go`): one loop sends due tasks while each running queue has
+  a token (a token bucket at `max_dispatches_per_second`) and room under
+  `max_concurrent_dispatches`. A 2xx answer finishes the task; anything else, or no answer by the
+  dispatch deadline, retries it after Cloud Tasks' documented backoff (doubling `max_doublings`
+  times, then growing linearly, capped at `max_backoff`) until both `max_attempts` and
+  `max_retry_duration` are used, then drops it. `RunTask` sends a task at once, even from a paused
+  queue. Attempts record `dispatch_count`, `response_count`, `first_attempt` and `last_attempt`.
+- **Requests**: the task's method, headers and body; `Content-Type: application/octet-stream` for a
+  body without one; Cloud Tasks' headers (`User-Agent: Google-Cloud-Tasks`, `X-CloudTasks-QueueName`,
+  `TaskName`, `TaskRetryCount`, `TaskExecutionCount`, `TaskETA`, `TaskPreviousResponse`,
+  `TaskRetryReason`); the queue's HTTP target overrides (URI, method, headers, tokens); and for OIDC,
+  an ID token with Google's claims (audience defaulting to the URL), not signed by Google.
+- **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks.
+- **IaC**: `examples/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
+  enqueuer IAM member. Its acceptance check sends a task to local-stack's Cloud Storage upload URL
+  and waits for the object.
+
+Not emulated: App Engine tasks and routing, the seven-day wait before a deleted queue's name can be
+reused (it's free at once), signed OIDC tokens, `BatchCreateTasks` and `BatchDeleteTasks`, CMEK, and
+task logging.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

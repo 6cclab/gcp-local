@@ -27,6 +27,7 @@ import (
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/serviceusage"
 	"local-stack/pkg/storage"
+	"local-stack/pkg/tasks"
 )
 
 // lbPortOffset puts load balancers above the service ports: from
@@ -170,6 +171,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 			return err
 		}
 	}
+	queues, err := tasks.Open(cfg.StateDir, tasks.Options{})
+	if err != nil {
+		return fmt.Errorf("open Cloud Tasks state: %w", err)
+	}
+	defer queues.Close()
+	tasksHandler, err := queues.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -201,6 +211,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	dash.Firestore = fsSvc // nil when disabled
 	dash.Compute = lbs
+	if cfg.Services["tasks"].Enabled {
+		dash.Tasks = queues
+	}
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
@@ -210,6 +223,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"run":           runHandler,
 		"firestore":     fsHandler,
 		"compute":       computeHandler,
+		"tasks":         tasksHandler,
 		"secretmanager": secretsHandler,
 	}
 

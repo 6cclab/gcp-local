@@ -25,6 +25,9 @@ import (
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
 	"local-stack/pkg/storage"
+	"local-stack/pkg/tasks"
+
+	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
@@ -128,8 +131,23 @@ func TestDashboard(t *testing.T) {
 	}
 	lbURL := lbs.LoadBalancers("my-project")[0].URL
 
+	tq, err := tasks.Open(dir, tasks.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tq.Close()
+	if _, err := tq.CreateQueue(ctx, &cloudtaskspb.CreateQueueRequest{Parent: "projects/my-project/locations/europe-west1",
+		Queue: &cloudtaskspb.Queue{Name: "projects/my-project/locations/europe-west1/queues/emails"}}); err != nil {
+		t.Fatal(err)
+	}
+	tq.PauseQueue(ctx, &cloudtaskspb.PauseQueueRequest{Name: "projects/my-project/locations/europe-west1/queues/emails"})
+	for i := 0; i < 2; i++ {
+		tq.CreateTask(ctx, &cloudtaskspb.CreateTaskRequest{Parent: "projects/my-project/locations/europe-west1/queues/emails",
+			Task: &cloudtaskspb.Task{MessageType: &cloudtaskspb.Task_HttpRequest{HttpRequest: &cloudtaskspb.HttpRequest{Url: "http://localhost:1/x"}}}})
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -146,6 +164,7 @@ func TestDashboard(t *testing.T) {
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
+		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {
 		if !strings.Contains(page, want) {
