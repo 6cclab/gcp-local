@@ -473,6 +473,30 @@ Built:
 Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
 catching up on runs missed while local-stack was stopped.
 
+### Phase 12: Cloud KMS
+- **Keys** with real cryptography, for envelope encryption, signing and MACs
+
+Built:
+- **Cloud KMS API v1** (gRPC and REST on port 9011): key rings (create, get, list), keys (create,
+  get, list, update with a mask, set primary version, delete once every version is destroyed),
+  versions (create, get, list with a state filter, enable/disable, destroy, restore), encrypt,
+  decrypt, asymmetric sign and decrypt, get public key, MAC sign and verify, random bytes, and IAM
+  policies on key rings and keys.
+- **Algorithms**: Google symmetric encryption (AES-256-GCM; the ciphertext names its version, so
+  decrypt finds it after rotation), RSA-PSS and PKCS#1 signing (2048 to 4096), EC P-256/P-384 and
+  Ed25519 signing, RSA-OAEP decryption (SHA-1/256/512), HMAC (SHA-1/224/256/384/512). CRC32C
+  checksums are checked and returned as Cloud KMS does.
+- **Time**: on an injected clock, versions scheduled for destruction are destroyed (material erased)
+  once `destroy_scheduled_duration` passes, and keys with a `rotation_period` rotate, both applied
+  when a key is next read.
+- **Storage**: key material sealed with AES-256-GCM under `kms.key` in the state directory
+  (`pkg/seal`, shared with Secret Manager).
+- **IaC**: `examples/terraform/kms`: a rotating key, a signing key, an IAM binding and
+  `google_kms_secret_ciphertext`.
+
+Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection levels, key handles
+and Autokey. Ciphertexts aren't compatible with Google's.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

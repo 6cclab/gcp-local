@@ -4,10 +4,6 @@ package secretmanager
 // unit-tested.
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"fmt"
 	"hash/crc32"
 	"regexp"
 	"strconv"
@@ -111,43 +107,4 @@ func checkPayload(data []byte, crc *int64) error {
 
 func crc32c(data []byte) int64 {
 	return int64(crc32.Checksum(data, crc32.MakeTable(crc32.Castagnoli)))
-}
-
-// ---- Encryption at rest ----
-
-// sealer encrypts secret values with AES-256-GCM. The version name is bound
-// in as additional data, so a value can't be moved to another version.
-type sealer struct{ aead cipher.AEAD }
-
-func newSealer(key []byte) (*sealer, error) {
-	if len(key) != 32 {
-		return nil, fmt.Errorf("encryption key is %d bytes, want 32", len(key))
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	return &sealer{aead}, nil
-}
-
-func (s *sealer) seal(plain []byte, version string) []byte {
-	nonce := make([]byte, s.aead.NonceSize())
-	rand.Read(nonce)
-	return s.aead.Seal(nonce, nonce, plain, []byte(version))
-}
-
-func (s *sealer) open(sealed []byte, version string) ([]byte, error) {
-	n := s.aead.NonceSize()
-	if len(sealed) < n {
-		return nil, fmt.Errorf("stored value for %s is truncated", version)
-	}
-	plain, err := s.aead.Open(nil, sealed[:n], sealed[n:], []byte(version))
-	if err != nil {
-		return nil, fmt.Errorf("decrypt %s: %w (was the encryption key replaced?)", version, err)
-	}
-	return plain, nil
 }

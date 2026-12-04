@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, Firestore, Cloud Tasks,
-Cloud Scheduler, external Application Load Balancers and VPC networks. Each service
+Cloud Scheduler, Cloud KMS, external Application Load Balancers and VPC networks. Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
@@ -38,6 +38,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   compute        http://localhost:9008
   tasks          http://localhost:9009
   scheduler      http://localhost:9010
+  kms            http://localhost:9011
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -57,12 +58,14 @@ State: /Users/you/.local-stack
 | 9008 | Compute API: load balancers and VPC networking | endpoint option |
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
+| 9011 | Cloud KMS (gRPC and REST) | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
 backlogs, secrets (not their values), service accounts, functions with their build logs, Cloud Run
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
-tasks, Cloud Scheduler jobs with their next and last runs, and load balancers with their local URLs.
+tasks, Cloud Scheduler jobs with their next and last runs, Cloud KMS keys, and load balancers with
+their local URLs.
 
 ## Use it from code
 
@@ -107,7 +110,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
 [Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
 [load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
-[Cloud Tasks queue](examples/terraform/tasks) and [Cloud Scheduler jobs](examples/terraform/scheduler).
+[Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler) and
+[Cloud KMS keys](examples/terraform/kms).
 
 ## Functions
 
@@ -181,6 +185,17 @@ Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as 
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
 while local-stack was stopped are skipped. To run a job now, use `RunJob`
 (`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
+
+## Cloud KMS
+
+Keys do real cryptography with material generated on your machine: symmetric encryption, signing
+(RSA, EC P-256 and P-384, Ed25519), RSA decryption and HMAC. Material is stored encrypted, under a key
+local-stack makes on first use and keeps as `kms.key` in the state directory; keep that file with
+the state.
+Ciphertexts and signatures don't work with Google's keys, and Google's don't work here. As in
+Cloud KMS, key rings and keys can't be deleted: destroying a version schedules it, and its material
+is erased when the key's `destroy_scheduled_duration` (30 days unless set) has passed. Keys with a
+`rotation_period` rotate on schedule.
 
 ## Load balancers
 

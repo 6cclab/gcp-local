@@ -9,8 +9,11 @@ package main
 // reuse it from a plugin cache in the user cache dir.
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -155,6 +158,18 @@ var examples = []example{
 		afterApply: checkTasks,
 	},
 	{
+		dir: "kms", files: []string{"main.tf"}, resources: 6,
+		imports: []importCheck{{"google_kms_crypto_key.data", "projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data",
+			[]string{`"7776000s"`, `"payments"`}}},
+		applyAfterImport: true,
+		// Keys stay, as in Google Cloud; destroy leaves no usable version.
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data/cryptoKeyVersions?filter=state%%3AENABLED%%20OR%%20state%%3ADISABLED", base+11)
+		},
+		listKey:    "cryptoKeyVersions",
+		afterApply: checkKMS,
+	},
+	{
 		dir: "scheduler", files: []string{"main.tf"}, resources: 7,
 		imports: []importCheck{{"google_cloud_scheduler_job.hourly_report", "projects/my-project/locations/europe-west1/jobs/hourly-report",
 			[]string{`"0 * * * *"`, "retry_count          = 3", `"320s"`}}},
@@ -176,6 +191,38 @@ var examples = []example{
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
 	},
+}
+
+// checkKMS decrypts the ciphertext Terraform stored, and reads the signing
+// key's public key (over REST: the output helper keeps one line).
+func checkKMS(t *testing.T, base int, output func(string) string) {
+	url := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data:decrypt", base+11)
+	res, err := http.Post(url, "application/json", strings.NewReader(`{"ciphertext":"`+output("db_password_ciphertext")+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Plaintext []byte }
+	json.NewDecoder(res.Body).Decode(&got)
+	res.Body.Close()
+	if string(got.Plaintext) != "correct horse battery staple" {
+		t.Errorf("decrypt: %d %q", res.StatusCode, got.Plaintext)
+	}
+	res, err = http.Get(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/release-signing/cryptoKeyVersions/1/publicKey", base+11))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key struct{ Pem string }
+	json.NewDecoder(res.Body).Decode(&key)
+	res.Body.Close()
+	block, _ := pem.Decode([]byte(key.Pem))
+	if block == nil {
+		t.Fatal("no public key")
+	}
+	if pub, err := x509.ParsePKIXPublicKey(block.Bytes); err != nil {
+		t.Errorf("public key: %v", err)
+	} else if _, ok := pub.(*ecdsa.PublicKey); !ok {
+		t.Errorf("public key is %T", pub)
+	}
 }
 
 // checkScheduler runs both jobs now: the nightly one's message reaches the

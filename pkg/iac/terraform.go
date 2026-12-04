@@ -40,6 +40,7 @@ var emulated = map[string]struct{ service, path string }{
 	"compute_custom_endpoint":         {"compute", "/compute/v1/"},
 	"cloud_tasks_custom_endpoint":     {"tasks", "/v2/"},
 	"cloud_scheduler_custom_endpoint": {"scheduler", "/v1/"},
+	"kms_custom_endpoint":             {"kms", "/v1/"},
 	"service_usage_custom_endpoint":   {"gateway", "/service_usage/v1/"}, // mounted on the gateway
 }
 

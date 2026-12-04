@@ -6,13 +6,11 @@ package secretmanager
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,6 +30,7 @@ import (
 	"local-stack/pkg/iampolicy"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/rest"
+	"local-stack/pkg/seal"
 )
 
 const serviceName = "secretmanager"
@@ -62,7 +61,7 @@ type Service struct {
 
 	stateDir string
 	now      func() time.Time
-	sealer   *sealer
+	sealer   *seal.Sealer
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -75,45 +74,11 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
-	key, err := loadKey(filepath.Join(stateDir, KeyFile))
-	if err != nil {
-		return nil, err
-	}
-	sl, err := newSealer(key)
+	sl, err := seal.FromFile(filepath.Join(stateDir, KeyFile))
 	if err != nil {
 		return nil, err
 	}
 	return &Service{stateDir: stateDir, now: now, sealer: sl, dbs: map[string]*sql.DB{}}, nil
-}
-
-func loadKey(path string) ([]byte, error) {
-	key, err := os.ReadFile(path)
-	if err == nil {
-		return key, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	key = make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
-	// O_EXCL: if another process created the key first, use theirs.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return os.ReadFile(path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if _, err := f.Write(key); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return key, f.Close()
 }
 
 // Close closes the databases.
@@ -431,7 +396,7 @@ func (s *Service) AddSecretVersion(_ context.Context, r *secretmanagerpb.AddSecr
 		ReplicationStatus:              replicationStatus(sec.GetReplication()),
 	}
 	v.Etag = etag(v)
-	sealed := s.sealer.seal(r.GetPayload().GetData(), v.Name)
+	sealed := s.sealer.Seal(r.GetPayload().GetData(), v.Name)
 	if err := saveSpec(db, `INSERT INTO sm_versions (spec, secret, number, payload) VALUES (?, ?, ?, ?)`, v, sec.Name, n, sealed); err != nil {
 		return nil, err
 	}
@@ -555,7 +520,7 @@ func (s *Service) AccessSecretVersion(_ context.Context, r *secretmanagerpb.Acce
 	if v.State != secretmanagerpb.SecretVersion_ENABLED {
 		return nil, status.Errorf(codes.FailedPrecondition, "Secret version [%s] is %s, so it can't be accessed.", v.Name, v.State)
 	}
-	data, err := s.sealer.open(sealed, v.Name)
+	data, err := s.sealer.Open(sealed, v.Name)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

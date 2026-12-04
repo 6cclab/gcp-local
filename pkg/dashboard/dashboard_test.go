@@ -21,6 +21,7 @@ import (
 	"local-stack/pkg/containers/containerstest"
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
+	"local-stack/pkg/kms"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
@@ -29,6 +30,7 @@ import (
 	"local-stack/pkg/tasks"
 
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
+	"cloud.google.com/go/kms/apiv1/kmspb"
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
 )
 
@@ -160,8 +162,21 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	km, err := kms.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer km.Close()
+	if _, err := km.CreateKeyRing(ctx, &kmspb.CreateKeyRingRequest{Parent: "projects/my-project/locations/europe-west1", KeyRingId: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := km.CreateCryptoKey(ctx, &kmspb.CreateCryptoKeyRequest{Parent: "projects/my-project/locations/europe-west1/keyRings/app", CryptoKeyId: "orders-data",
+		CryptoKey: &kmspb.CryptoKey{Purpose: kmspb.CryptoKey_ENCRYPT_DECRYPT}}); err != nil {
+		t.Fatal(err)
+	}
+
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
-		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc}
+		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -179,6 +194,7 @@ func TestDashboard(t *testing.T) {
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
 		`<code>orders-db</code>`, `<td>eur3</td>`, `The emulator starts with the first request for data.`,
 		`<code>emails</code></td>`, `<td class="warn">paused</td>`, "<td class=\"num\">500</td>\n  <td class=\"num\">2</td>\n  <td class=\"num\">0</td>", // 500/s, 2 waiting, none running
+		`<code>orders-data</code><div class="muted">app · europe-west1</div>`, `<td>encrypt decrypt</td>`, `<code>GOOGLE_SYMMETRIC_ENCRYPTION</code>`, `<span class="muted">doesn't rotate</span>`,
 		`<code>nightly-report</code>`, `<code>0 3 * * *</code><div class="muted">Europe/Lisbon</div>`, `<code>Pub/Sub: orders</code>`, `<td class="ok">enabled</td>`,
 		`<td>web-https</td>`, `<a href="` + lbURL + `">`, `HTTPS<div class="muted">served as HTTP</div>`, `<code>shop.example.com</code>`,
 	} {

@@ -21,6 +21,7 @@ import (
 	"local-stack/pkg/functions"
 	"local-stack/pkg/gateway"
 	"local-stack/pkg/iam"
+	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
@@ -194,6 +195,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	keys, err := kms.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Cloud KMS state: %w", err)
+	}
+	defer keys.Close()
+	kmsHandler, err := keys.Handler()
+	if err != nil {
+		return err
+	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
 	usage := serviceusage.Open(cfg.StateDir)
@@ -231,6 +241,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["scheduler"].Enabled {
 		dash.Scheduler = cron
 	}
+	if cfg.Services["kms"].Enabled {
+		dash.KMS = keys
+	}
 	handlers := map[string]http.Handler{
 		"gateway":       dash.Mount(gw),
 		"storage":       store.Handler(),
@@ -242,6 +255,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"compute":       computeHandler,
 		"tasks":         tasksHandler,
 		"scheduler":     schedulerHandler,
+		"kms":           kmsHandler,
 		"secretmanager": secretsHandler,
 	}
 

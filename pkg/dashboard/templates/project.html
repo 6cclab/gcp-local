@@ -70,6 +70,21 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud KMS</h2>
+{{with .Keys}}{{if not .Running}}<p class="empty">Cloud KMS isn't running.</p>
+{{else if not .Rows}}<p class="empty">No keys in {{$.Project}}.</p>
+{{else}}<div class="table"><table>
+<tr><th>Key</th><th>Purpose</th><th>Algorithm</th><th class="num">Versions</th><th>Primary</th><th>Next rotation</th></tr>
+{{range .Rows}}<tr>
+  <td><code>{{.ID}}</code><div class="muted">{{.Ring}} · {{.Location}}</div></td>
+  <td>{{.Purpose}}</td>
+  <td><code>{{.Algorithm}}</code></td>
+  <td class="num">{{.Versions}}</td>
+  <td>{{if .Primary}}{{.Primary}}{{else}}<span class="muted">none</span>{{end}}</td>
+  <td>{{if not .NextRotation.IsZero}}{{.NextRotation.Format "2006-01-02 15:04 MST"}}{{else}}<span class="muted">doesn't rotate</span>{{end}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Cloud Scheduler</h2>
 {{with .Jobs}}{{if not .Running}}<p class="empty">Cloud Scheduler isn't running.</p>
 {{else if not .Rows}}<p class="empty">No jobs in {{$.Project}}.</p>

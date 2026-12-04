@@ -29,6 +29,7 @@ import (
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/functions"
 	"local-stack/pkg/iam"
+	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
@@ -68,6 +69,7 @@ type Dashboard struct {
 	Compute   *compute.Service
 	Tasks     *tasks.Service
 	Scheduler *scheduler.Service
+	KMS       *kms.Service
 }
 
 // Mount serves the dashboard under Prefix, redirects "/" to it, and passes
@@ -122,6 +124,7 @@ type projectPage struct {
 	LBs       section[compute.Summary]
 	Queues    section[tasks.QueueSummary]
 	Jobs      section[scheduler.JobSummary]
+	Keys      section[kms.KeySummary]
 }
 
 type serviceRow struct {
@@ -295,6 +298,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		p.LBs.Running = true
 		rows, err := d.Compute.Summaries(project)
 		p.LBs.Rows, p.LBs.Err = rows, errText(err)
+	}
+	if d.KMS != nil {
+		p.Keys.Running, p.Keys.Rows = true, d.KMS.Summaries(project)
 	}
 	if d.Scheduler != nil {
 		p.Jobs.Running, p.Jobs.Rows = true, d.Scheduler.Summaries(project)

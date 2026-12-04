@@ -1,7 +1,6 @@
 package secretmanager
 
 import (
-	"bytes"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -56,26 +55,5 @@ func TestCheckPayload(t *testing.T) {
 	}
 	if err := checkPayload(make([]byte, maxPayload+1), nil); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("too large: %v", err)
-	}
-}
-
-func TestSealer(t *testing.T) {
-	s, err := newSealer(bytes.Repeat([]byte{7}, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealed := s.seal([]byte("hunter2"), "projects/p/secrets/s/versions/1")
-	if bytes.Contains(sealed, []byte("hunter2")) {
-		t.Fatal("value stored in the clear")
-	}
-	if got, err := s.open(sealed, "projects/p/secrets/s/versions/1"); err != nil || string(got) != "hunter2" {
-		t.Fatalf("open: %q %v", got, err)
-	}
-	if _, err := s.open(sealed, "projects/p/secrets/s/versions/2"); err == nil {
-		t.Error("a value opened under another version's name")
-	}
-	other, _ := newSealer(bytes.Repeat([]byte{8}, 32))
-	if _, err := other.open(sealed, "projects/p/secrets/s/versions/1"); err == nil {
-		t.Error("a value opened with another key")
 	}
 }

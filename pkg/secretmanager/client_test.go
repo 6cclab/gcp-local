@@ -10,13 +10,14 @@ import (
 	"encoding/json"
 	"errors"
 
-	_ "github.com/mattn/go-sqlite3"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	_ "github.com/mattn/go-sqlite3"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
