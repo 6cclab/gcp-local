@@ -46,6 +46,14 @@ export function clock(ts?: string): string {
   return d.toLocaleTimeString("en-GB", { hour12: false });
 }
 
+/** When an incident opened or closed: date and time, as incidents can be
+ *  days old. Go's zero time (an open incident's Closed) shows nothing. */
+export function when(ts: string): string {
+  const d = new Date(ts);
+  if (isNaN(d.getTime()) || d.getUTCFullYear() < 2) return "";
+  return d.toLocaleString("en-GB", { hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 /** A Logging filter with a time bound, as the console's range buttons set
  *  it: the user's own filter, and entries since `since`. */
 export function withSince(filter: string, since: Date): string {

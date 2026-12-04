@@ -659,6 +659,7 @@ func (s *Service) warnOnce(project, key, message string) {
 // Incident is an alert, for the console.
 type Incident struct {
 	ID, Policy, Condition, State, Summary string
+	PolicyName                            string // projects/P/alertPolicies/ID
 	Opened, Closed                        time.Time // Closed is zero while open
 }
 
@@ -687,7 +688,7 @@ func (s *Service) Incidents(project string, limit int) []Incident {
 		if inc.Closed.IsZero() {
 			state = "open"
 		}
-		out = append(out, Incident{ID: inc.ID, Policy: inc.PolicyDisplay, Condition: inc.ConditionDisplay, State: state, Summary: inc.Summary, Opened: inc.Opened, Closed: inc.Closed})
+		out = append(out, Incident{ID: inc.ID, Policy: inc.PolicyDisplay, PolicyName: inc.Policy, Condition: inc.ConditionDisplay, State: state, Summary: inc.Summary, Opened: inc.Opened, Closed: inc.Closed})
 	}
 	return out
 }

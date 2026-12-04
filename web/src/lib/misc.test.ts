@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromFields, toFields } from "./firestore";
 import { duration, eventCall, httpPath, triggerKind } from "./invoke";
-import { clock, message, resourceFilter, source, topSource, withSince } from "./logs";
+import { clock, message, resourceFilter, source, topSource, when, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
 import { href, parse, type Route } from "./routes";
 import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
@@ -179,5 +179,18 @@ describe("terraform counts on the overview", () => {
       { type: "google_service_account", attributes: { id: "projects/p/serviceAccounts/app@p.iam.gserviceaccount.com", email: "app@p.iam.gserviceaccount.com" } },
     ];
     expect(managedCounts(summary, tf, serviceOf)).toMatchObject({ storage: 1, pubsub: 1, iam: 1, sql: 0 });
+  });
+});
+
+describe("when", () => {
+  it("gives the date and time of an incident's timestamps", () => {
+    const t = when("2026-12-04T17:05:09Z");
+    expect(t).toMatch(/4 Dec/);
+    expect(t).toMatch(/\d\d:\d\d:\d\d/);
+  });
+  it("shows nothing for Go's zero time or a bad value", () => {
+    expect(when("0001-01-01T00:00:00Z")).toBe("");
+    expect(when("")).toBe("");
+    expect(when("nonsense")).toBe("");
   });
 });

@@ -1,14 +1,14 @@
 // design-studio: local-stack / Console {"screen":"resource"}
 // The actions some types have beside their fields: a subscription's
 // messages, publishing to a topic, a secret's versions, a job's runs, a
-// BigQuery dataset's queries and a table's rows.
+// BigQuery dataset's queries, a table's rows and an alert policy's incidents.
 
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
 import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
 import type { Params } from "../lib/catalog";
-import { clock } from "../lib/logs";
+import { clock, when } from "../lib/logs";
 import { decodeText, encodeText, parsePairs } from "../lib/text";
 import { Icon, Link, Loading, useToast } from "../ui";
 
@@ -354,6 +354,42 @@ export function TableRows({ project, dataset, table, fields }: { project: string
       <Loading loading={res.loading} error={res.error} />
       {shown && shown.rows.length === 0 && <div className="empty">No rows yet. Stream rows in, or load them from Cloud Storage.</div>}
       {shown && shown.rows.length > 0 && <Rows header={shown.header} rows={shown.rows} />}
+    </section>
+  );
+}
+
+interface Incident {
+  ID: string;
+  Condition: string;
+  State: "open" | "closed";
+  Summary: string;
+  Opened: string;
+  Closed: string;
+}
+
+/** An alert policy's incidents, open ones first. Cloud Monitoring has no
+ *  API for them, so they come from the console's own. */
+export function Incidents({ policy }: { policy: string }) {
+  const list = useFetch(() => api<Incident[]>(`incidents?policy=${encodeURIComponent(policy)}`), [policy]);
+  return (
+    <section className="panel">
+      <div className="ph">
+        <h2>Incidents</h2>
+        <span className="spacer"></span>
+        <button className="btn" onClick={list.reload} title="Refresh"><Icon name="refresh-cw" /></button>
+      </div>
+      <div className="table scroll">
+        <Loading {...list} />
+        {(list.data ?? []).map((x) => (
+          <div key={x.ID} className="tr" style={{ gridTemplateColumns: "auto 1fr" }} title={x.Summary}>
+            <span><span className={`chip ${x.State === "open" ? "bad" : "ok"}`}>{x.State}</span></span>
+            <span className="ell">
+              {x.Condition} <span className="mono faint">{x.State === "open" ? `since ${when(x.Opened)}` : `${when(x.Opened)} to ${when(x.Closed)}`}</span>
+            </span>
+          </div>
+        ))}
+        {list.data && list.data.length === 0 && <div className="empty">No incidents. One opens when a condition is met for its whole duration.</div>}
+      </div>
     </section>
   );
 }

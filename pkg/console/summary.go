@@ -25,6 +25,7 @@ import (
 	"gcp-local/pkg/eventarc"
 	"gcp-local/pkg/firestore"
 	"gcp-local/pkg/functions"
+	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iam"
 	"gcp-local/pkg/kms"
 	"gcp-local/pkg/logging"
@@ -385,6 +386,23 @@ func (d *Services) TaskLog(task string) (string, bool) {
 		return "", false
 	}
 	return log, true
+}
+
+// PolicyIncidents lists an alert policy's incidents (projects/P/alertPolicies/ID),
+// open ones first. Cloud Monitoring has no API for them, so the console
+// reads them here. Never nil, so the JSON is a list.
+func (d *Services) PolicyIncidents(policy string) []monitoring.Incident {
+	out := []monitoring.Incident{}
+	parts := strings.Split(policy, "/")
+	if d.Monitoring == nil || len(parts) != 4 || parts[0] != "projects" || parts[2] != "alertPolicies" || gcplocal.ValidateProjectID(parts[1]) != nil {
+		return out
+	}
+	for _, inc := range d.Monitoring.Incidents(parts[1], 0) {
+		if inc.PolicyName == policy {
+			out = append(out, inc)
+		}
+	}
+	return out
 }
 
 // triggerText describes what calls a function: "HTTP", "Pub/Sub: orders" or

@@ -105,6 +105,8 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.serveText(w, c.Services.BuildLog, r.URL.Query().Get("function"), "This function has no build log.")
 	case rest == "task-log":
 		c.serveText(w, c.Services.TaskLog, r.URL.Query().Get("task"), "This task has no log.")
+	case rest == "incidents":
+		writeJSON(w, c.Services.PolicyIncidents(r.URL.Query().Get("policy")))
 	case len(parts) == 3 && parts[0] == "projects" && (parts[2] == "summary" || parts[2] == "locations"):
 		if gcplocal.ValidateProjectID(parts[1]) != nil {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("%q isn't a valid project ID.", parts[1]))

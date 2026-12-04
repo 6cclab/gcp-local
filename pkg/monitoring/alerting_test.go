@@ -179,7 +179,7 @@ func (e *env) alertLogHas(sub string) bool {
 func TestIncidentOpensNotifiesAndCloses(t *testing.T) {
 	e := newEnv(t)
 	h := newHook(t)
-	e.queuePolicy(0, e.webhook(h))
+	pol := e.queuePolicy(0, e.webhook(h))
 	e.put(5)
 	e.svc.Tick()
 	if len(e.incidents()) != 0 {
@@ -189,7 +189,7 @@ func TestIncidentOpensNotifiesAndCloses(t *testing.T) {
 	e.put(25)
 	e.svc.Tick()
 	inc := e.incidents()
-	if len(inc) != 1 || inc[0].State != "open" || inc[0].Policy != "Queue too deep" || !strings.Contains(inc[0].Summary, "above the threshold of 10 with a value of 25") {
+	if len(inc) != 1 || inc[0].State != "open" || inc[0].Policy != "Queue too deep" || inc[0].PolicyName != pol.Name || !strings.Contains(inc[0].Summary, "above the threshold of 10 with a value of 25") {
 		t.Fatalf("incidents: %+v", inc)
 	}
 	if !same(h.states(), []string{"open"}) {

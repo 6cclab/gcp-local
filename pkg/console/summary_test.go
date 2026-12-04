@@ -454,6 +454,13 @@ func TestSummary(t *testing.T) {
 	if code, log := get(t, h, "GET", "/_gcp-local/api/v1/task-log?task="+task); code != 200 || log != "--- attempt 1 ---\nran example.com/reindex:1\n" {
 		t.Errorf("task log: %d %q", code, log)
 	}
+	// An alert policy's incidents: a list, empty here (the alerting tests
+	// in pkg/monitoring open some).
+	for _, p := range []string{"projects/my-project/alertPolicies/123", "nonsense", "projects/Not_Valid/alertPolicies/1"} {
+		if code, body := get(t, h, "GET", "/_gcp-local/api/v1/incidents?policy="+p); code != 200 || strings.TrimSpace(body) != "[]" {
+			t.Errorf("incidents of %s: %d %s", p, code, body)
+		}
+	}
 	if code, _ := get(t, h, "GET", "/_gcp-local/api/v1/task-log?task=nonsense"); code != 404 {
 		t.Errorf("bad task log: %d", code)
 	}
