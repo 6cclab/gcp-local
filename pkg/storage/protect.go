@@ -68,9 +68,9 @@ func rulesOf(versioning bool, extra map[string]json.RawMessage) bucketRules {
 		Seconds json.RawMessage `json:"retentionDurationSeconds"`
 	}
 	if json.Unmarshal(extra["softDeletePolicy"], &sd) == nil {
-		if n, ok := int64Of(sd.Seconds); ok {
-			r.SoftDelete = time.Duration(n) * time.Second
-		}
+		// A policy without a duration, as clients send one for 0, is off.
+		n, _ := int64Of(sd.Seconds)
+		r.SoftDelete = time.Duration(n) * time.Second
 	}
 	var or struct {
 		Mode string `json:"mode"`
@@ -138,6 +138,7 @@ func bucketProtection(prev, next map[string]json.RawMessage, now time.Time) (map
 		n, okN := int64(0), false
 		if json.Unmarshal(raw, &in) == nil {
 			n, okN = int64Of(in.Seconds)
+			okN = okN || len(in.Seconds) == 0 // no duration: Go clients omit a zero
 		}
 		d := time.Duration(n) * time.Second
 		if !okN || (d != 0 && (d < minSoftDelete || d > maxSoftDelete)) {

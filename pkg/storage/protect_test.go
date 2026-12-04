@@ -115,6 +115,11 @@ func TestBucketProtectionSoftDeleteAndObjectRetention(t *testing.T) {
 			t.Errorf("soft delete %q: %v", bad, err)
 		}
 	}
+	// Go clients leave a zero duration out of the JSON: that's "off".
+	off, err := bucketProtection(nil, fields(t, `{"softDeletePolicy":{"effectiveTime":"2026-12-04T12:00:00.000Z"}}`), t0)
+	if err != nil || rulesOf(false, off).SoftDelete != 0 {
+		t.Errorf("policy without a duration: %v, %+v", err, rulesOf(false, off))
+	}
 	for _, ok := range []string{"0", "604800", "7776000"} {
 		if _, err := bucketProtection(nil, fields(t, `{"softDeletePolicy":{"retentionDurationSeconds":"`+ok+`"}}`), t0); err != nil {
 			t.Errorf("soft delete %q: %v", ok, err)
@@ -130,8 +135,8 @@ func TestBucketProtectionSoftDeleteAndObjectRetention(t *testing.T) {
 	if !rulesOf(false, still).ObjectRetention {
 		t.Error("object retention turned off by a patch")
 	}
-	off, _ := bucketProtection(nil, fields(t, `{"objectRetention":{"mode":"Disabled"}}`), t0)
-	if rulesOf(false, off).ObjectRetention {
+	disabled, _ := bucketProtection(nil, fields(t, `{"objectRetention":{"mode":"Disabled"}}`), t0)
+	if rulesOf(false, disabled).ObjectRetention {
 		t.Error("Disabled mode counted as enabled")
 	}
 }
