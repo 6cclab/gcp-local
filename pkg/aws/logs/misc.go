@@ -1,8 +1,10 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -52,13 +54,21 @@ type deleteResourcePolicyIn struct {
 	PolicyName string `json:"policyName"`
 }
 
+type queryMetadata struct {
+	Query   string   `json:"query"`
+	Groups  []string `json:"groups"`
+	Created int64    `json:"created"`
+	Bytes   int      `json:"bytes"`
+}
+
 type queryRec struct {
-	Query   string          `json:"query"`
-	Groups  []string        `json:"groups"`
+	queryMetadata
 	Results [][]ResultField `json:"results"`
 	Scanned int             `json:"scanned"`
-	Bytes   int             `json:"bytes"`
+	Matched *int            `json:"matched,omitempty"`
 }
+
+const queryComplete = "Complete"
 
 type startQueryIn struct {
 	LogGroupName        string   `json:"logGroupName"`
@@ -103,6 +113,8 @@ func (s *Service) registerMisc() {
 	protocol.Register(t, "DeleteResourcePolicy", s.deleteResourcePolicy)
 	protocol.Register(t, "StartQuery", s.startQuery)
 	protocol.Register(t, "GetQueryResults", s.getQueryResults)
+	protocol.Register(t, "DescribeQueries", s.describeQueries)
+	protocol.Register(t, "StopQuery", s.stopQuery)
 }
 
 func (s *Service) putResourcePolicy(ctx context.Context, in *putResourcePolicyIn) (*putResourcePolicyOut, error) {
@@ -197,7 +209,10 @@ func (s *Service) startQuery(ctx context.Context, in *startQueryIn) (*startQuery
 		return nil, protocol.Errorf(400, "MalformedQueryException", "%v", err)
 	}
 	if in.Limit != nil {
-		q.Limit = int(*in.Limit)
+		if *in.Limit < 1 {
+			return nil, invalid("limit must be positive.")
+		}
+		q.Limit = min(q.Limit, int(*in.Limit))
 	}
 	if in.StartTime == nil || in.EndTime == nil {
 		return nil, invalid("startTime and endTime are required.")
@@ -221,6 +236,7 @@ func (s *Service) startQuery(ctx context.Context, in *startQueryIn) (*startQuery
 	if err != nil {
 		return nil, err
 	}
+	created := s.nowMillis()
 	var recs []Record
 	size := 0
 	from, to := *in.StartTime*1000, *in.EndTime*1000
@@ -237,7 +253,11 @@ func (s *Service) startQuery(ctx context.Context, in *startQueryIn) (*startQuery
 			size += len(r.msg)
 		}
 	}
-	rec := queryRec{Query: in.QueryString, Groups: names, Results: q.Run(recs), Scanned: len(recs), Bytes: size}
+	results, matched := q.run(recs)
+	rec := queryRec{
+		queryMetadata: queryMetadata{Query: in.QueryString, Groups: names, Created: created, Bytes: size},
+		Results:       results, Scanned: len(recs), Matched: &matched,
+	}
 	id := uuid.NewString()
 	if err := putRec(ctx, db, kindQuery, c.Region, "", id, rec); err != nil {
 		return nil, err
@@ -259,14 +279,130 @@ func (s *Service) getQueryResults(ctx context.Context, in *getQueryResultsIn) (*
 	if !ok {
 		return nil, notFound("query")
 	}
+	matched := len(rec.Results)
+	if rec.Matched != nil {
+		matched = *rec.Matched
+	}
 	out := &getQueryResultsOut{
-		QueryLanguage: "CWLI", Status: "Complete", Results: make([][]resultFieldJSON, len(rec.Results)),
-		Statistics: queryStatistics{RecordsMatched: float64(len(rec.Results)), RecordsScanned: float64(rec.Scanned), BytesScanned: float64(rec.Bytes)},
+		QueryLanguage: "CWLI", Status: queryComplete, Results: make([][]resultFieldJSON, len(rec.Results)),
+		Statistics: queryStatistics{RecordsMatched: float64(matched), RecordsScanned: float64(rec.Scanned), BytesScanned: float64(rec.Bytes)},
 	}
 	for i, row := range rec.Results {
+		out.Results[i] = make([]resultFieldJSON, 0, len(row))
 		for _, f := range row {
 			out.Results[i] = append(out.Results[i], resultFieldJSON{f.Field, f.Value})
 		}
 	}
 	return out, nil
+}
+
+type describeQueriesIn struct {
+	LogGroupName  *string `json:"logGroupName"`
+	Status        string  `json:"status"`
+	QueryLanguage string  `json:"queryLanguage"`
+	MaxResults    *int32  `json:"maxResults"`
+	NextToken     *string `json:"nextToken"`
+}
+
+type queryInfo struct {
+	QueryID       string `json:"queryId"`
+	QueryString   string `json:"queryString"`
+	Status        string `json:"status"`
+	CreateTime    int64  `json:"createTime"`
+	LogGroupName  string `json:"logGroupName,omitempty"`
+	QueryLanguage string `json:"queryLanguage"`
+	BytesScanned  int    `json:"bytesScanned"`
+}
+
+type describeQueriesOut struct {
+	Queries   []queryInfo `json:"queries"`
+	NextToken *string     `json:"nextToken,omitempty"`
+}
+
+func (s *Service) describeQueries(ctx context.Context, in *describeQueriesIn) (*describeQueriesOut, error) {
+	if in.MaxResults != nil && (*in.MaxResults < 1 || *in.MaxResults > 1000) {
+		return nil, invalid("1 validation error detected: Value '%d' at 'maxResults' failed to satisfy constraint: Member must have value less than or equal to 1000 and greater than or equal to 1", *in.MaxResults)
+	}
+	start, limit, err := page(in.NextToken, in.MaxResults, 50, 1000)
+	if err != nil {
+		return nil, err
+	}
+	if in.LogGroupName != nil {
+		if err := checkGroupName(*in.LogGroupName); err != nil {
+			return nil, err
+		}
+	}
+	switch in.Status {
+	case "", queryComplete, "Scheduled", "Running", "Failed", "Cancelled", "Timeout", "Unknown":
+	default:
+		return nil, invalid("The specified status '%s' is invalid.", in.Status)
+	}
+	switch in.QueryLanguage {
+	case "", "CWLI", "SQL", "PPL":
+	default:
+		return nil, invalid("The specified queryLanguage '%s' is invalid.", in.QueryLanguage)
+	}
+	out := &describeQueriesOut{Queries: []queryInfo{}}
+	if (in.Status != "" && in.Status != queryComplete) || (in.QueryLanguage != "" && in.QueryLanguage != "CWLI") {
+		return out, nil
+	}
+	c := protocol.CallerFrom(ctx)
+	db, err := s.db(c.Account)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := listRecs[queryMetadata](ctx, db, kindQuery, c.Region, "")
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(recs, func(a, b row[queryMetadata]) int {
+		return cmp.Compare(b.V.Created, a.V.Created)
+	})
+	for _, r := range recs {
+		group := ""
+		if len(r.V.Groups) != 0 {
+			group = r.V.Groups[0]
+		}
+		if in.LogGroupName != nil {
+			if !slices.Contains(r.V.Groups, *in.LogGroupName) {
+				continue
+			}
+			group = *in.LogGroupName
+		}
+		out.Queries = append(out.Queries, queryInfo{
+			QueryID: r.Name, QueryString: r.V.Query, Status: queryComplete, CreateTime: r.V.Created / 1000,
+			LogGroupName: group, QueryLanguage: "CWLI", BytesScanned: r.V.Bytes,
+		})
+	}
+	out.Queries, out.NextToken = slice(out.Queries, start, limit)
+	return out, nil
+}
+
+type stopQueryIn struct {
+	QueryID string `json:"queryId"`
+}
+
+type stopQueryOut struct {
+	Success bool `json:"success"`
+}
+
+func (s *Service) stopQuery(ctx context.Context, in *stopQueryIn) (*stopQueryOut, error) {
+	if len(in.QueryID) == 0 || len(in.QueryID) > 256 {
+		return nil, invalid("queryId must be between 1 and 256 characters.")
+	}
+	c := protocol.CallerFrom(ctx)
+	db, err := s.db(c.Account)
+	if err != nil {
+		return nil, err
+	}
+	var rec queryMetadata
+	found, err := getRec(ctx, db, kindQuery, c.Region, "", in.QueryID, &rec)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, notFound("query")
+	}
+	// The result is persisted only after the synchronous query finishes.
+	return &stopQueryOut{Success: false}, nil
 }

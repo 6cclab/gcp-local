@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	cwl "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/smithy-go"
@@ -643,11 +645,22 @@ func TestInsightsQuery(t *testing.T) {
 	if res.Status != types.QueryStatusComplete || len(res.Results) != 1 || aws.ToString(res.Results[0][1].Value) != "ERROR two" {
 		t.Errorf("results = %+v", res)
 	}
-	if res.Statistics.RecordsScanned != 3 || res.Statistics.RecordsMatched != 1 {
+	if res.Statistics.RecordsScanned != 3 || res.Statistics.RecordsMatched != 2 || res.Statistics.BytesScanned != float64(len("INFO startERROR oneERROR two")) {
 		t.Errorf("statistics = %+v", res.Statistics)
 	}
-	if _, err := run("stats count(*) by bin(5m)"); code(err) != "MalformedQueryException" {
-		t.Errorf("unsupported command: %v", err)
+	stats, err := run("filter @message like /ERROR/ | stats count(*) by bin(5m)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats.Results) != 1 || len(stats.Results[0]) != 2 ||
+		aws.ToString(stats.Results[0][0].Field) != "bin(5m)" ||
+		aws.ToString(stats.Results[0][1].Field) != "count(*)" ||
+		aws.ToString(stats.Results[0][1].Value) != "2" ||
+		stats.Statistics.RecordsMatched != 2 || stats.Statistics.RecordsScanned != 3 {
+		t.Errorf("aggregate results = %+v", stats)
+	}
+	if _, err := run("fields mystery(@message)"); code(err) != "MalformedQueryException" || !strings.Contains(err.Error(), "mystery") {
+		t.Errorf("unknown function: %v", err)
 	}
 	if _, err := e.c.GetQueryResults(ctx, &cwl.GetQueryResultsInput{QueryId: aws.String("nope")}); code(err) != "ResourceNotFoundException" {
 		t.Errorf("unknown query: %v", err)
@@ -677,5 +690,76 @@ func TestWriteCreatesGroupAndStream(t *testing.T) {
 	groups, _ := e.c.DescribeLogGroups(ctx, &cwl.DescribeLogGroupsInput{})
 	if len(groups.LogGroups) != 1 {
 		t.Errorf("us-east-1 groups = %d, want 1", len(groups.LogGroups))
+	}
+}
+
+func TestInsightsQueryHistory(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	mustGroupAndStream(t, e, "g", "s")
+	mustGroupAndStream(t, e, "other", "s")
+	startQuery := func(query string, groups ...string) (id string, created int64) {
+		t.Helper()
+		e.clock.Advance(time.Second)
+		created = e.clock.Now().Unix()
+		out, err := e.c.StartQuery(ctx, &cwl.StartQueryInput{
+			LogGroupNames: groups, QueryString: aws.String(query),
+			StartTime: aws.Int64(created - 60), EndTime: aws.Int64(created),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return aws.ToString(out.QueryId), created
+	}
+	first, _ := startQuery("fields @message", "g")
+	_, _ = startQuery("fields @log", "other")
+	lastQuery := "stats count(*)"
+	last, created := startQuery(lastQuery, "other", "g")
+
+	in := &cwl.DescribeQueriesInput{LogGroupName: aws.String("g"), Status: types.QueryStatusComplete, MaxResults: aws.Int32(1)}
+	page, err := e.c.DescribeQueries(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Queries) != 1 || page.NextToken == nil {
+		t.Fatalf("first page = %+v", page)
+	}
+	q := page.Queries[0]
+	if aws.ToString(q.QueryId) != last || aws.ToString(q.LogGroupName) != "g" ||
+		aws.ToString(q.QueryString) != lastQuery || aws.ToInt64(q.CreateTime) != created || q.Status != types.QueryStatusComplete {
+		t.Errorf("query metadata = %+v", q)
+	}
+
+	in.NextToken = page.NextToken
+	page, err = e.c.DescribeQueries(ctx, in)
+	if err != nil || len(page.Queries) != 1 || aws.ToString(page.Queries[0].QueryId) != first || page.NextToken != nil {
+		t.Fatalf("second page = %+v (%v)", page, err)
+	}
+	page, err = e.c.DescribeQueries(ctx, &cwl.DescribeQueriesInput{Status: types.QueryStatusRunning})
+	if err != nil || len(page.Queries) != 0 {
+		t.Errorf("running queries = %+v (%v)", page, err)
+	}
+	page, err = e.c.DescribeQueries(ctx, &cwl.DescribeQueriesInput{}, func(o *cwl.Options) { o.Region = "eu-west-1" })
+	if err != nil || len(page.Queries) != 0 {
+		t.Errorf("other region queries = %+v (%v)", page, err)
+	}
+	page, err = e.c.DescribeQueries(ctx, &cwl.DescribeQueriesInput{}, func(o *cwl.Options) {
+		o.Credentials = credentials.NewStaticCredentialsProvider("111111111111", "test", "")
+	})
+	if err != nil || len(page.Queries) != 0 {
+		t.Errorf("other account queries = %+v (%v)", page, err)
+	}
+	if _, err := e.c.DescribeQueries(ctx, &cwl.DescribeQueriesInput{MaxResults: aws.Int32(1001)}); code(err) != "InvalidParameterException" {
+		t.Errorf("invalid maxResults: %v", err)
+	}
+	stopped, err := e.c.StopQuery(ctx, &cwl.StopQueryInput{QueryId: aws.String(last)})
+	if err != nil || stopped.Success {
+		t.Errorf("stop completed query = %+v (%v)", stopped, err)
+	}
+	if _, err := e.c.StopQuery(ctx, &cwl.StopQueryInput{QueryId: aws.String("missing")}); code(err) != "ResourceNotFoundException" {
+		t.Errorf("stop missing query: %v", err)
+	}
+	if _, err := e.c.StopQuery(ctx, &cwl.StopQueryInput{QueryId: aws.String(last)}, func(o *cwl.Options) { o.Region = "eu-west-1" }); code(err) != "ResourceNotFoundException" {
+		t.Errorf("stop query from another region: %v", err)
 	}
 }
