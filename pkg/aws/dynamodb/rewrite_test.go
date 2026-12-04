@@ -65,6 +65,27 @@ func TestTableFromARN(t *testing.T) {
 	}
 }
 
+func TestWithWarmThroughput(t *testing.T) {
+	in := `{"Table":{"TableName":"t1","ItemCount":12345678901234,"GlobalSecondaryIndexes":[{"IndexName":"a"},{"IndexName":"b","WarmThroughput":{"Status":"UPDATING"}}]}}`
+	got := string(withWarmThroughput([]byte(in)))
+	for _, want := range []string{
+		`"TableName":"t1","WarmThroughput":{"ReadUnitsPerSecond":12000,"WriteUnitsPerSecond":4000,"Status":"ACTIVE"}`,
+		`"IndexName":"a","WarmThroughput":{"ReadUnitsPerSecond":12000`,
+		`"IndexName":"b","WarmThroughput":{"Status":"UPDATING"}`, // kept as DynamoDB Local sent it
+		`"ItemCount":12345678901234`, // large numbers survive
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("withWarmThroughput lacks %s:\n%s", want, got)
+		}
+	}
+	if got := string(withWarmThroughput([]byte(`{"TableNames":["t1"]}`))); got != `{"TableNames":["t1"]}` {
+		t.Errorf("a response without a table changed: %s", got)
+	}
+	if got := string(withWarmThroughput([]byte(`not json`))); got != `not json` {
+		t.Errorf("unreadable body changed: %s", got)
+	}
+}
+
 func TestWithoutField(t *testing.T) {
 	out, tags, err := withoutField([]byte(`{"TableName":"t1","Tags":[{"Key":"a","Value":"b"}]}`), "Tags")
 	if err != nil || string(out) != `{"TableName":"t1"}` || string(tags) != `[{"Key":"a","Value":"b"}]` {

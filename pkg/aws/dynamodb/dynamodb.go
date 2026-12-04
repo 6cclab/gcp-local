@@ -288,6 +288,19 @@ func (s *Service) serveForwarded(ctx context.Context, prefix, op, target string,
 	if prefix != TargetPrefix {
 		return s.forward(ctx, target, body)
 	}
+	data, status, err := s.forwardOp(ctx, op, target, body)
+	if err == nil && status == http.StatusOK {
+		switch op {
+		case "CreateTable", "DescribeTable", "UpdateTable", "DeleteTable":
+			data = withWarmThroughput(data)
+		}
+	}
+	return data, status, err
+}
+
+// forwardOp forwards a DynamoDB call, keeping what DynamoDB Local refuses
+// or forgets.
+func (s *Service) forwardOp(ctx context.Context, op, target string, body []byte) ([]byte, int, error) {
 	switch op {
 	case "CreateTable":
 		// DynamoDB Local refuses tags; they're kept here.

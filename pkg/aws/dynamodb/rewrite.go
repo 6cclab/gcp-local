@@ -76,6 +76,57 @@ func tableFromARN(arn, account, region string) (string, bool) {
 	return rest, true
 }
 
+// warmThroughput is what AWS reports for a new table or index. DynamoDB
+// Local reports none, and the AWS provider waits for it to be ACTIVE.
+var warmThroughput = json.RawMessage(`{"ReadUnitsPerSecond":12000,"WriteUnitsPerSecond":4000,"Status":"ACTIVE"}`)
+
+// withWarmThroughput adds warmThroughput to the table description in a
+// CreateTable, DescribeTable, UpdateTable or DeleteTable response ("Table"
+// or "TableDescription") and to its global secondary indexes, where
+// missing. Anything it can't read is returned unchanged.
+func withWarmThroughput(body []byte) []byte {
+	var resp map[string]json.RawMessage
+	if json.Unmarshal(body, &resp) != nil {
+		return body
+	}
+	changed := false
+	for _, key := range []string{"Table", "TableDescription"} {
+		raw, ok := resp[key]
+		if !ok {
+			continue
+		}
+		var table map[string]json.RawMessage
+		if json.Unmarshal(raw, &table) != nil {
+			return body
+		}
+		if _, ok := table["WarmThroughput"]; !ok {
+			table["WarmThroughput"] = warmThroughput
+		}
+		if raw, ok := table["GlobalSecondaryIndexes"]; ok {
+			var indexes []map[string]json.RawMessage
+			if json.Unmarshal(raw, &indexes) != nil {
+				return body
+			}
+			for _, ix := range indexes {
+				if _, ok := ix["WarmThroughput"]; !ok {
+					ix["WarmThroughput"] = warmThroughput
+				}
+			}
+			table["GlobalSecondaryIndexes"], _ = json.Marshal(indexes)
+		}
+		resp[key], _ = json.Marshal(table)
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // withoutField returns a JSON object without one top-level field, and that
 // field's value.
 func withoutField(body []byte, field string) ([]byte, json.RawMessage, error) {
