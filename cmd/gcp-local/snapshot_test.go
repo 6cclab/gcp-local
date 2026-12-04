@@ -108,6 +108,48 @@ func TestSnapshotWhileRunning(t *testing.T) {
 	s.stop()
 }
 
+// reset goes through the running stack, as snapshot restore does: one
+// project, or every project when none is named.
+func TestResetWhileRunning(t *testing.T) {
+	s := newStack(t, 1)
+	s.run("config", "test-project")
+	s.start()
+
+	makeBucket(t, s, "doomed")
+	out := s.run("reset", "--project", "test-project", "--yes")
+	if !strings.Contains(out, "Deleted all state for project test-project") {
+		t.Fatalf("reset: %s", out)
+	}
+	if bucketExists(t, s, "doomed") {
+		t.Error("the bucket survived a reset of its project")
+	}
+	if !strings.Contains(s.out.String(), "Stopped to reset project test-project. Starting again.") {
+		t.Errorf("start's output:\n%s", s.out.String())
+	}
+
+	// A mistake is refused before the stack stops.
+	restarts := strings.Count(s.out.String(), "Starting again.")
+	if out, err := s.runErr("reset", "--project", "Bad_Project", "--yes"); err == nil {
+		t.Errorf("invalid project: %s", out)
+	}
+	if out := s.run("reset", "--project", "no-state", "--yes"); !strings.Contains(out, "Project no-state has no stored state") {
+		t.Errorf("project without state: %s", out)
+	}
+	if got := strings.Count(s.out.String(), "Starting again."); got != restarts {
+		t.Errorf("a no-op reset restarted the stack (%d restarts, was %d)", got, restarts)
+	}
+
+	// No project named: every project.
+	makeBucket(t, s, "doomed-too")
+	if out := s.run("reset", "--yes"); !strings.Contains(out, "Deleted all state for every project") {
+		t.Fatalf("reset all: %s", out)
+	}
+	if bucketExists(t, s, "doomed-too") {
+		t.Error("the bucket survived a reset of every project")
+	}
+	s.stop()
+}
+
 func TestSnapshotWhileStopped(t *testing.T) {
 	s := newStack(t, 1)
 	s.run("config", "test-project")

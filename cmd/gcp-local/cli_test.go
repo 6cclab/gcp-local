@@ -69,8 +69,8 @@ func TestCLILifecycle(t *testing.T) {
 	if out, err := s.runErr("start"); err == nil || !strings.Contains(out, "already running") {
 		t.Errorf("second start: %v %s", err, out)
 	}
-	if out, err := s.runErr("reset", "--yes"); err == nil || !strings.Contains(out, "Stop it with `gcp-local stop`, then reset") {
-		t.Errorf("reset while running: %v %s", err, out)
+	if out, err := s.runErr("reset", "--project", "Bad_Project", "--yes"); err == nil {
+		t.Errorf("reset of an invalid project while running: %s", out) // reset while running is in TestResetWhileRunning
 	}
 
 	s.stop()

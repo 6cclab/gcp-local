@@ -63,7 +63,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
   };
   const requestSave = async (after: Obj) => {
     if (tf) {
-      const d = drift(tf, changedFields(item!, after), after);
+      const d = drift(tf, changedFields(item!, after), after, item!);
       if (d.drift.length + d.unknown.length > 0) {
         setPending(after);
         return;
@@ -123,7 +123,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       )}
       {item && tab === "invoke" && <Invoke service={service} item={item} />}
       {item && tab === "activity" && <Activity service={service} type={t} id={route.id} item={item} />}
-      {pending && tf && <DriftDialog tf={tf} name={route.id} changed={changedFields(item!, pending)} after={pending} onCancel={() => setPending(null)} onSave={() => doSave(pending)} />}
+      {pending && tf && <DriftDialog tf={tf} name={route.id} changed={changedFields(item!, pending)} before={item!} after={pending} onCancel={() => setPending(null)} onSave={() => doSave(pending)} />}
       {confirmDelete && (
         <Dialog title={`Delete ${route.id}?`} onClose={() => setConfirmDelete(false)}>
           <p>

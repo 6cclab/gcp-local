@@ -23,6 +23,27 @@ test("lists a service's resources and opens one", async ({ page }) => {
   await expect(page.locator(".banner")).toContainText("Managed by Terraform: google_pubsub_topic.orders");
 });
 
+test("lists past the first page with Load more", async ({ page }) => {
+  // The service's page size is its own; stand in for a long list: the first
+  // page names a next one, which holds one more topic.
+  await page.route(/\/proxy\/pubsub\/v1\/projects\/my-project\/topics(\?.*)?$/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get("pageToken") === "page-2") {
+      await route.fulfill({ json: { topics: [{ name: "projects/my-project/topics/zz-on-page-two" }] } });
+      return;
+    }
+    const first = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...first, nextPageToken: "page-2" } });
+  });
+  await page.goto(url("/projects/my-project/pubsub/projects.topics"));
+  await expect(page.locator(".tr", { hasText: "orders" }).first()).toBeVisible();
+  await expect(page.locator(".tr", { hasText: "zz-on-page-two" })).toHaveCount(0);
+  await expect(page.locator(".head")).toContainText("more to load");
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(page.locator(".tr", { hasText: "zz-on-page-two" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  await expect(page.locator(".head")).not.toContainText("more to load");
+});
+
 test("saves an edit through the JSON editor, after the Terraform warning", async ({ page }) => {
   await page.goto(url("/projects/my-project/pubsub/projects.topics/orders?projectsId=my-project&tab=json"));
   const editor = page.getByLabel("Topic as JSON");

@@ -3,7 +3,7 @@
 // from its list call, and creating one (a form for buckets, the editor for
 // the rest).
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
 import {
@@ -11,6 +11,7 @@ import {
   listNeeds, listURL, singular, typeTitle,
 } from "../lib/catalog";
 import { resourceCounts } from "../lib/overview";
+import { type Cursor, firstCursors, nextCursors } from "../lib/paging";
 import { groups, meta, serviceMeta } from "../lib/services";
 import { managedBy } from "../lib/terraform";
 import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
@@ -99,9 +100,12 @@ function Datastore() {
 
 export type Item = Record<string, unknown>;
 
-/** Lists a type's resources: in each known location when the list call
- *  takes one and none is given, following page tokens. */
-export async function listAll(service: string, t: Type, params: Params, project: string): Promise<{ items: { item: Item; params: Params }[]; errors: string[] }> {
+export type Row = { item: Item; params: Params };
+export type Listed = { items: Row[]; errors: string[]; more: Cursor[] };
+
+/** The first page of a type's resources: in each known location when the list
+ *  call takes one and none is given. `more` has what to read next. */
+export async function listFirst(service: string, t: Type, params: Params, project: string): Promise<Listed> {
   const needs = listNeeds(t);
   const missing = needs.params.filter((p) => params[p] === undefined);
   let sets: Params[] = [params];
@@ -110,27 +114,29 @@ export async function listAll(service: string, t: Type, params: Params, project:
     const locations = await api<string[]>(`projects/${project}/locations`);
     sets = locations.map((l) => ({ ...params, ...Object.fromEntries(missing.map((p) => [p, l])) }));
   }
-  const items: { item: Item; params: Params }[] = [];
+  return listPages(service, t, project, firstCursors(sets));
+}
+
+/** Reads one page for each cursor. */
+export async function listPages(service: string, t: Type, project: string, cursors: Cursor[]): Promise<Listed> {
+  const items: Row[] = [];
   const errors: string[] = [];
-  await Promise.all(
-    sets.map(async (ps) => {
-      let token = "";
-      for (let page = 0; page < 20; page++) {
-        try {
-          const res = await gcp<Record<string, unknown>>(service, listURL(t, ps, project, token ? { pageToken: token } : {}));
-          for (const it of ((res?.[t.items] as Item[]) ?? [])) items.push({ item: it, params: itemParams(t, it, ps) });
-          token = (res?.nextPageToken as string) ?? "";
-          if (!token) break;
-        } catch (e) {
-          errors.push((e as Error).message);
-          break;
-        }
+  const tokens = await Promise.all(
+    cursors.map(async (c) => {
+      try {
+        const res = await gcp<Record<string, unknown>>(service, listURL(t, c.params, project, c.token ? { pageToken: c.token } : {}));
+        for (const it of ((res?.[t.items] as Item[]) ?? [])) items.push({ item: it, params: itemParams(t, it, c.params) });
+        return (res?.nextPageToken as string) ?? "";
+      } catch (e) {
+        errors.push((e as Error).message);
+        return undefined;
       }
     }),
   );
-  items.sort((a, b) => displayName(a.item).localeCompare(displayName(b.item)));
-  return { items, errors };
+  return { items, errors, more: nextCursors(cursors, tokens) };
 }
+
+const byName = (a: Row, b: Row) => displayName(a.item).localeCompare(displayName(b.item));
 
 /** The type a route names. */
 export function useType(service: string, typeKey: string) {
@@ -156,12 +162,24 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   const toast = useToast();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
-  const list = useFetch(() => (found ? listAll(service, found.type, params, project) : Promise.resolve({ items: [], errors: [] })), [service, typeKey, JSON.stringify(params), project]);
+  const list = useFetch(() => (found ? listFirst(service, found.type, params, project) : Promise.resolve({ items: [], errors: [], more: [] } as Listed)), [service, typeKey, JSON.stringify(params), project]);
+  // The pages after the first, read on request; a reload starts over.
+  const [later, setLater] = useState<{ items: Row[]; errors: string[]; cursors?: Cursor[] }>({ items: [], errors: [] });
+  const [loadingMore, setLoadingMore] = useState(false);
+  useEffect(() => setLater({ items: [], errors: [] }), [list.data]);
+  const cursors = later.cursors ?? list.data?.more ?? [];
+  const loadMore = async () => {
+    if (!found) return;
+    setLoadingMore(true);
+    const res = await listPages(service, found.type, project, cursors);
+    setLater((l) => ({ items: [...l.items, ...res.items], errors: [...l.errors, ...res.errors], cursors: res.more }));
+    setLoadingMore(false);
+  };
   if (!found) return <Work service={service}><p className="muted">{meta(service).title} has no resource type {typeKey}.</p></Work>;
   const { svc, type: t } = found;
   if (service === "storage" && t.key === "objects" && params.bucket) return <Objects bucket={params.bucket} prefix={params.prefix ?? ""} />;
 
-  const items = list.data?.items ?? [];
+  const items = [...(list.data?.items ?? []), ...later.items].sort(byName);
   const cols = columns(items.map((i) => i.item));
   const tops = svc.types.filter((x) => !x.parent);
   const parentType = t.parent ? svc.types.find((x) => x.key === t.parent) : undefined;
@@ -219,6 +237,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
           <h1>{capital(typeTitle(t))}</h1>
           <p>
             {list.loading && !list.data ? "Loading…" : countOf(items.length, t)}
+            {cursors.length > 0 && ", more to load"}
             {rows.some((r) => r.tf) && `, ${rows.filter((r) => r.tf).length} from Terraform`}
           </p>
         </div>
@@ -283,7 +302,14 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
               </div>
             ))}
             {list.data && items.length === 0 && <div className="empty">No {typeTitle(t)} in {project}{parentId ? ` under ${parentId}` : ""}.</div>}
-            {list.data?.errors.map((e) => <div key={e} className="empty err">{e}</div>)}
+            {[...(list.data?.errors ?? []), ...later.errors].map((e, i) => <div key={i + e} className="empty err">{e}</div>)}
+            {cursors.length > 0 && (
+              <div className="empty">
+                <button className="btn" onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            )}
             {list.error && <div className="empty err">{list.error}</div>}
           </div>
         </section>

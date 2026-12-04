@@ -30,6 +30,7 @@ func TestTerraformState(t *testing.T) {
 	}
 	state := `{"version":4,"resources":[
 	 {"mode":"managed","type":"google_pubsub_topic","name":"orders","instances":[{"attributes":{"id":"projects/p/topics/orders","name":"orders","labels":{"a":"b"},"message_retention_duration":"600s"}}]},
+	 {"mode":"managed","type":"google_cloud_run_v2_service","name":"api","instances":[{"attributes":{"id":"projects/p/locations/l/services/api","template":[{"containers":[{"image":"img","env":[{"name":"MODE","value":"prod","value_source":[]},{"name":"TOKEN","value":"s3cret"}]}]}],"labels":{"team":"x","key":"s3cret-label"},"ingress":null},"sensitive_attributes":[[{"type":"get_attr","value":"template"},{"type":"index","value":{"value":0,"type":"number"}},{"type":"get_attr","value":"containers"},{"type":"index","value":{"value":0,"type":"number"}},{"type":"get_attr","value":"env"},{"type":"index","value":{"value":1,"type":"number"}},{"type":"get_attr","value":"value"}],[{"type":"get_attr","value":"labels"},{"type":"index","value":{"value":"key","type":"string"}}]]}]},
 	 {"mode":"data","type":"google_project","name":"this","instances":[{"attributes":{"id":"p"}}]},
 	 {"module":"module.db","mode":"managed","type":"google_sql_user","name":"app","instances":[{"index_key":"eu","attributes":{"id":"app","name":"app","password":"hunter2"},"sensitive_attributes":[[{"type":"get_attr","value":"password"}]]}]},
 	 {"mode":"managed","type":"google_secret_manager_secret_version","name":"v","instances":[{"index_key":0,"attributes":{"id":"projects/p/secrets/s/versions/1","secret_data":"x"},"sensitive_attributes":[{"path":[{"type":"get_attr","value":"secret_data"}]}]}]}
@@ -52,12 +53,20 @@ func TestTerraformState(t *testing.T) {
 	for _, r := range rs {
 		got[r.Address] = r
 	}
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("resources: %+v", rs)
 	}
 	topic := got["google_pubsub_topic.orders"]
-	if topic.Attributes["id"] != "projects/p/topics/orders" || topic.Attributes["message_retention_duration"] != "600s" || topic.Attributes["labels"] != nil {
-		t.Errorf("topic: %+v", topic) // scalars only
+	if labels, _ := topic.Attributes["labels"].(map[string]any); topic.Attributes["id"] != "projects/p/topics/orders" || topic.Attributes["message_retention_duration"] != "600s" || labels["a"] != "b" {
+		t.Errorf("topic: %+v", topic) // maps come through
+	}
+	// Nested blocks come through; a sensitive value is removed at its depth
+	// (a list element becomes null, a map key goes), and the rest stays.
+	api := got["google_cloud_run_v2_service.api"]
+	data, _ := json.Marshal(api.Attributes)
+	want := `{"id":"projects/p/locations/l/services/api","labels":{"team":"x"},"template":[{"containers":[{"env":[{"name":"MODE","value":"prod","value_source":[]},{"name":"TOKEN"}],"image":"img"}]}]}`
+	if string(data) != want {
+		t.Errorf("nested attributes:\n got %s\nwant %s", data, want)
 	}
 	if u, ok := got[`module.db.google_sql_user.app["eu"]`]; !ok || u.Attributes["password"] != nil || u.Attributes["name"] != "app" {
 		t.Errorf("sensitive attribute, old path format: %+v", got)

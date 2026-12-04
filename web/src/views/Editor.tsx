@@ -157,14 +157,14 @@ export function Editor(props: {
 // design-studio: local-stack / Console {"screen":"drift"}
 /** Before saving a resource Terraform manages: what the next apply puts
  *  back, and the HCL change that would keep the edit. */
-export function DriftDialog({ tf, name, changed, after, onCancel, onSave }: { tf: TFResource; name: string; changed: string[]; after: Obj; onCancel: () => void; onSave: () => void }) {
+export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave }: { tf: TFResource; name: string; changed: string[]; before: Obj; after: Obj; onCancel: () => void; onSave: () => void }) {
   const toast = useToast();
-  const d = drift(tf, changed, after);
+  const d = drift(tf, changed, after, before);
   const hcl = hclDiff(d.drift);
   const fields = d.drift.map((x) => x.attribute);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(hcl.added.join("\n"));
+      await navigator.clipboard.writeText(hcl.keep.join("\n"));
       toast("Copied the HCL.");
     } catch {
       toast("The browser didn't allow copying. Select the lines and copy them instead.", true);
@@ -178,7 +178,7 @@ export function DriftDialog({ tf, name, changed, after, onCancel, onSave }: { tf
           <>
             If the configuration sets {fields.map((f, i) => <span key={f}>{i > 0 && ", "}<span className="mono">{f}</span></span>)}, the next terraform apply sets{" "}
             {d.drift.length === 1 ? "it" : "them"} back
-            {d.drift.length === 1 && <> to {JSON.stringify(d.drift[0].from)}</>}.
+            {d.drift.length === 1 && typeof d.drift[0].from !== "object" && <> to {JSON.stringify(d.drift[0].from)}</>}.
           </>
         )}
         {d.unknown.length > 0 && <> Terraform's state doesn't show {d.unknown.join(", ")}; the next apply may change {d.unknown.length === 1 ? "it" : "them"} too.</>}
@@ -186,8 +186,12 @@ export function DriftDialog({ tf, name, changed, after, onCancel, onSave }: { tf
       {d.drift.length > 0 && (
         <div className="diff">
           <div className="cap">{tf.address}</div>
-          {hcl.removed.map((l) => <div key={"r" + l} className="rm">-{l}</div>)}
-          {hcl.added.map((l) => <div key={"a" + l} className="add">+{l}</div>)}
+          {hcl.lines.map((l, i) => (
+            <div key={i} className={l.sign === "-" ? "rm" : l.sign === "+" ? "add" : undefined}>
+              {l.sign === " " ? "\u00a0" : l.sign}
+              {l.text}
+            </div>
+          ))}
         </div>
       )}
       <div className="acts">

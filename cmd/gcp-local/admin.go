@@ -48,6 +48,7 @@ type opRequest struct {
 	Kind    string `json:"kind"`
 	Project string `json:"project,omitempty"`
 	Name    string `json:"name,omitempty"` // the snapshot, for save and restore
+	All     bool   `json:"all,omitempty"`  // reset: every project. Explicit, so a missing project never means this.
 }
 
 // opResult is where an operation stands.
@@ -114,6 +115,9 @@ func (r opRequest) String() string {
 	case opRestore:
 		return "restore snapshot " + r.Name
 	}
+	if r.All {
+		return "reset every project"
+	}
 	return "reset project " + r.Project
 }
 
@@ -152,6 +156,12 @@ func checkOp(cfg *gcplocal.Config, req opRequest) (note string, err error) {
 			return "", fmt.Errorf("Snapshot %s is of project %s, not %s.", req.Name, info.Project, req.Project)
 		}
 	case opReset:
+		if req.All {
+			if _, err := os.Stat(gcplocal.ProjectsDir(cfg.StateDir)); err != nil {
+				return "No project has stored state. Nothing to delete.", nil
+			}
+			return "", nil
+		}
 		if err := gcplocal.ValidateProjectID(req.Project); err != nil {
 			return "", err
 		}
@@ -174,6 +184,13 @@ func applyOp(ctx context.Context, cfg *gcplocal.Config, req opRequest) opResult 
 		info, err := snapshot.Restore(gcplocal.Home(), cfg.StateDir, req.Name, req.Project)
 		return opResult{Snapshot: &info, Error: errText(err)}
 	default: // reset
+		if req.All {
+			if err := os.RemoveAll(gcplocal.ProjectsDir(cfg.StateDir)); err != nil {
+				return opResult{Error: err.Error()}
+			}
+			removeFunctionImages(ctx, cfg.StateDir, "")
+			return opResult{Note: "Deleted all state for every project."}
+		}
 		if err := os.RemoveAll(gcplocal.ProjectDir(cfg.StateDir, req.Project)); err != nil {
 			return opResult{Error: err.Error()}
 		}
