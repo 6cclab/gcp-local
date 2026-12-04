@@ -71,6 +71,10 @@ type objectWrite struct {
 	CustomerKeySHA256 string `json:"customerKeySha256,omitempty"`
 	// CopySourceKey is the customer-supplied key for a copy's source. Not stored.
 	CopySourceKey *customerKey `json:"-"`
+	// InPlace replaces the live generation without keeping it, soft-deleted
+	// or noncurrent: for local-stack's own writes, like a log sink's hourly
+	// file, which is written again for every entry.
+	InPlace bool `json:"-"`
 }
 
 // stagedBlob is object data written to a temp file and hashed, not yet committed.
@@ -238,7 +242,11 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	defer tx.Rollback()
 	blobGone := false
 	if exists {
-		if blobGone, err = s.retireLocked(tx, w.Bucket, current, rules, versioning, now); err != nil {
+		retire, keep := rules, versioning
+		if w.InPlace {
+			retire.SoftDelete, keep = 0, false
+		}
+		if blobGone, err = s.retireLocked(tx, w.Bucket, current, retire, keep, now); err != nil {
 			return nil, err
 		}
 	}

@@ -712,3 +712,25 @@ func TestClientProtectionSurvivesRestart(t *testing.T) {
 		t.Errorf("soft-deleted after restart: %+v", got)
 	}
 }
+
+// local-stack's own writes (a log sink's hourly file, written again for each
+// entry) replace the object without keeping a copy, soft-deleted or
+// noncurrent, so a busy log doesn't fill the disk with copies.
+func TestWriteObjectKeepsNoCopies(t *testing.T) {
+	e := newEmulator(t)
+	b := e.bucket(t, "sink", nil) // soft delete on, as by default
+	for _, line := range []string{"a\n", "a\nb\n", "a\nb\nc\n"} {
+		if err := e.svc.WriteObject("sink", "log.json", "application/json", strings.NewReader(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := listNames(t, b, &gcs.Query{SoftDeleted: true}); len(got) != 0 {
+		t.Errorf("%d soft-deleted copies", len(got))
+	}
+	if got := listNames(t, b, &gcs.Query{Versions: true}); len(got) != 1 {
+		t.Errorf("%d generations", len(got))
+	}
+	if entries, _ := os.ReadDir(filepath.Join(e.dir, "projects", testProject, "storage", "sink")); len(entries) != 1 {
+		t.Errorf("%d blobs on disk", len(entries))
+	}
+}
