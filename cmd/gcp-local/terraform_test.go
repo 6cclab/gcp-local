@@ -211,6 +211,25 @@ var examples = []example{
 		afterApply: checkNetwork,
 	},
 	{
+		// The regional chain of an internal Application Load Balancer, with
+		// health checks and SSL policies (examples/terraform/internal-lb).
+		dir: "internal-lb", files: []string{"main.tf"}, resources: 16,
+		imports: []importCheck{
+			{"google_compute_region_backend_service.api", "projects/my-project/regions/europe-west1/backendServices/internal-api", []string{`"INTERNAL_MANAGED"`}},
+			{"google_compute_region_ssl_policy.modern", "projects/my-project/regions/europe-west1/sslPolicies/internal-modern", []string{`"MODERN"`, `"TLS_1_2"`}},
+			{"google_compute_health_check.http", "projects/my-project/global/healthChecks/http-basic", []string{`"/healthz"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/regions/europe-west1/forwardingRules", base+8)
+		},
+		listKey: "items",
+		afterApply: func(t *testing.T, base int, output func(string) string) {
+			if ip := output("internal_ip"); !strings.HasPrefix(ip, "10.20.0.") {
+				t.Errorf("internal_ip: %s, want one in the apps subnet", ip)
+			}
+		},
+	},
+	{
 		dir: "tasks", files: []string{"main.tf"}, resources: 4,
 		imports: []importCheck{{"google_cloud_tasks_queue.emails", "projects/my-project/locations/europe-west1/queues/emails",
 			[]string{"max_dispatches_per_second = 5", `max_backoff        = "60s"`}}},

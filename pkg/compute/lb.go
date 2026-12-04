@@ -108,6 +108,7 @@ type LoadBalancer struct {
 	Project        string `json:"project"`
 	ForwardingRule string `json:"forwardingRule"`
 	URL            string `json:"url"`
+	region         string
 }
 
 // LoadBalancers lists the running load balancers of a project ("" for all).
@@ -120,7 +121,7 @@ func (s *Service) LoadBalancers(project string) []LoadBalancer {
 			continue
 		}
 		r, _ := parseRef(l.rule)
-		out = append(out, LoadBalancer{l.project, r.Name, "http://localhost:" + strconv.Itoa(l.port)})
+		out = append(out, LoadBalancer{l.project, r.Name, "http://localhost:" + strconv.Itoa(l.port), r.region()})
 	}
 	sortLBs(out)
 	return out
@@ -152,7 +153,7 @@ func lbError(w http.ResponseWriter, code int, msg string) {
 // backend. It reads them on every request, so changes apply at once.
 func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener) {
 	rr, _ := parseRef(l.rule)
-	rule, err := s.rules.get(rr.Project, "", rr.Name)
+	rule, err := s.rules.get(rr.Project, rr.region(), rr.Name)
 	if err != nil {
 		lbError(w, http.StatusNotFound, "This load balancer's forwarding rule is gone.")
 		return
@@ -162,14 +163,14 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 	var urlMapRef string
 	switch t.Collection {
 	case "targetHttpProxies":
-		p, err := s.httpProxies.get(t.Project, "", t.Name)
+		p, err := s.httpProxies.get(t.Project, t.region(), t.Name)
 		if err != nil {
 			lbError(w, http.StatusBadGateway, "The load balancer's target proxy is gone.")
 			return
 		}
 		urlMapRef = p.GetUrlMap()
 	case "targetHttpsProxies":
-		p, err := s.tlsProxies.get(t.Project, "", t.Name)
+		p, err := s.tlsProxies.get(t.Project, t.region(), t.Name)
 		if err != nil {
 			lbError(w, http.StatusBadGateway, "The load balancer's target proxy is gone.")
 			return
@@ -177,7 +178,7 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 		urlMapRef, scheme = p.GetUrlMap(), "https" // TLS ends here in Google Cloud; locally it's plain HTTP
 	}
 	mr, _ := parseRef(urlMapRef)
-	m, err := s.urlMaps.get(mr.Project, "", mr.Name)
+	m, err := s.urlMaps.get(mr.Project, mr.region(), mr.Name)
 	if err != nil {
 		lbError(w, http.StatusBadGateway, "The load balancer's URL map is gone.")
 		return
@@ -285,7 +286,7 @@ func (h *headerWriter) Flush() {
 // serveBackendService sends a request to a serverless network endpoint
 // group's Cloud Run service or function.
 func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target ref, d decision) {
-	bs, err := s.backends.get(target.Project, "", target.Name)
+	bs, err := s.backends.get(target.Project, target.region(), target.Name)
 	if err != nil {
 		lbError(w, http.StatusBadGateway, "The backend service "+target.Name+" is gone.")
 		return
@@ -310,7 +311,7 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 		if !ok {
 			continue
 		}
-		region := strings.TrimPrefix(g.Scope, "regions/")
+		region := g.region()
 		neg, err := s.negs.get(g.Project, region, g.Name)
 		if err != nil {
 			continue
@@ -339,7 +340,7 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 // for a path ending in /, and its 404 page for a missing object, as a
 // bucket set up as a website.
 func (s *Service) serveBackendBucket(w *headerWriter, req *http.Request, target ref) {
-	bb, err := s.buckets.get(target.Project, "", target.Name)
+	bb, err := s.buckets.get(target.Project, target.region(), target.Name)
 	if err != nil {
 		lbError(w, http.StatusBadGateway, "The backend bucket "+target.Name+" is gone.")
 		return
@@ -424,7 +425,7 @@ func (s *Service) Summaries(project string) ([]Summary, error) {
 	var out []Summary
 	for _, lb := range s.LoadBalancers(project) {
 		sum := Summary{LoadBalancer: lb}
-		rule, err := s.rules.get(project, "", lb.ForwardingRule)
+		rule, err := s.rules.get(lb.Project, lb.region, lb.ForwardingRule)
 		if err != nil {
 			return nil, err
 		}
@@ -433,18 +434,18 @@ func (s *Service) Summaries(project string) ([]Summary, error) {
 		switch t.Collection {
 		case "targetHttpProxies":
 			sum.Protocol = "HTTP"
-			if p, err := s.httpProxies.get(t.Project, "", t.Name); err == nil {
+			if p, err := s.httpProxies.get(t.Project, t.region(), t.Name); err == nil {
 				mapRef = p.GetUrlMap()
 			}
 		case "targetHttpsProxies":
 			sum.Protocol = "HTTPS"
-			if p, err := s.tlsProxies.get(t.Project, "", t.Name); err == nil {
+			if p, err := s.tlsProxies.get(t.Project, t.region(), t.Name); err == nil {
 				mapRef = p.GetUrlMap()
 			}
 		}
 		if m, ok := parseRef(mapRef); ok {
 			sum.URLMap = m.Name
-			if um, err := s.urlMaps.get(m.Project, "", m.Name); err == nil {
+			if um, err := s.urlMaps.get(m.Project, m.region(), m.Name); err == nil {
 				for _, hr := range um.HostRules {
 					sum.Hosts = append(sum.Hosts, hr.Hosts...)
 				}
