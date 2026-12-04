@@ -8,6 +8,7 @@ require (
 	cloud.google.com/go/artifactregistry v1.28.1
 	cloud.google.com/go/bigquery v1.86.4
 	cloud.google.com/go/bigtable v1.58.2
+	cloud.google.com/go/certificatemanager v1.17.1
 	cloud.google.com/go/cloudtasks v1.21.1
 	cloud.google.com/go/compute v1.76.0
 	cloud.google.com/go/datastore v1.28.1
@@ -19,6 +20,7 @@ require (
 	cloud.google.com/go/logging v1.21.1
 	cloud.google.com/go/longrunning v1.5.0
 	cloud.google.com/go/monitoring v1.32.1
+	cloud.google.com/go/networkconnectivity v1.31.0
 	cloud.google.com/go/pubsub/v2 v2.9.0
 	cloud.google.com/go/redis v1.29.0
 	cloud.google.com/go/run v1.25.0
@@ -27,6 +29,7 @@ require (
 	cloud.google.com/go/serviceusage v1.16.1
 	cloud.google.com/go/spanner v1.96.2
 	cloud.google.com/go/storage v1.71.1
+	cloud.google.com/go/vpcaccess v1.16.1
 	cloud.google.com/go/workflows v1.22.1
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/go-sql-driver/mysql v1.10.1
