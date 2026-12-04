@@ -2,8 +2,8 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Cloud Tasks,
-Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, external Application Load Balancers
-and VPC networks.
+Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Logging, external Application
+Load Balancers and VPC networks.
 Each service
 has its own port, and state is kept under `~/.local-stack`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
@@ -43,6 +43,7 @@ local-stack is running (pid 4242). Press Ctrl+C to stop.
   kms            http://localhost:9011
   artifactregistry http://localhost:9012
   eventarc       http://localhost:9013
+  logging        http://localhost:9014
 
 Dashboard: http://localhost:9000/_local-stack/
 
@@ -65,6 +66,7 @@ State: /Users/you/.local-stack
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
 | 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
+| 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `local-stack status` |
 
 The dashboard shows each project's buckets and objects, topics and subscriptions with their
@@ -72,8 +74,9 @@ backlogs, secrets (not their values), service accounts, functions with their bui
 services, Firestore databases with their root collections, Cloud Tasks queues with their waiting
 tasks, Cloud Run jobs with their latest execution and each task's output, Cloud Scheduler jobs with
 their next and last runs, Cloud KMS keys, Artifact Registry
-repositories with their push addresses, Eventarc triggers with what each delivered, and load balancers
-with their local URLs.
+repositories with their push addresses, Eventarc triggers with what each delivered, each log with a
+page of its newest entries (filtered with the Logging query language), and load balancers with their
+local URLs.
 
 ## Use it from code
 
@@ -120,7 +123,8 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [load balancer](examples/terraform/loadbalancer), a [VPC network](examples/terraform/network), a
 [Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
 [Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
-a [Cloud Run job](examples/terraform/runjob) and [Eventarc triggers](examples/terraform/eventarc).
+a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc) and
+[Cloud Logging sinks, buckets and metrics](examples/terraform/logging).
 
 ## Functions
 
@@ -214,6 +218,16 @@ trigger without a topic gets one made for it, and events reach the trigger throu
 subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
 the trigger's retry policy allows one attempt. The dashboard shows how many events each trigger has
 delivered since local-stack started, and what the last one got back.
+
+## Cloud Logging
+
+Entries written with Google's logging libraries or `entries:write` are kept per project and read back
+with the Logging query language, through `ListLogEntries` or the dashboard. Sinks route them
+as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
+Cloud Storage buckets, as one file per log and hour. Exclusions, views, retention and locked buckets
+work; `TailLogEntries` streams new entries. Log-based metrics are stored. BigQuery sinks are accepted
+but deliver nothing, since BigQuery isn't emulated yet. A deleted log bucket is gone at once, where
+Google Cloud keeps it for 7 days.
 
 ## Artifact Registry
 

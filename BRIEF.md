@@ -563,6 +563,30 @@ Not emulated: other event types (audit logs, Firestore and third-party providers
 reach functions directly), filter operators such as `match-path-pattern`, channels, Workflows, GKE
 and function destinations, and the network attachment of HTTP endpoints.
 
+### Phase 16: Cloud Logging
+- **Logs** for what clients and local-stack's services write, read the way Cloud Logging reads them
+
+Built:
+- **Logging API v2** (gRPC and REST on port 9014): `entries:write` (defaults for resource, time and
+  insert ID, request labels, partial success, dry run), `entries:list` (projects and log views,
+  ordering, paging, each entry once), `entries:tail` (gRPC), logs (list, delete), monitored resource
+  descriptors.
+- **Query language** (`pkg/logging/filter.go`): comparisons on any field, case-insensitive except
+  regular expressions, severities and timestamps compared by order, value lists, AND/OR/NOT/-,
+  bare words, `log_id`, `SEARCH` and `source`.
+- **Routing**: the `_Default` and `_Required` sinks and buckets, user sinks to log buckets, Pub/Sub
+  (LogEntry JSON) and Cloud Storage (one file per log and hour), sink exclusions, project exclusions
+  on `_Default`, writer identities. Retention per bucket on the injected clock.
+- **Config**: sinks, buckets (sync and async create and update, locking), views, exclusions,
+  settings, log-based metrics (descriptor filled as Cloud Logging fills it).
+- **Dashboard**: logs with entry counts, and a page of newest entries with a filter box.
+- **IaC**: `examples/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
+  IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
+
+Not emulated: folders, organizations and billing accounts, BigQuery delivery, sinks to another
+project, CMEK, log analytics links, `CopyLogEntries`, the 7-day soft delete of log buckets, and log
+metric values (Cloud Monitoring).
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

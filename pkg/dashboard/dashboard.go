@@ -34,6 +34,7 @@ import (
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/logging"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/secretmanager"
@@ -55,6 +56,10 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 	"last":  func(name string) string { return name[strings.LastIndex(name, "/")+1:] },
 	// taskLog links to a Cloud Run job task's output.
 	"taskLog": func(task string) string { return Prefix + "task-log?task=" + url.QueryEscape(task) },
+	// logsFor links to a log's newest entries.
+	"logsFor": func(project, id string) string {
+		return Prefix + "projects/" + project + "/logs?filter=" + url.QueryEscape(`log_id("`+id+`")`)
+	},
 }).ParseFS(templateFS, "templates/*.html"))
 
 // Dashboard reads the services directly. A nil service is shown as not running.
@@ -79,6 +84,7 @@ type Dashboard struct {
 	// registry listens, for push addresses.
 	ArtifactRegistry *artifactregistry.Service
 	Eventarc         *eventarc.Service
+	Logging          *logging.Service
 	RegistryHost     func() string
 }
 
@@ -113,6 +119,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveTaskLog(w, r.URL.Query().Get("task"))
 	case len(parts) == 2 && parts[0] == "projects":
 		d.serveProject(w, parts[1])
+	case len(parts) == 3 && parts[0] == "projects" && parts[2] == "logs":
+		d.serveLogs(w, parts[1], r.URL.Query().Get("filter"))
 	case len(parts) == 4 && parts[0] == "projects" && parts[2] == "buckets":
 		d.serveBucket(w, parts[1], parts[3])
 	default:
@@ -140,6 +148,7 @@ type projectPage struct {
 	Keys      section[kms.KeySummary]
 	Repos     section[artifactregistry.RepositorySummary]
 	Triggers  section[eventarc.TriggerSummary]
+	Logs      section[logging.LogSummary]
 }
 
 type serviceRow struct {
@@ -319,6 +328,9 @@ func (d *Dashboard) serveProject(w http.ResponseWriter, project string) {
 		rows, err := d.Compute.Summaries(project)
 		p.LBs.Rows, p.LBs.Err = rows, errText(err)
 	}
+	if d.Logging != nil {
+		p.Logs.Running, p.Logs.Rows = true, d.Logging.Summaries(project)
+	}
 	if d.Eventarc != nil {
 		p.Triggers.Running, p.Triggers.Rows = true, d.Eventarc.Summaries(project)
 	}
@@ -375,6 +387,28 @@ func (d *Dashboard) serveBucket(w http.ResponseWriter, project, bucket string) {
 		})
 	}
 	render(w, "bucket.html", p)
+}
+
+// ---- Logs ----
+
+// maxEntries caps the logs page.
+const maxEntries = 200
+
+type logsPage struct {
+	Project, Filter, Err string
+	Entries              []logging.EntryRow
+	Max                  int
+}
+
+func (d *Dashboard) serveLogs(w http.ResponseWriter, project, filter string) {
+	if d.Logging == nil {
+		http.Error(w, "Cloud Logging isn't running.", http.StatusNotFound)
+		return
+	}
+	p := logsPage{Project: project, Filter: filter, Max: maxEntries}
+	entries, err := d.Logging.Recent(project, filter, maxEntries)
+	p.Entries, p.Err = entries, errText(err)
+	render(w, "logs.html", p)
 }
 
 // ---- Build logs ----

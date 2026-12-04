@@ -71,6 +71,19 @@
 </tr>{{end}}
 </table></div>{{end}}{{end}}
 
+<h2>Cloud Logging</h2>
+{{with .Logs}}{{if not .Running}}<p class="empty">Cloud Logging isn't running.</p>
+{{else if not .Rows}}<p class="empty">No logs in {{$.Project}}.</p>
+{{else}}<p><a href="/_local-stack/projects/{{$.Project}}/logs">Newest entries</a></p>
+<div class="table"><table>
+<tr><th>Log</th><th class="num">Entries</th><th>Latest</th></tr>
+{{range .Rows}}<tr>
+  <td><a href="{{logsFor $.Project .ID}}"><code>{{.ID}}</code></a></td>
+  <td class="num">{{.Entries}}</td>
+  <td>{{when .Latest}}</td>
+</tr>{{end}}
+</table></div>{{end}}{{end}}
+
 <h2>Eventarc</h2>
 {{with .Triggers}}{{if not .Running}}<p class="empty">Eventarc isn't running.</p>
 {{else if not .Rows}}<p class="empty">No triggers in {{$.Project}}.</p>

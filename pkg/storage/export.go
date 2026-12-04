@@ -60,3 +60,14 @@ func (s *Service) Website(bucket string) (mainPage, notFound string, err error) 
 	}
 	return w.MainPageSuffix, w.NotFoundPage, nil
 }
+
+// WriteObject writes an object's data, replacing the live generation.
+func (s *Service) WriteObject(bucket, name, contentType string, r io.Reader) error {
+	_, err := s.PutObject(objectWrite{Bucket: bucket, Name: name, Attrs: objectAttrs{ContentType: contentType}}, r)
+	if err != nil {
+		if ae := asAPIError(err); ae.Code == http.StatusNotFound {
+			return ErrNotFound
+		}
+	}
+	return err
+}

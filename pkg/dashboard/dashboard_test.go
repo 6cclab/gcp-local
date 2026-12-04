@@ -26,6 +26,7 @@ import (
 	"local-stack/pkg/firestore"
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
+	"local-stack/pkg/logging"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
@@ -37,7 +38,9 @@ import (
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"cloud.google.com/go/scheduler/apiv1/schedulerpb"
+	ltype "google.golang.org/genproto/googleapis/logging/type"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, string) {
@@ -211,6 +214,15 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	lg, err := logging.Open(dir, logging.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lg.Close()
+	lg.Write(&loggingpb.LogEntry{LogName: "projects/my-project/logs/run.googleapis.com%2Fstderr", Severity: ltype.LogSeverity_ERROR,
+		Payload: &loggingpb.LogEntry_TextPayload{TextPayload: "panic: card <declined>"}},
+		&loggingpb.LogEntry{LogName: "projects/my-project/logs/app", Payload: &loggingpb.LogEntry_TextPayload{TextPayload: "started"}})
+
 	km, err := kms.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +238,7 @@ func TestDashboard(t *testing.T) {
 
 	d := &Dashboard{StateDir: dir, DefaultProject: "my-project", StorageURL: "http://localhost:9001",
 		Storage: st, PubSub: ps, Secrets: sm, IAM: ia, Run: rs, Firestore: fs, Compute: lbs, Tasks: tq, Scheduler: sc, KMS: km,
-		ArtifactRegistry: ar, Eventarc: ea, RegistryHost: func() string { return "localhost:9012" }}
+		ArtifactRegistry: ar, Eventarc: ea, Logging: lg, RegistryHost: func() string { return "localhost:9012" }}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	h := d.Mount(next)
 
@@ -242,6 +254,7 @@ func TestDashboard(t *testing.T) {
 		`app-runner@my-project.iam.gserviceaccount.com`,
 		`Cloud Run functions isn't running.`,
 		`<a href="http://localhost:9006/my-project/europe-west1/web">web</a>`, `<code>example.com/web:1</code>`,
+		`<code>run.googleapis.com/stderr</code>`, `filter=log_id%28%22run.googleapis.com%2Fstderr%22%29`,
 		`<code>orders-to-web</code>`, `<code>google.cloud.pubsub.topic.v1.messagePublished</code>`, `<td>topic orders</td>`, `<td>Cloud Run: web/events</td>`,
 		`<code>reindex</code>`, `<code>example.com/reindex:1</code>`, `<span class="ok">succeeded</span>`, `1 in all`,
 		`task 1</a> <span class="ok">succeeded</span>`,
@@ -270,6 +283,17 @@ func TestDashboard(t *testing.T) {
 	// An empty project still renders, with each section saying it's empty.
 	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project"); code != 200 || !strings.Contains(page, "No buckets in other-project.") || !strings.Contains(page, "No load balancers in other-project.") {
 		t.Errorf("empty project: %d", code)
+	}
+	// The logs page, filtered; text in entries is escaped.
+	code, page = get(t, h, "GET", "/_local-stack/projects/my-project/logs?filter="+url.QueryEscape("severity>=ERROR"))
+	if code != 200 || !strings.Contains(page, `<td class="sev-ERROR">ERROR</td>`) || !strings.Contains(page, "panic: card &lt;declined&gt;") || strings.Contains(page, "started") {
+		t.Errorf("logs page: %d\n%s", code, page)
+	}
+	if code, page := get(t, h, "GET", "/_local-stack/projects/my-project/logs?filter="+url.QueryEscape("severity=(")); code != 200 || !strings.Contains(page, `<p class="bad">`) {
+		t.Errorf("bad filter: %d\n%s", code, page)
+	}
+	if code, page := get(t, h, "GET", "/_local-stack/projects/other-project/logs"); code != 200 || !strings.Contains(page, "No entries in other-project yet.") {
+		t.Errorf("empty logs page: %d\n%s", code, page)
 	}
 	if code, _ := get(t, h, "GET", "/"); code != http.StatusFound {
 		t.Errorf("/ should redirect to the dashboard: %d", code)

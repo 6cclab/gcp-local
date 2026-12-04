@@ -206,6 +206,18 @@ var examples = []example{
 		afterApply: checkScheduler,
 	},
 	{
+		dir: "logging", files: []string{"main.tf"}, resources: 13,
+		imports: []importCheck{
+			{"google_logging_project_sink.payments", "projects/my-project/sinks/payments", []string{`"severity<=DEBUG"`, `"labels.team=\"payments\""`}},
+			{"google_logging_metric.payment_errors", "my-project payment-errors", []string{`"EXTRACT(jsonPayload.reason)"`, `"DELTA"`}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/metrics", base+14)
+		},
+		listKey:    "metrics",
+		afterApply: checkLogging,
+	},
+	{
 		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
 		imports: []importCheck{{"google_eventarc_trigger.orders", "projects/my-project/locations/europe-west1/triggers/orders",
 			[]string{`"/orders"`, `"fulfilment"`, `"projects/my-project/topics/orders"`}}},
@@ -531,6 +543,75 @@ func checkFunctions(t *testing.T, base int, output func(string) string) {
 	audit := fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-audit/o/audit%%2Forders%%2F%s.json?alt=media", base+1, pub.MessageIds[0])
 	if got := waitForObject(t, audit); !strings.Contains(got, `"bucket":"my-project-orders"`) || !strings.Contains(got, `"size":"11"`) {
 		t.Errorf("audit entry: %s", got)
+	}
+}
+
+// checkLogging writes entries as a client library would, then finds each
+// where the config routes it: errors in Pub/Sub, payments entries (not the
+// debug one) in their bucket's view, audit entries in the archive bucket,
+// and health checks nowhere.
+func checkLogging(t *testing.T, base int, output func(string) string) {
+	if w := output("errors_writer"); !strings.HasPrefix(w, "serviceAccount:service-") || !strings.HasSuffix(w, "@gcp-sa-logging.iam.gserviceaccount.com") {
+		t.Errorf("writer identity: %s", w)
+	}
+	api := fmt.Sprintf("http://localhost:%d/v2/", base+14)
+	post := func(path, body string) []byte {
+		res, err := http.Post(api+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, b)
+		}
+		return b
+	}
+	post("entries:write", `{"logName":"projects/my-project/logs/payments-api","resource":{"type":"global"},"entries":[
+		{"severity":"ERROR","labels":{"team":"payments"},"jsonPayload":{"message":"card declined","reason":"insufficient_funds"}},
+		{"severity":"DEBUG","labels":{"team":"payments"},"textPayload":"retrying"},
+		{"logName":"projects/my-project/logs/audit","textPayload":"ann signed in"},
+		{"logName":"projects/my-project/logs/lb","httpRequest":{"requestUrl":"/healthz","status":200}}]}`)
+
+	res, err := http.Post(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/subscriptions/log-errors-alerts:pull", base+2), "application/json", strings.NewReader(`{"maxMessages":10}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pulled struct {
+		ReceivedMessages []struct{ Message struct{ Data string } }
+	}
+	json.NewDecoder(res.Body).Decode(&pulled)
+	res.Body.Close()
+	if len(pulled.ReceivedMessages) != 1 {
+		t.Fatalf("errors topic: %+v", pulled)
+	}
+	if data, _ := base64.StdEncoding.DecodeString(pulled.ReceivedMessages[0].Message.Data); !strings.Contains(string(data), "card declined") {
+		t.Errorf("errors topic message: %s", data)
+	}
+
+	read := func(resource, filter string) string {
+		body, _ := json.Marshal(map[string]any{"resourceNames": []string{resource}, "filter": filter})
+		return string(post("entries:list", string(body)))
+	}
+	if got := read("projects/my-project/locations/europe-west1/buckets/payments/views/_AllLogs", ""); !strings.Contains(got, "card declined") || strings.Contains(got, "retrying") {
+		t.Errorf("payments bucket: %s", got)
+	}
+	if got := read("projects/my-project/locations/europe-west1/buckets/payments/views/errors", ""); strings.Count(got, `"insertId"`) != 1 {
+		t.Errorf("payments errors view: %s", got)
+	}
+	if got := read("projects/my-project", `log_id("lb")`); strings.Contains(got, "healthz") {
+		t.Errorf("a health check was kept: %s", got)
+	}
+
+	res, err = http.Get(fmt.Sprintf("http://localhost:%d/storage/v1/b/my-project-log-archive/o?prefix=audit/", base+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var objects struct{ Items []struct{ Name string } }
+	json.NewDecoder(res.Body).Decode(&objects)
+	res.Body.Close()
+	if len(objects.Items) != 1 || !strings.HasSuffix(objects.Items[0].Name, "_S0.json") {
+		t.Fatalf("archive: %+v", objects)
 	}
 }
 

@@ -36,6 +36,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 td code, td a { white-space: nowrap; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .muted { color: var(--muted); }
+.filter { margin: 0 0 12px; }
+.filter label { display: block; color: var(--muted); margin-bottom: 4px; }
+.filter div { display: flex; gap: 8px; }
+.filter input { flex: 1; min-width: 0; padding: 6px 8px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.filter button { padding: 6px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.nowrap { white-space: nowrap; }
+.msg { white-space: pre-wrap; word-break: break-word; }
+.sev-WARNING { color: var(--warn); }
+.sev-ERROR, .sev-CRITICAL, .sev-ALERT, .sev-EMERGENCY { color: var(--bad); }
 .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .empty { color: var(--muted); padding: 10px; background: var(--surface);
   border: 1px dashed var(--line); border-radius: 6px; }

@@ -26,6 +26,7 @@ import (
 	"local-stack/pkg/iam"
 	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
+	"local-stack/pkg/logging"
 	"local-stack/pkg/pubsub"
 	"local-stack/pkg/run"
 	"local-stack/pkg/scheduler"
@@ -230,6 +231,15 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err != nil {
 		return err
 	}
+	logs, err := logging.Open(cfg.StateDir, logging.Options{PubSub: ps, Storage: store})
+	if err != nil {
+		return fmt.Errorf("open Cloud Logging state: %w", err)
+	}
+	defer logs.Close()
+	loggingHandler, err := logs.Handler()
+	if err != nil {
+		return err
+	}
 	triggers, err := eventarc.Open(cfg.StateDir, eventarc.Options{
 		BaseURL: cfg.Services["eventarc"].EndpointURL(),
 		Events:  events.Plumbing{PubSub: ps, Storage: store},
@@ -283,6 +293,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if cfg.Services["kms"].Enabled {
 		dash.KMS = keys
 	}
+	if cfg.Services["logging"].Enabled {
+		dash.Logging = logs
+	}
 	if cfg.Services["eventarc"].Enabled {
 		dash.Eventarc = triggers
 	}
@@ -303,6 +316,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		"kms":              kmsHandler,
 		"artifactregistry": registryHandler,
 		"eventarc":         eventarcHandler,
+		"logging":          loggingHandler,
 		"secretmanager":    secretsHandler,
 	}
 

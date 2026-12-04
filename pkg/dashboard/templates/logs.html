@@ -1,0 +1,29 @@
+{{define "logs.html"}}{{template "head" "Logs"}}
+<header>
+  <h1>local-stack</h1>
+  <nav><a href="/_local-stack/projects/{{.Project}}">{{.Project}}</a> / <span class="current">Logs</span></nav>
+</header>
+<main>
+<h2>Logs in {{.Project}}</h2>
+<form method="get" class="filter">
+  <label for="filter">Filter, in the Logging query language</label>
+  <div><input id="filter" name="filter" value="{{.Filter}}" placeholder="severity>=ERROR resource.type=&quot;cloud_run_revision&quot;" spellcheck="false">
+  <button type="submit">Show</button></div>
+</form>
+{{if .Err}}<p class="bad">{{.Err}}</p>
+{{else if not .Entries}}<p class="empty">{{if .Filter}}No entries match this filter.{{else}}No entries in {{.Project}} yet.{{end}}</p>
+{{else}}{{if eq (len .Entries) .Max}}<p class="muted">Showing the newest {{.Max}} entries.</p>{{end}}
+<div class="table"><table>
+<tr><th>Time</th><th>Severity</th><th>Log</th><th>Resource</th><th>Message</th></tr>
+{{range .Entries}}<tr>
+  <td class="nowrap">{{when .Time}}</td>
+  <td class="sev-{{.Severity}}">{{.Severity}}</td>
+  <td><code>{{.Log}}</code></td>
+  <td>{{.Resource}}</td>
+  <td><code class="msg">{{.Text}}</code></td>
+</tr>{{end}}
+</table></div>{{end}}
+</main>
+</body>
+</html>
+{{end}}
