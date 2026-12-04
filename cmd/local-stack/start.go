@@ -298,6 +298,8 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		return fmt.Errorf("open Cloud KMS state: %w", err)
 	}
 	defer keys.Close()
+	// Buckets and objects name Cloud KMS keys that must exist there.
+	store.SetKeys(keys)
 	kmsHandler, err := keys.Handler()
 	if err != nil {
 		return err

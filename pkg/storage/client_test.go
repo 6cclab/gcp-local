@@ -385,7 +385,7 @@ func TestClientPreconditions(t *testing.T) {
 func TestClientVersioning(t *testing.T) {
 	ctx := context.Background()
 	e := newEmulator(t)
-	b := e.bucket(t, "versions", &gcs.BucketAttrs{VersioningEnabled: true})
+	b := e.bucket(t, "versions", &gcs.BucketAttrs{VersioningEnabled: true, SoftDeletePolicy: &gcs.SoftDeletePolicy{}})
 	obj := b.Object("doc")
 
 	v1 := write(t, obj, []byte("v1"), nil)
@@ -442,7 +442,7 @@ func TestClientVersioning(t *testing.T) {
 
 func TestClientOverwriteWithoutVersioningRemovesOldBlob(t *testing.T) {
 	e := newEmulator(t)
-	b := e.bucket(t, "plain", nil)
+	b := e.bucket(t, "plain", &gcs.BucketAttrs{SoftDeletePolicy: &gcs.SoftDeletePolicy{}})
 	write(t, b.Object("f"), []byte("old"), nil)
 	write(t, b.Object("f"), []byte("new"), nil)
 	if got := read(t, b.Object("f")); string(got) != "new" {

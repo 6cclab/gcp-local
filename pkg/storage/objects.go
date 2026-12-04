@@ -47,7 +47,11 @@ type objectRecord struct {
 	objectAttrs
 	Created, Updated time.Time
 	Deleted          *time.Time
-	ACL              []ACLRule // loaded by single-object reads, not by listings
+	SoftDeleted      *time.Time // set while the generation sits in soft delete
+	HardDelete       *time.Time // when soft delete lets go of it
+	EventReleased    *time.Time // when its event-based hold was last released
+	RetentionExpires *time.Time // when the bucket's retention policy lets go of it
+	ACL              []ACLRule  // loaded by single-object reads, not by listings
 }
 
 // objectWrite describes an object to create. It is stored as JSON for
@@ -60,6 +64,13 @@ type objectWrite struct {
 	PredefinedACL string      `json:"predefinedAcl,omitempty"`
 	WantCRC32C    *uint32     `json:"wantCrc32c,omitempty"`
 	WantMD5       []byte      `json:"wantMd5,omitempty"`
+
+	// Encryption: a customer-managed Cloud KMS key (kmsKeyName, else the
+	// bucket's default) or the hash of a customer-supplied key.
+	KMSKeyName        string `json:"kmsKeyName,omitempty"`
+	CustomerKeySHA256 string `json:"customerKeySha256,omitempty"`
+	// CopySourceKey is the customer-supplied key for a copy's source. Not stored.
+	CopySourceKey *customerKey `json:"-"`
 }
 
 // stagedBlob is object data written to a temp file and hashed, not yet committed.
@@ -164,10 +175,11 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var versioning bool
-	if err := db.QueryRow(`SELECT versioning FROM buckets WHERE name = ?`, w.Bucket).Scan(&versioning); err != nil {
+	rules, err := s.rulesLocked(db, w.Bucket)
+	if err != nil {
 		return nil, err
 	}
+	versioning := rules.Versioning
 	current, err := s.getObjectLocked(db, w.Bucket, w.Name, 0, false)
 	if err != nil && !isNotFound(err) {
 		return nil, err
@@ -178,6 +190,16 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 		curGen, curMeta = current.Generation, current.Metageneration
 	}
 	if err := w.Conds.check(exists, curGen, curMeta, false); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if exists {
+		if err := rules.deleteBlocker(w.Bucket, w.Name, stateOf(current), now, versioning, false); err != nil {
+			return nil, err
+		}
+	}
+	attrs, err := s.protectNew(project, rules, w, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -191,7 +213,7 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	}
 
 	gen := s.nextGeneration()
-	now := micros(s.now())
+	nowUS := micros(now)
 	dst := s.blobPath(project, w.Bucket, gen)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
@@ -201,11 +223,11 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	}
 	b.path = dst // discard now removes the committed path if the transaction fails
 
-	metadata, err := json.Marshal(nonNilMap(w.Attrs.Metadata))
+	metadata, err := json.Marshal(nonNilMap(attrs.Metadata))
 	if err != nil {
 		return nil, err
 	}
-	extra, err := json.Marshal(nonNilRaw(mergeExtra(nil, w.Attrs.Extra)))
+	extra, err := json.Marshal(nonNilRaw(mergeExtra(nil, attrs.Extra)))
 	if err != nil {
 		return nil, err
 	}
@@ -214,17 +236,18 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	blobGone := false
 	if exists {
-		if err := s.retireLocked(tx, w.Bucket, current, versioning, now); err != nil {
+		if blobGone, err = s.retireLocked(tx, w.Bucket, current, rules, versioning, now); err != nil {
 			return nil, err
 		}
 	}
-	a := w.Attrs
+	a := attrs
 	if _, err := tx.Exec(`INSERT INTO objects (bucket, name, generation, metageneration, live, size, md5, crc32c,
 		content_type, content_encoding, content_disposition, content_language, cache_control, metadata, created_at, updated_at, extra)
 		VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		w.Bucket, w.Name, gen, b.size, b.md5, b.crc32c,
-		a.ContentType, a.ContentEncoding, a.ContentDisposition, a.ContentLanguage, a.CacheControl, string(metadata), now, now, string(extra)); err != nil {
+		a.ContentType, a.ContentEncoding, a.ContentDisposition, a.ContentLanguage, a.CacheControl, string(metadata), nowUS, nowUS, string(extra)); err != nil {
 		return nil, err
 	}
 	if err := replaceACL(tx, "object", w.Bucket, w.Name, gen, acl); err != nil {
@@ -234,7 +257,7 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 		return nil, err
 	}
 	committed = true
-	if exists && !versioning {
+	if blobGone {
 		os.Remove(s.blobPath(project, w.Bucket, current.Generation))
 	}
 	obj, err := s.getObjectLocked(db, w.Bucket, w.Name, gen, true)
@@ -259,16 +282,94 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	return obj, nil
 }
 
-// retireLocked takes the live generation out of service: with versioning it
-// becomes noncurrent; without, its row and ACL go (the caller removes the blob
-// after the transaction commits).
-func (s *Service) retireLocked(tx *sql.Tx, bucket string, o *objectRecord, versioning bool, now int64) error {
-	if versioning {
-		_, err := tx.Exec(`UPDATE objects SET live = 0, deleted_at = ? WHERE bucket = ? AND name = ? AND generation = ?`,
-			now, bucket, o.Name, o.Generation)
+// retireLocked takes a generation out of service. With keepNoncurrent
+// (versioning, for the live generation) it becomes noncurrent. Otherwise, with
+// soft delete on, it is hidden until the bucket's soft delete duration has
+// passed; with soft delete off, its row and ACL go. blobGone says the caller
+// should remove the blob after the transaction commits.
+func (s *Service) retireLocked(tx *sql.Tx, bucket string, o *objectRecord, rules bucketRules, keepNoncurrent bool, now time.Time) (blobGone bool, err error) {
+	switch {
+	case keepNoncurrent:
+		_, err = tx.Exec(`UPDATE objects SET live = 0, deleted_at = ? WHERE bucket = ? AND name = ? AND generation = ?`,
+			micros(now), bucket, o.Name, o.Generation)
+	case rules.SoftDelete > 0:
+		_, err = tx.Exec(`UPDATE objects SET live = 0, deleted_at = ?, soft_deleted_at = ?, hard_delete_at = ? WHERE bucket = ? AND name = ? AND generation = ?`,
+			micros(now), micros(now), micros(now.Add(rules.SoftDelete)), bucket, o.Name, o.Generation)
+	default:
+		return true, deleteGeneration(tx, bucket, o.Name, o.Generation)
+	}
+	return false, err
+}
+
+// protectNew applies the bucket's protection to an object being written: the
+// default event-based hold, retention and holds the writer asked for, and
+// the key it is encrypted with. It returns the attributes to store.
+func (s *Service) protectNew(project string, rules bucketRules, w objectWrite, now time.Time) (objectAttrs, error) {
+	a := w.Attrs
+	extra := mergeExtra(nil, a.Extra)
+	if _, set := extra["eventBasedHold"]; !set && rules.DefaultEventHold {
+		extra = mergeExtra(extra, map[string]json.RawMessage{"eventBasedHold": json.RawMessage("true")})
+	}
+	next := stateFrom(now, nil, extra)
+	if err := rules.checkProtectionChange(nil, next, now, false); err != nil {
+		return a, err
+	}
+	key := w.KMSKeyName
+	if key == "" && w.CustomerKeySHA256 == "" {
+		key = rules.DefaultKMSKey
+	}
+	switch {
+	case key != "" && w.CustomerKeySHA256 != "":
+		return a, badRequest("invalid", "An object can't use both a Cloud KMS key and a customer-supplied key.")
+	case key != "":
+		version, err := s.checkKey(project, key, true)
+		if err != nil {
+			return a, err
+		}
+		extra = mergeExtra(extra, map[string]json.RawMessage{"kmsKeyName": mustJSON(version)})
+	case w.CustomerKeySHA256 != "":
+		extra = mergeExtra(extra, map[string]json.RawMessage{"customerEncryption": mustJSON(map[string]string{
+			"encryptionAlgorithm": "AES256", "keySha256": w.CustomerKeySHA256})})
+	}
+	a.Extra = extra
+	return a, nil
+}
+
+func mustJSON(v any) json.RawMessage {
+	data, _ := json.Marshal(v)
+	return data
+}
+
+// protectionKeys are the stored fields that belong to one generation's
+// protection and encryption: a copy or a restore doesn't carry them over.
+var protectionKeys = []string{"temporaryHold", "eventBasedHold", "retention", "kmsKeyName", "customerEncryption"}
+
+func withoutProtection(extra map[string]json.RawMessage) map[string]json.RawMessage {
+	patch := map[string]json.RawMessage{}
+	for _, k := range protectionKeys {
+		if _, ok := extra[k]; ok {
+			patch[k] = json.RawMessage("null")
+		}
+	}
+	return mergeExtra(extra, patch)
+}
+
+// readable checks that the object's data can be read with the key the request
+// sent (nil if none): a customer-supplied key must match, and a Cloud KMS key
+// must still be usable. Callers don't hold s.mu.
+func (s *Service) readable(o *objectRecord, key *customerKey) error {
+	if err := checkCustomerKey(storedCustomerKeyHash(o.Extra), key); err != nil {
 		return err
 	}
-	return deleteGeneration(tx, bucket, o.Name, o.Generation)
+	var name string
+	json.Unmarshal(o.Extra["kmsKeyName"], &name)
+	if name == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.checkKey(o.Project, name, false)
+	return err
 }
 
 func deleteGeneration(tx *sql.Tx, bucket, name string, generation int64) error {
@@ -285,16 +386,17 @@ func isNotFound(err error) bool {
 }
 
 const objectColumns = `name, generation, metageneration, live, size, md5, crc32c, content_type, content_encoding,
-	content_disposition, content_language, cache_control, metadata, created_at, updated_at, deleted_at, extra`
+	content_disposition, content_language, cache_control, metadata, created_at, updated_at, deleted_at, extra,
+	soft_deleted_at, hard_delete_at, event_released_at`
 
 func scanObject(row interface{ Scan(...any) error }, bucket string) (*objectRecord, error) {
 	o := &objectRecord{Bucket: bucket}
 	var metadata, extra string
 	var created, updated int64
-	var deleted sql.NullInt64
+	var deleted, softDeleted, hardDelete, released sql.NullInt64
 	err := row.Scan(&o.Name, &o.Generation, &o.Metageneration, &o.Live, &o.Size, &o.MD5, &o.CRC32C,
 		&o.ContentType, &o.ContentEncoding, &o.ContentDisposition, &o.ContentLanguage, &o.CacheControl,
-		&metadata, &created, &updated, &deleted, &extra)
+		&metadata, &created, &updated, &deleted, &extra, &softDeleted, &hardDelete, &released)
 	if err != nil {
 		return nil, err
 	}
@@ -305,11 +407,21 @@ func scanObject(row interface{ Scan(...any) error }, bucket string) (*objectReco
 		return nil, err
 	}
 	o.Created, o.Updated = fromMicros(created), fromMicros(updated)
-	if deleted.Valid {
-		t := fromMicros(deleted.Int64)
-		o.Deleted = &t
+	for dst, v := range map[**time.Time]sql.NullInt64{&o.Deleted: deleted, &o.SoftDeleted: softDeleted, &o.HardDelete: hardDelete, &o.EventReleased: released} {
+		if v.Valid {
+			t := fromMicros(v.Int64)
+			*dst = &t
+		}
 	}
 	return o, nil
+}
+
+// withRetention sets when the bucket's retention policy lets go of o.
+func (r bucketRules) withRetention(o *objectRecord) *objectRecord {
+	if exp, ok := r.retentionExpiry(stateOf(o)); ok {
+		o.RetentionExpires = &exp
+	}
+	return o
 }
 
 // getObjectLocked reads one generation (0 = the live one). Callers hold s.mu.
@@ -318,7 +430,7 @@ func (s *Service) getObjectLocked(db *sql.DB, bucket, name string, generation in
 	if generation == 0 {
 		row = db.QueryRow(`SELECT `+objectColumns+` FROM objects WHERE bucket = ? AND name = ? AND live = 1`, bucket, name)
 	} else {
-		row = db.QueryRow(`SELECT `+objectColumns+` FROM objects WHERE bucket = ? AND name = ? AND generation = ?`, bucket, name, generation)
+		row = db.QueryRow(`SELECT `+objectColumns+` FROM objects WHERE bucket = ? AND name = ? AND generation = ? AND soft_deleted_at IS NULL`, bucket, name, generation)
 	}
 	o, err := scanObject(row, bucket)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -327,13 +439,103 @@ func (s *Service) getObjectLocked(db *sql.DB, bucket, name string, generation in
 	if err != nil {
 		return nil, err
 	}
-	o.Project = s.buckets[bucket]
+	return s.finishObjectLocked(db, o, withACL)
+}
+
+// finishObjectLocked adds what a scanned row doesn't carry: its project, the
+// bucket's retention expiry and, when asked for, its ACL.
+func (s *Service) finishObjectLocked(db *sql.DB, o *objectRecord, withACL bool) (*objectRecord, error) {
+	o.Project = s.buckets[o.Bucket]
+	rules, err := s.rulesLocked(db, o.Bucket)
+	if err != nil {
+		return nil, err
+	}
+	rules.withRetention(o)
 	if withACL {
-		if o.ACL, err = loadACL(db, "object", bucket, name, o.Generation); err != nil {
+		if o.ACL, err = loadACL(db, "object", o.Bucket, o.Name, o.Generation); err != nil {
 			return nil, err
 		}
 	}
 	return o, nil
+}
+
+// GetSoftDeletedObject returns a soft-deleted generation's metadata.
+func (s *Service) GetSoftDeletedObject(bucket, name string, generation int64) (*objectRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, db, err := s.bucketDB(bucket)
+	if err != nil {
+		return nil, err
+	}
+	return s.softDeletedLocked(db, bucket, name, generation)
+}
+
+// softDeletedLocked finds a soft-deleted generation (0 = the latest).
+func (s *Service) softDeletedLocked(db *sql.DB, bucket, name string, generation int64) (*objectRecord, error) {
+	q := `SELECT ` + objectColumns + ` FROM objects WHERE bucket = ? AND name = ? AND soft_deleted_at IS NOT NULL`
+	args := []any{bucket, name}
+	if generation != 0 {
+		q += ` AND generation = ?`
+		args = append(args, generation)
+	}
+	o, err := scanObject(db.QueryRow(q+` ORDER BY generation DESC LIMIT 1`, args...), bucket)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, objectNotFound(bucket, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.finishObjectLocked(db, o, true)
+}
+
+// RestoreObject makes a soft-deleted generation (0 = the latest) the live
+// object again, as a new generation with the same data, as GCS does. The
+// preconditions apply to the live object it replaces. It doesn't bring back
+// the generation's holds, retention or ACL, unless copySourceACL.
+func (s *Service) RestoreObject(bucket, name string, generation int64, conds conditions, copySourceACL bool) (*objectRecord, error) {
+	s.mu.Lock()
+	_, db, err := s.bucketDB(bucket)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	old, err := s.softDeletedLocked(db, bucket, name, generation)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(s.blobPath(old.Project, bucket, old.Generation))
+	if err != nil {
+		return nil, fmt.Errorf("open blob for %s/%s#%d: %w", bucket, name, old.Generation, err)
+	}
+	defer f.Close()
+	b, err := s.stage(bucket, f)
+	if err != nil {
+		return nil, err
+	}
+	w := objectWrite{Bucket: bucket, Name: name, Conds: conds, Attrs: old.objectAttrs, WantCRC32C: &old.CRC32C, WantMD5: old.MD5,
+		CustomerKeySHA256: storedCustomerKeyHash(old.Extra)}
+	w.Attrs.Extra = withoutProtection(old.Extra)
+	json.Unmarshal(old.Extra["kmsKeyName"], &w.KMSKeyName)
+	obj, err := s.commit(w, b)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, db, err := s.bucketDB(bucket); err == nil {
+		if tx, err := db.Begin(); err == nil {
+			defer tx.Rollback()
+			if copySourceACL {
+				replaceACL(tx, "object", bucket, name, obj.Generation, old.ACL)
+			}
+			if deleteGeneration(tx, bucket, name, old.Generation) == nil {
+				tx.Commit()
+				os.Remove(s.blobPath(old.Project, bucket, old.Generation))
+			}
+		}
+	}
+	return s.getObjectLocked(db, bucket, name, obj.Generation, true)
 }
 
 // GetObject returns an object's metadata (generation 0 = the live one).
@@ -377,16 +579,29 @@ func (s *Service) OpenObject(bucket, name string, generation int64, conds condit
 // ListObjects returns a bucket's objects whose names start with prefix, sorted by
 // name then generation. versions includes noncurrent generations.
 func (s *Service) ListObjects(bucket, prefix string, versions bool) ([]*objectRecord, error) {
+	if versions {
+		return s.queryObjects(bucket, prefix, ` AND soft_deleted_at IS NULL`)
+	}
+	return s.queryObjects(bucket, prefix, ` AND live = 1`)
+}
+
+// ListSoftDeleted returns a bucket's soft-deleted generations, sorted like ListObjects.
+func (s *Service) ListSoftDeleted(bucket, prefix string) ([]*objectRecord, error) {
+	return s.queryObjects(bucket, prefix, ` AND soft_deleted_at IS NOT NULL`)
+}
+
+func (s *Service) queryObjects(bucket, prefix, where string) ([]*objectRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, db, err := s.bucketDB(bucket)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + objectColumns + ` FROM objects WHERE bucket = ? AND substr(name, 1, ?) = ?`
-	if !versions {
-		q += ` AND live = 1`
+	rules, err := s.rulesLocked(db, bucket)
+	if err != nil {
+		return nil, err
 	}
+	q := `SELECT ` + objectColumns + ` FROM objects WHERE bucket = ? AND substr(name, 1, ?) = ?` + where
 	q += ` ORDER BY name, generation`
 	rows, err := db.Query(q, bucket, len(prefix), prefix)
 	if err != nil {
@@ -399,7 +614,7 @@ func (s *Service) ListObjects(bucket, prefix string, versions bool) ([]*objectRe
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, o)
+		out = append(out, rules.withRetention(o))
 	}
 	return out, rows.Err()
 }
@@ -459,6 +674,25 @@ func (s *Service) PatchObject(bucket, name string, generation int64, p objectPat
 		return nil, err
 	}
 	a := p.apply(o.objectAttrs)
+	rules, err := s.rulesLocked(db, bucket)
+	if err != nil {
+		return nil, err
+	}
+	prev := stateOf(o)
+	next := stateFrom(o.Created, nil, a.Extra)
+	now := s.now()
+	if err := rules.checkProtectionChange(&prev, next, now, conds.OverrideUnlockedRetention); err != nil {
+		return nil, err
+	}
+	// Releasing an event-based hold starts the retention clock.
+	released := o.EventReleased
+	if prev.EventHold && !next.EventHold {
+		released = &now
+	}
+	var releasedUS any
+	if released != nil {
+		releasedUS = micros(*released)
+	}
 	metadata, err := json.Marshal(nonNilMap(a.Metadata))
 	if err != nil {
 		return nil, err
@@ -473,10 +707,10 @@ func (s *Service) PatchObject(bucket, name string, generation int64, p objectPat
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`UPDATE objects SET content_type = ?, content_encoding = ?, content_disposition = ?, content_language = ?,
-		cache_control = ?, metadata = ?, extra = ?, metageneration = metageneration + 1, updated_at = ?
+		cache_control = ?, metadata = ?, extra = ?, event_released_at = ?, metageneration = metageneration + 1, updated_at = ?
 		WHERE bucket = ? AND name = ? AND generation = ?`,
 		a.ContentType, a.ContentEncoding, a.ContentDisposition, a.ContentLanguage, a.CacheControl, string(metadata),
-		string(extra), micros(s.now()), bucket, name, o.Generation); err != nil {
+		string(extra), releasedUS, micros(now), bucket, name, o.Generation); err != nil {
 		return nil, err
 	}
 	if p.ACL != nil {
@@ -513,28 +747,35 @@ func (s *Service) DeleteObject(bucket, name string, generation int64, conds cond
 	if err := conds.check(true, o.Generation, o.Metageneration, false); err != nil {
 		return err
 	}
-	var versioning bool
-	if err := db.QueryRow(`SELECT versioning FROM buckets WHERE name = ?`, bucket).Scan(&versioning); err != nil {
+	rules, err := s.rulesLocked(db, bucket)
+	if err != nil {
 		return err
 	}
-	keep := generation == 0 && versioning
+	keep := generation == 0 && rules.Versioning
+	now := s.now()
+	if err := rules.deleteBlocker(bucket, name, stateOf(o), now, keep, false); err != nil {
+		return err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := s.retireLocked(tx, bucket, o, keep, micros(s.now())); err != nil {
+	blobGone, err := s.retireLocked(tx, bucket, o, rules, keep, now)
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
+	}
+	if blobGone {
+		os.Remove(s.blobPath(project, bucket, o.Generation))
 	}
 	if keep {
 		if archived, err := s.getObjectLocked(db, bucket, name, o.Generation, false); err == nil {
 			s.notifyLocked(&out, db, EventArchive, archived, nil)
 		}
 	} else {
-		os.Remove(s.blobPath(project, bucket, o.Generation))
 		s.notifyLocked(&out, db, EventDelete, o, nil)
 	}
 	return nil
@@ -542,6 +783,7 @@ func (s *Service) DeleteObject(bucket, name string, generation int64, conds cond
 
 // CopyObject copies a source generation to a new destination object. The
 // destination starts with the source's metadata, then the patch applies.
+// dst.KMSKeyName and dst.CustomerKeySHA256 say how the copy is encrypted.
 func (s *Service) CopyObject(srcBucket, srcName string, srcGen int64, srcConds conditions, dst objectWrite, patch objectPatch) (*objectRecord, error) {
 	if err := validateObjectName(dst.Name); err != nil {
 		return nil, err
@@ -551,11 +793,17 @@ func (s *Service) CopyObject(srcBucket, srcName string, srcGen int64, srcConds c
 		return nil, err
 	}
 	defer f.Close()
+	if err := s.readable(src, dst.CopySourceKey); err != nil {
+		return nil, err
+	}
 	b, err := s.stage(dst.Bucket, f)
 	if err != nil {
 		return nil, err
 	}
-	dst.Attrs = patch.apply(src.objectAttrs)
+	// The copy starts with the source's metadata, not its holds, retention or keys.
+	attrs := src.objectAttrs
+	attrs.Extra = withoutProtection(attrs.Extra)
+	dst.Attrs = patch.apply(attrs)
 	return s.commit(dst, b)
 }
 

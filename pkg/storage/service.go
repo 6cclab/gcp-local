@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"local-stack/pkg/iampolicy"
+	"local-stack/pkg/kms"
 	"local-stack/pkg/localstack"
 )
 
@@ -85,6 +87,14 @@ CREATE TABLE notifications (
 	spec   TEXT NOT NULL,
 	PRIMARY KEY (bucket, id)
 );
+`, `
+-- Soft delete: a deleted generation stays, hidden, until hard_delete_at.
+-- event_released_at is when an event-based hold was last released, where a
+-- bucket retention policy's clock restarts.
+ALTER TABLE objects ADD COLUMN soft_deleted_at INTEGER;
+ALTER TABLE objects ADD COLUMN hard_delete_at INTEGER;
+ALTER TABLE objects ADD COLUMN event_released_at INTEGER;
+CREATE INDEX objects_soft ON objects (hard_delete_at) WHERE soft_deleted_at IS NOT NULL;
 `}
 
 // Service is the Cloud Storage emulator's state: one SQLite database per project
@@ -105,6 +115,52 @@ type Service struct {
 
 	publisher  Publisher // nil until SetNotifier; guarded by mu
 	notifyBase string
+	keys       Keys // nil until SetKeys; guarded by mu
+}
+
+// Keys is the part of Cloud KMS that Cloud Storage uses for customer-managed
+// encryption keys; *kms.Service implements it. Without one, key names are
+// recorded as sent.
+type Keys interface {
+	CheckKey(name, member string) (version string, err error)
+}
+
+// SetKeys makes Cloud KMS the place customer-managed keys must exist.
+func (s *Service) SetKeys(k Keys) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keys = k
+}
+
+// storageAgent is the service agent that encrypts a project's objects with
+// customer-managed keys. It must be allowed to use the key.
+func storageAgent(project string) string {
+	return "serviceAccount:service-" + projectNumber(project) + "@gs-project-accounts.iam.gserviceaccount.com"
+}
+
+// checkKey checks a customer-managed key can encrypt (write) or decrypt
+// (read) and returns the key version that applies. Callers hold s.mu.
+func (s *Service) checkKey(project, name string, write bool) (string, error) {
+	if s.keys == nil {
+		return name, nil
+	}
+	member := ""
+	if write {
+		member = storageAgent(project)
+	}
+	version, err := s.keys.CheckKey(name, member)
+	switch {
+	case err == nil:
+		return version, nil
+	case errors.Is(err, kms.ErrKeyNotFound):
+		return "", badRequest("invalid", fmt.Sprintf("The Cloud KMS key %s doesn't exist. Create it in Cloud KMS first.", name))
+	case errors.Is(err, kms.ErrKeyDenied):
+		return "", forbidden(fmt.Sprintf("Permission denied on Cloud KMS key. Please ensure that your Cloud Storage service account has been authorized to use this key: grant %s the role %s on it.",
+			strings.TrimPrefix(storageAgent(project), "serviceAccount:"), kms.EncrypterRole))
+	case errors.Is(err, kms.ErrKeyDisabled):
+		return "", &apiError{Code: http.StatusBadRequest, Reason: "cloudKmsDisabledKey", Message: "Cloud KMS key is disabled, destroyed, or scheduled to be destroyed.", XMLCode: "CloudKmsDisabledKey"}
+	}
+	return "", err
 }
 
 // Open loads every project's storage state under stateDir. now is the clock for
@@ -204,7 +260,65 @@ func (s *Service) bucketDB(bucket string) (string, *sql.DB, error) {
 		return "", nil, bucketNotFound()
 	}
 	db, err := s.db(project)
-	return project, db, err
+	if err != nil {
+		return "", nil, err
+	}
+	if err := s.purgeLocked(project, db, bucket); err != nil {
+		return "", nil, err
+	}
+	return project, db, nil
+}
+
+// purgeLocked deletes the soft-deleted generations whose time has come.
+func (s *Service) purgeLocked(project string, db *sql.DB, bucket string) error {
+	now := micros(s.now())
+	rows, err := db.Query(`SELECT name, generation FROM objects WHERE bucket = ? AND soft_deleted_at IS NOT NULL AND hard_delete_at <= ?`, bucket, now)
+	if err != nil {
+		return err
+	}
+	type gen struct {
+		name string
+		n    int64
+	}
+	var expired []gen
+	for rows.Next() {
+		var g gen
+		if err := rows.Scan(&g.name, &g.n); err != nil {
+			rows.Close()
+			return err
+		}
+		expired = append(expired, g)
+	}
+	rows.Close()
+	for _, g := range expired {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if err := deleteGeneration(tx, bucket, g.name, g.n); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		os.Remove(s.blobPath(project, bucket, g.n))
+	}
+	return nil
+}
+
+// rulesLocked reads a bucket's data-protection rules.
+func (s *Service) rulesLocked(db *sql.DB, bucket string) (bucketRules, error) {
+	var versioning bool
+	var extra string
+	if err := db.QueryRow(`SELECT versioning, extra FROM buckets WHERE name = ?`, bucket).Scan(&versioning, &extra); err != nil {
+		return bucketRules{}, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(extra), &fields); err != nil {
+		return bucketRules{}, err
+	}
+	return rulesOf(versioning, fields), nil
 }
 
 func (s *Service) storageDir(project string) string {
@@ -299,13 +413,22 @@ func (s *Service) InsertBucket(project string, in bucketInsert) (*bucketRecord, 
 	if err != nil {
 		return nil, err
 	}
-	extra, err := json.Marshal(mergeExtra(nil, in.Extra))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	fields, err := bucketProtection(nil, mergeExtra(nil, in.Extra), s.now())
 	if err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if key := rulesOf(false, fields).DefaultKMSKey; key != "" {
+		if _, err := s.checkKey(project, key, true); err != nil {
+			return nil, err
+		}
+	}
+	extra, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
 
 	if owner, taken := s.buckets[in.Name]; taken {
 		if owner == project {
@@ -465,7 +588,16 @@ func (s *Service) PatchBucket(name string, p bucketPatch, conds conditions) (*bu
 	if err != nil {
 		return nil, err
 	}
-	extra, err := json.Marshal(nonNilRaw(mergeExtra(b.Extra, p.Extra)))
+	fields, err := bucketProtection(b.Extra, nonNilRaw(mergeExtra(b.Extra, p.Extra)), s.now())
+	if err != nil {
+		return nil, err
+	}
+	if key := rulesOf(false, fields).DefaultKMSKey; key != "" && key != rulesOf(false, b.Extra).DefaultKMSKey {
+		if _, err := s.checkKey(b.Project, key, true); err != nil {
+			return nil, err
+		}
+	}
+	extra, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +631,52 @@ func (s *Service) PatchBucket(name string, p bucketPatch, conds conditions) (*bu
 	return s.getBucketLocked(name)
 }
 
-// DeleteBucket deletes an empty bucket. Noncurrent versions count as content, as in GCS.
+// LockRetentionPolicy makes a bucket's retention policy permanent: it can be
+// extended afterwards, never reduced or removed. ifMetagenerationMatch is
+// required, as in GCS. Locking a locked policy changes nothing.
+func (s *Service) LockRetentionPolicy(name string, ifMetagenerationMatch *int64) (*bucketRecord, error) {
+	if ifMetagenerationMatch == nil {
+		return nil, badRequest("required", "Required parameter: ifMetagenerationMatch")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.getBucketLocked(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := (conditions{IfMetagenerationMatch: ifMetagenerationMatch}).check(true, 0, b.Metageneration, false); err != nil {
+		return nil, err
+	}
+	rules := rulesOf(b.Versioning, b.Extra)
+	if rules.RetentionPeriod == 0 {
+		return nil, badRequest("invalid", "The bucket has no retention policy to lock.")
+	}
+	if rules.RetentionLocked {
+		return b, nil
+	}
+	var policy map[string]any
+	if err := json.Unmarshal(b.Extra["retentionPolicy"], &policy); err != nil {
+		return nil, err
+	}
+	policy["isLocked"] = true
+	b.Extra["retentionPolicy"], _ = json.Marshal(policy)
+	extra, err := json.Marshal(b.Extra)
+	if err != nil {
+		return nil, err
+	}
+	_, db, err := s.bucketDB(name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`UPDATE buckets SET extra = ?, metageneration = metageneration + 1, updated_at = ? WHERE name = ?`,
+		string(extra), micros(s.now()), name); err != nil {
+		return nil, err
+	}
+	return s.getBucketLocked(name)
+}
+
+// DeleteBucket deletes an empty bucket. Noncurrent versions count as content, as in GCS;
+// soft-deleted objects don't, and go with the bucket.
 func (s *Service) DeleteBucket(name string, conds conditions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -515,7 +692,7 @@ func (s *Service) DeleteBucket(name string, conds conditions) error {
 		return err
 	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM objects WHERE bucket = ?`, name).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM objects WHERE bucket = ? AND soft_deleted_at IS NULL`, name).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -526,7 +703,7 @@ func (s *Service) DeleteBucket(name string, conds conditions) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`, `DELETE FROM notifications WHERE bucket = ?`} {
+	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM objects WHERE bucket = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`, `DELETE FROM notifications WHERE bucket = ?`} {
 		if _, err := tx.Exec(q, name); err != nil {
 			return err
 		}

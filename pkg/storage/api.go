@@ -108,6 +108,19 @@ func (s *Service) serveJSON(w http.ResponseWriter, r *http.Request, segs []strin
 		return s.serveACL(w, r, aclTarget{Scope: "bucket", Bucket: segs[1]}, segs[3:], base)
 	case match(segs, "b", "*", "defaultObjectAcl"), match(segs, "b", "*", "defaultObjectAcl", "*"):
 		return s.serveACL(w, r, aclTarget{Scope: "default", Bucket: segs[1]}, segs[3:], base)
+	case match(segs, "b", "*", "lockRetentionPolicy"):
+		if r.Method != http.MethodPost {
+			return methodNotAllowed()
+		}
+		conds, err := parseConditions(q, "if")
+		if err != nil {
+			return err
+		}
+		b, err := s.LockRetentionPolicy(segs[1], conds.IfMetagenerationMatch)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, renderBucket(b, base, q.Get("projection") == "full"))
 	case match(segs, "b", "*", "iam"):
 		return s.serveIAM(w, r, segs[1], false)
 	case match(segs, "b", "*", "iam", "testPermissions"):
@@ -121,6 +134,26 @@ func (s *Service) serveJSON(w http.ResponseWriter, r *http.Request, segs []strin
 		}
 	case match(segs, "b", "*", "o", "*"):
 		return s.serveObject(w, r, segs[1], segs[3], q, base)
+	case match(segs, "b", "*", "o", "*", "restore"):
+		if r.Method != http.MethodPost {
+			return methodNotAllowed()
+		}
+		conds, err := parseConditions(q, "if")
+		if err != nil {
+			return err
+		}
+		gen, err := int64Param(q, "generation")
+		if err != nil {
+			return err
+		}
+		if gen == 0 {
+			return badRequest("required", "Required parameter: generation")
+		}
+		o, err := s.RestoreObject(segs[1], segs[3], gen, conds, q.Get("copySourceAcl") == "true")
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, renderObject(o, base, q.Get("projection") == "full"))
 	case match(segs, "b", "*", "o", "*", "acl"), match(segs, "b", "*", "o", "*", "acl", "*"):
 		gen, err := int64Param(q, "generation")
 		if err != nil {
@@ -242,8 +275,12 @@ func (s *Service) insertBucket(w http.ResponseWriter, r *http.Request, q url.Val
 	if err != nil {
 		return err
 	}
+	extra := extraFields(fields, bucketModeled, bucketManaged)
+	if q.Get("enableObjectRetention") == "true" {
+		extra = mergeExtra(extra, map[string]json.RawMessage{"objectRetention": json.RawMessage(`{"mode":"Enabled"}`)})
+	}
 	in := bucketInsert{
-		Extra:                      extraFields(fields, bucketModeled, bucketManaged),
+		Extra:                      extra,
 		Name:                       body.Name,
 		Location:                   body.Location,
 		StorageClass:               body.StorageClass,
@@ -356,9 +393,16 @@ func (s *Service) listObjects(w http.ResponseWriter, bucket string, q url.Values
 	if lq.MaxResults, err = intParam(q, "maxResults"); err != nil {
 		return err
 	}
-	objects, err := s.ListObjects(bucket, lq.Prefix, versions)
-	if err != nil {
-		return err
+	var objects []*objectRecord
+	var err2 error
+	if q.Get("softDeleted") == "true" {
+		versions = true // every soft-deleted generation is listed
+		objects, err2 = s.ListSoftDeleted(bucket, lq.Prefix)
+	} else {
+		objects, err2 = s.ListObjects(bucket, lq.Prefix, versions)
+	}
+	if err2 != nil {
+		return err2
 	}
 	entries := make([]listEntry, len(objects))
 	for i, o := range objects {
@@ -398,7 +442,12 @@ func (s *Service) serveObject(w http.ResponseWriter, r *http.Request, bucket, na
 		if q.Get("alt") == "media" {
 			return s.serveMedia(w, r, bucket, name, gen, conds)
 		}
-		o, err := s.GetObject(bucket, name, gen, conds)
+		var o *objectRecord
+		if q.Get("softDeleted") == "true" {
+			o, err = s.GetSoftDeletedObject(bucket, name, gen)
+		} else {
+			o, err = s.GetObject(bucket, name, gen, conds)
+		}
 		if err != nil {
 			return err
 		}
@@ -496,7 +545,14 @@ func (s *Service) copyObject(w http.ResponseWriter, r *http.Request, segs []stri
 	if err != nil {
 		return err
 	}
-	dst := objectWrite{Bucket: dstBucket, Name: dstName, Conds: dstConds, PredefinedACL: q.Get("destinationPredefinedAcl")}
+	dst := objectWrite{Bucket: dstBucket, Name: dstName, Conds: dstConds, PredefinedACL: q.Get("destinationPredefinedAcl"),
+		KMSKeyName: q.Get("destinationKmsKeyName")}
+	if err := setEncryption(&dst, r); err != nil {
+		return err
+	}
+	if dst.CopySourceKey, err = parseCustomerKey(r.Header, "copy-source-"); err != nil {
+		return err
+	}
 	o, err := s.CopyObject(srcBucket, srcName, srcGen, srcConds, dst, patch)
 	if err != nil {
 		return err
@@ -614,6 +670,13 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, bucket, nam
 		return err
 	}
 	defer f.Close()
+	key, err := parseCustomerKey(r.Header, "")
+	if err != nil {
+		return err
+	}
+	if err := s.readable(o, key); err != nil {
+		return err
+	}
 	h := w.Header()
 	ct := o.ContentType
 	if ct == "" {
@@ -657,6 +720,7 @@ type objectMetaJSON struct {
 	Metadata           map[string]string `json:"metadata"`
 	CRC32C             string            `json:"crc32c"`
 	MD5Hash            string            `json:"md5Hash"`
+	KMSKeyName         string            `json:"kmsKeyName"`
 
 	extra map[string]json.RawMessage // unmodelled fields, from decodeObjectMeta
 }
@@ -689,6 +753,7 @@ func (m objectMetaJSON) write(bucket string, q url.Values) (objectWrite, error) 
 			Extra:              mergeExtra(nil, m.extra),
 		},
 		PredefinedACL: q.Get("predefinedAcl"),
+		KMSKeyName:    firstNonEmpty(q.Get("kmsKeyName"), m.KMSKeyName),
 	}
 	var err error
 	if w.Conds, err = parseConditions(q, "if"); err != nil {
@@ -747,6 +812,9 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request, segs []str
 		if err != nil {
 			return err
 		}
+		if err := setEncryption(&ow, r); err != nil {
+			return err
+		}
 		if obj, err = s.PutObject(ow, r.Body); err != nil {
 			return err
 		}
@@ -767,6 +835,9 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request, segs []str
 		meta.ContentType = firstNonEmpty(r.Header.Get("X-Upload-Content-Type"), meta.ContentType)
 		ow, err := meta.write(bucket, q)
 		if err != nil {
+			return err
+		}
+		if err := setEncryption(&ow, r); err != nil {
 			return err
 		}
 		id, err := s.StartUpload(ow)
@@ -811,6 +882,9 @@ func (s *Service) multipartUpload(r *http.Request, bucket string, q url.Values) 
 	meta.ContentType = firstNonEmpty(meta.ContentType, dataPart.Header.Get("Content-Type"))
 	ow, err := meta.write(bucket, q)
 	if err != nil {
+		return nil, err
+	}
+	if err := setEncryption(&ow, r); err != nil {
 		return nil, err
 	}
 	return s.PutObject(ow, dataPart)
@@ -925,6 +999,10 @@ func (s *Service) serveXML(w http.ResponseWriter, r *http.Request, escapedPath s
 				return badRequest("invalid", fmt.Sprintf("Invalid x-goog-acl value %q.", acl))
 			}
 		}
+		ow.KMSKeyName = r.Header.Get("X-Goog-Encryption-Kms-Key-Name")
+		if err := setEncryption(&ow, r); err != nil {
+			return err
+		}
 		o, err := s.PutObject(ow, r.Body)
 		if err != nil {
 			return err
@@ -1029,7 +1107,7 @@ func renderBucket(b *bucketRecord, base string, full bool) bucketResource {
 		Versioning:       versioningJSON{b.Versioning},
 		Labels:           b.Labels,
 		IAMConfiguration: b.IAMConfiguration,
-		extra:            b.Extra,
+		extra:            renderBucketFields(b.Extra, b.Created),
 	}
 	if res.IAMConfiguration == nil {
 		res.IAMConfiguration = defaultIAMConfiguration
@@ -1067,6 +1145,9 @@ type objectResource struct {
 	Updated                 string            `json:"updated"`
 	TimeStorageClassUpdated string            `json:"timeStorageClassUpdated"`
 	TimeDeleted             string            `json:"timeDeleted,omitempty"`
+	SoftDeleteTime          string            `json:"softDeleteTime,omitempty"`
+	HardDeleteTime          string            `json:"hardDeleteTime,omitempty"`
+	RetentionExpirationTime string            `json:"retentionExpirationTime,omitempty"`
 	Metadata                map[string]string `json:"metadata,omitempty"`
 	ACL                     []aclResource     `json:"acl,omitempty"`
 
@@ -1111,6 +1192,11 @@ func renderObject(o *objectRecord, base string, full bool) objectResource {
 	}
 	if o.Deleted != nil {
 		res.TimeDeleted = formatTime(*o.Deleted)
+	}
+	for src, dst := range map[*time.Time]*string{o.SoftDeleted: &res.SoftDeleteTime, o.HardDelete: &res.HardDeleteTime, o.RetentionExpires: &res.RetentionExpirationTime} {
+		if src != nil {
+			*dst = formatTime(*src)
+		}
 	}
 	if full {
 		for _, r := range o.ACL {
