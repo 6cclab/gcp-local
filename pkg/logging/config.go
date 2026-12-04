@@ -643,7 +643,7 @@ func (s *Service) checkMetricLocked(m *loggingpb.LogMetric) error {
 	if m.ValueExtractor != "" && m.BucketOptions == nil {
 		return status.Error(codes.InvalidArgument, "A distribution metric needs bucket_options.")
 	}
-	return nil
+	return checkExtractors(m)
 }
 
 func (s *Service) CreateLogMetric(_ context.Context, r *loggingpb.CreateLogMetricRequest) (*loggingpb.LogMetric, error) {

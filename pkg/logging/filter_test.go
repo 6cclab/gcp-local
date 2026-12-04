@@ -65,6 +65,16 @@ func TestFilter(t *testing.T) {
 		{`source("projects/my-proj")`, false},
 		{`labels.env=(dev AND prod)`, false},
 		{`labels.env=(dev OR prod)`, true},
+		// Cloud Monitoring's value functions, which keep case.
+		{`resource.type = starts_with("cloud_run")`, true},
+		{`resource.type = starts_with("CLOUD_RUN")`, false},
+		{`resource.type = ends_with("_revision")`, true},
+		{`resource.type != ends_with("_revision")`, false},
+		{`textPayload = has_substring("FAILED")`, true},
+		{`labels.env = one_of("prod", "dev")`, true},
+		{`labels.env = one_of("prod","staging")`, false},
+		{`resource.labels.service_name = monitoring.regex.full_match("w.b")`, true},
+		{`resource.labels.service_name = monitoring.regex.full_match("w")`, false},
 		{`nowhere`, false},
 		{`(severity=ERROR OR severity=INFO) AND resource.labels.location="europe-west1"`, true},
 	} {
@@ -77,7 +87,8 @@ func TestFilter(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.q, got, c.want)
 		}
 	}
-	for _, bad := range []string{`severity=`, `(severity=ERROR`, `textPayload="open`, `textPayload=~"("`, `severity=ERROR)`, `unknown_fn("x")`, `severity=(ERROR OR`} {
+	for _, bad := range []string{`resource.type = starts_with()`, `resource.type = starts_with("a", "b")`, `resource.type > starts_with("a")`,
+		`resource.type = lowercase("a")`, `resource.type = starts_with("a"`, `severity=`, `(severity=ERROR`, `textPayload="open`, `textPayload=~"("`, `severity=ERROR)`, `unknown_fn("x")`, `severity=(ERROR OR`} {
 		if _, err := parseFilter(bad); err == nil {
 			t.Errorf("%s: accepted", bad)
 		}

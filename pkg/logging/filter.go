@@ -47,14 +47,34 @@ func (f orFilter) match(e map[string]any) bool {
 func (f notFilter) match(e map[string]any) bool { return !f.f.match(e) }
 
 // compare is PATH OP VALUE. A value list compares each value and combines
-// them with its operator.
+// them with its operator. A value function (Cloud Monitoring's
+// starts_with("…") and the like) is fn, with values its arguments.
 type compare struct {
 	path   []string
 	op     string
 	values []string
 	all    bool // the list was joined with AND
 	re     []*regexp.Regexp
+	fn     string
 }
+
+// valueFunctions are the functions a comparison's value can be, as Cloud
+// Monitoring filters write them. They compare exactly, keeping case.
+var valueFunctions = map[string]bool{"starts_with": true, "ends_with": true, "has_substring": true, "one_of": true, "monitoring.regex.full_match": true}
+
+// Filter is a parsed query in the Logging query language, whose syntax
+// Cloud Monitoring's filters share.
+type Filter struct{ f filter }
+
+// ParseFilter parses a query. An empty one matches everything.
+func ParseFilter(q string) (Filter, error) {
+	f, err := parseFilter(q)
+	return Filter{f}, err
+}
+
+// Match reports whether a value (an entry, a time series, as JSON-like
+// maps) matches.
+func (f Filter) Match(v map[string]any) bool { return f.f == nil || f.f.match(v) }
 
 // global matches a value anywhere in the entry, as a bare word or SEARCH
 // does.
@@ -164,10 +184,10 @@ func (f compare) match(e map[string]any) bool {
 		return len(vals) > 0
 	}
 	if f.op == "!=" {
-		return !compare{f.path, "=", f.values, f.all, f.re}.match(e)
+		return !compare{f.path, "=", f.values, f.all, f.re, f.fn}.match(e)
 	}
 	if f.op == "!~" {
-		return !compare{f.path, "=~", f.values, f.all, f.re}.match(e)
+		return !compare{f.path, "=~", f.values, f.all, f.re, f.fn}.match(e)
 	}
 	for _, v := range vals {
 		// A map or list compares its contents.
@@ -183,6 +203,23 @@ func (f compare) match(e map[string]any) bool {
 }
 
 func (f compare) matchValue(have string) bool {
+	switch f.fn {
+	case "starts_with":
+		return strings.HasPrefix(have, f.values[0])
+	case "ends_with":
+		return strings.HasSuffix(have, f.values[0])
+	case "has_substring":
+		return strings.Contains(have, f.values[0])
+	case "one_of":
+		for _, v := range f.values {
+			if have == v {
+				return true
+			}
+		}
+		return false
+	case "monitoring.regex.full_match":
+		return f.re[0].MatchString(have)
+	}
 	one := func(i int) bool {
 		if f.op == "=~" {
 			return f.re[i].MatchString(have)
@@ -399,6 +436,13 @@ func (p *parser) peek() *token {
 	return nil
 }
 
+func (p *parser) peekAt(n int) *token {
+	if p.pos+n < len(p.toks) {
+		return &p.toks[p.pos+n]
+	}
+	return nil
+}
+
 func (p *parser) keyword(k string) bool {
 	t := p.peek()
 	return t != nil && t.kind == "word" && t.text == k
@@ -577,6 +621,44 @@ func (p *parser) primary() (filter, error) {
 			}
 			return nil, fmt.Errorf("a value list isn't closed")
 		}
+	} else if next := p.peekAt(1); v.kind == "word" && next != nil && next.kind == "(" {
+		// A value function: starts_with("…"), one_of("a", "b").
+		if !valueFunctions[v.text] {
+			return nil, fmt.Errorf("the function %s isn't emulated", v.text)
+		}
+		if c.op != "=" && c.op != "!=" {
+			return nil, fmt.Errorf("%s works with = and !=, not %s", v.text, c.op)
+		}
+		c.fn = v.text
+		p.pos += 2
+		for {
+			x := p.peek()
+			if x == nil {
+				return nil, fmt.Errorf("%s( isn't closed", v.text)
+			}
+			p.pos++
+			if x.kind == ")" {
+				break
+			}
+			if x.kind == "word" && strings.Trim(x.text, ",") == "" {
+				continue // the commas between arguments
+			}
+			if x.kind != "str" && x.kind != "word" {
+				return nil, fmt.Errorf("%s takes quoted arguments", v.text)
+			}
+			c.values = append(c.values, strings.TrimRight(x.text, ","))
+		}
+		if len(c.values) == 0 || (c.fn != "one_of" && len(c.values) != 1) {
+			return nil, fmt.Errorf("%s takes one argument (one_of takes several)", v.text)
+		}
+		if c.fn == "monitoring.regex.full_match" {
+			re, err := regexp.Compile("^(?:" + c.values[0] + ")$")
+			if err != nil {
+				return nil, fmt.Errorf("invalid regular expression %q", c.values[0])
+			}
+			c.re = []*regexp.Regexp{re}
+		}
+		return c, nil
 	} else if v.kind == "str" || v.kind == "word" {
 		c.values = []string{v.text}
 		p.pos++

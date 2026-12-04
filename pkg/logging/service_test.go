@@ -3,6 +3,7 @@ package logging
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -502,6 +503,55 @@ func TestMetrics(t *testing.T) {
 	}
 	if _, err := e.svc.GetLogMetric(e.ctx, &loggingpb.GetLogMetricRequest{MetricName: "projects/my-project/metrics/new"}); status.Code(err) != codes.NotFound {
 		t.Errorf("after delete: %v", err)
+	}
+}
+
+// A log-based metric's samples: the entries it matches in a time range,
+// with labels and values extracted.
+func TestMetricSamples(t *testing.T) {
+	e := newEnv(t)
+	start := e.clock.now()
+	e.write("payments", logging.Entry{Payload: map[string]any{"reason": "insufficient_funds", "latency": 0.25}, Severity: logging.Error},
+		logging.Entry{Payload: map[string]any{"reason": "expired card", "latency": "1.5"}, Severity: logging.Error},
+		logging.Entry{Payload: map[string]any{"reason": "fine"}, Severity: logging.Info},
+		logging.Entry{Payload: map[string]any{"message": "no latency"}, Severity: logging.Error})
+	e.clock.step(time.Minute)
+	e.write("payments", logging.Entry{Payload: map[string]any{"reason": "later", "latency": 3}, Severity: logging.Error})
+
+	if _, err := e.svc.CreateLogMetric(e.ctx, &loggingpb.CreateLogMetricRequest{Parent: "projects/" + project, Metric: &loggingpb.LogMetric{
+		Name: "payment-errors", Filter: `log_id("payments") severity>=ERROR`,
+		LabelExtractors: map[string]string{"reason": "EXTRACT(jsonPayload.reason)", "first_word": `REGEXP_EXTRACT(jsonPayload.reason, "^(\\w+)")`}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, got, err := e.svc.MetricSamples(project, "payment-errors", start, start.Add(time.Minute))
+	if err != nil || len(got) != 3 {
+		t.Fatalf("counter samples in the first minute: %v %v", got, err)
+	}
+	if got[0].Value != 1 || got[0].Labels["reason"] != "insufficient_funds" || got[1].Labels["first_word"] != "expired" || got[0].Resource.GetType() != "global" {
+		t.Errorf("counter samples: %+v", got)
+	}
+
+	latency := &loggingpb.LogMetric{Name: "latency", Filter: `log_id("payments")`, ValueExtractor: "EXTRACT(jsonPayload.latency)",
+		BucketOptions: &distribution.Distribution_BucketOptions{Options: &distribution.Distribution_BucketOptions_LinearBuckets{
+			LinearBuckets: &distribution.Distribution_BucketOptions_Linear{NumFiniteBuckets: 4, Width: 1}}}}
+	if _, err := e.svc.CreateLogMetric(e.ctx, &loggingpb.CreateLogMetricRequest{Parent: "projects/" + project, Metric: latency}); err != nil {
+		t.Fatal(err)
+	}
+	_, got, err = e.svc.MetricSamples(project, "latency", start, start.Add(2*time.Minute))
+	var values []float64
+	for _, s := range got {
+		values = append(values, s.Value)
+	}
+	if err != nil || fmt.Sprint(values) != "[0.25 1.5 3]" {
+		t.Errorf("distribution values (entries without one skipped): %v %v", values, err)
+	}
+
+	for _, bad := range []string{"jsonPayload.reason", `REGEXP_EXTRACT(jsonPayload.reason, "no group")`, "EXTRACT()"} {
+		_, err := e.svc.CreateLogMetric(e.ctx, &loggingpb.CreateLogMetricRequest{Parent: "projects/" + project, Metric: &loggingpb.LogMetric{
+			Name: "bad", Filter: "severity>=ERROR", LabelExtractors: map[string]string{"x": bad}}})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("extractor %s: %v", bad, err)
+		}
 	}
 }
 
