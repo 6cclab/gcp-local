@@ -335,6 +335,7 @@ func (s *Service) DeleteInstance(_ context.Context, r *adminpb.DeleteInstanceReq
 	}
 	iampolicy.Delete(db, n.String())
 	s.mu.Unlock()
+	s.forgetRows(n.String())
 	s.dropTables(tables)
 	return &emptypb.Empty{}, nil
 }
