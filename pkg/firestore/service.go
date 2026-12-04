@@ -83,6 +83,9 @@ type Options struct {
 	Wait func(d time.Duration) <-chan time.Time
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// TTLInterval is how often documents past their TTL are deleted; zero
+	// means a minute. Tests call ExpireDocuments instead.
+	TTLInterval time.Duration
 	// ExportDelay is how soon after a write the data is saved; zero means 5s.
 	ExportDelay time.Duration
 }
@@ -136,6 +139,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.ExportDelay == 0 {
 		opts.ExportDelay = 5 * time.Second
 	}
+	if opts.TTLInterval == 0 {
+		opts.TTLInterval = time.Minute
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
@@ -165,6 +171,11 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	go func() {
 		defer s.wg.Done()
 		s.exportLoop()
+	}()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.ttlLoop()
 	}()
 	return s, nil
 }

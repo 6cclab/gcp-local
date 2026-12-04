@@ -44,7 +44,8 @@ type fakeEmulator struct {
 	imports  []string // export metadata paths, in the container
 	triggers map[string]map[string]any
 	cleared  []string
-	noMount  bool // act as if Docker didn't share the state directory
+	deleted  []string // documents deleted through the REST API
+	noMount  bool     // act as if Docker didn't share the state directory
 	firestorepb.UnimplementedFirestoreServer
 }
 
@@ -136,6 +137,13 @@ func (f *fakeEmulator) handler(c containers.Container) http.Handler {
 		case strings.HasSuffix(path, "/eventarcTrigger"):
 			f.triggers[r.URL.Query().Get("eventarcTriggerId")] = body
 			io.WriteString(w, "{}")
+		case strings.HasSuffix(path, "/documents:runQuery"):
+			f.runQuery(w, body)
+		case r.Method == http.MethodDelete && strings.Contains(path, "/documents/"):
+			name := strings.TrimPrefix(path, "/v1/")
+			delete(f.docs, name)
+			f.deleted = append(f.deleted, name)
+			io.WriteString(w, "{}")
 		case r.Method == http.MethodDelete && strings.HasPrefix(path, "/emulator/v1/"):
 			f.cleared = append(f.cleared, strings.TrimSuffix(strings.TrimPrefix(path, "/emulator/v1/"), "/documents"))
 			io.WriteString(w, "{}")
@@ -143,6 +151,29 @@ func (f *fakeEmulator) handler(c containers.Container) http.Handler {
 			http.Error(w, "not faked: "+r.Method+" "+path, http.StatusNotImplemented)
 		}
 	})
+}
+
+// runQuery answers the one query the TTL sweep asks: documents of a collection
+// group whose field is a timestamp at or before a bound. A query with no
+// match answers one row with only a read time, as the emulator does.
+func (f *fakeEmulator) runQuery(w http.ResponseWriter, body map[string]any) {
+	q := body["structuredQuery"].(map[string]any)
+	group := q["from"].([]any)[0].(map[string]any)["collectionId"].(string)
+	filter := q["where"].(map[string]any)["fieldFilter"].(map[string]any)
+	field := filter["field"].(map[string]any)["fieldPath"].(string)
+	bound, _ := time.Parse(time.RFC3339Nano, filter["value"].(map[string]any)["timestampValue"].(string))
+	rows := []map[string]any{}
+	for name, d := range f.docs {
+		parts := strings.Split(name, "/")
+		ts := d.Fields[field].GetTimestampValue()
+		if parts[len(parts)-2] == group && ts != nil && !ts.AsTime().After(bound) {
+			rows = append(rows, map[string]any{"document": map[string]any{"name": name}})
+		}
+	}
+	if len(rows) == 0 {
+		rows = append(rows, map[string]any{"readTime": "2026-12-04T00:00:00Z"})
+	}
+	json.NewEncoder(w).Encode(rows)
 }
 
 type env struct {
@@ -160,6 +191,12 @@ type env struct {
 // keeps nothing across restarts).
 func open(t *testing.T, dir string, edit ...func(*fakeEmulator)) *env {
 	t.Helper()
+	return openWith(t, dir, nil, edit...)
+}
+
+// openWith is open with changes to the service's options.
+func openWith(t *testing.T, dir string, options func(*Options), edit ...func(*fakeEmulator)) *env {
+	t.Helper()
 	emu := newFakeEmulator()
 	for _, e := range edit {
 		e(emu)
@@ -167,7 +204,11 @@ func open(t *testing.T, dir string, edit ...func(*fakeEmulator)) *env {
 	rt := containerstest.New()
 	rt.Handler = emu.handler
 	waits := newWaitLog()
-	svc, err := Open(dir, Options{Runtime: rt, EventsHost: "host.docker.internal:9007", ExportDelay: time.Hour, Wait: waits.wait})
+	opts := Options{Runtime: rt, EventsHost: "host.docker.internal:9007", ExportDelay: time.Hour, TTLInterval: time.Hour, Wait: waits.wait}
+	if options != nil {
+		options(&opts)
+	}
+	svc, err := Open(dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
