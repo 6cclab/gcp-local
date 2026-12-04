@@ -20,6 +20,7 @@ import (
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/edge"
 	"gcp-local/pkg/aws/protocol"
+	"gcp-local/pkg/containers"
 )
 
 // Stack is the running services.
@@ -44,6 +45,8 @@ type Stack struct {
 type Options struct {
 	// Now is the services' clock; nil is time.Now.
 	Now func() time.Time
+	// Runtime runs the containers DynamoDB and Lambda need; nil is Docker.
+	Runtime containers.Runtime
 }
 
 type opener struct {
@@ -78,6 +81,9 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.Runtime == nil {
+		opts.Runtime = &containers.Docker{}
 	}
 	s := &Stack{Tables: map[string]*protocol.Table{}, Targets: awslocal.NewTargets(), cfg: cfg, opts: opts, services: map[string]any{}}
 	defer func() {
@@ -116,6 +122,9 @@ func (s *Stack) Add(service string, t *protocol.Table, h http.Handler, targetPre
 	s.Tables[service] = t
 	s.Edge.Handle(service, h, targetPrefixes...)
 }
+
+// Runtime runs the services' containers.
+func (s *Stack) Runtime() containers.Runtime { return s.opts.Runtime }
 
 // Provide records an opened service, for services that open after it.
 func (s *Stack) Provide(name string, svc any) { s.services[name] = svc }
@@ -156,10 +165,16 @@ func (s *Stack) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			for _, tk := range s.tickers {
-				tk.Tick(ctx)
-			}
+			s.Tick(ctx)
 		}
+	}
+}
+
+// Tick runs every service's timed work once, on the service clock. Tests
+// step the clock and call it.
+func (s *Stack) Tick(ctx context.Context) {
+	for _, tk := range s.tickers {
+		tk.Tick(ctx)
 	}
 }
 
