@@ -84,7 +84,7 @@ func prepareSSLPolicy(_, _ string, p *computepb.SslPolicy) error {
 		if len(p.CustomFeatures) == 0 {
 			return status.Error(codes.InvalidArgument, "Specify at least one custom feature for the CUSTOM SSL policy profile.")
 		}
-		available := sslProfileFeatures("COMPATIBLE", "TLS_1_0")
+		available := sslProfileFeatures("COMPATIBLE")
 		for _, feature := range p.CustomFeatures {
 			if !slices.Contains(available, feature) {
 				return status.Errorf(codes.InvalidArgument, "Unknown custom SSL policy feature %q. Use a feature returned by listAvailableFeatures.", feature)
@@ -96,16 +96,18 @@ func prepareSSLPolicy(_, _ string, p *computepb.SslPolicy) error {
 	if len(p.CustomFeatures) != 0 {
 		return status.Error(codes.InvalidArgument, "Custom features can only be specified with the CUSTOM SSL policy profile.")
 	}
-	p.EnabledFeatures = sslProfileFeatures(p.GetProfile(), p.GetMinTlsVersion())
+	p.EnabledFeatures = sslProfileFeatures(p.GetProfile())
 	if p.EnabledFeatures == nil {
 		return status.Errorf(codes.InvalidArgument, "Unknown SSL policy profile %q.", p.GetProfile())
 	}
 	return nil
 }
 
-// sslProfileFeatures follows the cipher suite tables at
-// https://cloud.google.com/load-balancing/docs/ssl-policies-concepts (read 2026-12-04).
-func sslProfileFeatures(profile, minimum string) []string {
+// sslProfileFeatures follows the "Cipher suites for TLS 1.2 and earlier"
+// table at https://cloud.google.com/load-balancing/docs/ssl-policies-concepts
+// (read 2026-12-04). Profiles only choose TLS 1.2-and-earlier suites, so the
+// minimum TLS version doesn't change the list.
+func sslProfileFeatures(profile string) []string {
 	features := []string{
 		"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
 		"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
@@ -129,9 +131,6 @@ func sslProfileFeatures(profile, minimum string) []string {
 	case "MODERN":
 		return features[:10]
 	case "RESTRICTED":
-		if minimum == "TLS_1_3" {
-			return []string{"TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256"}
-		}
 		return features[:6]
 	case "FIPS_202205":
 		return features[2:6]
@@ -142,7 +141,7 @@ func sslProfileFeatures(profile, minimum string) []string {
 
 func availableSSLFeatures() (*computepb.SslPoliciesListAvailableFeaturesResponse, error) {
 	return &computepb.SslPoliciesListAvailableFeaturesResponse{
-		Features: sslProfileFeatures("COMPATIBLE", "TLS_1_0"),
+		Features: sslProfileFeatures("COMPATIBLE"),
 	}, nil
 }
 

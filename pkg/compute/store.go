@@ -90,10 +90,16 @@ func (r ref) region() string {
 	return ""
 }
 
+// requireScopedRef checks a reference names a resource in scope: a regional
+// resource's references stay in its region, a global one's are global.
 func requireScopedRef(link, collection, scope, field string) error {
 	r, ok := parseRef(link)
 	if !ok || r.Scope != scope || (collection != "" && r.Collection != collection) {
-		return status.Errorf(codes.InvalidArgument, "Use a %s reference in %s for %s: %q.", field, scope, field, link)
+		where := "global"
+		if region, ok := strings.CutPrefix(scope, "regions/"); ok {
+			where = "in " + region
+		}
+		return status.Errorf(codes.InvalidArgument, "Invalid value for field 'resource.%s': %q. It must name a resource that's %s, like the one referring to it.", field, link, where)
 	}
 	return nil
 }
