@@ -27,6 +27,8 @@ with STORAGE_EMULATOR_HOST=localhost:9001 for Cloud Storage.`,
 		newPullCmd(),
 		newConfigCmd(&configPath),
 		newResetCmd(&configPath),
+		newSnapshotCmd(&configPath),
+		newMCPCmd(&configPath),
 		newTerraformCmd("terraform", "Terraform"),
 		newTerraformCmd("tofu", "OpenTofu"),
 	)

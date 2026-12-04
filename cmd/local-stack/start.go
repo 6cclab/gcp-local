@@ -55,12 +55,38 @@ func newStartCmd(configPath *string) *cobra.Command {
 		Short: "Start the emulators in the foreground",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runStart(cmd, *configPath)
+			return runUntilStopped(cmd, *configPath)
 		},
 	}
 }
 
-func runStart(cmd *cobra.Command, configPath string) error {
+// runUntilStopped runs the stack, and runs again after each operation that
+// needed it stopped (see admin.go).
+func runUntilStopped(cmd *cobra.Command, configPath string) error {
+	ops := &stackOps{}
+	for {
+		err := runStart(cmd, configPath, ops)
+		q := ops.take()
+		if q == nil {
+			return err
+		}
+		if err != nil {
+			ops.finish(q, opResult{Error: "local-stack stopped before the operation ran: " + err.Error()})
+			return err
+		}
+		cfg, err := localstack.LoadConfig(configPath)
+		if err != nil {
+			return err
+		}
+		res := applyOp(cmd.Context(), cfg, q.req)
+		ops.finish(q, res)
+		if res.Error != "" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Couldn't %s: %s\n", q.req, res.Error)
+		}
+	}
+}
+
+func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	out := cmd.OutOrStdout()
 	cfg, err := localstack.LoadConfig(configPath)
 	if err != nil {
@@ -429,7 +455,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	ui := &console.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: localstack.Home(), Services: dash}
 	handlers := map[string]http.Handler{
-		"gateway":          ui.Mount(gw),
+		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          store.Handler(),
 		"pubsub":           psHandler,
 		"iam":              iamHandler,
@@ -536,6 +562,10 @@ func runStart(cmd *cobra.Command, configPath string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopped := ctx // by a signal, as against by an operation below
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ops.arm(cfg, cancel)
 	// The overview's containers and state size, sampled every 15 seconds,
 	// so a container that just started shows soon.
 	labels := map[string]string{containers.LabelState: localstack.StateKey(cfg.StateDir)}
@@ -548,6 +578,11 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}
+	if what := ops.describe(); what != "" && stopped.Err() == nil {
+		fmt.Fprintf(out, "Stopped to %s. Starting again.\n", what)
+		return nil
+	}
+	ops.abandon("local-stack was stopped before the operation could run.")
 	fmt.Fprintln(out, "Stopped.")
 	return nil
 }
