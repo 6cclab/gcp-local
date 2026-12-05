@@ -56,5 +56,11 @@ kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=Describ
 lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction
 lambda layers list=ListLayers items=Layers id=Arn:LayerVersionArn get=GetLayerVersionByArn create=PublishLayerVersion delete=DeleteLayerVersion
 
+ses identities list=ListEmailIdentities items=EmailIdentities id=EmailIdentity:IdentityName get=GetEmailIdentity create=CreateEmailIdentity delete=DeleteEmailIdentity
+ses templates list=ListEmailTemplates items=TemplatesMetadata id=TemplateName get=GetEmailTemplate create=CreateEmailTemplate update=UpdateEmailTemplate delete=DeleteEmailTemplate
+ses configurationSets list=ListConfigurationSets items=ConfigurationSets id=ConfigurationSetName get=GetConfigurationSet create=CreateConfigurationSet delete=DeleteConfigurationSet
+states stateMachines list=ListStateMachines items=stateMachines id=stateMachineArn get=DescribeStateMachine create=CreateStateMachine update=UpdateStateMachine delete=DeleteStateMachine
+states activities list=ListActivities items=activities id=activityArn get=DescribeActivity create=CreateActivity delete=DeleteActivity
+states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
 ecr repositories list=DescribeRepositories items=repositories id=repositoryName create=CreateRepository delete=DeleteRepository
 ecr images parent=repositories list=DescribeImages items=imageDetails id=imageDigest
