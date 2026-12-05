@@ -427,6 +427,17 @@ func TestPrivateAPIs(t *testing.T) {
 	if r := e.call("GET", api, "prod", "/hello", "", map[string]string{"X-Apigw-Api-Id": api}); r.status != 403 || !strings.Contains(r.body, "execute-api:Invoke") {
 		t.Errorf("header alone = %d %s", r.status, r.body)
 	}
+	// A policy that allows everyone doesn't make a private API public: the request still has to come through an endpoint.
+	everyone := `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"execute-api:Invoke","Resource":"*"}]}`
+	_, err = e.c.UpdateRestApi(ctx, &apigw.UpdateRestApiInput{RestApiId: &api, PatchOperations: []types.PatchOperation{{Op: types.OpReplace, Path: aws.String("/policy"), Value: aws.String(everyone)}}})
+	e.must(err)
+	e.deploy(api, "prod", nil)
+	if r := e.get(api, "prod", "/hello"); r.status != 403 {
+		t.Errorf("a permissive policy, through the public endpoint = %d %s, want 403", r.status, r.body)
+	}
+	if r := e.send("GET", e.st.URL+"/prod/hello", api+"-vpce-other.execute-api.us-east-1.localhost", "", nil); r.status != 200 {
+		t.Errorf("a permissive policy, through an endpoint = %d %s", r.status, r.body)
+	}
 }
 
 func TestUsageSurvivesARestart(t *testing.T) {

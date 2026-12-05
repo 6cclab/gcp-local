@@ -2,7 +2,9 @@
 // API): the control plane, and serving deployed stages over HTTP with Lambda
 // proxy, Lambda custom, HTTP, AWS service and mock integrations, Velocity
 // mapping templates, authorizers, request validation, API keys and usage
-// plans.
+// plans. HTTP APIs and WebSocket APIs (the apigatewayv2 API) share the
+// execute-api routing, which also serves custom domain names, private APIs
+// and the @connections API.
 //
 // A REST API is one JSON document with its resources, methods, authorizers,
 // models and so on inside it. Deploying copies that document, and a stage
