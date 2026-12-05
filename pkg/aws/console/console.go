@@ -6,7 +6,7 @@
 // same code), as the account and region the app's scope names. The API adds
 // what no operation has: the services and their health, the accounts, the
 // catalog of resource types, counts for the overview, a log query across
-// groups, what Terraform manages, and the metrics on the overview.
+// groups, the outgoing message outbox, what Terraform manages, and metrics.
 package console
 
 import (
@@ -41,7 +41,8 @@ var catalogJSON []byte
 // Console serves the UI and its API.
 type Console struct {
 	// Tables are the services' operations by signing name.
-	Tables map[string]*protocol.Table
+	Tables   map[string]*protocol.Table
+	Outboxes []awslocal.Outbox
 	// Services lists the services that are on, in the order they're shown.
 	Services []string
 	// URL is the edge's address, once it listens.
@@ -76,8 +77,17 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 		c.call(w, r, parts[1], parts[2])
 		return
 	}
+	if len(parts) == 5 && parts[0] == "accounts" && parts[2] == "regions" && parts[4] == "messages" {
+		scope, err := c.scope(parts[1], parts[3])
+		if err != nil {
+			console.WriteError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		c.serveMessages(w, r, scope)
+		return
+	}
 	if r.Method != http.MethodGet {
-		console.WriteError(w, http.StatusMethodNotAllowed, "The console API only reads, besides call/SERVICE/OPERATION.")
+		console.WriteError(w, http.StatusMethodNotAllowed, "Use GET to read, POST to call an operation, or DELETE to clear messages.")
 		return
 	}
 	switch {

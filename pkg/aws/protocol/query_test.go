@@ -173,3 +173,22 @@ func TestServeQueryEnvelopeAndErrors(t *testing.T) {
 		t.Errorf("unknown action %d:\n%s", w.Code, w.Body)
 	}
 }
+
+type namedEmpty struct{}
+
+func TestNamedEmptyResults(t *testing.T) {
+	tbl := NewTable("demo")
+	tbl.NamedEmptyResults = true
+	Register(tbl, "Verify", func(context.Context, *struct{}) (*namedEmpty, error) { return &namedEmpty{}, nil })
+	Register(tbl, "Forget", func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
+	h := QueryHandler(tbl, "urn:demo")
+	for action, want := range map[string]bool{"Verify": true, "Forget": false} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader("Action="+action))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := strings.Contains(w.Body.String(), "<"+action+"Result></"+action+"Result>"); got != want {
+			t.Errorf("%s: result element %v, want %v:\n%s", action, got, want, w.Body)
+		}
+	}
+}

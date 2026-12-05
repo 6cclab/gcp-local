@@ -36,7 +36,13 @@ func (o *Op) NewInput() any { return reflect.New(o.input).Interface() }
 // Table holds a service's operations by name.
 type Table struct {
 	Service string // the SigV4 signing name: "sts", "iam", "sqs"
-	ops     map[string]*Op
+	// NamedEmptyResults makes an awsQuery response carry an empty
+	// <OpResult/> when the output is a named struct with no members. SDKs
+	// require that element for operations whose model has an output shape,
+	// even an empty one (SES's VerifyEmailIdentity). An anonymous struct{}
+	// output (no output shape) still gets none.
+	NamedEmptyResults bool
+	ops               map[string]*Op
 }
 
 // NewTable returns an empty table for a service.

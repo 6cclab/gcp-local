@@ -247,9 +247,13 @@ func lambdaEvent(n notification, region, subARN, base string) []byte {
 	return b
 }
 
-// confirmationEnvelope is the message an HTTP(S) endpoint gets to confirm a subscription.
+func confirmationURL(base, topicARN, token string) string {
+	return base + "/?Action=ConfirmSubscription&TopicArn=" + url.QueryEscape(topicARN) + "&Token=" + token
+}
+
+// confirmationEnvelope is the message an endpoint gets to confirm a subscription.
 func confirmationEnvelope(messageID, token, topicARN, region, base string, at time.Time) []byte {
-	subscribeURL := base + "/?Action=ConfirmSubscription&TopicArn=" + url.QueryEscape(topicARN) + "&Token=" + token
+	subscribeURL := confirmationURL(base, topicARN, token)
 	msg := "You have chosen to subscribe to the topic " + topicARN + ".\nTo confirm the subscription, visit the SubscribeURL included in this message."
 	b, _ := json.MarshalIndent(struct {
 		Type             string

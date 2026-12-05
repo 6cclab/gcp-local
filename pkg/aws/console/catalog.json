@@ -192,6 +192,114 @@
    ]
   },
   {
+   "name": "ses",
+   "title": "SES",
+   "types": [
+    {
+     "key": "identities",
+     "name": "identities",
+     "parent": "",
+     "schema": "GetEmailIdentityResponse",
+     "items": "EmailIdentities",
+     "id": "EmailIdentity",
+     "itemId": "IdentityName",
+     "methods": {
+      "create": {
+       "op": "CreateEmailIdentity",
+       "body": "CreateEmailIdentityRequest",
+       "output": "CreateEmailIdentityResponse"
+      },
+      "delete": {
+       "op": "DeleteEmailIdentity",
+       "body": "DeleteEmailIdentityRequest",
+       "output": "DeleteEmailIdentityResponse"
+      },
+      "get": {
+       "op": "GetEmailIdentity",
+       "body": "GetEmailIdentityRequest",
+       "output": "GetEmailIdentityResponse"
+      },
+      "list": {
+       "op": "ListEmailIdentities",
+       "body": "ListEmailIdentitiesRequest",
+       "output": "ListEmailIdentitiesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "templates",
+     "name": "templates",
+     "parent": "",
+     "schema": "GetEmailTemplateResponse",
+     "items": "TemplatesMetadata",
+     "id": "TemplateName",
+     "methods": {
+      "create": {
+       "op": "CreateEmailTemplate",
+       "body": "CreateEmailTemplateRequest",
+       "output": "CreateEmailTemplateResponse"
+      },
+      "delete": {
+       "op": "DeleteEmailTemplate",
+       "body": "DeleteEmailTemplateRequest",
+       "output": "DeleteEmailTemplateResponse"
+      },
+      "get": {
+       "op": "GetEmailTemplate",
+       "body": "GetEmailTemplateRequest",
+       "output": "GetEmailTemplateResponse"
+      },
+      "list": {
+       "op": "ListEmailTemplates",
+       "body": "ListEmailTemplatesRequest",
+       "output": "ListEmailTemplatesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateEmailTemplate",
+       "body": "UpdateEmailTemplateRequest",
+       "output": "UpdateEmailTemplateResponse"
+      }
+     }
+    },
+    {
+     "key": "configurationSets",
+     "name": "configurationSets",
+     "parent": "",
+     "schema": "GetConfigurationSetResponse",
+     "items": "ConfigurationSets",
+     "id": "ConfigurationSetName",
+     "methods": {
+      "create": {
+       "op": "CreateConfigurationSet",
+       "body": "CreateConfigurationSetRequest",
+       "output": "CreateConfigurationSetResponse"
+      },
+      "delete": {
+       "op": "DeleteConfigurationSet",
+       "body": "DeleteConfigurationSetRequest",
+       "output": "DeleteConfigurationSetResponse"
+      },
+      "get": {
+       "op": "GetConfigurationSet",
+       "body": "GetConfigurationSetRequest",
+       "output": "GetConfigurationSetResponse"
+      },
+      "list": {
+       "op": "ListConfigurationSets",
+       "body": "ListConfigurationSetsRequest",
+       "output": "ListConfigurationSetsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "secretsmanager",
    "title": "Secrets Manager",
    "types": [
@@ -864,6 +972,103 @@
        "output": "ListLayersResponse",
        "tokenIn": "Marker",
        "tokenOut": "NextMarker"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "states",
+   "title": "Step Functions",
+   "types": [
+    {
+     "key": "stateMachines",
+     "name": "stateMachines",
+     "parent": "",
+     "schema": "DescribeStateMachineOutput",
+     "items": "stateMachines",
+     "id": "stateMachineArn",
+     "methods": {
+      "create": {
+       "op": "CreateStateMachine",
+       "body": "CreateStateMachineInput",
+       "output": "CreateStateMachineOutput"
+      },
+      "delete": {
+       "op": "DeleteStateMachine",
+       "body": "DeleteStateMachineInput",
+       "output": "DeleteStateMachineOutput"
+      },
+      "get": {
+       "op": "DescribeStateMachine",
+       "body": "DescribeStateMachineInput",
+       "output": "DescribeStateMachineOutput"
+      },
+      "list": {
+       "op": "ListStateMachines",
+       "body": "ListStateMachinesInput",
+       "output": "ListStateMachinesOutput",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateStateMachine",
+       "body": "UpdateStateMachineInput",
+       "output": "UpdateStateMachineOutput"
+      }
+     }
+    },
+    {
+     "key": "activities",
+     "name": "activities",
+     "parent": "",
+     "schema": "DescribeActivityOutput",
+     "items": "activities",
+     "id": "activityArn",
+     "methods": {
+      "create": {
+       "op": "CreateActivity",
+       "body": "CreateActivityInput",
+       "output": "CreateActivityOutput"
+      },
+      "delete": {
+       "op": "DeleteActivity",
+       "body": "DeleteActivityInput",
+       "output": "DeleteActivityOutput"
+      },
+      "get": {
+       "op": "DescribeActivity",
+       "body": "DescribeActivityInput",
+       "output": "DescribeActivityOutput"
+      },
+      "list": {
+       "op": "ListActivities",
+       "body": "ListActivitiesInput",
+       "output": "ListActivitiesOutput",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      }
+     }
+    },
+    {
+     "key": "executions",
+     "name": "executions",
+     "parent": "stateMachines",
+     "schema": "DescribeExecutionOutput",
+     "items": "executions",
+     "id": "executionArn",
+     "methods": {
+      "get": {
+       "op": "DescribeExecution",
+       "body": "DescribeExecutionInput",
+       "output": "DescribeExecutionOutput"
+      },
+      "list": {
+       "op": "ListExecutions",
+       "body": "ListExecutionsInput",
+       "output": "ListExecutionsOutput",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
       }
      }
     }
@@ -11213,6 +11418,913 @@
     ]
    }
   },
+  "ses": {
+   "ArchivingOptions": {
+    "type": "object",
+    "description": "Used to associate a configuration set with a MailManager archive.",
+    "properties": {
+     "ArchiveArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the MailManager archive where the Amazon SES API v2 will archive sent emails."
+     }
+    }
+   },
+   "CreateConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to create a configuration set.",
+    "properties": {
+     "ArchivingOptions": {
+      "description": "An object that defines the MailManager archiving options for emails that you send using the configuration set.",
+      "$ref": "ArchivingOptions"
+     },
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set. The name can contain up to 64 alphanumeric characters, including letters, numbers, hyphens (-) and underscores (_) only."
+     },
+     "DeliveryOptions": {
+      "description": "An object that defines the dedicated IP pool that is used to send emails that you send using the configuration set.",
+      "$ref": "DeliveryOptions"
+     },
+     "MessageSecurityOptions": {
+      "description": "The message security options to apply to the configuration set, such as the signing scheme used for messages that you send with the configuration set.",
+      "$ref": "MessageSecurityOptions"
+     },
+     "ReputationOptions": {
+      "description": "An object that defines whether or not Amazon SES collects reputation metrics for the emails that you send that use the configuration set.",
+      "$ref": "ReputationOptions"
+     },
+     "SendingOptions": {
+      "description": "An object that defines whether or not Amazon SES can send email that you send using the configuration set.",
+      "$ref": "SendingOptions"
+     },
+     "SuppressionOptions": {
+      "description": "An object that contains information about the suppression list preferences for the configuration set. You can optionally include a SuppressionScope to override the tenant or account suppression scope for emails sent using this configuration set.",
+      "$ref": "SuppressionOptions"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the configuration set.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TrackingOptions": {
+      "description": "An object that defines the open and click tracking options for emails that you send using the configuration set.",
+      "$ref": "TrackingOptions"
+     },
+     "VdmOptions": {
+      "description": "An object that defines the VDM options for emails that you send using the configuration set.",
+      "$ref": "VdmOptions"
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "CreateEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to begin the verification process for an email identity (an email address or domain).",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The configuration set to use by default when sending from this identity. Note that any configuration set defined in the email sending request takes precedence."
+     },
+     "DkimSigningAttributes": {
+      "description": "If your request includes this object, Amazon SES configures the identity to use Bring Your Own DKIM (BYODKIM) for DKIM authentication purposes, or, configures the key length to be used for Easy DKIM. You can only specify this object if the email identity is a domain, as opposed to an address.",
+      "$ref": "DkimSigningAttributes"
+     },
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The email address or domain to verify."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the email identity.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "CreateEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to create an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the email template.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "DashboardOptions": {
+    "type": "object",
+    "description": "An object containing additional settings for your VDM configuration as applicable to the Dashboard.",
+    "properties": {
+     "EngagementMetrics": {
+      "type": "string",
+      "description": "Specifies the status of your VDM engagement metrics collection. Can be one of the following: ENABLED – Amazon SES enables engagement metrics for the configuration set. DISABLED – Amazon SES disables engagement metrics for the configuration set.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     }
+    }
+   },
+   "DefaultSigningScheme": {
+    "type": "object",
+    "description": "Specifies the default signing scheme, in which Amazon SES API v2 doesn't apply S/MIME signing to messages sent with the configuration set."
+   },
+   "DeleteConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to delete a configuration set.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "DeleteEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to delete an existing email identity. When you delete an identity, you lose the ability to send email from that identity. You can restore your ability to send email by completing the verification process for the identity again.",
+    "properties": {
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The identity (that is, the email address or domain) to delete."
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "DeleteEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to delete an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template to be deleted."
+     }
+    },
+    "required": [
+     "TemplateName"
+    ]
+   },
+   "DeliveryOptions": {
+    "type": "object",
+    "description": "Used to associate a configuration set with a dedicated IP pool.",
+    "properties": {
+     "MaxDeliverySeconds": {
+      "type": "integer",
+      "description": "The maximum amount of time, in seconds, that Amazon SES API v2 will attempt delivery of email. If specified, the value must greater than or equal to 300 seconds (5 minutes) and less than or equal to 50400 seconds (840 minutes)."
+     },
+     "SendingPoolName": {
+      "type": "string",
+      "description": "The name of the dedicated IP pool to associate with the configuration set."
+     },
+     "TlsPolicy": {
+      "type": "string",
+      "description": "Specifies whether messages that use the configuration set are required to use Transport Layer Security (TLS). If the value is Require, messages are only delivered if a TLS connection can be established. If the value is Optional, messages can be delivered in plain text if a TLS connection can't be established.",
+      "enum": [
+       "OPTIONAL",
+       "REQUIRE"
+      ]
+     }
+    }
+   },
+   "DkimAttributes": {
+    "type": "object",
+    "description": "An object that contains information about the DKIM authentication status for an email identity. Amazon SES determines the authentication status by searching for specific records in the DNS configuration for the domain. If you used Easy DKIM to set up DKIM authentication, Amazon SES tries to find three unique CNAME…",
+    "properties": {
+     "CurrentSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the DKIM key pair in use.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     },
+     "LastKeyGenerationTimestamp": {
+      "description": "[Easy DKIM] The last time a key pair was generated for this identity.",
+      "format": "timestamp"
+     },
+     "NextSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the future DKIM key pair to be generated. This can be changed at most once per day.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     },
+     "SigningAttributesOrigin": {
+      "type": "string",
+      "description": "A string that indicates how DKIM was configured for the identity. These are the possible values: AWS_SES – Indicates that DKIM was configured for the identity by using Easy DKIM. EXTERNAL – Indicates that DKIM was configured for the identity by using Bring Your Own DKIM (BYODKIM). AWS_SES_ – Indicates that DKIM…",
+      "enum": [
+       "AWS_SES",
+       "AWS_SES_AF_SOUTH_1",
+       "AWS_SES_AP_NORTHEAST_1",
+       "AWS_SES_AP_NORTHEAST_2",
+       "AWS_SES_AP_NORTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_1",
+       "AWS_SES_AP_SOUTHEAST_2",
+       "AWS_SES_AP_SOUTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_5",
+       "AWS_SES_AP_SOUTH_1",
+       "AWS_SES_AP_SOUTH_2",
+       "AWS_SES_CA_CENTRAL_1",
+       "AWS_SES_CA_WEST_1",
+       "AWS_SES_EU_CENTRAL_1",
+       "AWS_SES_EU_CENTRAL_2",
+       "AWS_SES_EU_NORTH_1",
+       "AWS_SES_EU_SOUTH_1",
+       "AWS_SES_EU_WEST_1",
+       "AWS_SES_EU_WEST_2",
+       "AWS_SES_EU_WEST_3",
+       "AWS_SES_IL_CENTRAL_1",
+       "AWS_SES_ME_CENTRAL_1",
+       "AWS_SES_ME_SOUTH_1",
+       "AWS_SES_SA_EAST_1",
+       "AWS_SES_US_EAST_1",
+       "AWS_SES_US_EAST_2",
+       "AWS_SES_US_GOV_EAST_1",
+       "AWS_SES_US_GOV_WEST_1",
+       "AWS_SES_US_WEST_1",
+       "AWS_SES_US_WEST_2",
+       "EXTERNAL"
+      ]
+     },
+     "SigningEnabled": {
+      "type": "boolean",
+      "description": "If the value is true, then the messages that you send from the identity are signed using DKIM. If the value is false, then the messages that you send from the identity aren't DKIM-signed."
+     },
+     "SigningHostedZone": {
+      "type": "string",
+      "description": "The hosted zone where Amazon SES publishes the DKIM public key TXT records for this email identity. This value indicates the DNS zone that customers must reference when configuring their CNAME records for DKIM authentication. When configuring DKIM for your domain, create CNAME records in your DNS that point to the…"
+     },
+     "Status": {
+      "type": "string",
+      "description": "Describes whether or not Amazon SES has successfully located the DKIM records in the DNS records for the domain. The status can be one of the following: PENDING – The verification process was initiated, but Amazon SES hasn't yet detected the DKIM records in the DNS configuration for the domain. SUCCESS – The…",
+      "enum": [
+       "FAILED",
+       "NOT_STARTED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     },
+     "Tokens": {
+      "type": "array",
+      "description": "If you used Easy DKIM to configure DKIM authentication for the domain, then this object contains a set of unique strings that you use to create a set of CNAME records that you add to the DNS configuration for your domain. When Amazon SES detects these records in the DNS configuration for your domain, the DKIM…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "DkimSigningAttributes": {
+    "type": "object",
+    "description": "An object that contains configuration for Bring Your Own DKIM (BYODKIM), or, for Easy DKIM",
+    "properties": {
+     "DomainSigningAttributesOrigin": {
+      "type": "string",
+      "description": "The attribute to use for configuring DKIM for the identity depends on the operation: For PutEmailIdentityDkimSigningAttributes : None of the values are allowed - use the SigningAttributesOrigin parameter instead For CreateEmailIdentity when replicating a parent identity's DKIM configuration: Allowed values: All values…",
+      "enum": [
+       "AWS_SES",
+       "AWS_SES_AF_SOUTH_1",
+       "AWS_SES_AP_NORTHEAST_1",
+       "AWS_SES_AP_NORTHEAST_2",
+       "AWS_SES_AP_NORTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_1",
+       "AWS_SES_AP_SOUTHEAST_2",
+       "AWS_SES_AP_SOUTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_5",
+       "AWS_SES_AP_SOUTH_1",
+       "AWS_SES_AP_SOUTH_2",
+       "AWS_SES_CA_CENTRAL_1",
+       "AWS_SES_CA_WEST_1",
+       "AWS_SES_EU_CENTRAL_1",
+       "AWS_SES_EU_CENTRAL_2",
+       "AWS_SES_EU_NORTH_1",
+       "AWS_SES_EU_SOUTH_1",
+       "AWS_SES_EU_WEST_1",
+       "AWS_SES_EU_WEST_2",
+       "AWS_SES_EU_WEST_3",
+       "AWS_SES_IL_CENTRAL_1",
+       "AWS_SES_ME_CENTRAL_1",
+       "AWS_SES_ME_SOUTH_1",
+       "AWS_SES_SA_EAST_1",
+       "AWS_SES_US_EAST_1",
+       "AWS_SES_US_EAST_2",
+       "AWS_SES_US_GOV_EAST_1",
+       "AWS_SES_US_GOV_WEST_1",
+       "AWS_SES_US_WEST_1",
+       "AWS_SES_US_WEST_2",
+       "EXTERNAL"
+      ]
+     },
+     "DomainSigningPrivateKey": {
+      "type": "string",
+      "description": "[Bring Your Own DKIM] A private key that's used to generate a DKIM signature. The private key must use 1024 or 2048-bit RSA encryption, and must be encoded using base64 encoding."
+     },
+     "DomainSigningSelector": {
+      "type": "string",
+      "description": "[Bring Your Own DKIM] A string that's used to identify a public key in the DNS configuration for a domain."
+     },
+     "NextSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the future DKIM key pair to be generated. This can be changed at most once per day.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     }
+    }
+   },
+   "EmailTemplateContent": {
+    "type": "object",
+    "description": "The content of the email, composed of a subject line, an HTML part, and a text-only part.",
+    "properties": {
+     "Html": {
+      "type": "string",
+      "description": "The HTML body of the email."
+     },
+     "Subject": {
+      "type": "string",
+      "description": "The subject line of the email."
+     },
+     "Text": {
+      "type": "string",
+      "description": "The email body that will be visible to recipients whose email clients do not display HTML."
+     }
+    }
+   },
+   "GetConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to obtain information about a configuration set.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "GetConfigurationSetResponse": {
+    "type": "object",
+    "description": "Information about a configuration set.",
+    "properties": {
+     "ArchivingOptions": {
+      "description": "An object that defines the MailManager archive where sent emails are archived that you send using the configuration set.",
+      "$ref": "ArchivingOptions"
+     },
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     },
+     "DeliveryOptions": {
+      "description": "An object that defines the dedicated IP pool that is used to send emails that you send using the configuration set.",
+      "$ref": "DeliveryOptions"
+     },
+     "MessageSecurityOptions": {
+      "description": "The message security options that are applied to the configuration set, such as the signing scheme used for messages that you send with the configuration set.",
+      "$ref": "MessageSecurityOptions"
+     },
+     "ReputationOptions": {
+      "description": "An object that defines whether or not Amazon SES collects reputation metrics for the emails that you send that use the configuration set.",
+      "$ref": "ReputationOptions"
+     },
+     "SendingOptions": {
+      "description": "An object that defines whether or not Amazon SES can send email that you send using the configuration set.",
+      "$ref": "SendingOptions"
+     },
+     "SuppressionOptions": {
+      "description": "An object that contains information about the suppression list preferences for your account or for a specific tenant.",
+      "$ref": "SuppressionOptions"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the configuration set.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TrackingOptions": {
+      "description": "An object that defines the open and click tracking options for emails that you send using the configuration set.",
+      "$ref": "TrackingOptions"
+     },
+     "VdmOptions": {
+      "description": "An object that contains information about the VDM preferences for your configuration set.",
+      "$ref": "VdmOptions"
+     }
+    }
+   },
+   "GetEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to return details about an email identity.",
+    "properties": {
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The email identity."
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "GetEmailIdentityResponse": {
+    "type": "object",
+    "description": "Details about an email identity.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The configuration set used by default when sending from this identity."
+     },
+     "DkimAttributes": {
+      "description": "An object that contains information about the DKIM attributes for the identity.",
+      "$ref": "DkimAttributes"
+     },
+     "FeedbackForwardingStatus": {
+      "type": "boolean",
+      "description": "The feedback forwarding configuration for the identity. If the value is true, you receive email notifications when bounce or complaint events occur. These notifications are sent to the address that you specified in the Return-Path header of the original email. You're required to have a method of tracking bounces and…"
+     },
+     "IdentityType": {
+      "type": "string",
+      "description": "The email identity type. Note: the MANAGED_DOMAIN identity type is not supported.",
+      "enum": [
+       "DOMAIN",
+       "EMAIL_ADDRESS",
+       "MANAGED_DOMAIN"
+      ]
+     },
+     "MailFromAttributes": {
+      "description": "An object that contains information about the Mail-From attributes for the email identity.",
+      "$ref": "MailFromAttributes"
+     },
+     "Policies": {
+      "type": "object",
+      "description": "A map of policy names to policies.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the email identity.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "VerificationInfo": {
+      "description": "An object that contains additional information about the verification status for the identity.",
+      "$ref": "VerificationInfo"
+     },
+     "VerificationStatus": {
+      "type": "string",
+      "description": "The verification status of the identity. The status can be one of the following: PENDING – The verification process was initiated, but Amazon SES hasn't yet been able to verify the identity. SUCCESS – The verification process completed successfully. FAILED – The verification process failed. TEMPORARY_FAILURE –…",
+      "enum": [
+       "FAILED",
+       "NOT_STARTED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     },
+     "VerifiedForSendingStatus": {
+      "type": "boolean",
+      "description": "Specifies whether or not the identity is verified. You can only send email from verified email addresses or domains. For more information about verifying identities, see the Amazon Pinpoint User Guide."
+     }
+    }
+   },
+   "GetEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to display the template object (which includes the subject line, HTML part and text part) for the template you specify.",
+    "properties": {
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateName"
+    ]
+   },
+   "GetEmailTemplateResponse": {
+    "type": "object",
+    "description": "The following element is returned by the service.",
+    "properties": {
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the email template.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "GuardianOptions": {
+    "type": "object",
+    "description": "An object containing additional settings for your VDM configuration as applicable to the Guardian.",
+    "properties": {
+     "OptimizedSharedDelivery": {
+      "type": "string",
+      "description": "Specifies the status of your VDM optimized shared delivery. Can be one of the following: ENABLED – Amazon SES enables optimized shared delivery for the configuration set. DISABLED – Amazon SES disables optimized shared delivery for the configuration set.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     }
+    }
+   },
+   "ListConfigurationSetsRequest": {
+    "type": "object",
+    "description": "A request to obtain a list of configuration sets for your Amazon SES account in the current Amazon Web Services Region.",
+    "properties": {
+     "Filter": {
+      "type": "object",
+      "description": "An object that contains filters to apply when listing configuration sets. You can filter by a substring of the configuration set name.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListConfigurationSets to indicate the position in the list of configuration sets."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListConfigurationSets. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results."
+     }
+    }
+   },
+   "ListEmailIdentitiesRequest": {
+    "type": "object",
+    "description": "A request to list all of the email identities associated with your Amazon Web Services account. This list includes identities that you've already verified, identities that are unverified, and identities that were verified in the past, but are no longer verified.",
+    "properties": {
+     "Filter": {
+      "type": "object",
+      "description": "An object that contains filters to apply when listing email identities. You can filter by a substring of the identity name, by identity type, or by verification status.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListEmailIdentities to indicate the position in the list of identities."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListEmailIdentities. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results. The value you specify has to be at least 0, and can be no more than…"
+     }
+    }
+   },
+   "ListEmailTemplatesRequest": {
+    "type": "object",
+    "description": "Represents a request to list the email templates present in your Amazon SES account in the current Amazon Web Services Region. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListEmailTemplates to indicate the position in the list of email templates."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListEmailTemplates. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results. The value you specify has to be at least 1, and can be no more than…"
+     }
+    }
+   },
+   "MailFromAttributes": {
+    "type": "object",
+    "description": "A list of attributes that are associated with a MAIL FROM domain.",
+    "properties": {
+     "BehaviorOnMxFailure": {
+      "type": "string",
+      "description": "The action to take if the required MX record can't be found when you send an email. When you set this value to USE_DEFAULT_VALUE, the mail is sent using amazonses.com as the MAIL FROM domain. When you set this value to REJECT_MESSAGE, the Amazon SES API v2 returns a MailFromDomainNotVerified error, and doesn't attempt…",
+      "enum": [
+       "REJECT_MESSAGE",
+       "USE_DEFAULT_VALUE"
+      ]
+     },
+     "MailFromDomain": {
+      "type": "string",
+      "description": "The name of a domain that an email identity uses as a custom MAIL FROM domain."
+     },
+     "MailFromDomainStatus": {
+      "type": "string",
+      "description": "The status of the MAIL FROM domain. This status can have the following values: PENDING – Amazon SES hasn't started searching for the MX record yet. SUCCESS – Amazon SES detected the required MX record for the MAIL FROM domain. FAILED – Amazon SES can't find the required MX record, or the record no longer exists.…",
+      "enum": [
+       "FAILED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     }
+    },
+    "required": [
+     "BehaviorOnMxFailure",
+     "MailFromDomain",
+     "MailFromDomainStatus"
+    ]
+   },
+   "MessageSecurityOptions": {
+    "type": "object",
+    "description": "An object that defines the message-level security options that apply to messages that you send using the configuration set. Currently, these options determine whether Amazon SES API v2 adds an S/MIME signature to your messages and, if so, the format of that signature.",
+    "properties": {
+     "SigningScheme": {
+      "description": "The signing scheme that Amazon SES API v2 applies to messages sent with the configuration set.",
+      "$ref": "SigningScheme"
+     }
+    }
+   },
+   "ReputationOptions": {
+    "type": "object",
+    "description": "Enable or disable collection of reputation metrics for emails that you send using this configuration set in the current Amazon Web Services Region.",
+    "properties": {
+     "LastFreshStart": {
+      "description": "The date and time (in Unix time) when the reputation metrics were last given a fresh start. When your account is given a fresh start, your reputation metrics are calculated starting from the date of the fresh start.",
+      "format": "timestamp"
+     },
+     "ReputationMetricsEnabled": {
+      "type": "boolean",
+      "description": "If true, tracking of reputation metrics is enabled for the configuration set. If false, tracking of reputation metrics is disabled for the configuration set."
+     }
+    }
+   },
+   "SOARecord": {
+    "type": "object",
+    "description": "An object that contains information about the start of authority (SOA) record associated with the identity.",
+    "properties": {
+     "AdminEmail": {
+      "type": "string",
+      "description": "Administrative contact email from the SOA record."
+     },
+     "PrimaryNameServer": {
+      "type": "string",
+      "description": "Primary name server specified in the SOA record."
+     },
+     "SerialNumber": {
+      "type": "integer",
+      "description": "Serial number from the SOA record."
+     }
+    }
+   },
+   "SendingOptions": {
+    "type": "object",
+    "description": "Used to enable or disable email sending for messages that use this configuration set in the current Amazon Web Services Region.",
+    "properties": {
+     "SendingEnabled": {
+      "type": "boolean",
+      "description": "If true, email sending is enabled for the configuration set. If false, email sending is disabled for the configuration set."
+     }
+    }
+   },
+   "SigningScheme": {
+    "type": "object",
+    "description": "Specifies the signing scheme to apply to messages sent with a configuration set. This is a union type, so you specify exactly one of its members.",
+    "properties": {
+     "DefaultScheme": {
+      "description": "Use the default signing behavior. When you select this option, Amazon SES API v2 doesn't add an S/MIME signature to messages sent with the configuration set.",
+      "$ref": "DefaultSigningScheme"
+     },
+     "SmimeScheme": {
+      "description": "Sign messages sent with the configuration set using S/MIME. For signing to apply, the email identity used to send a message must have an active S/MIME certificate association.",
+      "$ref": "SmimeSigningScheme"
+     }
+    }
+   },
+   "SmimeSigningScheme": {
+    "type": "object",
+    "description": "Specifies that Amazon SES API v2 signs messages sent with the configuration set using S/MIME.",
+    "properties": {
+     "SignatureFormat": {
+      "type": "string",
+      "description": "The format of the S/MIME signature that Amazon SES API v2 applies to messages.",
+      "enum": [
+       "DETACHED"
+      ]
+     }
+    }
+   },
+   "SuppressionConditionThreshold": {
+    "type": "object",
+    "description": "Contains Auto Validation settings, allowing you to suppress sending to specific destination(s) if they do not meet required threshold. For details on Auto Validation, see Auto Validation.",
+    "properties": {
+     "ConditionThresholdEnabled": {
+      "type": "string",
+      "description": "Indicates whether Auto Validation is enabled for suppression. Set to ENABLED to enable the Auto Validation feature, or set to DISABLED to disable it.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     },
+     "OverallConfidenceThreshold": {
+      "description": "The overall confidence threshold used to determine suppression decisions.",
+      "$ref": "SuppressionConfidenceThreshold"
+     }
+    },
+    "required": [
+     "ConditionThresholdEnabled"
+    ]
+   },
+   "SuppressionConfidenceThreshold": {
+    "type": "object",
+    "description": "Contains the confidence threshold settings for Auto Validation.",
+    "properties": {
+     "ConfidenceVerdictThreshold": {
+      "type": "string",
+      "description": "The confidence level threshold for suppression decisions.",
+      "enum": [
+       "HIGH",
+       "MANAGED",
+       "MEDIUM"
+      ]
+     }
+    },
+    "required": [
+     "ConfidenceVerdictThreshold"
+    ]
+   },
+   "SuppressionOptions": {
+    "type": "object",
+    "description": "An object that contains information about the suppression list preferences for your account or for a specific tenant.",
+    "properties": {
+     "SuppressedReasons": {
+      "type": "array",
+      "description": "A list that contains the reasons that email addresses are automatically added to the suppression list for your account or for a specific tenant. This list can contain any or all of the following: COMPLAINT – Amazon SES adds an email address to the suppression list for your account or for a specific tenant when a…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "BOUNCE",
+        "COMPLAINT"
+       ]
+      }
+     },
+     "SuppressionScope": {
+      "type": "string",
+      "description": "The suppression scope for the configuration set. This overrides the tenant or account suppression scope for emails sent using this configuration set. Can be one of the following: TENANT – Use the tenant's suppression list. ACCOUNT – Use the account-level suppression list.",
+      "enum": [
+       "ACCOUNT",
+       "TENANT"
+      ]
+     },
+     "ValidationOptions": {
+      "$ref": "SuppressionValidationOptions"
+     }
+    }
+   },
+   "SuppressionValidationOptions": {
+    "type": "object",
+    "description": "Contains validation options for email address suppression.",
+    "properties": {
+     "ConditionThreshold": {
+      "description": "Specifies the condition threshold settings for suppression validation.",
+      "$ref": "SuppressionConditionThreshold"
+     }
+    },
+    "required": [
+     "ConditionThreshold"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "description": "An object that defines the tags that are associated with a resource. A  tag  is a label that you optionally define and associate with a resource. Tags can help you categorize and manage resources in different ways, such as by purpose, owner, environment, or other criteria. A resource can have as many as 50 tags.…",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "One part of a key-value pair that defines a tag. The maximum length of a tag key is 128 characters. The minimum length is 1 character."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The optional part of a key-value pair that defines a tag. The maximum length of a tag value is 256 characters. The minimum length is 0 characters. If you don't want a resource to have a specific tag value, don't specify a value for this parameter. If you don't specify a value, Amazon SES sets the value to an empty…"
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "TrackingOptions": {
+    "type": "object",
+    "description": "An object that defines the tracking options for a configuration set. When you use the Amazon SES API v2 to send an email, it contains an invisible image that's used to track when recipients open your email. If your email contains links, those links are changed slightly in order to track when recipients click them.…",
+    "properties": {
+     "CustomRedirectDomain": {
+      "type": "string",
+      "description": "The domain to use for tracking open and click events."
+     },
+     "HttpsPolicy": {
+      "type": "string",
+      "description": "The https policy to use for tracking open and click events.",
+      "enum": [
+       "OPTIONAL",
+       "REQUIRE",
+       "REQUIRE_OPEN_ONLY"
+      ]
+     }
+    },
+    "required": [
+     "CustomRedirectDomain"
+    ]
+   },
+   "UpdateEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to update an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "VdmOptions": {
+    "type": "object",
+    "description": "An object that defines the VDM settings that apply to emails that you send using the configuration set.",
+    "properties": {
+     "DashboardOptions": {
+      "description": "Specifies additional settings for your VDM configuration as applicable to the Dashboard.",
+      "$ref": "DashboardOptions"
+     },
+     "GuardianOptions": {
+      "description": "Specifies additional settings for your VDM configuration as applicable to the Guardian.",
+      "$ref": "GuardianOptions"
+     }
+    }
+   },
+   "VerificationInfo": {
+    "type": "object",
+    "description": "An object that contains additional information about the verification status for the identity.",
+    "properties": {
+     "ErrorType": {
+      "type": "string",
+      "description": "Provides the reason for the failure describing why Amazon SES was not able to successfully verify the identity. Below are the possible values: INVALID_VALUE – Amazon SES was able to find the record, but the value contained within the record was invalid. Ensure you have published the correct values for the record.…",
+      "enum": [
+       "DNS_SERVER_ERROR",
+       "HOST_NOT_FOUND",
+       "INVALID_VALUE",
+       "REPLICATION_ACCESS_DENIED",
+       "REPLICATION_PRIMARY_BYO_DKIM_NOT_SUPPORTED",
+       "REPLICATION_PRIMARY_INVALID_REGION",
+       "REPLICATION_PRIMARY_NOT_FOUND",
+       "REPLICATION_REPLICA_AS_PRIMARY_NOT_SUPPORTED",
+       "SERVICE_ERROR",
+       "TYPE_NOT_FOUND"
+      ]
+     },
+     "LastCheckedTimestamp": {
+      "description": "The last time a verification attempt was made for this identity.",
+      "format": "timestamp"
+     },
+     "LastSuccessTimestamp": {
+      "description": "The last time a successful verification was made for this identity.",
+      "format": "timestamp"
+     },
+     "SOARecord": {
+      "description": "An object that contains information about the start of authority (SOA) record associated with the identity.",
+      "$ref": "SOARecord"
+     }
+    }
+   }
+  },
   "sns": {
    "CreateTopicInput": {
     "type": "object",
@@ -11818,6 +12930,585 @@
     "required": [
      "Key",
      "Value"
+    ]
+   }
+  },
+  "states": {
+   "CloudWatchEventsExecutionDataDetails": {
+    "type": "object",
+    "description": "Provides details about execution input or output.",
+    "properties": {
+     "included": {
+      "type": "boolean",
+      "description": "Indicates whether input or output was included in the response. Always true for API calls."
+     }
+    }
+   },
+   "CloudWatchLogsLogGroup": {
+    "type": "object",
+    "properties": {
+     "logGroupArn": {
+      "type": "string",
+      "description": "The ARN of the the CloudWatch log group to which you want your logs emitted to. The ARN must end with :*"
+     }
+    }
+   },
+   "CreateActivityInput": {
+    "type": "object",
+    "properties": {
+     "encryptionConfiguration": {
+      "description": "Settings to configure server-side encryption.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the activity to create. This name must be unique for your Amazon Web Services account and region. A name must not contain: white space brackets { } [ ] wildcard characters ? * special characters \" # % \\ ^ | ~ ` $ &, ; : / control characters ( U+0000-001F, U+007F-009F, U+FFFE-FFFF ) surrogates ( U+D800-DFFF…"
+     },
+     "tags": {
+      "type": "array",
+      "description": "The list of tags to add to a resource. An array of key-value pairs. For more information, see Using Cost Allocation Tags in the Amazon Web Services Billing and Cost Management User Guide, and Controlling Access Using IAM Tags. Tags may only contain Unicode letters, digits, white space, or these symbols: _. : / = + - @.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "CreateStateMachineInput": {
+    "type": "object",
+    "properties": {
+     "definition": {
+      "type": "string",
+      "description": "The Amazon States Language definition of the state machine. See Amazon States Language."
+     },
+     "encryptionConfiguration": {
+      "description": "Settings to configure server-side encryption.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "loggingConfiguration": {
+      "description": "Defines what execution history events are logged and where they are logged. By default, the level is set to OFF. For more information see Log Levels in the Step Functions User Guide.",
+      "$ref": "LoggingConfiguration"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the state machine. A name must not contain: white space brackets { } [ ] wildcard characters ? * special characters \" # % \\ ^ | ~ ` $ &, ; : / control characters ( U+0000-001F, U+007F-009F, U+FFFE-FFFF ) surrogates ( U+D800-DFFF ) invalid characters ( U+10FFFF ) To enable logging with CloudWatch Logs, the…"
+     },
+     "publish": {
+      "type": "boolean",
+      "description": "Set to true to publish the first version of the state machine during creation. The default is false."
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role to use for this state machine."
+     },
+     "tags": {
+      "type": "array",
+      "description": "Tags to be added when creating a state machine. An array of key-value pairs. For more information, see Using Cost Allocation Tags in the Amazon Web Services Billing and Cost Management User Guide, and Controlling Access Using IAM Tags. Tags may only contain Unicode letters, digits, white space, or these symbols: _. :…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "tracingConfiguration": {
+      "description": "Selects whether X-Ray tracing is enabled.",
+      "$ref": "TracingConfiguration"
+     },
+     "type": {
+      "type": "string",
+      "description": "Determines whether a Standard or Express state machine is created. The default is STANDARD. You cannot update the type of a state machine once it has been created.",
+      "enum": [
+       "EXPRESS",
+       "STANDARD"
+      ]
+     },
+     "versionDescription": {
+      "type": "string",
+      "description": "Sets description about the state machine version. You can only set the description if the publish parameter is set to true. Otherwise, if you set versionDescription, but publish to false, this API action throws ValidationException."
+     }
+    },
+    "required": [
+     "definition",
+     "name",
+     "roleArn"
+    ]
+   },
+   "DeleteActivityInput": {
+    "type": "object",
+    "properties": {
+     "activityArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the activity to delete."
+     }
+    },
+    "required": [
+     "activityArn"
+    ]
+   },
+   "DeleteStateMachineInput": {
+    "type": "object",
+    "properties": {
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine to delete."
+     }
+    },
+    "required": [
+     "stateMachineArn"
+    ]
+   },
+   "DescribeActivityInput": {
+    "type": "object",
+    "properties": {
+     "activityArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the activity to describe."
+     }
+    },
+    "required": [
+     "activityArn"
+    ]
+   },
+   "DescribeActivityOutput": {
+    "type": "object",
+    "properties": {
+     "activityArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies the activity."
+     },
+     "creationDate": {
+      "description": "The date the activity is created.",
+      "format": "timestamp"
+     },
+     "encryptionConfiguration": {
+      "description": "Settings for configured server-side encryption.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the activity. A name must not contain: white space brackets { } [ ] wildcard characters ? * special characters \" # % \\ ^ | ~ ` $ &, ; : / control characters ( U+0000-001F, U+007F-009F, U+FFFE-FFFF ) surrogates ( U+D800-DFFF ) invalid characters ( U+10FFFF ) To enable logging with CloudWatch Logs, the name…"
+     }
+    },
+    "required": [
+     "activityArn",
+     "creationDate",
+     "name"
+    ]
+   },
+   "DescribeExecutionInput": {
+    "type": "object",
+    "properties": {
+     "executionArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the execution to describe."
+     },
+     "includedData": {
+      "type": "string",
+      "description": "If your state machine definition is encrypted with a KMS key, callers must have kms:Decrypt permission to decrypt the definition. Alternatively, you can call DescribeStateMachine API with includedData = METADATA_ONLY to get a successful response without the encrypted definition.",
+      "enum": [
+       "ALL_DATA",
+       "METADATA_ONLY"
+      ]
+     }
+    },
+    "required": [
+     "executionArn"
+    ]
+   },
+   "DescribeExecutionOutput": {
+    "type": "object",
+    "properties": {
+     "cause": {
+      "type": "string",
+      "description": "The cause string if the state machine execution failed."
+     },
+     "error": {
+      "type": "string",
+      "description": "The error string if the state machine execution failed."
+     },
+     "executionArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies the execution."
+     },
+     "input": {
+      "type": "string",
+      "description": "The string that contains the JSON input data of the execution. Length constraints apply to the payload size, and are expressed as bytes in UTF-8 encoding."
+     },
+     "inputDetails": {
+      "$ref": "CloudWatchEventsExecutionDataDetails"
+     },
+     "mapRunArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies a Map Run, which dispatched this execution."
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the execution. A name must not contain: white space brackets { } [ ] wildcard characters ? * special characters \" # % \\ ^ | ~ ` $ &, ; : / control characters ( U+0000-001F, U+007F-009F, U+FFFE-FFFF ) surrogates ( U+D800-DFFF ) invalid characters ( U+10FFFF ) To enable logging with CloudWatch Logs, the name…"
+     },
+     "output": {
+      "type": "string",
+      "description": "The JSON output data of the execution. Length constraints apply to the payload size, and are expressed as bytes in UTF-8 encoding. This field is set only if the execution succeeds. If the execution fails, this field is null."
+     },
+     "outputDetails": {
+      "$ref": "CloudWatchEventsExecutionDataDetails"
+     },
+     "redriveCount": {
+      "type": "integer",
+      "description": "The number of times you've redriven an execution. If you have not yet redriven an execution, the redriveCount is 0. This count is only updated if you successfully redrive an execution."
+     },
+     "redriveDate": {
+      "description": "The date the execution was last redriven. If you have not yet redriven an execution, the redriveDate is null. The redriveDate is unavailable if you redrive a Map Run that starts child workflow executions of type EXPRESS.",
+      "format": "timestamp"
+     },
+     "redriveStatus": {
+      "type": "string",
+      "description": "Indicates whether or not an execution can be redriven at a given point in time. For executions of type STANDARD, redriveStatus is NOT_REDRIVABLE if calling the RedriveExecution API action would return the ExecutionNotRedrivable error. For a Distributed Map that includes child workflows of type STANDARD, redriveStatus…",
+      "enum": [
+       "NOT_REDRIVABLE",
+       "REDRIVABLE",
+       "REDRIVABLE_BY_MAP_RUN"
+      ]
+     },
+     "redriveStatusReason": {
+      "type": "string",
+      "description": "When redriveStatus is NOT_REDRIVABLE, redriveStatusReason specifies the reason why an execution cannot be redriven. For executions of type STANDARD, or for a Distributed Map that includes child workflows of type STANDARD, redriveStatusReason can include one of the following reasons: State machine is in DELETING…"
+     },
+     "startDate": {
+      "description": "The date the execution is started.",
+      "format": "timestamp"
+     },
+     "stateMachineAliasArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine alias associated with the execution. The alias ARN is a combination of state machine ARN and the alias name separated by a colon (:). For example, stateMachineARN:PROD. If you start an execution from a StartExecution request with a state machine version ARN, this…"
+     },
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the executed stated machine."
+     },
+     "stateMachineVersionArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine version associated with the execution. The version ARN is a combination of state machine ARN and the version number separated by a colon (:). For example, stateMachineARN:1. If you start an execution from a StartExecution request without specifying a state machine…"
+     },
+     "status": {
+      "type": "string",
+      "description": "The current status of the execution.",
+      "enum": [
+       "ABORTED",
+       "FAILED",
+       "PENDING_REDRIVE",
+       "RUNNING",
+       "SUCCEEDED",
+       "TIMED_OUT"
+      ]
+     },
+     "stopDate": {
+      "description": "If the execution ended, the date the execution stopped.",
+      "format": "timestamp"
+     },
+     "traceHeader": {
+      "type": "string",
+      "description": "The X-Ray trace header that was passed to the execution. For X-Ray traces, all Amazon Web Services services use the X-Amzn-Trace-Id header from the HTTP request. Using the header is the preferred mechanism to identify a trace. StartExecution and StartSyncExecution API operations can also use traceHeader from the body…"
+     }
+    },
+    "required": [
+     "executionArn",
+     "startDate",
+     "stateMachineArn",
+     "status"
+    ]
+   },
+   "DescribeStateMachineInput": {
+    "type": "object",
+    "properties": {
+     "includedData": {
+      "type": "string",
+      "description": "If your state machine definition is encrypted with a KMS key, callers must have kms:Decrypt permission to decrypt the definition. Alternatively, you can call the API with includedData = METADATA_ONLY to get a successful response without the encrypted definition. When calling a labelled ARN for an encrypted state…",
+      "enum": [
+       "ALL_DATA",
+       "METADATA_ONLY"
+      ]
+     },
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine for which you want the information. If you specify a state machine version ARN, this API returns details about that version. The version ARN is a combination of state machine ARN and the version number separated by a colon (:). For example, stateMachineARN:1."
+     }
+    },
+    "required": [
+     "stateMachineArn"
+    ]
+   },
+   "DescribeStateMachineOutput": {
+    "type": "object",
+    "properties": {
+     "creationDate": {
+      "description": "The date the state machine is created. For a state machine version, creationDate is the date the version was created.",
+      "format": "timestamp"
+     },
+     "definition": {
+      "type": "string",
+      "description": "The Amazon States Language definition of the state machine. See Amazon States Language. If called with includedData = METADATA_ONLY, the returned definition will be {}."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the state machine version."
+     },
+     "encryptionConfiguration": {
+      "description": "Settings to configure server-side encryption.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "label": {
+      "type": "string",
+      "description": "A user-defined or an auto-generated string that identifies a Map state. This parameter is present only if the stateMachineArn specified in input is a qualified state machine ARN."
+     },
+     "loggingConfiguration": {
+      "$ref": "LoggingConfiguration"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the state machine. A name must not contain: white space brackets { } [ ] wildcard characters ? * special characters \" # % \\ ^ | ~ ` $ &, ; : / control characters ( U+0000-001F, U+007F-009F, U+FFFE-FFFF ) surrogates ( U+D800-DFFF ) invalid characters ( U+10FFFF ) To enable logging with CloudWatch Logs, the…"
+     },
+     "revisionId": {
+      "type": "string",
+      "description": "The revision identifier for the state machine. Use the revisionId parameter to compare between versions of a state machine configuration used for executions without performing a diff of the properties, such as definition and roleArn."
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role used when creating this state machine. (The IAM role maintains security by granting Step Functions access to Amazon Web Services resources.)"
+     },
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies the state machine. If you specified a state machine version ARN in your request, the API returns the version ARN. The version ARN is a combination of state machine ARN and the version number separated by a colon (:). For example, stateMachineARN:1."
+     },
+     "status": {
+      "type": "string",
+      "description": "The current status of the state machine.",
+      "enum": [
+       "ACTIVE",
+       "DELETING"
+      ]
+     },
+     "tracingConfiguration": {
+      "description": "Selects whether X-Ray tracing is enabled.",
+      "$ref": "TracingConfiguration"
+     },
+     "type": {
+      "type": "string",
+      "description": "The type of the state machine ( STANDARD or EXPRESS ).",
+      "enum": [
+       "EXPRESS",
+       "STANDARD"
+      ]
+     },
+     "variableReferences": {
+      "type": "object",
+      "description": "A map of state name to a list of variables referenced by that state. States that do not use variable references will not be shown in the response.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "required": [
+     "creationDate",
+     "definition",
+     "name",
+     "roleArn",
+     "stateMachineArn",
+     "type"
+    ]
+   },
+   "EncryptionConfiguration": {
+    "type": "object",
+    "description": "Settings to configure server-side encryption. For additional control over security, you can encrypt your data using a customer-managed key for Step Functions state machines and activities. You can configure a symmetric KMS key and data key reuse period when creating or updating a State Machine, and when creating an…",
+    "properties": {
+     "kmsDataKeyReusePeriodSeconds": {
+      "type": "integer",
+      "description": "Maximum duration that Step Functions will reuse data keys. When the period expires, Step Functions will call GenerateDataKey. Only applies to customer managed keys."
+     },
+     "kmsKeyId": {
+      "type": "string",
+      "description": "An alias, alias ARN, key ID, or key ARN of a symmetric encryption KMS key to encrypt data. To specify a KMS key in a different Amazon Web Services account, you must use the key ARN or alias ARN."
+     },
+     "type": {
+      "type": "string",
+      "description": "Encryption type",
+      "enum": [
+       "AWS_OWNED_KEY",
+       "CUSTOMER_MANAGED_KMS_KEY"
+      ]
+     }
+    },
+    "required": [
+     "type"
+    ]
+   },
+   "ListActivitiesInput": {
+    "type": "object",
+    "properties": {
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of results that are returned per call. You can use nextToken to obtain further pages of results. The default is 100 and the maximum allowed page size is 1000. A value of 0 uses the default. This is only an upper limit. The actual number of results returned per call might be fewer than the specified…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "If nextToken is returned, there are more results available. The value of nextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page. Keep all other arguments unchanged. Each pagination token expires after 24 hours. Using an expired pagination token will…"
+     }
+    }
+   },
+   "ListExecutionsInput": {
+    "type": "object",
+    "properties": {
+     "mapRunArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the Map Run that started the child workflow executions. If the mapRunArn field is specified, a list of all of the child workflow executions started by a Map Run is returned. For more information, see Examining Map Run in the Step Functions Developer Guide. You can specify either a…"
+     },
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of results that are returned per call. You can use nextToken to obtain further pages of results. The default is 100 and the maximum allowed page size is 1000. A value of 0 uses the default. This is only an upper limit. The actual number of results returned per call might be fewer than the specified…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "If nextToken is returned, there are more results available. The value of nextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page. Keep all other arguments unchanged. Each pagination token expires after 24 hours. Using an expired pagination token will…"
+     },
+     "redriveFilter": {
+      "type": "string",
+      "description": "Sets a filter to list executions based on whether or not they have been redriven. For a Distributed Map, redriveFilter sets a filter to list child workflow executions based on whether or not they have been redriven. If you do not provide a redriveFilter, Step Functions returns a list of both redriven and non-redriven…",
+      "enum": [
+       "NOT_REDRIVEN",
+       "REDRIVEN"
+      ]
+     },
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine whose executions is listed. You can specify either a mapRunArn or a stateMachineArn, but not both. You can also return a list of executions associated with a specific alias or version, by specifying an alias ARN or a version ARN in the stateMachineArn parameter."
+     },
+     "statusFilter": {
+      "type": "string",
+      "description": "If specified, only list the executions whose current execution status matches the given filter. If you provide a PENDING_REDRIVE statusFilter, you must specify mapRunArn. For more information, see Child workflow execution redrive behaviour in the Step Functions Developer Guide. If you provide a stateMachineArn and a…",
+      "enum": [
+       "ABORTED",
+       "FAILED",
+       "PENDING_REDRIVE",
+       "RUNNING",
+       "SUCCEEDED",
+       "TIMED_OUT"
+      ]
+     }
+    }
+   },
+   "ListStateMachinesInput": {
+    "type": "object",
+    "properties": {
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of results that are returned per call. You can use nextToken to obtain further pages of results. The default is 100 and the maximum allowed page size is 1000. A value of 0 uses the default. This is only an upper limit. The actual number of results returned per call might be fewer than the specified…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "If nextToken is returned, there are more results available. The value of nextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page. Keep all other arguments unchanged. Each pagination token expires after 24 hours. Using an expired pagination token will…"
+     }
+    }
+   },
+   "LogDestination": {
+    "type": "object",
+    "properties": {
+     "cloudWatchLogsLogGroup": {
+      "description": "An object describing a CloudWatch log group. For more information, see AWS::Logs::LogGroup in the CloudFormation User Guide.",
+      "$ref": "CloudWatchLogsLogGroup"
+     }
+    }
+   },
+   "LoggingConfiguration": {
+    "type": "object",
+    "description": "The LoggingConfiguration data type is used to set CloudWatch Logs options.",
+    "properties": {
+     "destinations": {
+      "type": "array",
+      "description": "An array of objects that describes where your execution history events will be logged. Limited to size 1. Required, if your log level is not set to OFF.",
+      "items": {
+       "$ref": "LogDestination"
+      }
+     },
+     "includeExecutionData": {
+      "type": "boolean",
+      "description": "Determines whether execution data is included in your log. When set to false, data is excluded."
+     },
+     "level": {
+      "type": "string",
+      "description": "Defines which category of execution history events are logged.",
+      "enum": [
+       "ALL",
+       "ERROR",
+       "FATAL",
+       "OFF"
+      ]
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "Tags are key-value pairs that can be associated with Step Functions state machines and activities. An array of key-value pairs. For more information, see Using Cost Allocation Tags in the Amazon Web Services Billing and Cost Management User Guide, and Controlling Access Using IAM Tags. Tags may only contain Unicode…",
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "The key of a tag."
+     },
+     "value": {
+      "type": "string",
+      "description": "The value of a tag."
+     }
+    }
+   },
+   "TracingConfiguration": {
+    "type": "object",
+    "description": "Selects whether or not the state machine's X-Ray tracing is enabled. Default is false",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "When set to true, X-Ray tracing is enabled."
+     }
+    }
+   },
+   "UpdateStateMachineInput": {
+    "type": "object",
+    "properties": {
+     "definition": {
+      "type": "string",
+      "description": "The Amazon States Language definition of the state machine. See Amazon States Language."
+     },
+     "encryptionConfiguration": {
+      "description": "Settings to configure server-side encryption.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "loggingConfiguration": {
+      "description": "Use the LoggingConfiguration data type to set CloudWatch Logs options.",
+      "$ref": "LoggingConfiguration"
+     },
+     "publish": {
+      "type": "boolean",
+      "description": "Specifies whether the state machine version is published. The default is false. To publish a version after updating the state machine, set publish to true."
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role of the state machine."
+     },
+     "stateMachineArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the state machine."
+     },
+     "tracingConfiguration": {
+      "description": "Selects whether X-Ray tracing is enabled.",
+      "$ref": "TracingConfiguration"
+     },
+     "versionDescription": {
+      "type": "string",
+      "description": "An optional description of the state machine version to publish. You can only specify the versionDescription parameter if you've set publish to true."
+     }
+    },
+    "required": [
+     "stateMachineArn"
     ]
    }
   }
