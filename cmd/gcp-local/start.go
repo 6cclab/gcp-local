@@ -42,6 +42,7 @@ import (
 	"gcp-local/pkg/gcp/logging"
 	"gcp-local/pkg/gcp/monitoring"
 	"gcp-local/pkg/gcp/netconnectivity"
+	"gcp-local/pkg/gcp/oidc"
 	"gcp-local/pkg/gcp/pubsub"
 	"gcp-local/pkg/gcp/redis"
 	"gcp-local/pkg/gcp/run"
@@ -174,6 +175,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	iamHandler, err := accounts.Handler()
 	if err != nil {
 		return err
+	}
+	// Task and job OIDC tokens are signed with a key gcp-local keeps, and
+	// the gateway serves its public half at /oauth2/v3/certs.
+	idSigner, err := oidc.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open the OIDC signing key: %w", err)
 	}
 	enforce := newEnforcement(cfg, store, accounts)
 	defer enforce.Close()
@@ -331,7 +338,18 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return err
 		}
 	}
-	queues, err := tasks.Open(cfg.StateDir, tasks.Options{})
+	keys, err := kms.Open(cfg.StateDir, nil)
+	if err != nil {
+		return fmt.Errorf("open Cloud KMS state: %w", err)
+	}
+	defer keys.Close()
+	// Buckets and objects name Cloud KMS keys that must exist there.
+	store.SetKeys(keys)
+	kmsHandler, err := keys.Handler()
+	if err != nil {
+		return err
+	}
+	queues, err := tasks.Open(cfg.StateDir, tasks.Options{IDTokens: idSigner, Logs: logWriter, Keys: keys})
 	if err != nil {
 		return fmt.Errorf("open Cloud Tasks state: %w", err)
 	}
@@ -340,7 +358,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	schedOpts := scheduler.Options{}
+	schedOpts := scheduler.Options{IDTokens: idSigner}
 	if cfg.Services["pubsub"].Enabled {
 		schedOpts.PubSub = ps
 	}
@@ -350,17 +368,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	defer cron.Close()
 	schedulerHandler, err := cron.Handler()
-	if err != nil {
-		return err
-	}
-	keys, err := kms.Open(cfg.StateDir, nil)
-	if err != nil {
-		return fmt.Errorf("open Cloud KMS state: %w", err)
-	}
-	defer keys.Close()
-	// Buckets and objects name Cloud KMS keys that must exist there.
-	store.SetKeys(keys)
-	kmsHandler, err := keys.Handler()
 	if err != nil {
 		return err
 	}
@@ -440,11 +447,23 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var sqlHandler http.Handler
 	var sqlSvc *cloudsql.Service
 	if cfg.Services["sql"].Enabled {
-		sqlSvc, err = cloudsql.Open(cfg.StateDir, cloudsql.Options{Runtime: docker})
+		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress}
+		if enforce.on {
+			sqlOptions.Allowed = func(member, permission, resource string) bool {
+				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"instances"}) == nil
+			}
+		}
+		if lbs != nil {
+			sqlOptions.PrivateRange = lbs.SQLPrivateRange
+		}
+		sqlSvc, err = cloudsql.Open(cfg.StateDir, sqlOptions)
 		if err != nil {
 			return fmt.Errorf("open Cloud SQL state: %w", err)
 		}
 		defer sqlSvc.Close()
+		if _, err := sqlSvc.ListenConnectors(net.JoinHostPort(cfg.Services["sql"].Listen, strconv.Itoa(cfg.CloudSQL.ConnectorPort))); err != nil {
+			return fmt.Errorf("start Cloud SQL connector listener: %w", err)
+		}
 		if sqlHandler, err = sqlSvc.Handler(); err != nil {
 			return err
 		}
@@ -529,7 +548,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
 	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
-	enforce.mount(gw)
+	enforce.mount(gw, idSigner)
 	dash := &gcpconsole.Services{}
 	// The console shows a disabled service as not running.
 	if cfg.Services["storage"].Enabled {

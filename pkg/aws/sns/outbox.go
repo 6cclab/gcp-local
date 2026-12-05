@@ -47,6 +47,15 @@ func (s *Service) recordDelivery(ctx context.Context, account, region string, m 
 			if err != nil || optedOut {
 				return err
 			}
+			// Outside the sandbox and under the spend limit, every number is allowed.
+			// Otherwise the delivery fails, as it does in AWS: nothing reaches the phone.
+			allowed, err := s.sandboxAllows(ctx, tx, region, phone)
+			if err != nil || !allowed {
+				return err
+			}
+			if allowed, err = s.withinSpendLimit(ctx, tx, region); err != nil || !allowed {
+				return err
+			}
 		}
 		return s.Record(ctx, tx, region, m)
 	})

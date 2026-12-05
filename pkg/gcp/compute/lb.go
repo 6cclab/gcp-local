@@ -18,6 +18,8 @@ import (
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/proto"
+
+	"gcp-local/pkg/local"
 )
 
 type listener struct {
@@ -39,10 +41,6 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	if _, ok := s.listeners[link]; ok {
 		return nil
 	}
-	used := map[int]bool{}
-	for _, l := range s.listeners {
-		used[l.port] = true
-	}
 	s.mu.Lock()
 	db, err := s.db(project)
 	var port int
@@ -53,25 +51,9 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	if err != nil {
 		return err
 	}
-	var ln net.Listener
-	if port != 0 && !used[port] {
-		ln, _ = net.Listen("tcp", net.JoinHostPort(s.opts.ListenHost, strconv.Itoa(port)))
-	}
-	if ln == nil && s.opts.PortBase == 0 {
-		if l, err := net.Listen("tcp", net.JoinHostPort(s.opts.ListenHost, "0")); err == nil {
-			ln, port = l, l.Addr().(*net.TCPAddr).Port
-		}
-	}
-	for p := s.opts.PortBase; ln == nil && s.opts.PortBase > 0 && p < s.opts.PortBase+1000; p++ {
-		if used[p] {
-			continue
-		}
-		if l, err := net.Listen("tcp", net.JoinHostPort(s.opts.ListenHost, strconv.Itoa(p))); err == nil {
-			ln, port = l, p
-		}
-	}
-	if ln == nil {
-		return fmt.Errorf("no free port for load balancer %s from %d upwards", r.GetName(), s.opts.PortBase)
+	ln, port, err := local.ListenPort(s.opts.ListenHost, port, s.opts.PortBase)
+	if err != nil {
+		return fmt.Errorf("load balancer %s: %w", r.GetName(), err)
 	}
 	s.mu.Lock()
 	_, err = db.Exec(`INSERT INTO compute_ports (forwarding_rule, port) VALUES (?, ?) ON CONFLICT (forwarding_rule) DO UPDATE SET port = excluded.port`, link, port)

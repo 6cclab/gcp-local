@@ -86,13 +86,14 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, service string, f
 		protocol.WriteCBORError(w, r, failure)
 		return
 	}
-	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") || service == "iam" || service == "sts" || service == "rds" {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") || service == "iam" || service == "sts" || service == "rds" || service == "elasticloadbalancing" {
 		namespace := map[string]string{
-			"iam": "https://iam.amazonaws.com/doc/2010-05-08/",
-			"sts": "https://sts.amazonaws.com/doc/2011-06-15/",
-			"sqs": "http://queue.amazonaws.com/doc/2012-11-05/",
-			"sns": "http://sns.amazonaws.com/doc/2010-03-31/",
-			"rds": "http://rds.amazonaws.com/doc/2014-10-31/",
+			"iam":                  "https://iam.amazonaws.com/doc/2010-05-08/",
+			"sts":                  "https://sts.amazonaws.com/doc/2011-06-15/",
+			"sqs":                  "http://queue.amazonaws.com/doc/2012-11-05/",
+			"sns":                  "http://sns.amazonaws.com/doc/2010-03-31/",
+			"rds":                  "http://rds.amazonaws.com/doc/2014-10-31/",
+			"elasticloadbalancing": "http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/",
 		}[service]
 		protocol.WriteQueryError(w, namespace, failure)
 		return

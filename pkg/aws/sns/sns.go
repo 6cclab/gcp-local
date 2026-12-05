@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -73,7 +74,7 @@ var steps = []string{
 		attempts INTEGER NOT NULL,
 		next_at INTEGER NOT NULL
 	)`,
-	awslocal.OutboxSchema("sns"), mobileSchema,
+	awslocal.OutboxSchema("sns"), mobileSchema, sandboxSchema,
 }
 
 // Service is SNS.
@@ -86,6 +87,8 @@ type Service struct {
 	client   *http.Client
 	now      func() time.Time
 	table    *protocol.Table
+	sandbox  bool
+	random   io.Reader
 }
 
 // Open opens SNS's state. targets delivers to queues, functions and

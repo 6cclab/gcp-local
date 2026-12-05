@@ -19,7 +19,9 @@ import (
 
 // Runtime is the fake. Lock Mu to read its fields while containers run.
 type Runtime struct {
-	Mu sync.Mutex
+	// ExecFunc handles commands issued to fake Kubernetes containers.
+	ExecFunc func(context.Context, containers.Container, ...string) ([]byte, error)
+	Mu       sync.Mutex
 	// Builds records each build's environment.
 	Builds    []map[string]string
 	FailBuild bool
