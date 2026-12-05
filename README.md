@@ -1082,7 +1082,8 @@ indexes are merged. Neither takes uploads.
 including Docker: a version is deleted when a `DELETE` policy matches it and no `KEEP` policy does
 (`condition` with tag state, tag, version and package prefixes, `older_than` and `newer_than`;
 `most_recent_versions` keeps the newest versions of each package). With `cleanup_policy_dry_run`
-nothing is deleted; `Service.CleanupLog` records what would have been. **Rules** and **attachments**
+nothing is deleted. Google Cloud writes what a dry run would delete to Cloud Audit Logs; gcp-local
+doesn't report it yet. **Rules** and **attachments**
 are stored and served through the API; a rule's condition isn't evaluated.
 
 Stored but not served: remote and virtual Docker repositories, remote apt repositories, virtual
