@@ -62,5 +62,7 @@ ses configurationSets list=ListConfigurationSets items=ConfigurationSets id=Conf
 states stateMachines list=ListStateMachines items=stateMachines id=stateMachineArn get=DescribeStateMachine create=CreateStateMachine update=UpdateStateMachine delete=DeleteStateMachine
 states activities list=ListActivities items=activities id=activityArn get=DescribeActivity create=CreateActivity delete=DeleteActivity
 states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
+ecr repositories list=DescribeRepositories items=repositories id=repositoryName create=CreateRepository delete=DeleteRepository
+ecr images parent=repositories list=DescribeImages items=imageDetails id=imageDigest
 cloudwatch alarms list=DescribeAlarms items=MetricAlarms id=AlarmName create=PutMetricAlarm update=PutMetricAlarm
 cloudwatch dashboards list=ListDashboards items=DashboardEntries id=DashboardName get=GetDashboard create=PutDashboard update=PutDashboard

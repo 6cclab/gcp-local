@@ -320,7 +320,7 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		Platform: "linux/" + runtime.GOARCH, Labels: s.labels(), Env: env, Stdout: &lineWriter{emit: emit}, Stderr: &lineWriter{emit: emit}}
 	if cfg.str("PackageType") == "Image" {
 		c.Image = cfg.str("_image")
-		if err := s.opts.Runtime.Pull(ctx, c.Image, nil); err != nil {
+		if err := s.pullFunctionImage(ctx, c.Image); err != nil {
 			return c, err
 		}
 		err := s.configureImage(ctx, &c, cfg.obj("ImageConfig"))
@@ -344,6 +344,19 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		}
 	}
 	return c, s.opts.Runtime.Pull(ctx, c.Image, nil)
+}
+
+func (s *Service) pullFunctionImage(ctx context.Context, image string) error {
+	if privateECR.MatchString(image) {
+		return s.checkImageSource(ctx, image)
+	}
+	host, _, _ := strings.Cut(image, "/")
+	name, _, err := net.SplitHostPort(host)
+	if docker, ok := s.opts.Runtime.(*containers.Docker); ok && err == nil &&
+		(name == "localhost" || name == "127.0.0.1" || name == "::1") {
+		return docker.PullRegistry(ctx, image, nil)
+	}
+	return s.opts.Runtime.Pull(ctx, image, nil)
 }
 
 func (s *Service) configureImage(ctx context.Context, c *containers.Container, image doc) error {

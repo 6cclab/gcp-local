@@ -16,6 +16,11 @@ const maxBody = 16 << 20
 // "<targetPrefix>.<Operation>" and a JSON body. version is "1.0" or "1.1",
 // which only changes the response Content-Type.
 func JSONHandler(t *Table, targetPrefix, version string) http.Handler {
+	return JSONHandlerWithBodyLimit(t, targetPrefix, version, maxBody)
+}
+
+// JSONHandlerWithBodyLimit serves awsJson operations with a service-specific request size limit.
+func JSONHandlerWithBodyLimit(t *Table, targetPrefix, version string, bodyLimit int64) http.Handler {
 	contentType := "application/x-amz-json-" + version
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix, name, _ := strings.Cut(r.Header.Get("X-Amz-Target"), ".")
@@ -28,7 +33,7 @@ func JSONHandler(t *Table, targetPrefix, version string) http.Handler {
 			WriteJSONError(w, contentType, Errorf(http.StatusBadRequest, "UnknownOperationException", "aws-local doesn't emulate %s %s yet.", t.Service, name))
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 		if err != nil {
 			WriteJSONError(w, contentType, Errorf(http.StatusBadRequest, "SerializationException", "Couldn't read the request: %v", err))
 			return
