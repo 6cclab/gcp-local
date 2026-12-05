@@ -256,6 +256,9 @@ func (s *Service) updateOIDC(ctx context.Context, a string, f func(*oidcRec) err
 	return update(s, ctx, kindOIDC, name, func(r *oidcRec, _ *sql.Tx, _ protocol.Caller) error { return f(r) })
 }
 
+// SetLocalOIDCIssuer recognizes emulator-hosted issuers whose URLs include a port.
+func (s *Service) SetLocalOIDCIssuer(match func(string) bool) { s.localOIDCIssuer = match }
+
 func (s *Service) registerOIDC() {
 	t := s.table
 	protocol.Register(t, "CreateOpenIDConnectProvider", func(ctx context.Context, in *oidcIn) (*createOIDCOut, error) {
@@ -281,6 +284,9 @@ func (s *Service) registerOIDC() {
 			return nil, err
 		}
 		r, _, err := read[oidcRec](s, ctx, kindOIDC, name)
+		if err == nil && s.localOIDCIssuer != nil && s.localOIDCIssuer("https://"+r.Url) {
+			r.Url = "https://" + r.Url
+		}
 		return r, err
 	})
 	protocol.Register(t, "DeleteOpenIDConnectProvider", func(ctx context.Context, in *oidcIn) (*struct{}, error) {

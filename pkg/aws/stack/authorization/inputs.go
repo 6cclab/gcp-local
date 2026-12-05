@@ -30,6 +30,11 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "eks":
+		alias("ClusterName", "name")
+		alias("NodegroupName")
+		alias("AddonName")
+		alias("FargateProfileName")
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")

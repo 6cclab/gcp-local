@@ -21,6 +21,7 @@ import (
 
 type awsExample struct {
 	dir       string
+	docker    bool
 	resources int
 	imports   []importCheck
 	check     func(*testing.T, *instance, func(...string) string)
@@ -124,6 +125,9 @@ func copyDir(t *testing.T, src, dst string) {
 }
 
 func acceptance(t *testing.T, tool string, ex awsExample) {
+	if ex.docker && os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker-backed acceptance tests")
+	}
 	inst := startInstance(t)
 	inst.env = append(inst.env, tfEnv(t, tool)...)
 	dir := t.TempDir()

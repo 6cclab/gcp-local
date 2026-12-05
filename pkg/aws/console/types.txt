@@ -92,3 +92,6 @@ rds snapshots list=DescribeDBSnapshots items=DBSnapshots id=DBSnapshotIdentifier
 rds cluster-snapshots list=DescribeDBClusterSnapshots items=DBClusterSnapshots id=DBClusterSnapshotIdentifier create=CreateDBClusterSnapshot delete=DeleteDBClusterSnapshot
 rds parameter-groups list=DescribeDBParameterGroups items=DBParameterGroups id=DBParameterGroupName create=CreateDBParameterGroup update=ModifyDBParameterGroup delete=DeleteDBParameterGroup
 rds cluster-parameter-groups list=DescribeDBClusterParameterGroups items=DBClusterParameterGroups id=DBClusterParameterGroupName create=CreateDBClusterParameterGroup update=ModifyDBClusterParameterGroup delete=DeleteDBClusterParameterGroup
+
+eks clusters list=ListClusters items=clusters id=clusterName:name get=DescribeCluster unwrap=cluster create=CreateCluster update=UpdateClusterConfig delete=DeleteCluster
+eks nodegroups parent=clusters list=ListNodegroups items=nodegroups id=nodegroupName get=DescribeNodegroup unwrap=nodegroup create=CreateNodegroup update=UpdateNodegroupConfig delete=DeleteNodegroup

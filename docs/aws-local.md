@@ -2,14 +2,14 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and RDS, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, RDS, and EKS, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, and RDS also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, RDS, and EKS also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -183,6 +183,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
 | RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
+| EKS | Docker-backed k3s clusters and managed node groups; node labels, taints and desired size; access entries, access policy bindings and the `aws-auth` ConfigMap; IRSA and Pod Identity; tags | The requested Kubernetes version, VPC settings, Fargate profiles and managed add-ons are stored. k3s runs its own CoreDNS and networking. Managed node groups use a pinned k3s image and reconcile to the desired size. The minimum and maximum sizes are stored without autoscaling. EKS Anywhere, Auto Mode, Karpenter, VPC CNI networking and Windows nodes are unsupported. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
@@ -279,6 +280,44 @@ back up each batch. Lambda processing failures go under `processing-failed/`.
 An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records using
 its `S3Configuration`. For the other stored destinations, S3 is used only for
 Lambda processing failures when a backup configuration is available.
+
+### Connect to an EKS cluster
+
+Start aws-local with Docker running. The [EKS Terraform example](../examples/aws/terraform/eks)
+creates a cluster, a managed node group, an access entry and an OIDC provider. From that directory
+run `aws-local terraform init` and `aws-local terraform apply`. Use a separate kubeconfig for the
+local cluster.
+
+```sh
+eval "$(aws-local env)"
+export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
+export KUBECONFIG="$PWD/aws-local.kubeconfig"
+aws eks update-kubeconfig --region us-east-1 --name local-eks
+kubectl get nodes
+```
+
+Keep the environment from `aws-local env` when you run `kubectl`. The kubeconfig uses
+`aws eks get-token` as its exec plugin. EKS validates the presigned STS request using local
+credentials and maps the verified principal through the cluster’s authentication mode.
+The creator receives admin access when bootstrap creator permissions are enabled.
+Access policies map to Kubernetes ClusterRoleBindings or RoleBindings in explicitly named
+namespaces. Access policy permissions follow the built-in Kubernetes roles.
+
+For IRSA, register the cluster's issuer with IAM, add `sts.amazonaws.com` as a client ID, and
+configure role trust for the namespace and service account. Annotate the Kubernetes service
+account with `eks.amazonaws.com/role-arn`. Pod admission projects the web identity token and sets
+`AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`. STS validates the token against the cluster's
+issuer and checks the role's trust policy. The issuer uses a local certificate.
+
+For Pod Identity, configure role trust for `pods.eks.amazonaws.com` and create an EKS Pod Identity
+association for the Kubernetes namespace and service account. New pods get a projected token and
+`AWS_CONTAINER_CREDENTIALS_FULL_URI`. A pod-local proxy forwards credential requests to aws-local,
+which validates the token with Kubernetes before assuming the associated role. Admission also sets
+`AWS_ENDPOINT_URL` for AWS SDKs in application pods. It points at the Docker host bridge.
+
+The k3s datastore and service account keys persist in a Docker volume across emulator restarts.
+Deleting the cluster removes the volume. Managed add-on records for `vpc-cni`, `coredns`,
+`kube-proxy` and `aws-ebs-csi-driver` report `ACTIVE`.
 
 ## Configuration
 
