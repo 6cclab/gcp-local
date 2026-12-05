@@ -11,6 +11,7 @@ require (
 	cloud.google.com/go/bigtable v1.58.2
 	cloud.google.com/go/billing v1.28.1
 	cloud.google.com/go/certificatemanager v1.17.1
+	cloud.google.com/go/cloudsqlconn v1.18.1
 	cloud.google.com/go/cloudtasks v1.21.1
 	cloud.google.com/go/compute v1.76.0
 	cloud.google.com/go/container v1.56.1
@@ -107,6 +108,8 @@ require (
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
 )
+
+require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 
 require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3

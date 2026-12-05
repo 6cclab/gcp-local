@@ -25,12 +25,11 @@ type enforcement struct {
 }
 
 func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service) *enforcement {
-	e := &enforcement{on: cfg.IAM.Enforce}
+	e := &enforcement{on: cfg.IAM.Enforce, tokens: iamcheck.NewTokens(nil, nil)}
+	e.tokens.VerifyJWT = accounts.VerifyJWT
 	if !e.on {
 		return e
 	}
-	e.tokens = iamcheck.NewTokens(nil, nil)
-	e.tokens.VerifyJWT = accounts.VerifyJWT
 	e.guard = iamcheck.New(iamcheck.Options{
 		StateDir: cfg.StateDir, Tokens: e.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
 		CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies,

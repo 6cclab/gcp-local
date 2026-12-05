@@ -2,19 +2,14 @@ package rds
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
 	"encoding/binary"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -31,58 +26,27 @@ import (
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/aws/sigv4"
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/dbserver"
 )
 
 type databaseCA struct {
-	key    *ecdsa.PrivateKey
-	root   *x509.Certificate
+	*dbserver.CA
 	trust  *x509.CertPool
 	server tls.Certificate
 }
 
 func newDatabaseCA() (*databaseCA, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca, err := dbserver.NewCA("aws-local RDS", time.Now())
 	if err != nil {
 		return nil, err
 	}
-	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "aws-local RDS"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, root, root, key.Public(), key)
-	if err != nil {
-		return nil, err
-	}
-	root, err = x509.ParseCertificate(der)
-	if err != nil {
-		return nil, err
-	}
-	trust := x509.NewCertPool()
-	trust.AddCert(root)
-	ca := &databaseCA{key: key, root: root, trust: trust}
-	ca.server, err = ca.issue("localhost", true)
-	return ca, err
+	server, err := ca.KeyPair(dbserver.ServerCertificate("localhost"))
+	return &databaseCA{CA: ca, trust: ca.Trust(), server: server}, err
 }
 
-func (ca *databaseCA) issue(user string, server bool) (tls.Certificate, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	cert := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: user}, NotBefore: ca.root.NotBefore, NotAfter: ca.root.NotAfter,
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	if server {
-		cert.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-		cert.DNSNames = []string{"localhost"}
-		cert.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
-	}
-	der, err := x509.CreateCertificate(rand.Reader, cert, ca.root, key.Public(), ca.key)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+func (ca *databaseCA) issue(user string) (tls.Certificate, error) {
+	return ca.KeyPair(&x509.Certificate{Subject: pkix.Name{CommonName: user},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 }
 
 func (ca *databaseCA) configure(c *containers.Container, dir string) error {
@@ -90,20 +54,11 @@ func (ca *databaseCA) configure(c *containers.Container, dir string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	key, err := x509.MarshalPKCS8PrivateKey(ca.server.PrivateKey)
-	if err != nil {
+	if err := dbserver.WriteTLSFiles(path, ca.CA, ca.server); err != nil {
 		return err
 	}
-	files := map[string][]byte{
-		"ca.crt":      pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.root.Raw}),
-		"server.crt":  pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.server.Certificate[0]}),
-		"server.key":  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}),
-		"pg_hba.conf": []byte("local all all trust\nhostssl all +rds_iam all cert\nhost all +rds_iam all reject\nhost all all all scram-sha-256\n"),
-	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(path, name), data, 0o600); err != nil {
-			return err
-		}
+	if err := os.WriteFile(filepath.Join(path, "pg_hba.conf"), []byte("local all all trust\nhostssl all +rds_iam all cert\nhost all +rds_iam all reject\nhost all all all scram-sha-256\n"), 0600); err != nil {
+		return err
 	}
 	c.Mounts[path] = "/rds-iam-setup"
 	c.Command = []string{"sh", "-ec", `
@@ -304,7 +259,7 @@ func (ca *databaseCA) forward(ctx context.Context, client net.Conn, addr string,
 		if _, err := io.ReadFull(conn, response[:]); err != nil || response[0] != 'S' {
 			return
 		}
-		cert, err := ca.issue(user, false)
+		cert, err := ca.issue(user)
 		if err != nil {
 			return
 		}

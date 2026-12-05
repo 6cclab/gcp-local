@@ -445,11 +445,23 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var sqlHandler http.Handler
 	var sqlSvc *cloudsql.Service
 	if cfg.Services["sql"].Enabled {
-		sqlSvc, err = cloudsql.Open(cfg.StateDir, cloudsql.Options{Runtime: docker})
+		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress}
+		if enforce.on {
+			sqlOptions.Allowed = func(member, permission, resource string) bool {
+				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"instances"}) == nil
+			}
+		}
+		if lbs != nil {
+			sqlOptions.PrivateRange = lbs.SQLPrivateRange
+		}
+		sqlSvc, err = cloudsql.Open(cfg.StateDir, sqlOptions)
 		if err != nil {
 			return fmt.Errorf("open Cloud SQL state: %w", err)
 		}
 		defer sqlSvc.Close()
+		if _, err := sqlSvc.ListenConnectors(net.JoinHostPort(cfg.Services["sql"].Listen, strconv.Itoa(cfg.CloudSQL.ConnectorPort))); err != nil {
+			return fmt.Errorf("start Cloud SQL connector listener: %w", err)
+		}
 		if sqlHandler, err = sqlSvc.Handler(); err != nil {
 			return err
 		}
