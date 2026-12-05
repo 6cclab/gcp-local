@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/aws/smithy-go"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/awstest"
 	"gcp-local/pkg/aws/kms"
 	"gcp-local/pkg/aws/protocol"
@@ -28,18 +29,21 @@ type env struct {
 	kms   *awskms.Client
 	svc   *secretsmanager.Service
 	clock *awstest.Clock
+	// targets routes the rotation function's invocations to a fake runtime.
+	targets *awslocal.Targets
 }
 
 func start(t *testing.T) *env {
 	t.Helper()
 	st := awstest.New(t)
 	clock := awstest.NewClock()
+	targets := awslocal.NewTargets()
 	k, err := kms.Open(st.StateDir, nil, clock.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { k.Close() })
-	svc, err := secretsmanager.Open(st.StateDir, nil, clock.Now, k)
+	svc, err := secretsmanager.Open(st.StateDir, targets, clock.Now, k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +51,7 @@ func start(t *testing.T) *env {
 	st.Edge.Handle("kms", k.Handler(), kms.TargetPrefix)
 	st.Edge.Handle("secretsmanager", svc.Handler(), secretsmanager.TargetPrefix)
 	cfg := st.Config()
-	return &env{st, awssm.NewFromConfig(cfg), awskms.NewFromConfig(cfg), svc, clock}
+	return &env{st, awssm.NewFromConfig(cfg), awskms.NewFromConfig(cfg), svc, clock, targets}
 }
 
 func code(err error) string {
