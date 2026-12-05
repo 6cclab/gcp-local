@@ -859,20 +859,7 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request, segs []str
 // multipartUpload handles uploadType=multipart: a multipart/related body whose
 // first part is the object resource (JSON) and whose second part is the data.
 func (s *Service) multipartUpload(r *http.Request, bucket string, q url.Values) (*objectRecord, error) {
-	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !strings.HasPrefix(mediaType, "multipart/") || params["boundary"] == "" {
-		return nil, badRequest("invalid", "Multipart uploads need a multipart/related Content-Type with a boundary.")
-	}
-	mr := multipart.NewReader(r.Body, params["boundary"])
-	metaPart, err := mr.NextPart()
-	if err != nil {
-		return nil, badRequest("invalid", "Multipart upload is missing its metadata part.")
-	}
-	data, err := io.ReadAll(io.LimitReader(metaPart, maxJSONBody))
-	if err != nil {
-		return nil, err
-	}
-	meta, err := decodeObjectMeta(data)
+	mr, meta, err := readMultipartMetadata(r, r.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -889,6 +876,55 @@ func (s *Service) multipartUpload(r *http.Request, bucket string, q url.Values) 
 		return nil, err
 	}
 	return s.PutObject(ow, dataPart)
+}
+
+func readMultipartMetadata(r *http.Request, body io.Reader) (*multipart.Reader, objectMetaJSON, error) {
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || !strings.HasPrefix(mediaType, "multipart/") || params["boundary"] == "" {
+		return nil, objectMetaJSON{}, badRequest("invalid", "Multipart uploads need a multipart/related Content-Type with a boundary.")
+	}
+	mr := multipart.NewReader(body, params["boundary"])
+	metaPart, err := mr.NextPart()
+	if err != nil {
+		return nil, objectMetaJSON{}, badRequest("invalid", "Multipart upload is missing its metadata part.")
+	}
+	data, err := io.ReadAll(io.LimitReader(metaPart, maxJSONBody))
+	if err != nil {
+		return nil, objectMetaJSON{}, err
+	}
+	meta, err := decodeObjectMeta(data)
+	if err != nil {
+		return nil, objectMetaJSON{}, err
+	}
+	return mr, meta, nil
+}
+
+// UploadObjectName reads metadata when an upload names its object in the
+// body. It restores the bytes it read so the upload can still stream.
+func UploadObjectName(r *http.Request) string {
+	if name := r.URL.Query().Get("name"); name != "" {
+		return name
+	}
+	if r.Body == nil {
+		return ""
+	}
+	var prefix bytes.Buffer
+	body := io.TeeReader(r.Body, &prefix)
+	var meta objectMetaJSON
+	switch r.URL.Query().Get("uploadType") {
+	case "multipart":
+		_, meta, _ = readMultipartMetadata(r, body)
+	case "resumable":
+		data, err := io.ReadAll(io.LimitReader(body, maxJSONBody))
+		if err == nil {
+			meta, _ = decodeObjectMeta(data)
+		}
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(&prefix, r.Body), r.Body}
+	return meta.Name
 }
 
 func (s *Service) uploadChunk(w http.ResponseWriter, r *http.Request, id string) error {

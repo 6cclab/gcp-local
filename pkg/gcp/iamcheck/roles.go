@@ -1,6 +1,7 @@
 package iamcheck
 
 import (
+	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	_ "embed"
 	"encoding/json"
 	"slices"
@@ -10,7 +11,7 @@ import (
 // Predefined roles and the permissions they carry, generated from Google's
 // role reference into roles.json (go run ./pkg/gcp/iamcheck/genroles), kept to
 // the permissions of the services gcp-local enforces IAM for. A role that
-// isn't there grants nothing; custom roles aren't emulated. Google has no
+// isn't there grants nothing. Google has no
 // reference page for the basic roles, so roleHas builds them from these.
 
 //go:embed roles.json
@@ -35,6 +36,7 @@ var projectRead = []string{"resourcemanager.projects.get", "resourcemanager.proj
 
 var viewerPermissions = func() map[string]bool {
 	set := toSet(projectRead)
+	set["iam.roles.get"], set["iam.roles.list"] = true, true
 	for _, r := range viewerRoles {
 		for _, p := range rolePermissions[r] {
 			set[p] = true
@@ -73,6 +75,9 @@ func roleHas(role, permission string) bool {
 		if slices.Contains(projectRead, permission) {
 			return true
 		}
+		if strings.HasPrefix(permission, "iam.roles.") || strings.HasPrefix(permission, "iam.denypolicies.") {
+			return viewerPermissions[permission]
+		}
 		return Known(permission) && !strings.HasSuffix(permission, ".setIamPolicy") && !strings.HasPrefix(permission, "resourcemanager.")
 	case "roles/viewer":
 		return viewerPermissions[permission]
@@ -101,3 +106,50 @@ var knownPermissions = func() map[string]bool {
 	}
 	return set
 }()
+
+func Permissions(service string) []string {
+	var out []string
+	for p := range knownPermissions {
+		if p != "" && !strings.ContainsRune(p, '*') && (service == "" || strings.HasPrefix(p, service+".")) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func PredefinedRole(name string) *adminpb.Role {
+	var permissions []string
+	switch name {
+	case "roles/owner", "roles/editor", "roles/viewer":
+		for _, p := range Permissions("") {
+			if roleHas(name, p) {
+				permissions = append(permissions, p)
+			}
+		}
+	default:
+		if _, ok := rolePermissions[name]; !ok {
+			return nil
+		}
+		permissions = slices.Clone(rolePermissions[name])
+	}
+	return &adminpb.Role{Name: name, Title: strings.TrimPrefix(name, "roles/"), Stage: adminpb.Role_GA, IncludedPermissions: permissions}
+}
+
+func PredefinedRoles(service string) []*adminpb.Role {
+	names := []string{"roles/owner", "roles/editor", "roles/viewer"}
+	for name := range rolePermissions {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var out []*adminpb.Role
+	for _, name := range names {
+		role := PredefinedRole(name)
+		if service == "" || slices.ContainsFunc(role.IncludedPermissions, func(p string) bool {
+			return strings.HasPrefix(p, service+".")
+		}) {
+			out = append(out, role)
+		}
+	}
+	return out
+}

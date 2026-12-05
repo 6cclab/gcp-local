@@ -1222,7 +1222,7 @@ turn checking on in the config file:
 ```
 
 or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Cloud Storage, Pub/Sub, Secret
-Manager, Cloud KMS, Cloud Tasks and IAM (service accounts, keys, project policies) then check every
+Manager, Cloud KMS, Cloud Tasks and IAM (service accounts, keys, roles and policies) then check each covered
 call against the policy of the resource and the ones above it (a key ring's for its keys, the
 project's for everything). Other services aren't checked.
 
@@ -1265,14 +1265,28 @@ Scheduler call as Google does: a task or job with an `oauth_token` calls as that
 needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
 by gcp-local's APIs, which, like Google's, take only access tokens.
 
-Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
-organization and folder policies, and `actAs`. Predefined roles are generated from Google's role
-reference (110 roles of these services, fetched 2026-12-04; `go run ./pkg/gcp/iamcheck/genroles` fetches
-them again), and a role that isn't there grants nothing. Google publishes no permission list for the
-basic roles: `roles/owner` grants everything, `roles/viewer` what each service's viewer role grants
-plus reading the project, and `roles/editor` everything except setting IAM policies and changing the
-project. `testIamPermissions` answers with the permissions the caller holds, as the checks
-see them (with enforcement off, it answers that everything is allowed). Dead letters are
+Project custom roles (`projects/PROJECT/roles/ROLE`) grant their included permissions. Disabled and
+deleted roles grant no permissions. You can undelete a role for seven days on the IAM service clock.
+IAM v1 also lists grantable roles and testable permissions from the local IAM catalog.
+
+Conditional bindings require policy version 3. They can check the service clock with `request.time`,
+match `resource.name` with `startsWith`, `endsWith` or `extract`, and check `resource.type` and
+`resource.service`. Secret Manager condition names use project numbers. On `setIamPolicy`,
+`api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', [])` contains the roles whose grants
+the request changes. Resource tags are unavailable, so `matchTag` and `matchTagId` return false.
+
+IAM v2 deny policies attach to projects. Matching deny rules take precedence over allow bindings and
+honor principal and permission exceptions. User and service account principals and the public
+principal set are evaluated. Other principal sets are stored without evaluation. Denial conditions
+support resource tag functions. Terraform manages custom roles, conditional bindings and deny
+policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
+
+Not emulated: groups, organization and folder policies, and `actAs`. Predefined roles are generated
+from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
+`roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
+and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
+management and project changes. `testIamPermissions` applies the same allow, condition and deny
+checks. With enforcement off, it returns all requested permissions. Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked.
 

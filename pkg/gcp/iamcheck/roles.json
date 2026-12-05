@@ -1,6 +1,6 @@
 {
  "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container}",
- "fetched": "2026-12-04",
+ "fetched": "2026-12-05",
  "roles": {
   "roles/cloudkms.admin": [
    "cloudkms.autokeyConfigs.*",
@@ -469,6 +469,19 @@
    "container.clusters.get"
   ],
   "roles/iam.admin": [
+   "iam.denypolicies.get",
+   "iam.denypolicies.list",
+   "iam.roles.*",
+   "iam.roles.create",
+   "iam.roles.createTagBinding",
+   "iam.roles.delete",
+   "iam.roles.deleteTagBinding",
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
+   "iam.roles.undelete",
+   "iam.roles.update",
    "iam.serviceAccountKeys.*",
    "iam.serviceAccountKeys.create",
    "iam.serviceAccountKeys.delete",
@@ -494,7 +507,25 @@
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
+  "roles/iam.denyAdmin": [
+   "iam.denypolicies.*",
+   "iam.denypolicies.create",
+   "iam.denypolicies.delete",
+   "iam.denypolicies.get",
+   "iam.denypolicies.list",
+   "iam.denypolicies.update"
+  ],
+  "roles/iam.denyReviewer": [
+   "iam.denypolicies.get",
+   "iam.denypolicies.list"
+  ],
   "roles/iam.editor": [
+   "iam.denypolicies.get",
+   "iam.denypolicies.list",
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "iam.serviceAccountKeys.*",
    "iam.serviceAccountKeys.create",
    "iam.serviceAccountKeys.delete",
@@ -525,20 +556,50 @@
    "resourcemanager.projects.list"
   ],
   "roles/iam.organizationRoleAdmin": [
+   "iam.roles.*",
+   "iam.roles.create",
+   "iam.roles.createTagBinding",
+   "iam.roles.delete",
+   "iam.roles.deleteTagBinding",
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
+   "iam.roles.undelete",
+   "iam.roles.update",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list"
   ],
   "roles/iam.organizationRoleViewer": [
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list"
   ],
   "roles/iam.roleAdmin": [
+   "iam.roles.*",
+   "iam.roles.create",
+   "iam.roles.createTagBinding",
+   "iam.roles.delete",
+   "iam.roles.deleteTagBinding",
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
+   "iam.roles.undelete",
+   "iam.roles.update",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy"
   ],
   "roles/iam.roleViewer": [
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy"
   ],
@@ -569,6 +630,9 @@
    "cloudtasks.queues.list",
    "cloudtasks.queues.setIamPolicy",
    "cloudtasks.tasks.list",
+   "iam.denypolicies.list",
+   "iam.roles.get",
+   "iam.roles.list",
    "iam.serviceAccountKeys.list",
    "iam.serviceAccounts.get",
    "iam.serviceAccounts.getIamPolicy",
@@ -633,6 +697,9 @@
    "cloudtasks.queues.getIamPolicy",
    "cloudtasks.queues.list",
    "cloudtasks.tasks.list",
+   "iam.denypolicies.list",
+   "iam.roles.get",
+   "iam.roles.list",
    "iam.serviceAccountKeys.list",
    "iam.serviceAccounts.get",
    "iam.serviceAccounts.getIamPolicy",
@@ -744,6 +811,12 @@
    "resourcemanager.projects.list"
   ],
   "roles/iam.viewer": [
+   "iam.denypolicies.get",
+   "iam.denypolicies.list",
+   "iam.roles.get",
+   "iam.roles.list",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "iam.serviceAccountKeys.get",
    "iam.serviceAccountKeys.list",
    "iam.serviceAccounts.get",
@@ -993,6 +1066,10 @@
    "cloudkms.keyRings.deleteTagBinding",
    "cloudkms.keyRings.listEffectiveTags",
    "cloudkms.keyRings.listTagBindings",
+   "iam.roles.createTagBinding",
+   "iam.roles.deleteTagBinding",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "iam.serviceAccounts.createTagBinding",
    "iam.serviceAccounts.deleteTagBinding",
    "iam.serviceAccounts.listEffectiveTags",
@@ -1022,6 +1099,8 @@
   "roles/resourcemanager.tagViewer": [
    "cloudkms.keyRings.listEffectiveTags",
    "cloudkms.keyRings.listTagBindings",
+   "iam.roles.listEffectiveTags",
+   "iam.roles.listTagBindings",
    "iam.serviceAccounts.listEffectiveTags",
    "iam.serviceAccounts.listTagBindings",
    "pubsub.snapshots.listEffectiveTags",
