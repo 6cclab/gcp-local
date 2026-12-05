@@ -302,6 +302,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		lbPortBase = cfg.PortBase + lbPortOffset
 	}
 	var computeHandler http.Handler
+	certificates := certmanager.Open(cfg.StateDir, nil)
+	defer certificates.Close()
 	var lbs *compute.Service
 	if cfg.Services["compute"].Enabled {
 		vm := compute.VMOptions{Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
@@ -319,7 +321,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
-			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm,
+			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
 			return fmt.Errorf("open load balancer state: %w", err)
@@ -504,8 +506,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
-	certificates := certmanager.Open(cfg.StateDir, nil)
-	defer certificates.Close()
 	certificateHandler, err := certificates.Handler()
 	if err != nil {
 		return err

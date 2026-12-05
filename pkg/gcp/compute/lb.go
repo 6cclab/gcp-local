@@ -9,19 +9,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/protobuf/proto"
 )
 
 type listener struct {
 	project, rule string // the forwarding rule's project and self link
 	port          int
+	https         bool
 	srv           *http.Server
 }
 
@@ -80,9 +82,17 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	}
 	l := &listener{project: project, rule: link, port: port}
 	l.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { s.serveLB(w, req, l) }), ReadHeaderTimeout: time.Minute}
+	rr, _ := parseRef(link)
+	target, _ := parseRef(r.GetTarget())
+	l.https = rr.Scope == "global" && target.Collection == "targetHttpsProxies"
 	s.listeners[link] = l
-	go l.srv.Serve(ln)
-	log.Printf("Load balancer %s (project %s): http://localhost:%d", r.GetName(), project, port)
+	if l.https {
+		l.srv.TLSConfig = s.tlsConfig(rr)
+		go func() { _ = l.srv.ServeTLS(ln, "", "") }()
+	} else {
+		go func() { _ = l.srv.Serve(ln) }()
+	}
+	log.Printf("Load balancer %s (project %s): %s", r.GetName(), project, l.url())
 	return nil
 }
 
@@ -121,10 +131,18 @@ func (s *Service) LoadBalancers(project string) []LoadBalancer {
 			continue
 		}
 		r, _ := parseRef(l.rule)
-		out = append(out, LoadBalancer{l.project, r.Name, "http://localhost:" + strconv.Itoa(l.port), r.region()})
+		out = append(out, LoadBalancer{l.project, r.Name, l.url(), r.region()})
 	}
 	sortLBs(out)
 	return out
+}
+
+func (l *listener) url() string {
+	scheme := "http"
+	if l.https {
+		scheme = "https"
+	}
+	return scheme + "://localhost:" + strconv.Itoa(l.port)
 }
 
 func sortLBs(lbs []LoadBalancer) {
@@ -175,7 +193,7 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 			lbError(w, http.StatusBadGateway, "The load balancer's target proxy is gone.")
 			return
 		}
-		urlMapRef, scheme = p.GetUrlMap(), "https" // TLS ends here in Google Cloud; locally it's plain HTTP
+		urlMapRef, scheme = p.GetUrlMap(), "https"
 	}
 	mr, _ := parseRef(urlMapRef)
 	m, err := s.urlMaps.get(mr.Project, mr.region(), mr.Name)
@@ -184,11 +202,24 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 		return
 	}
 
-	d := route(m, req.Host, req.URL.Path, req.Header, req.URL.Query(), func(n int) int { return rand.IntN(n) })
+	d := route(m, req.Host, req.URL.EscapedPath(), req.Header, req.URL.Query(), s.pick)
 	if d.Redirect != nil {
 		host := req.Host
-		if h, _, err := net.SplitHostPort(host); err == nil && d.Redirect.GetHttpsRedirect() {
-			host = h // https goes to port 443
+		if d.Redirect.GetHttpsRedirect() {
+			if h, _, err := net.SplitHostPort(host); err == nil {
+				host = h
+			}
+			destination := d.Redirect.GetHostRedirect()
+			if destination == "" {
+				destination = host
+			}
+			if port := s.redirectHTTPSPort(l, destination); port != "" {
+				host = net.JoinHostPort(destination, port)
+				if d.Redirect.GetHostRedirect() != "" {
+					d.Redirect = proto.CloneOf(d.Redirect)
+					d.Redirect.HostRedirect = &host
+				}
+			}
 		}
 		to, code := redirectURL(d, scheme, host, req.URL.Path, req.URL.RawQuery)
 		http.Redirect(w, req, to, code)
@@ -199,9 +230,21 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 		return
 	}
 
-	out := req.Clone(req.Context())
-	out.URL.Path = rewritePath(d, req.URL.Path)
-	out.URL.RawPath = ""
+	cors := d.Action.GetCorsPolicy()
+	if isCORSPreflight(req, cors) {
+		applyCORS(w.Header(), req, cors)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	out := req.Clone(context.WithValue(req.Context(), maskRequestKey{}, maskRequest{req.Host, req.URL.EscapedPath()}))
+	rawPath := rewritePath(d, req.URL.EscapedPath())
+	if path, err := url.PathUnescape(rawPath); err == nil {
+		out.URL.Path, out.URL.RawPath = path, rawPath
+	}
+	if d.Rewrite.GetPathTemplateRewrite() != "" && d.Captures != nil {
+		out.Header.Set("X-Client-Request-Url", req.URL.RequestURI())
+		out.Header.Set("X-Envoy-Original-Path", req.URL.RequestURI())
+	}
 	if d.Rewrite.GetHostRewrite() != "" {
 		out.Host = d.Rewrite.GetHostRewrite()
 	}
@@ -224,7 +267,7 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 			}
 		}
 	}
-	rw := &headerWriter{ResponseWriter: w, actions: d.Headers}
+	rw := &headerWriter{ResponseWriter: w, actions: d.Headers, cors: cors, request: req}
 
 	target, _ := parseRef(d.Service)
 	switch target.Collection {
@@ -243,6 +286,8 @@ type headerWriter struct {
 	actions []*computepb.HttpHeaderAction
 	extra   []string // "Name: value" (a backend's custom response headers)
 	wrote   bool
+	cors    *computepb.CorsPolicy
+	request *http.Request
 }
 
 func (h *headerWriter) WriteHeader(code int) {
@@ -266,6 +311,7 @@ func (h *headerWriter) WriteHeader(code int) {
 				}
 			}
 		}
+		applyCORS(hdr, h.request, h.cors)
 	}
 	h.ResponseWriter.WriteHeader(code)
 }
@@ -277,14 +323,18 @@ func (h *headerWriter) Write(b []byte) (int, error) {
 	return h.ResponseWriter.Write(b)
 }
 
+func (h *headerWriter) Unwrap() http.ResponseWriter { return h.ResponseWriter }
+
 func (h *headerWriter) Flush() {
+	if !h.wrote {
+		h.WriteHeader(http.StatusOK)
+	}
 	if f, ok := h.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-// serveBackendService sends a request to a serverless network endpoint
-// group's Cloud Run service or function.
+// serveBackendService applies service headers and timeout around backend traffic.
 func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target ref, d decision) {
 	bs, err := s.backends.get(target.Project, target.region(), target.Name)
 	if err != nil {
@@ -306,34 +356,14 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 		defer cancel()
 		req = req.WithContext(ctx)
 	}
-	for _, be := range bs.Backends {
-		g, ok := parseRef(be.GetGroup())
-		if !ok {
-			continue
-		}
-		region := g.region()
-		neg, err := s.negs.get(g.Project, region, g.Name)
-		if err != nil {
-			continue
-		}
-		var h http.Handler
-		var name string
-		switch {
-		case neg.CloudRun != nil:
-			h, name = s.opts.Backends.Run, neg.CloudRun.GetService()
-		case neg.CloudFunction != nil:
-			h, name = s.opts.Backends.Functions, neg.CloudFunction.GetFunction()
-		}
-		if h == nil {
-			lbError(w, http.StatusBadGateway, "The service behind "+neg.GetName()+" isn't running in gcp-local.")
-			return
-		}
-		req.URL.Path = "/" + g.Project + "/" + region + "/" + name + req.URL.Path
-		req.Host = "localhost" // routed by path: a backend reads names from the host too
-		h.ServeHTTP(w, req)
+	if s.injectFault(w, req, d.Action.GetFaultInjectionPolicy()) {
 		return
 	}
-	lbError(w, http.StatusBadGateway, "The backend service "+target.Name+" has no serverless network endpoint group to send requests to.")
+	if err := s.mirror(req, d.Action.GetRequestMirrorPolicy()); err != nil {
+		lbError(w, http.StatusBadRequest, "The request body could not be read.")
+		return
+	}
+	s.proxyBackend(w, req, bs, d)
 }
 
 // serveBackendBucket serves a Cloud Storage object: the bucket's main page
@@ -415,7 +445,7 @@ func (statusOverride) WriteHeader(int) {}
 // Summary describes a running load balancer for the console.
 type Summary struct {
 	LoadBalancer
-	Protocol string   // HTTP or HTTPS (served as plain HTTP locally)
+	Protocol string   // HTTP or HTTPS
 	URLMap   string   // the URL map's name
 	Hosts    []string // the hosts its host rules name
 }
