@@ -1,0 +1,73 @@
+package stack
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+
+	"gcp-local/pkg/aws/apigateway"
+	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/lambda"
+	"gcp-local/pkg/aws/logs"
+	"gcp-local/pkg/aws/protocol"
+)
+
+// lambdaCaller invokes a Lambda function for API Gateway through Lambda's own
+// handler, in-process, so a function's error comes back with its payload (the
+// Lambda service's InvokeTarget turns that into a bare error).
+type lambdaCaller struct{ h http.Handler }
+
+func (l lambdaCaller) Invoke(ctx context.Context, functionARN string, payload []byte) ([]byte, string, error) {
+	arn, err := awslocal.ParseARN(functionARN)
+	if err != nil {
+		return nil, "", err
+	}
+	ctx = protocol.WithCaller(ctx, protocol.Caller{Account: arn.Account, Region: arn.Region})
+	req := httptest.NewRequest(http.MethodPost, "/2015-03-31/functions/"+url.PathEscape(functionARN)+"/invocations", bytes.NewReader(payload)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	l.h.ServeHTTP(rec, req)
+	res := rec.Result()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode >= 300 {
+		var e struct{ Message string }
+		_ = json.Unmarshal(body, &e)
+		return nil, "", fmt.Errorf("Lambda answered %d: %s", res.StatusCode, e.Message)
+	}
+	return body, res.Header.Get("X-Amz-Function-Error"), nil
+}
+
+func init() {
+	// API Gateway opens after Lambda. It looks up Lambda, Cognito and the
+	// edge when a request arrives, not here.
+	register("apigateway", 64, func(s *Stack) error {
+		svc := apigateway.Open(s.StateDir(), apigateway.Options{
+			Now: s.Clock(), Endpoint: s.Endpoint, Logs: Get[*logs.Service](s, "logs"),
+			Lambda: func() apigateway.Lambda {
+				if l, ok := Lookup[*lambda.Service](s, "lambda"); ok {
+					return lambdaCaller{l.Handler()}
+				}
+				return nil
+			},
+			Verifier: func() awslocal.TokenVerifier {
+				if v, ok := Lookup[awslocal.TokenVerifier](s, "cognito-idp"); ok {
+					return v
+				}
+				return nil
+			},
+			Edge: func() http.Handler { return s.Edge },
+		})
+		s.OnClose(svc.Close)
+		s.Add("apigateway", svc.Table(), svc.Handler())
+		if !slices.Contains(s.cfg.Disabled, "apigateway") {
+			svc.RegisterHTTP(s.Edge)
+		}
+		s.Provide("apigateway", svc)
+		return nil
+	})
+}

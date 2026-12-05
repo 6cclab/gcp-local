@@ -36,7 +36,6 @@ type Edge struct {
 	disabled []string
 	hosts    []hostRoute
 	paths    []pathRoute
-	matches  []matchRoute
 }
 
 type hostRoute struct {
@@ -46,18 +45,8 @@ type hostRoute struct {
 
 type pathRoute struct {
 	prefix  string
+	match   func(path string) bool
 	handler http.Handler
-}
-
-type matchRoute struct {
-	match   func(string) bool
-	handler http.Handler
-}
-
-// HandlePath routes requests whose path match accepts, before the console.
-// Cognito uses it for /<poolId>/..., whose first segment no S3 bucket can be.
-func (e *Edge) HandlePath(match func(path string) bool, h http.Handler) {
-	e.matches = append(e.matches, matchRoute{match, h})
 }
 
 // HandleHost routes matching hostnames before service routing. The match
@@ -68,7 +57,15 @@ func (e *Edge) HandleHost(match func(host string) bool, h http.Handler) {
 
 // HandlePathPrefix routes a local path prefix before the console.
 func (e *Edge) HandlePathPrefix(prefix string, h http.Handler) {
-	e.paths = append(e.paths, pathRoute{prefix, h})
+	e.paths = append(e.paths, pathRoute{prefix: prefix, handler: h})
+}
+
+// HandlePath routes requests whose path match accepts, before the console
+// and service routing: for paths a prefix can't pick out, such as Cognito's
+// /<poolId>/... (no S3 bucket name can be a pool ID) and API Gateway's
+// /restapis/ID/STAGE/_user_request_/....
+func (e *Edge) HandlePath(match func(path string) bool, h http.Handler) {
+	e.paths = append(e.paths, pathRoute{match: match, handler: h})
 }
 
 // New returns an edge that resolves callers through creds (may be nil in
@@ -202,13 +199,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, route := range e.paths {
-		if strings.HasPrefix(r.URL.Path, route.prefix) {
-			route.handler.ServeHTTP(w, r)
-			return
-		}
-	}
-	for _, route := range e.matches {
-		if route.match(r.URL.Path) {
+		if route.match != nil && route.match(r.URL.Path) || route.match == nil && strings.HasPrefix(r.URL.Path, route.prefix) {
 			route.handler.ServeHTTP(w, r)
 			return
 		}

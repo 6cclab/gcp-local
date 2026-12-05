@@ -1281,9 +1281,1397 @@
      }
     }
    ]
+  },
+  {
+   "name": "apigateway",
+   "title": "API Gateway",
+   "types": [
+    {
+     "key": "restApis",
+     "name": "restApis",
+     "parent": "",
+     "schema": "RestApi",
+     "items": "item",
+     "id": "restApiId",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateRestApi",
+       "body": "CreateRestApiRequest",
+       "output": "RestApi"
+      },
+      "delete": {
+       "op": "DeleteRestApi",
+       "body": "DeleteRestApiRequest"
+      },
+      "get": {
+       "op": "GetRestApi",
+       "body": "GetRestApiRequest",
+       "output": "RestApi"
+      },
+      "list": {
+       "op": "GetRestApis",
+       "body": "GetRestApisRequest",
+       "output": "RestApis"
+      },
+      "update": {
+       "op": "UpdateRestApi",
+       "body": "UpdateRestApiRequest",
+       "output": "RestApi"
+      }
+     }
+    },
+    {
+     "key": "resources",
+     "name": "resources",
+     "parent": "restApis",
+     "schema": "Resource",
+     "items": "item",
+     "id": "resourceId",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateResource",
+       "body": "CreateResourceRequest",
+       "output": "Resource"
+      },
+      "delete": {
+       "op": "DeleteResource",
+       "body": "DeleteResourceRequest"
+      },
+      "get": {
+       "op": "GetResource",
+       "body": "GetResourceRequest",
+       "output": "Resource"
+      },
+      "list": {
+       "op": "GetResources",
+       "body": "GetResourcesRequest",
+       "output": "Resources"
+      },
+      "update": {
+       "op": "UpdateResource",
+       "body": "UpdateResourceRequest",
+       "output": "Resource"
+      }
+     }
+    },
+    {
+     "key": "stages",
+     "name": "stages",
+     "parent": "restApis",
+     "schema": "Stage",
+     "items": "item",
+     "id": "stageName",
+     "methods": {
+      "create": {
+       "op": "CreateStage",
+       "body": "CreateStageRequest",
+       "output": "Stage"
+      },
+      "delete": {
+       "op": "DeleteStage",
+       "body": "DeleteStageRequest"
+      },
+      "get": {
+       "op": "GetStage",
+       "body": "GetStageRequest",
+       "output": "Stage"
+      },
+      "list": {
+       "op": "GetStages",
+       "body": "GetStagesRequest",
+       "output": "Stages"
+      },
+      "update": {
+       "op": "UpdateStage",
+       "body": "UpdateStageRequest",
+       "output": "Stage"
+      }
+     }
+    },
+    {
+     "key": "apiKeys",
+     "name": "apiKeys",
+     "parent": "",
+     "schema": "ApiKey",
+     "items": "item",
+     "id": "apiKey",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateApiKey",
+       "body": "CreateApiKeyRequest",
+       "output": "ApiKey"
+      },
+      "delete": {
+       "op": "DeleteApiKey",
+       "body": "DeleteApiKeyRequest"
+      },
+      "get": {
+       "op": "GetApiKey",
+       "body": "GetApiKeyRequest",
+       "output": "ApiKey"
+      },
+      "list": {
+       "op": "GetApiKeys",
+       "body": "GetApiKeysRequest",
+       "output": "ApiKeys"
+      },
+      "update": {
+       "op": "UpdateApiKey",
+       "body": "UpdateApiKeyRequest",
+       "output": "ApiKey"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
+  "apigateway": {
+   "AccessLogSettings": {
+    "type": "object",
+    "description": "Access log settings, including the access log format and access log destination ARN.",
+    "properties": {
+     "destinationArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the CloudWatch Logs log group or Kinesis Data Firehose delivery stream to receive access logs. If you specify a Kinesis Data Firehose delivery stream, the stream name must begin with amazon-apigateway-."
+     },
+     "format": {
+      "type": "string",
+      "description": "A single line format of the access logs of data, as specified by selected $context variables. The format must include at least $context.requestId."
+     }
+    }
+   },
+   "ApiKey": {
+    "type": "object",
+    "description": "A resource that can be distributed to callers for executing Method resources that require an API key. API keys can be mapped to any Stage on any RestApi, which indicates that the callers with the API key can make requests to that stage.",
+    "properties": {
+     "createdDate": {
+      "description": "The timestamp when the API Key was created.",
+      "format": "timestamp"
+     },
+     "customerId": {
+      "type": "string",
+      "description": "An Amazon Web Services Marketplace customer identifier, when integrating with the Amazon Web Services SaaS Marketplace."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the API Key."
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether the API Key can be used by callers."
+     },
+     "id": {
+      "type": "string",
+      "description": "The identifier of the API Key."
+     },
+     "lastUpdatedDate": {
+      "description": "The timestamp when the API Key was last updated.",
+      "format": "timestamp"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the API Key."
+     },
+     "stageKeys": {
+      "type": "array",
+      "description": "A list of Stage resources that are associated with the ApiKey resource.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "value": {
+      "type": "string",
+      "description": "The value of the API Key."
+     }
+    }
+   },
+   "CanarySettings": {
+    "type": "object",
+    "description": "Configuration settings of a canary deployment.",
+    "properties": {
+     "deploymentId": {
+      "type": "string",
+      "description": "The ID of the canary deployment."
+     },
+     "percentTraffic": {
+      "type": "number",
+      "description": "The percent (0-100) of traffic diverted to a canary deployment."
+     },
+     "stageVariableOverrides": {
+      "type": "object",
+      "description": "Stage variables overridden for a canary release deployment, including new stage variables introduced in the canary. These stage variables are represented as a string-to-string map between stage variable names and their values.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "useStageCache": {
+      "type": "boolean",
+      "description": "A Boolean flag to indicate whether the canary deployment uses the stage cache or not."
+     }
+    }
+   },
+   "CreateApiKeyRequest": {
+    "type": "object",
+    "description": "Request to create an ApiKey resource.",
+    "properties": {
+     "customerId": {
+      "type": "string",
+      "description": "An Amazon Web Services Marketplace customer identifier, when integrating with the Amazon Web Services SaaS Marketplace."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the ApiKey."
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether the ApiKey can be used by callers."
+     },
+     "generateDistinctId": {
+      "type": "boolean",
+      "description": "Specifies whether ( true ) or not ( false ) the key identifier is distinct from the created API key value. This parameter is deprecated and should not be used."
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the ApiKey."
+     },
+     "stageKeys": {
+      "type": "array",
+      "description": "DEPRECATED FOR USAGE PLANS - Specifies stages associated with the API key.",
+      "items": {
+       "$ref": "StageKey"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "value": {
+      "type": "string",
+      "description": "Specifies a value of the API key."
+     }
+    }
+   },
+   "CreateResourceRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to create a Resource resource.",
+    "properties": {
+     "parentId": {
+      "type": "string",
+      "description": "The parent resource's identifier."
+     },
+     "pathPart": {
+      "type": "string",
+      "description": "The last path segment for this resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "parentId",
+     "pathPart",
+     "restApiId"
+    ]
+   },
+   "CreateRestApiRequest": {
+    "type": "object",
+    "description": "The POST Request to add a new RestApi resource to your collection.",
+    "properties": {
+     "apiKeySource": {
+      "type": "string",
+      "description": "The source of the API key for metering requests according to a usage plan. Valid values are: HEADER to read the API key from the X-API-Key header of a request. AUTHORIZER to read the API key from the UsageIdentifierKey from a custom authorizer.",
+      "enum": [
+       "AUTHORIZER",
+       "HEADER"
+      ]
+     },
+     "binaryMediaTypes": {
+      "type": "array",
+      "description": "The list of binary media types supported by the RestApi. By default, the RestApi supports only UTF-8-encoded text payloads.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cloneFrom": {
+      "type": "string",
+      "description": "The ID of the RestApi that you want to clone from."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the RestApi."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint"
+     },
+     "endpointAccessMode": {
+      "type": "string",
+      "description": "The endpoint access mode of the RestApi. Only available for RestApis that use security policies that start with SecurityPolicy_.",
+      "enum": [
+       "BASIC",
+       "STRICT"
+      ]
+     },
+     "endpointConfiguration": {
+      "description": "The endpoint configuration of this RestApi showing the endpoint types and IP address types of the API.",
+      "$ref": "EndpointConfiguration"
+     },
+     "minimumCompressionSize": {
+      "type": "integer",
+      "description": "A nullable integer that is used to enable compression (with non-negative between 0 and 10485760 (10M) bytes, inclusive) or disable compression (with a null value) on an API. When compression is enabled, compression or decompression is not applied on the payload if the payload size is smaller than this value. Setting…"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the RestApi."
+     },
+     "policy": {
+      "type": "string",
+      "description": "A stringified JSON policy document that applies to this RestApi regardless of the caller and Method configuration."
+     },
+     "securityPolicy": {
+      "type": "string",
+      "description": "The Transport Layer Security (TLS) version + cipher suite for this RestApi.",
+      "enum": [
+       "SecurityPolicy_TLS12_2018_EDGE",
+       "SecurityPolicy_TLS12_PFS_2025_EDGE",
+       "SecurityPolicy_TLS13_1_2_2021_06",
+       "SecurityPolicy_TLS13_1_2_Ext2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_Ext2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_3_2025_09",
+       "SecurityPolicy_TLS13_1_3_FIPS_2025_09",
+       "SecurityPolicy_TLS13_2025_EDGE",
+       "TLS_1_0",
+       "TLS_1_2"
+      ]
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "CreateStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to create a Stage resource.",
+    "properties": {
+     "cacheClusterEnabled": {
+      "type": "boolean",
+      "description": "Whether cache clustering is enabled for the stage."
+     },
+     "cacheClusterSize": {
+      "type": "string",
+      "description": "The stage's cache capacity in GB. For more information about choosing a cache size, see Enabling API caching to enhance responsiveness.",
+      "enum": [
+       "0.5",
+       "1.6",
+       "118",
+       "13.5",
+       "237",
+       "28.4",
+       "58.2",
+       "6.1"
+      ]
+     },
+     "canarySettings": {
+      "description": "The canary deployment settings of this stage.",
+      "$ref": "CanarySettings"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The identifier of the Deployment resource for the Stage resource."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the Stage resource."
+     },
+     "documentationVersion": {
+      "type": "string",
+      "description": "The version of the associated API documentation."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name for the Stage resource. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tracingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether active tracing with X-ray is enabled for the Stage."
+     },
+     "variables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for the new Stage resource. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "deploymentId",
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "DeleteApiKeyRequest": {
+    "type": "object",
+    "description": "A request to delete the ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource to be deleted."
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "DeleteResourceRequest": {
+    "type": "object",
+    "description": "Request to delete a Resource.",
+    "properties": {
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier of the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "DeleteRestApiRequest": {
+    "type": "object",
+    "description": "Request to delete the specified API from your collection.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "DeleteStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to delete a Stage resource.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to delete."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "EndpointConfiguration": {
+    "type": "object",
+    "description": "The endpoint configuration to indicate the types of endpoints an API (RestApi) or its custom domain name (DomainName) has and the IP address types that can invoke it.",
+    "properties": {
+     "ipAddressType": {
+      "type": "string",
+      "description": "The IP address types that can invoke an API (RestApi) or a DomainName. Use ipv4 to allow only IPv4 addresses to invoke an API or DomainName, or use dualstack to allow both IPv4 and IPv6 addresses to invoke an API or a DomainName. For the PRIVATE endpoint type, only dualstack is supported.",
+      "enum": [
+       "dualstack",
+       "ipv4"
+      ]
+     },
+     "types": {
+      "type": "array",
+      "description": "A list of endpoint types of an API (RestApi) or its custom domain name (DomainName). For an edge-optimized API and its custom domain name, the endpoint type is \"EDGE\". For a regional API and its custom domain name, the endpoint type is REGIONAL. For a private API, the endpoint type is PRIVATE.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "EDGE",
+        "PRIVATE",
+        "REGIONAL"
+       ]
+      }
+     },
+     "vpcEndpointIds": {
+      "type": "array",
+      "description": "A list of VpcEndpointIds of an API (RestApi) against which to create Route53 ALIASes. It is only supported for PRIVATE endpoint type.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "GetApiKeyRequest": {
+    "type": "object",
+    "description": "A request to get information about the current ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource."
+     },
+     "includeValue": {
+      "type": "boolean",
+      "description": "A boolean flag to specify whether ( true ) or not ( false ) the result contains the key value."
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "GetApiKeysRequest": {
+    "type": "object",
+    "description": "A request to get information about the current ApiKeys resource.",
+    "properties": {
+     "customerId": {
+      "type": "string",
+      "description": "The identifier of a customer in Amazon Web Services Marketplace or an external system, such as a developer portal."
+     },
+     "includeValues": {
+      "type": "boolean",
+      "description": "A boolean flag to specify whether ( true ) or not ( false ) the result contains key values."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "nameQuery": {
+      "type": "string",
+      "description": "The name of queried API keys."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     }
+    }
+   },
+   "GetResourceRequest": {
+    "type": "object",
+    "description": "Request to list information about a resource.",
+    "properties": {
+     "embed": {
+      "type": "array",
+      "description": "A query parameter to retrieve the specified resources embedded in the returned Resource representation in the response. This embed parameter value is a list of comma-separated strings. Currently, the request supports only retrieval of the embedded Method resources this way. The query parameter value must be a…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier for the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "GetResourcesRequest": {
+    "type": "object",
+    "description": "Request to list information about a collection of resources.",
+    "properties": {
+     "embed": {
+      "type": "array",
+      "description": "A query parameter used to retrieve the specified resources embedded in the returned Resources resource in the response. This embed parameter value is a list of comma-separated strings. Currently, the request supports only retrieval of the embedded Method resources this way. The query parameter value must be a…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "GetRestApiRequest": {
+    "type": "object",
+    "description": "The GET request to list an existing RestApi defined for your collection.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "GetRestApisRequest": {
+    "type": "object",
+    "description": "The GET request to list existing RestApis defined for your collection.",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     }
+    }
+   },
+   "GetStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to get information about a Stage resource.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to get information about."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "GetStagesRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to get information about one or more Stage resources.",
+    "properties": {
+     "deploymentId": {
+      "type": "string",
+      "description": "The stages' deployment identifiers."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "Integration": {
+    "type": "object",
+    "description": "Represents an HTTP, HTTP_PROXY, AWS, AWS_PROXY, or Mock integration.",
+    "properties": {
+     "cacheKeyParameters": {
+      "type": "array",
+      "description": "A list of request parameters whose values API Gateway caches. To be valid values for cacheKeyParameters, these parameters must also be specified for Method requestParameters.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cacheNamespace": {
+      "type": "string",
+      "description": "Specifies a group of related cached parameters. By default, API Gateway uses the resource ID as the cacheNamespace. You can specify the same cacheNamespace across resources to return the same cached data for requests to different resources."
+     },
+     "connectionId": {
+      "type": "string",
+      "description": "The ID of the VpcLink used for the integration when connectionType=VPC_LINK and undefined, otherwise."
+     },
+     "connectionType": {
+      "type": "string",
+      "description": "The type of the network connection to the integration endpoint. The valid value is INTERNET for connections through the public routable internet or VPC_LINK for private connections between API Gateway and a network load balancer in a VPC. The default value is INTERNET.",
+      "enum": [
+       "INTERNET",
+       "VPC_LINK"
+      ]
+     },
+     "contentHandling": {
+      "type": "string",
+      "description": "Specifies how to handle request payload content type conversions. Supported values are CONVERT_TO_BINARY and CONVERT_TO_TEXT, with the following behaviors: If this property is not defined, the request payload will be passed through from the method request to integration request without modification, provided that the…",
+      "enum": [
+       "CONVERT_TO_BINARY",
+       "CONVERT_TO_TEXT"
+      ]
+     },
+     "credentials": {
+      "type": "string",
+      "description": "Specifies the credentials required for the integration, if any. For Amazon Web Services integrations, three options are available. To specify an IAM Role for API Gateway to assume, use the role's Amazon Resource Name (ARN). To require that the caller's identity be passed through from the request, specify the string…"
+     },
+     "httpMethod": {
+      "type": "string",
+      "description": "Specifies the integration's HTTP method type. For the Type property, if you specify MOCK, this property is optional. For Lambda integrations, you must set the integration method to POST. For all other types, you must specify this property."
+     },
+     "integrationResponses": {
+      "type": "object",
+      "description": "Specifies the integration's responses.",
+      "additionalProperties": {
+       "$ref": "IntegrationResponse"
+      }
+     },
+     "integrationTarget": {
+      "type": "string",
+      "description": "The ALB or NLB ARN to send the request to."
+     },
+     "passthroughBehavior": {
+      "type": "string",
+      "description": "Specifies how the method request body of an unmapped content type will be passed through the integration request to the back end without transformation. A content type is unmapped if no mapping template is defined in the integration or the content type does not match any of the mapped content types, as specified in…"
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "A key-value map specifying request parameters that are passed from the method request to the back end. The key is an integration request parameter name and the associated value is a method request parameter value or static value that must be enclosed within single quotes and pre-encoded as required by the back end.…",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestTemplates": {
+      "type": "object",
+      "description": "Represents a map of Velocity templates that are applied on the request payload based on the value of the Content-Type header sent by the client. The content type value is the key in this map, and the template (as a String) is the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseTransferMode": {
+      "type": "string",
+      "description": "The response transfer mode of the integration.",
+      "enum": [
+       "BUFFERED",
+       "STREAM"
+      ]
+     },
+     "timeoutInMillis": {
+      "type": "integer",
+      "description": "Custom timeout between 50 and 29,000 milliseconds. The default value is 29,000 milliseconds or 29 seconds. You can increase the default value to longer than 29 seconds for Regional or private APIs only."
+     },
+     "tlsConfig": {
+      "description": "Specifies the TLS configuration for an integration.",
+      "$ref": "TlsConfig"
+     },
+     "type": {
+      "type": "string",
+      "description": "Specifies an API method integration type. The valid value is one of the following: For the HTTP and HTTP proxy integrations, each integration can specify a protocol ( http/https ), port and path. Standard 80 and 443 ports are supported as well as custom ports above 1024. An HTTP or HTTP proxy integration with a…",
+      "enum": [
+       "AWS",
+       "AWS_PROXY",
+       "HTTP",
+       "HTTP_PROXY",
+       "MOCK"
+      ]
+     },
+     "uri": {
+      "type": "string",
+      "description": "Specifies Uniform Resource Identifier (URI) of the integration endpoint. For HTTP or HTTP_PROXY integrations, the URI must be a fully formed, encoded HTTP(S) URL according to the RFC-3986 specification for standard integrations. If connectionType is VPC_LINK specify the Network Load Balancer DNS name. For AWS or…"
+     }
+    }
+   },
+   "IntegrationResponse": {
+    "type": "object",
+    "description": "Represents an integration response. The status code must map to an existing MethodResponse, and parameters and templates can be used to transform the back-end response.",
+    "properties": {
+     "contentHandling": {
+      "type": "string",
+      "description": "Specifies how to handle response payload content type conversions. Supported values are CONVERT_TO_BINARY and CONVERT_TO_TEXT, with the following behaviors: If this property is not defined, the response payload will be passed through from the integration response to the method response without modification.",
+      "enum": [
+       "CONVERT_TO_BINARY",
+       "CONVERT_TO_TEXT"
+      ]
+     },
+     "responseParameters": {
+      "type": "object",
+      "description": "A key-value map specifying response parameters that are passed to the method response from the back end. The key is a method response header parameter name and the mapped value is an integration response header value, a static value enclosed within a pair of single quotes, or a JSON expression from the integration…",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseTemplates": {
+      "type": "object",
+      "description": "Specifies the templates used to transform the integration response body. Response templates are represented as a key/value map, with a content-type as the key and a template as the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "selectionPattern": {
+      "type": "string",
+      "description": "Specifies the regular expression (regex) pattern used to choose an integration response based on the response from the back end. For example, if the success response returns nothing and the error response returns some string, you could use the.+ regex to match error response. However, make sure that the error response…"
+     },
+     "statusCode": {
+      "type": "string",
+      "description": "Specifies the status code that is used to map the integration response to an existing MethodResponse."
+     }
+    }
+   },
+   "Method": {
+    "type": "object",
+    "description": "Represents a client-facing interface by which the client calls the API to access back-end resources. A Method resource is integrated with an Integration resource. Both consist of a request and one or more responses. The method request takes the client input that is passed to the back end through the integration…",
+    "properties": {
+     "apiKeyRequired": {
+      "type": "boolean",
+      "description": "A boolean flag specifying whether a valid ApiKey is required to invoke this method."
+     },
+     "authorizationScopes": {
+      "type": "array",
+      "description": "A list of authorization scopes configured on the method. The scopes are used with a COGNITO_USER_POOLS authorizer to authorize the method invocation. The authorization works by matching the method scopes against the scopes parsed from the access token in the incoming request. The method invocation is authorized if any…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "authorizationType": {
+      "type": "string",
+      "description": "The method's authorization type. Valid values are NONE for open access, AWS_IAM for using Amazon Web Services IAM permissions, CUSTOM for using a custom authorizer, COGNITO_USER_POOLS for using a Cognito user pool, or JWT for using a JWT authorizer."
+     },
+     "authorizerId": {
+      "type": "string",
+      "description": "The identifier of an Authorizer to use on this method. The authorizationType must be CUSTOM."
+     },
+     "httpMethod": {
+      "type": "string",
+      "description": "The method's HTTP verb."
+     },
+     "methodIntegration": {
+      "description": "Gets the method's integration responsible for passing the client-submitted request to the back end and performing necessary transformations to make the request compliant with the back end.",
+      "$ref": "Integration"
+     },
+     "methodResponses": {
+      "type": "object",
+      "description": "Gets a method response associated with a given HTTP status code.",
+      "additionalProperties": {
+       "$ref": "MethodResponse"
+      }
+     },
+     "operationName": {
+      "type": "string",
+      "description": "A human-friendly operation identifier for the method. For example, you can assign the operationName of ListPets for the GET /pets method in the PetStore example."
+     },
+     "requestModels": {
+      "type": "object",
+      "description": "A key-value map specifying data schemas, represented by Model resources, (as the mapped value) of the request payloads of given content types (as the mapping key).",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "A key-value map defining required or optional method request parameters that can be accepted by API Gateway. A key is a method request parameter name matching the pattern of method.request.{location}.{name}, where location is querystring, path, or header and name is a valid and unique parameter name. The value…",
+      "additionalProperties": {
+       "type": "boolean"
+      }
+     },
+     "requestValidatorId": {
+      "type": "string",
+      "description": "The identifier of a RequestValidator for request validation."
+     }
+    }
+   },
+   "MethodResponse": {
+    "type": "object",
+    "description": "Represents a method response of a given HTTP status code returned to the client. The method response is passed from the back end through the associated integration response that can be transformed using a mapping template.",
+    "properties": {
+     "responseModels": {
+      "type": "object",
+      "description": "Specifies the Model resources used for the response's content-type. Response models are represented as a key/value map, with a content-type as the key and a Model name as the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseParameters": {
+      "type": "object",
+      "description": "A key-value map specifying required or optional response parameters that API Gateway can send back to the caller. A key defines a method response header and the value specifies whether the associated method response header is required or not. The expression of the key must match the pattern…",
+      "additionalProperties": {
+       "type": "boolean"
+      }
+     },
+     "statusCode": {
+      "type": "string",
+      "description": "The method response's status code."
+     }
+    }
+   },
+   "MethodSetting": {
+    "type": "object",
+    "description": "Specifies the method setting properties.",
+    "properties": {
+     "cacheDataEncrypted": {
+      "type": "boolean",
+      "description": "Specifies whether the cached responses are encrypted."
+     },
+     "cacheTtlInSeconds": {
+      "type": "integer",
+      "description": "Specifies the time to live (TTL), in seconds, for cached responses. The higher the TTL, the longer the response will be cached."
+     },
+     "cachingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether responses should be cached and returned for requests. A cache cluster must be enabled on the stage for responses to be cached."
+     },
+     "dataTraceEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether data trace logging is enabled for this method, which affects the log entries pushed to Amazon CloudWatch Logs. This can be useful to troubleshoot APIs, but can result in logging sensitive data. We recommend that you don't enable this option for production APIs."
+     },
+     "loggingLevel": {
+      "type": "string",
+      "description": "Specifies the logging level for this method, which affects the log entries pushed to Amazon CloudWatch Logs. Valid values are OFF, ERROR, and INFO. Choose ERROR to write only error-level entries to CloudWatch Logs, or choose INFO to include all ERROR events as well as extra informational events."
+     },
+     "metricsEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether Amazon CloudWatch metrics are enabled for this method."
+     },
+     "requireAuthorizationForCacheControl": {
+      "type": "boolean",
+      "description": "Specifies whether authorization is required for a cache invalidation request."
+     },
+     "throttlingBurstLimit": {
+      "type": "integer",
+      "description": "Specifies the throttling burst limit."
+     },
+     "throttlingRateLimit": {
+      "type": "number",
+      "description": "Specifies the throttling rate limit."
+     },
+     "unauthorizedCacheControlHeaderStrategy": {
+      "type": "string",
+      "description": "Specifies how to handle unauthorized requests for cache invalidation.",
+      "enum": [
+       "FAIL_WITH_403",
+       "SUCCEED_WITHOUT_RESPONSE_HEADER",
+       "SUCCEED_WITH_RESPONSE_HEADER"
+      ]
+     }
+    }
+   },
+   "PatchOperation": {
+    "type": "object",
+    "description": "For more information about supported patch operations, see Patch Operations.",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "The copy update operation's source as identified by a JSON-Pointer value referencing the location within the targeted resource to copy the value from. For example, to promote a canary deployment, you copy the canary deployment ID to the affiliated deployment ID by calling a PATCH request on a Stage resource with…"
+     },
+     "op": {
+      "type": "string",
+      "description": "An update operation to be performed with this PATCH request. The valid value can be add, remove, replace or copy. Not all valid operations are supported for a given resource. Support of the operations depends on specific operational contexts. Attempts to apply an unsupported operation on a resource will return an…",
+      "enum": [
+       "add",
+       "copy",
+       "move",
+       "remove",
+       "replace",
+       "test"
+      ]
+     },
+     "path": {
+      "type": "string",
+      "description": "The op operation's target, as identified by a JSON Pointer value that references a location within the targeted resource. For example, if the target resource has an updateable property of {\"name\":\"value\"}, the path for this property is /name. If the name property value is a JSON object (e.g., {\"name\": {\"child/name\":…"
+     },
+     "value": {
+      "type": "string",
+      "description": "The new target value of the update operation. It is applicable for the add or replace operation. When using CLI to update a property of a JSON value, enclose the JSON object with a pair of single quotes in a Linux shell, e.g., '{\"a\":...}'."
+     }
+    }
+   },
+   "Resource": {
+    "type": "object",
+    "description": "Represents an API resource.",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The resource's identifier."
+     },
+     "parentId": {
+      "type": "string",
+      "description": "The parent resource's identifier."
+     },
+     "path": {
+      "type": "string",
+      "description": "The full path for this resource."
+     },
+     "pathPart": {
+      "type": "string",
+      "description": "The last path segment for this resource."
+     },
+     "resourceMethods": {
+      "type": "object",
+      "description": "Gets an API resource's method of a given HTTP verb.",
+      "additionalProperties": {
+       "$ref": "Method"
+      }
+     }
+    }
+   },
+   "RestApi": {
+    "type": "object",
+    "description": "Represents a REST API.",
+    "properties": {
+     "apiKeySource": {
+      "type": "string",
+      "description": "The source of the API key for metering requests according to a usage plan. Valid values are: > HEADER to read the API key from the X-API-Key header of a request. AUTHORIZER to read the API key from the UsageIdentifierKey from a custom authorizer.",
+      "enum": [
+       "AUTHORIZER",
+       "HEADER"
+      ]
+     },
+     "apiStatus": {
+      "type": "string",
+      "description": "The ApiStatus of the RestApi.",
+      "enum": [
+       "AVAILABLE",
+       "FAILED",
+       "PENDING",
+       "UPDATING"
+      ]
+     },
+     "apiStatusMessage": {
+      "type": "string",
+      "description": "The status message of the RestApi. When the status message is UPDATING you can still invoke it."
+     },
+     "binaryMediaTypes": {
+      "type": "array",
+      "description": "The list of binary media types supported by the RestApi. By default, the RestApi supports only UTF-8-encoded text payloads.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "createdDate": {
+      "description": "The timestamp when the API was created.",
+      "format": "timestamp"
+     },
+     "description": {
+      "type": "string",
+      "description": "The API's description."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint."
+     },
+     "endpointAccessMode": {
+      "type": "string",
+      "description": "The endpoint access mode of the RestApi.",
+      "enum": [
+       "BASIC",
+       "STRICT"
+      ]
+     },
+     "endpointConfiguration": {
+      "description": "The endpoint configuration of this RestApi showing the endpoint types and IP address types of the API.",
+      "$ref": "EndpointConfiguration"
+     },
+     "id": {
+      "type": "string",
+      "description": "The API's identifier. This identifier is unique across all of your APIs in API Gateway."
+     },
+     "minimumCompressionSize": {
+      "type": "integer",
+      "description": "A nullable integer that is used to enable compression (with non-negative between 0 and 10485760 (10M) bytes, inclusive) or disable compression (with a null value) on an API. When compression is enabled, compression or decompression is not applied on the payload if the payload size is smaller than this value. Setting…"
+     },
+     "name": {
+      "type": "string",
+      "description": "The API's name."
+     },
+     "policy": {
+      "type": "string",
+      "description": "A stringified JSON policy document that applies to this RestApi regardless of the caller and Method configuration."
+     },
+     "rootResourceId": {
+      "type": "string",
+      "description": "The API's root resource ID."
+     },
+     "securityPolicy": {
+      "type": "string",
+      "description": "The Transport Layer Security (TLS) version + cipher suite for this RestApi.",
+      "enum": [
+       "SecurityPolicy_TLS12_2018_EDGE",
+       "SecurityPolicy_TLS12_PFS_2025_EDGE",
+       "SecurityPolicy_TLS13_1_2_2021_06",
+       "SecurityPolicy_TLS13_1_2_Ext2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_Ext2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_3_2025_09",
+       "SecurityPolicy_TLS13_1_3_FIPS_2025_09",
+       "SecurityPolicy_TLS13_2025_EDGE",
+       "TLS_1_0",
+       "TLS_1_2"
+      ]
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     },
+     "warnings": {
+      "type": "array",
+      "description": "The warning messages reported when failonwarnings is turned on during API import.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Stage": {
+    "type": "object",
+    "description": "Represents a unique identifier for a version of a deployed RestApi that is callable by users.",
+    "properties": {
+     "accessLogSettings": {
+      "description": "Settings for logging access in this stage.",
+      "$ref": "AccessLogSettings"
+     },
+     "cacheClusterEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether a cache cluster is enabled for the stage. To activate a method-level cache, set CachingEnabled to true for a method."
+     },
+     "cacheClusterSize": {
+      "type": "string",
+      "description": "The stage's cache capacity in GB. For more information about choosing a cache size, see Enabling API caching to enhance responsiveness.",
+      "enum": [
+       "0.5",
+       "1.6",
+       "118",
+       "13.5",
+       "237",
+       "28.4",
+       "58.2",
+       "6.1"
+      ]
+     },
+     "cacheClusterStatus": {
+      "type": "string",
+      "description": "The status of the cache cluster for the stage, if enabled.",
+      "enum": [
+       "AVAILABLE",
+       "CREATE_IN_PROGRESS",
+       "DELETE_IN_PROGRESS",
+       "FLUSH_IN_PROGRESS",
+       "NOT_AVAILABLE"
+      ]
+     },
+     "canarySettings": {
+      "description": "Settings for the canary deployment in this stage.",
+      "$ref": "CanarySettings"
+     },
+     "clientCertificateId": {
+      "type": "string",
+      "description": "The identifier of a client certificate for an API stage."
+     },
+     "createdDate": {
+      "description": "The timestamp when the stage was created.",
+      "format": "timestamp"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The identifier of the Deployment that the stage points to."
+     },
+     "description": {
+      "type": "string",
+      "description": "The stage's description."
+     },
+     "documentationVersion": {
+      "type": "string",
+      "description": "The version of the associated API documentation."
+     },
+     "lastUpdatedDate": {
+      "description": "The timestamp when the stage last updated.",
+      "format": "timestamp"
+     },
+     "methodSettings": {
+      "type": "object",
+      "description": "A map that defines the method settings for a Stage resource. Keys (designated as /{method_setting_key below) are method paths defined as {resource_path}/{http_method} for an individual method override, or /\\*/\\* for overriding all methods in the stage.",
+      "additionalProperties": {
+       "$ref": "MethodSetting"
+      }
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the stage is the first path segment in the Uniform Resource Identifier (URI) of a call to API Gateway. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tracingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether active tracing with X-ray is enabled for the Stage."
+     },
+     "variables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for a Stage resource. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "webAclArn": {
+      "type": "string",
+      "description": "The ARN of the WebAcl associated with the Stage."
+     }
+    }
+   },
+   "StageKey": {
+    "type": "object",
+    "description": "A reference to a unique stage identified in the format {restApiId}/{stage}.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The stage name associated with the stage key."
+     }
+    }
+   },
+   "TlsConfig": {
+    "type": "object",
+    "description": "Specifies the TLS configuration for an integration.",
+    "properties": {
+     "insecureSkipVerification": {
+      "type": "boolean",
+      "description": "Specifies whether or not API Gateway skips verification that the certificate for an integration endpoint is issued by a supported certificate authority. This isn’t recommended, but it enables you to use certificates that are signed by private certificate authorities, or certificates that are self-signed. If enabled,…"
+     }
+    }
+   },
+   "UpdateApiKeyRequest": {
+    "type": "object",
+    "description": "A request to change information about an ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource to be updated."
+     },
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "UpdateResourceRequest": {
+    "type": "object",
+    "description": "Request to change information about a Resource resource.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier of the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "UpdateRestApiRequest": {
+    "type": "object",
+    "description": "Request to update an existing RestApi resource in your collection.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "UpdateStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to change information about a Stage resource.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to change information about."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   }
+  },
   "cloudwatch": {
    "ActionConfiguration": {
     "type": "object",

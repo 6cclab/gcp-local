@@ -72,3 +72,8 @@ cognito-idp users parent=userPools list=ListUsers items=Users id=Username get=Ad
 cognito-idp groups parent=userPools list=ListGroups items=Groups id=GroupName get=GetGroup unwrap=Group create=CreateGroup update=UpdateGroup delete=DeleteGroup
 
 cognito-identity identityPools list=ListIdentityPools items=IdentityPools id=IdentityPoolId get=DescribeIdentityPool create=CreateIdentityPool update=UpdateIdentityPool delete=DeleteIdentityPool listbody={"MaxResults":60}
+
+apigateway restApis list=GetRestApis items=item id=restApiId:id get=GetRestApi create=CreateRestApi update=UpdateRestApi delete=DeleteRestApi
+apigateway resources parent=restApis list=GetResources items=item id=resourceId:id get=GetResource create=CreateResource update=UpdateResource delete=DeleteResource
+apigateway stages parent=restApis list=GetStages items=item id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
+apigateway apiKeys list=GetApiKeys items=item id=apiKey:id get=GetApiKey create=CreateApiKey update=UpdateApiKey delete=DeleteApiKey
