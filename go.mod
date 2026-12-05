@@ -45,6 +45,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/miekg/dns v1.1.74
 	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/ohler55/ojg v1.26.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/term v0.48.0
@@ -88,6 +89,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.118.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sfn v1.53.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sns v1.48.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3 // indirect

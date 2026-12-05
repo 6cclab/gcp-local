@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda and Step Functions, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
@@ -28,7 +28,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -149,11 +149,18 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
 | Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
+| Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
 container, `AWS_ENDPOINT_URL` points back at aws-local through `host.docker.internal`, so a
 function's SDK calls stay local.
+
+The Step Functions Terraform example in `examples/aws/terraform/stepfunctions` provisions a
+Lambda worker, a versioned state machine, an alias and an activity. Standard execution history
+is retained in local state. When aws-local stops during an execution, the execution is marked
+aborted so it can be redriven. In-flight tasks may need to be invoked again after a redrive.
+
 
 ## Configuration
 

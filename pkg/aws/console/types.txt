@@ -54,3 +54,7 @@ firehose streams list=ListDeliveryStreams items=DeliveryStreamNames id=DeliveryS
 kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=DescribeStreamSummary unwrap=StreamDescriptionSummary create=CreateStream delete=DeleteStream
 
 lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction
+
+states stateMachines list=ListStateMachines items=stateMachines id=stateMachineArn get=DescribeStateMachine create=CreateStateMachine update=UpdateStateMachine delete=DeleteStateMachine
+states activities list=ListActivities items=activities id=activityArn get=DescribeActivity create=CreateActivity delete=DeleteActivity
+states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
