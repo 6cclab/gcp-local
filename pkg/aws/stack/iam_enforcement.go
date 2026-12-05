@@ -13,6 +13,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/cognito"
+	"gcp-local/pkg/aws/eks"
 	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
@@ -77,6 +78,14 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			return a.failure(service, "aws-local doesn't know which IAM action "+service+"."+operation+" needs.")
 		}
 		fields := authorization.InputMap(input)
+		if service == "eks" {
+			if svc, ok := Lookup[*eks.Service](a.stack, "eks"); ok {
+				if arn := svc.AuthorizationResource(ctx, caller, operation, fields); arn != "" {
+					fields["ResourceArn"] = arn
+				}
+			}
+		}
+
 		if service == "iam" && !strings.HasPrefix(operation, "Create") {
 			fields = a.iamResources(ctx, caller, principal, operation, fields)
 		}

@@ -58,6 +58,7 @@ type env struct {
 	svc    *Service
 	srv    *httptest.Server
 	client *cloudtasks.Client
+	opts   Options // what open() adds to the clock
 	// target is the app tasks are sent to. It answers with the next code
 	// in codes (200 once they run out) and reports each request.
 	target     *httptest.Server
@@ -87,7 +88,9 @@ func newEnv(t *testing.T) *env {
 }
 
 func (e *env) open() {
-	svc, err := Open(e.dir, Options{Now: e.clock.Now})
+	opts := e.opts
+	opts.Now = e.clock.Now
+	svc, err := Open(e.dir, opts)
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -15,6 +15,30 @@ import (
 	"gcp-local/pkg/aws/protocol"
 )
 
+// ObjectWriter stores a received message in S3.
+type ObjectWriter interface {
+	PutObject(ctx context.Context, account, region, bucket, key string, body []byte) error
+}
+
+// FunctionInvoker calls a Lambda function and returns its response, for
+// receipt rules that run a function with the RequestResponse invocation type.
+type FunctionInvoker interface {
+	InvokeTarget(ctx context.Context, arn string, payload []byte) ([]byte, error)
+}
+
+// SetObjectWriter says where receipt rules' S3 actions write.
+func (s *Service) SetObjectWriter(w ObjectWriter) { s.objects = w }
+
+// SetInvoker says how receipt rules' Lambda actions that wait for a
+// response call the function.
+func (s *Service) SetInvoker(i FunctionInvoker) { s.invoker = i }
+
+// SetSandbox starts every account in SES's sending sandbox: mail goes only
+// to verified identities, and the daily quota and send rate apply, until
+// PutAccountDetails sets ProductionAccessEnabled. A new service is out of the
+// sandbox, because existing users send to any address.
+func (s *Service) SetSandbox(on bool) { s.sandbox = on }
+
 const xmlns = "http://ses.amazonaws.com/doc/2010-12-01/"
 
 type Service struct {
@@ -25,6 +49,11 @@ type Service struct {
 	now         func() time.Time
 	targets     *awslocal.Targets
 	query, rest *protocol.Table
+	// sandbox starts accounts in the sending sandbox. See SetSandbox.
+	sandbox bool
+	objects ObjectWriter
+	invoker FunctionInvoker
+	smtp    smtpListener
 }
 
 func Open(stateDir string, now func() time.Time) *Service {
@@ -46,8 +75,11 @@ func Open(stateDir string, now func() time.Time) *Service {
 }
 
 func (s *Service) SetTargets(targets *awslocal.Targets) { s.targets = targets }
-func (s *Service) Close() error                         { return s.dbs.Close() }
-func (s *Service) Table() *protocol.Table               { return s.rest }
+func (s *Service) Close() error {
+	s.stopSMTP()
+	return s.dbs.Close()
+}
+func (s *Service) Table() *protocol.Table { return s.rest }
 
 func (s *Service) Handler() http.Handler {
 	query := protocol.QueryHandler(s.query, xmlns)
@@ -68,7 +100,10 @@ type dataStore struct {
 }
 
 func (s *Service) inStore(ctx context.Context, f func(dataStore) error) error {
-	c := protocol.CallerFrom(ctx)
+	return s.inStoreAs(ctx, protocol.CallerFrom(ctx), f)
+}
+
+func (s *Service) inStoreAs(ctx context.Context, c protocol.Caller, f func(dataStore) error) error {
 	db, err := s.dbs.For(c.Account)
 	if err != nil {
 		return err

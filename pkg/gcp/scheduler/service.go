@@ -54,6 +54,8 @@ type Options struct {
 	PubSub Publisher
 	// Client sends HTTP targets; nil means a plain HTTP client.
 	Client *http.Client
+	// IDTokens signs OIDC tokens; nil sends unsigned ones.
+	IDTokens delivery.IDTokenSource
 }
 
 // Service is the Cloud Scheduler API and the scheduler.
@@ -536,7 +538,7 @@ func (s *Service) sendHTTP(j *schedulerpb.Job, scheduledFor, now time.Time) *sta
 		if aud == "" {
 			aud = ht.GetUri()
 		}
-		req.Header.Set("Authorization", "Bearer "+delivery.IDToken(ht.GetOidcToken().GetServiceAccountEmail(), aud, now))
+		req.Header.Set("Authorization", "Bearer "+delivery.MakeIDToken(s.opts.IDTokens, ht.GetOidcToken().GetServiceAccountEmail(), aud, now))
 	case ht.GetOauthToken() != nil:
 		req.Header.Set("Authorization", "Bearer "+delivery.AccessToken(ht.GetOauthToken().GetServiceAccountEmail()))
 	}

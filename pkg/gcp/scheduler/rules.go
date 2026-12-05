@@ -4,10 +4,8 @@ package scheduler
 // the cron schedule in the job's time zone, and retries.
 
 import (
-	"fmt"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // time zones, whatever the machine has installed
@@ -68,64 +66,14 @@ func schedule(spec, tz string) (cron.Schedule, *time.Location, error) {
 	if err != nil {
 		return nil, nil, status.Errorf(codes.InvalidArgument, "Invalid time zone %q: use a tz database name, like Europe/Lisbon.", tz)
 	}
-	if strings.HasPrefix(strings.TrimSpace(strings.ToLower(spec)), "every ") {
-		c, ok := groc(spec)
-		if !ok {
-			return nil, nil, status.Errorf(codes.InvalidArgument, "Invalid schedule %q: gcp-local reads English-like schedules of the forms \"every 5 minutes\", \"every 2 hours\", \"every day 09:00\" and \"every monday,friday 09:00\"; use unix-cron format for anything else.", spec)
-		}
-		spec = c
-	}
 	sched, err := cronParser.Parse(spec)
 	if err != nil {
-		return nil, nil, status.Errorf(codes.InvalidArgument, "Invalid schedule %q: use unix-cron format, like \"*/5 * * * *\" (%v).", spec, err)
+		if legacy, ok := legacySchedule(spec); ok {
+			return legacy, loc, nil
+		}
+		return nil, nil, status.Errorf(codes.InvalidArgument, "Invalid schedule %q: use unix-cron format, like \"*/5 * * * *\", or App Engine cron.yaml format, like \"every 5 minutes\" or \"2nd monday of month 09:00\" (%v).", spec, err)
 	}
 	return sched, loc, nil
-}
-
-var (
-	grocInterval = regexp.MustCompile(`^every (\d+) (minutes?|mins?|hours?)( synchronized)?$`)
-	grocDaily    = regexp.MustCompile(`^every ([a-z, ]+) ([01]?\d|2[0-3]):([0-5]\d)$`)
-	grocDays     = map[string]string{"monday": "1", "mon": "1", "tuesday": "2", "tue": "2", "wednesday": "3", "wed": "3",
-		"thursday": "4", "thu": "4", "friday": "5", "fri": "5", "saturday": "6", "sat": "6", "sunday": "0", "sun": "0"}
-)
-
-// groc turns the English-like schedules Cloud Scheduler also takes (App
-// Engine's cron.yaml format, which Firebase's onSchedule uses) into
-// unix-cron, for the forms cron can say: an interval that divides the hour
-// or the day, and a time every day or on named weekdays. Intervals run on
-// the clock (every 15 minutes is :00, :15, :30, :45), as "synchronized"
-// asks; Google's unsynchronized ones count from the last run instead.
-func groc(spec string) (string, bool) {
-	s := strings.Join(strings.Fields(strings.ToLower(spec)), " ")
-	if m := grocInterval.FindStringSubmatch(s); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		switch {
-		case strings.HasPrefix(m[2], "min") && n > 0 && 60%n == 0:
-			return fmt.Sprintf("*/%d * * * *", n), true
-		case strings.HasPrefix(m[2], "hour") && n > 0 && 24%n == 0:
-			return fmt.Sprintf("0 */%d * * *", n), true
-		}
-		return "", false
-	}
-	m := grocDaily.FindStringSubmatch(s)
-	if m == nil {
-		return "", false
-	}
-	hour, _ := strconv.Atoi(m[2])
-	minute, _ := strconv.Atoi(m[3])
-	dow := "*"
-	if days := strings.TrimSpace(m[1]); days != "day" {
-		var nums []string
-		for _, d := range strings.Split(days, ",") {
-			n, ok := grocDays[strings.TrimSpace(d)]
-			if !ok {
-				return "", false
-			}
-			nums = append(nums, n)
-		}
-		dow = strings.Join(nums, ",")
-	}
-	return fmt.Sprintf("%d %d * * %s", minute, hour, dow), true
 }
 
 // nextRun is the first time after t that a job's schedule fires.
