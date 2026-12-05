@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 )
 
@@ -181,10 +182,24 @@ func (s *Service) put(ctx context.Context, account, region, group, stream string
 			return nil, err
 		}
 	}
+	var metrics []awslocal.Metric
+	if len(saved) > 0 && s.metricSink != nil {
+		filters, err := listRecs[metricFilterRec](ctx, tx, kindMetric, region, group)
+		if err != nil {
+			return nil, err
+		}
+		metrics, err = filterMetrics(ctx, tx, region, group, filters, accepted, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
+	if len(metrics) > 0 {
+		_ = s.metricSink.EmitMetrics(ctx, account, region, metrics...)
+	}
 	if len(subs) > 0 {
 		delivered := make([]deliverable, len(saved))
 		for i, e := range saved {

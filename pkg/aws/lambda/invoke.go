@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -147,7 +148,20 @@ func (s *Service) retire(ctx context.Context, ref functionRef, cfg doc) {
 	}()
 }
 
-func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (doc, error) {
+func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (out doc, runErr error) {
+	start := s.opts.Now()
+	concurrent, finish, err := s.admit(ref)
+	if err != nil {
+		var api *protocol.Error
+		if errors.As(err, &api) && api.Code == "TooManyRequestsException" {
+			s.invocationMetrics(ctx, ref, start, 0, false, true)
+		}
+		return nil, err
+	}
+	defer func() {
+		finish()
+		s.invocationMetrics(ctx, ref, start, concurrent, runErr != nil || out.str("FunctionError") != "", false)
+	}()
 	version := cfg.str("Version")
 	key := ref.key(version)
 	entry, _ := s.runners.LoadOrStore(key, &runner{})
@@ -197,7 +211,7 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 		r.logs = nil
 		return nil, protocol.Errorf(502, "ServiceException", "%s", strings.TrimSpace(string(body)))
 	}
-	out := doc{"StatusCode": 200, "ExecutedVersion": version, "Payload": body}
+	out = doc{"StatusCode": 200, "ExecutedVersion": version, "Payload": body}
 	if functionError {
 		out["FunctionError"] = "Unhandled"
 	}

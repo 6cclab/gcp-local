@@ -1,7 +1,7 @@
 # aws-local
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
-DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
+DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch, CloudWatch Logs, Kinesis Data Streams,
 EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
@@ -28,7 +28,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, monitoring
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -144,11 +144,18 @@ isn't running and how to start it. The account and region pickers set the scope.
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
-| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
+| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
+
+CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
+Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
+`FILL`, `METRICS()`, `RATE`, `IF`, and `SEARCH` by namespace, dimension and metric name.
+Entity metadata is stored with submitted metrics. Sub-minute statistics are
+available for high-resolution samples from the past three hours.
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
 If your client can't resolve subdomains of `localhost`, call

@@ -351,6 +351,9 @@ func parseSelector(s string) ([]pathStep, error) {
 			rest = rest[end:]
 		case '[':
 			end := strings.IndexByte(rest, ']')
+			if end < 2 {
+				return nil, fmt.Errorf("the property selector %q has an invalid index", s)
+			}
 			inner := strings.Trim(rest[1:end], `"'`)
 			switch {
 			case inner == "*":

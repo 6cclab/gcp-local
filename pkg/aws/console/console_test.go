@@ -91,7 +91,7 @@ func TestCatalogListsAreServed(t *testing.T) {
 	for _, svc := range cat.Services {
 		names = append(names, svc.Name)
 	}
-	for _, want := range []string{"s3", "sqs", "sns", "secretsmanager", "ssm", "kms", "dynamodb", "iam", "logs", "events", "firehose", "kinesis", "lambda"} {
+	for _, want := range []string{"s3", "sqs", "sns", "secretsmanager", "ssm", "kms", "dynamodb", "iam", "cloudwatch", "logs", "events", "firehose", "kinesis", "lambda"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the catalog has no %s", want)
 		}

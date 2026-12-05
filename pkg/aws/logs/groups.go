@@ -367,7 +367,7 @@ func (s *Service) listTagsLogGroup(ctx context.Context, in *groupNameIn) (*tagsO
 func (s *Service) Tick(ctx context.Context) {
 	now := s.now()
 	s.mu.Lock()
-	if now.Sub(s.lastSweep) < time.Minute {
+	if now.Truncate(time.Minute).Equal(s.lastSweep.Truncate(time.Minute)) {
 		s.mu.Unlock()
 		return
 	}
@@ -381,6 +381,9 @@ func (s *Service) Tick(ctx context.Context) {
 			continue
 		}
 		s.sweep(ctx, db, now)
+		if s.metricSink != nil {
+			_ = s.flushMetricDefaults(ctx, db, account, now)
+		}
 	}
 }
 
