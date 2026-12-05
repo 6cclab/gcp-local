@@ -66,7 +66,7 @@ func (s *Service) serveIAM(w http.ResponseWriter, r *http.Request, bucket string
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, &in); err != nil {
 			return badRequest("invalid", "Invalid policy JSON: "+err.Error())
 		}
-		p, err = iampolicy.Set(db, bucketPolicyName(bucket), &in, nil, defaultBucketPolicy(project))
+		p, err = iampolicy.SetChecked(r.Context(), db, bucketPolicyName(bucket), &in, nil, defaultBucketPolicy(project))
 	default:
 		return methodNotAllowed()
 	}
