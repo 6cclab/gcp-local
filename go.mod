@@ -110,7 +110,11 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
-require github.com/blues/jsonata-go v1.5.4
+require (
+	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
+	github.com/blues/jsonata-go v1.5.4
+)
 
 require (
 	github.com/go-webauthn/x v0.3.1 // indirect
@@ -226,5 +230,5 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
-	sigs.k8s.io/yaml v1.6.0 // indirect
+	sigs.k8s.io/yaml v1.6.0
 )

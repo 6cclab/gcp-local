@@ -32,6 +32,42 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	switch service {
 	case "route53":
 		route53ResourceFields(fields, operation)
+	case "ecs":
+		// The service reference's placeholders; the API takes names or ARNs.
+		alias("ClusterName", "cluster", "clusters")
+		alias("ServiceName", "service", "services")
+		alias("TaskId", "task", "tasks")
+		alias("CapacityProviderName", "name", "capacityProvider", "capacityProviders")
+		cluster, _ := fields["ClusterName"].(string)
+		if operation != "DescribeClusters" {
+			switch {
+			case cluster == "":
+				fields["ClusterName"] = "default"
+			case strings.Contains(cluster, ":cluster/"):
+				fields["ClusterName"] = cluster[strings.LastIndex(cluster, "/")+1:]
+			}
+		}
+		var ids []string
+		for _, id := range stringsFrom(fields["TaskId"]) {
+			ids = append(ids, id[strings.LastIndex(id, "/")+1:])
+		}
+		if len(ids) > 0 {
+			fields["TaskId"] = ids
+		}
+		// taskDefinition is family, family:revision or an ARN; family alone
+		// means the latest active revision, so any revision matches.
+		definition, _ := fields["taskDefinition"].(string)
+		if definition == "" {
+			definition, _ = fields["family"].(string)
+		}
+		if definition != "" {
+			definition = definition[strings.LastIndex(definition, "/")+1:]
+			family, revision, found := strings.Cut(definition, ":")
+			if !found {
+				revision = "*"
+			}
+			fields["TaskDefinitionFamilyName"], fields["TaskDefinitionRevisionNumber"] = family, revision
+		}
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")
@@ -234,6 +270,16 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("ParameterGroupName", "DBParameterGroupName")
 		alias("ClusterParameterGroupName", "DBClusterParameterGroupName")
 		alias("SubnetGroupName", "DBSubnetGroupName")
+	case "elasticache":
+		alias("ResourceArn", "ResourceName")
+		alias("CacheClusterId", "PrimaryClusterId", "CacheClusterIds")
+		alias("ReplicationGroupId", "ReplicationGroupIds")
+		alias("CacheSecurityGroupName", "CacheSecurityGroupNames")
+		alias("UserGroupId", "UserGroupIds", "UserGroupIdsToAdd", "UserGroupIdsToRemove")
+		alias("UserId", "UserIds", "UserIdsToAdd", "UserIdsToRemove")
+		if operation == "CopySnapshot" {
+			fields["SnapshotName"] = append(stringsFrom(fields["SourceSnapshotName"]), stringsFrom(fields["TargetSnapshotName"])...)
+		}
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")
