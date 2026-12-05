@@ -47,6 +47,7 @@ type env struct {
 	c     *awss3.Client
 	clock *awstest.Clock
 	inbox *inbox
+	svc   *s3.Service
 }
 
 func start(t *testing.T) *env {
@@ -64,7 +65,7 @@ func start(t *testing.T) *env {
 	t.Cleanup(func() { svc.Close() })
 	st.Edge.Handle("s3", svc.Handler())
 	c := awss3.NewFromConfig(st.Config(), func(o *awss3.Options) { o.UsePathStyle = true })
-	return &env{st: st, c: c, clock: clock, inbox: in}
+	return &env{st: st, c: c, clock: clock, inbox: in, svc: svc}
 }
 
 func code(err error) string {
