@@ -676,6 +676,14 @@ func (s *Service) httpRegional(st store, b httpBinding, in doc) (doc, error) {
 				return nil, err
 			}
 			d[idField], d["vpcLinkStatus"], d["vpcLinkVersion"], d["createdDate"] = id, "AVAILABLE", "V2", s.now().Format(httpDateFormat)
+		} else {
+			hostID, err := s.newID()
+			if err != nil {
+				return nil, err
+			}
+			d["_regionalDomainName"] = "d-" + hostID + ".execute-api." + st.region + ".amazonaws.com"
+			d["domainNameArn"] = "arn:aws:apigateway:" + st.region + "::/domainnames/" + id
+			httpDomainEndpoint(d)
 		}
 		d["tags"] = ensure(d, "tags")
 		return d, st.put(kind, "", id, d)
@@ -688,9 +696,22 @@ func (s *Service) httpRegional(st store, b httpBinding, in doc) (doc, error) {
 		return nil, st.del(kind, "", id)
 	case http.MethodPatch:
 		maps.Copy(d, httpFields(in, b.outputs))
+		if kind == "httpdomain" {
+			httpDomainEndpoint(d)
+		}
 		return d, st.put(kind, "", id, d)
 	default:
 		return d, nil
+	}
+}
+
+func httpDomainEndpoint(domain doc) {
+	configs, _ := domain["domainNameConfigurations"].([]any)
+	for _, item := range configs {
+		if config, ok := item.(doc); ok {
+			config["apiGatewayDomainName"] = domain["_regionalDomainName"]
+			config["hostedZoneId"] = "Z1UJRXOUMOOFQ8"
+		}
 	}
 }
 
