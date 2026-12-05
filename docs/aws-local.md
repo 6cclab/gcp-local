@@ -151,7 +151,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
-If your client cannot resolve subdomains of `localhost`, call
+If your client can't resolve subdomains of `localhost`, call
 `http://localhost:<edge-port>/_aws-local/lambda-url/<id>/<path>`. Both forms
 invoke the same function or alias. URLs configured with `AWS_IAM` require a
 SigV4 Authorization header. aws-local accepts the credential scope without
