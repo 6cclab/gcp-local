@@ -124,6 +124,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 					continue
 				}
 			}
+			if service == "elasticloadbalancing" && name == "CreateLoadBalancer" {
+				suffix := ":loadbalancer/app/"
+				if fields["Type"] == "network" {
+					suffix = ":loadbalancer/net/"
+				}
+				if !strings.Contains(template, suffix) {
+					continue
+				}
+			}
 			if !strings.HasPrefix(template, "arn:") {
 				continue
 			}

@@ -144,6 +144,8 @@ github.com/aws/aws-sdk-go-v2/service/eks v1.106.0 h1:+NrOTkXj2IPmThf66AqlZSEd2yb
 github.com/aws/aws-sdk-go-v2/service/eks v1.106.0/go.mod h1:W/CVm6ObM/YQkcbbttTF8MwnS3WMrCrKaZ+fbzsyqUE=
 github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3 h1:dw4LQ4F4G3oNXyRBUyFV37hkO0XyrDuDT/B7uYw/67w=
 github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3/go.mod h1:/Fmyd/1QHvWr72aOQdy67kdRUllxQo7n7dwE4SXkF7M=
+github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3 h1:n/JOxF53cGWesGMmvgpDprGA2sW6oDx2cFHa6kikZfw=
+github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3/go.mod h1:hG6wKC1FJdtVKipImxQ5/imvwhUtfbDXm7kCmyiCWxw=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14 h1:bcDpBJmyhx1ifXrokQfGtG55BFC9NYxi9v0hykkvjek=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14/go.mod h1:OgZ93INyCy6piIxwwrKYujE/qSe075VvzDlESDNxvwE=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15 h1:m3CJs0lHZZU4jSc5rQs3oSW7EVvfhbwEBJFinkOi0Us=

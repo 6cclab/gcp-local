@@ -28,14 +28,15 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
   DNS       udp://localhost:4566
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, route53
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, route53, elasticloadbalancing
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
 State: /Users/you/.aws-local
 ```
 
-`aws-local status` shows whether it's running and its settings, and `aws-local stop` stops it.
+`aws-local status` shows whether it's running, its settings, and the local URLs for
+active load balancer listeners. `aws-local stop` stops it.
 
 ## Use it from code
 
@@ -81,6 +82,29 @@ client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
 ```
 
 `SubscribeToShard` also accepts HTTP/1.1 chunked connections.
+
+## Send traffic through a load balancer
+
+The ELBv2 API returns AWS-style DNS names. For local traffic, use the listener URL printed by
+`aws-local status`. The same information is available from `GET /_aws-local/elb/listeners` on the
+edge. Each listener binds to loopback and keeps its allocated port across restarts when that port
+is free. New ports come from 48000–48999. The configured listener port remains the port reported by
+the ELBv2 API. Host rules also match a name with `.localhost` appended. For example, use
+`Host: api.example.test.localhost` with a rule for `api.example.test`.
+
+For an authenticated listener, register its local HTTP URL plus `/oauth2/idpresponse` as an
+allowed callback with the identity provider. Cognito requires a user pool domain, a client
+with a secret and the authorization-code flow, and a confirmed user with a permanent password.
+OIDC token and user-info endpoints must resolve to loopback or private addresses. The listener
+sets `AWSELBAuthSessionCookie` and forwards `x-amzn-oidc-*` headers after sign-in. To verify the
+claims signature locally, fetch the PEM public key at `/_aws-local/elb/auth-keys/<kid>` on the
+edge. Sessions and signing keys are recreated when aws-local restarts.
+
+With IAM enforcement enabled, a Lambda target must allow `elasticloadbalancing.amazonaws.com` to
+invoke it from the target group ARN.
+
+The [ELB Terraform example](../examples/aws/terraform/elb/) creates an ALB, Lambda and IP
+target groups, and a TCP NLB.
 
 ## Accounts and regions
 
@@ -186,6 +210,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| Elastic Load Balancing v2 | Application and Network Load Balancers, listeners, rules, target groups, registrations, attributes and tags. ALB handles host, path, header, method, query and source-IP conditions and forwards to Lambda and local or private IPs. Supports weighted groups, load-balancer cookies, fixed responses, redirects, and Cognito or OIDC authentication. NLB forwards TCP to IP targets. HTTP, HTTPS and TCP health checks run on the service clock, and unhealthy targets leave rotation. | HTTPS listeners serve plain HTTP and TLS listeners forward plain TCP. Instance registrations are stored as unused. This checkout has no EC2 address resolver or ECS task registration. Networking settings, access logs, certificates, trust stores, rule transforms, application-cookie stickiness and advanced routing attributes are stored, not applied. Classic and Gateway Load Balancers, UDP forwarding and WAF are outside the emulator's scope. |
 | RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
 | ECS | Clusters, capacity providers, account settings, task definition revisions, EC2 and Fargate tasks, and replica services. Tasks share a Docker network namespace and publish mapped ports on loopback. Task definitions support environment variables, Secrets Manager and SSM parameters, volumes, container dependencies and health checks. Task roles use local STS, execution roles can pull from local ECR and write to CloudWatch Logs, and the service controller replaces stopped tasks and rolls out revisions with circuit-breaker rollback. Without Docker the control plane still advances tasks to RUNNING. | CPU and memory, load balancer associations, Cloud Map configuration, Service Connect, placement settings, and ExecuteCommand requests are stored without applying their effects. StartTask records the supplied instance IDs and runs on the local Docker host. The [Terraform example](../examples/aws/terraform/ecs/) runs two tasks and reads container output from CloudWatch Logs. |
 | ElastiCache | Redis OSS, Valkey and multi-node Memcached clusters in Docker. Redis OSS and Valkey replication groups have real replicas, manual failover and Redis Cluster sharding. Serverless caches run one Redis OSS or Valkey node. Supports AUTH tokens, named ACL users and user groups, local RDB snapshots with copy and restore, parameter groups, subnet groups, security groups and tags. | The API returns `localhost` and mapped ports. Connections use plain TCP even when transit encryption is enabled. Network placement, security groups, encryption settings, maintenance, automatic failover settings and managed backup schedules are stored without applying AWS infrastructure behavior. Supported runtime parameters are applied with Redis `CONFIG SET`. |
