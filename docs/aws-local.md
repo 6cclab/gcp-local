@@ -326,7 +326,8 @@ SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens
-in-process and caches other issuers' discovered signing keys for one hour. Step Functions exposes
+in-process. Other issuers' signing keys come from their OpenID discovery document, over HTTPS
+(plain HTTP only from local and private addresses), and are cached for an hour. Step Functions exposes
 execution-role policies through IAM.
 
 API Gateway and CloudFormation API calls are checked like any other: API Gateway's actions are

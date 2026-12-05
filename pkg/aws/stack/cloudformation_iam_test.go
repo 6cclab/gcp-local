@@ -101,6 +101,12 @@ func TestCloudFormationOperationAuthorization(t *testing.T) {
 	}))
 	mustOK[*cfn.ExecuteChangeSetOutput](t)(client.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: cs.Id}))
 	checkStack(t, e.stack, client, *cs.StackId, "CREATE_COMPLETE", "")
+
+	// The account root (a placeholder key) isn't limited by identity policies,
+	// so its stacks create every resource without a role.
+	rootClient := cfnClient(e, e.edge.Config())
+	out = mustOK[*cfn.CreateStackOutput](t)(rootClient.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String("as-root"), TemplateBody: aws.String(stackResources)}))
+	checkStack(t, e.stack, rootClient, *out.StackId, "CREATE_COMPLETE", "")
 }
 
 func TestCloudFormationOperationAuthorizationAfterRestart(t *testing.T) {
