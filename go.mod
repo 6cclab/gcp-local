@@ -49,8 +49,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.80.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4
 	github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.255.0
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1
-	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14
 	github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15
 	github.com/aws/aws-sdk-go-v2/service/iam v1.69.0
@@ -58,6 +58,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kms v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.118.3
 	github.com/aws/aws-sdk-go-v2/service/rds v1.136.0
+	github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3
@@ -69,10 +70,14 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
 	github.com/aws/smithy-go v1.28.11
+	github.com/beevik/etree v1.8.1
 	github.com/bufbuild/protocompile v0.14.1
+	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/crewjam/saml v0.6.3
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/go-jose/go-jose/v4 v4.1.6
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/go-sql-driver/mysql v1.10.1
+	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/cel-go v0.26.1
 	github.com/google/go-containerregistry v0.22.0
@@ -86,7 +91,9 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/ohler55/ojg v1.28.10
 	github.com/robfig/cron/v3 v3.0.1
+	github.com/russellhaering/goxmldsig v1.6.1
 	github.com/spf13/cobra v1.10.2
+	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
 	google.golang.org/api v0.317.0
 	google.golang.org/genai v1.80.0
@@ -99,6 +106,20 @@ require (
 	k8s.io/api v0.37.3
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
+)
+
+require (
+	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
+	github.com/blues/jsonata-go v1.5.4
+)
+
+require (
+	github.com/go-webauthn/x v0.3.1 // indirect
+	github.com/google/go-tpm v0.9.8 // indirect
+	github.com/jonboulle/clockwork v0.5.0 // indirect
+	github.com/philhofer/fwd v1.2.0 // indirect
+	github.com/tinylib/msgp v1.6.4 // indirect
 )
 
 require (
@@ -145,7 +166,7 @@ require (
 	github.com/go-openapi/swag/stringutils v0.27.1 // indirect
 	github.com/go-openapi/swag/typeutils v0.27.1 // indirect
 	github.com/go-openapi/swag/yamlutils v0.27.1 // indirect
-	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
@@ -192,17 +213,15 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96 // indirect
 	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/oauth2 v0.38.0 // indirect
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	gotest.tools/v3 v3.5.2 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect
 	k8s.io/utils v0.0.0-20260626114624-be93311217bd // indirect

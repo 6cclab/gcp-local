@@ -13,16 +13,61 @@ import (
 	"gcp-local/pkg/aws/protocol"
 )
 
-func (s *Service) parse(ctx context.Context, body, location string) (string, *template.Template, error) {
+// parsed is a template as the stack stores it: the body the caller sent, the
+// body after its transforms ran (empty when it has none) and the result.
+type parsed struct {
+	Body, Processed string
+	Template        *template.Template
+}
+
+// parse reads a template and runs its transforms. The values are the stack's
+// parameter values, which Fn::ForEach collections and policies can read.
+func (s *Service) parse(ctx context.Context, body, location string, values map[string]string, stackName string) (parsed, error) {
 	body, err := s.templateBody(ctx, body, location)
 	if err != nil {
-		return "", nil, err
+		return parsed{}, err
 	}
-	t, err := template.Parse(body)
+	return s.parseBody(ctx, body, values, stackName)
+}
+
+func (s *Service) parseBody(ctx context.Context, body string, values map[string]string, stackName string) (parsed, error) {
+	c := protocol.CallerFrom(ctx)
+	processed, err := template.Transform(body, template.TransformOptions{
+		Fetch:  func(location string) (string, error) { return s.includeSnippet(ctx, location) },
+		Values: values,
+		SSM:    func(name string) (string, error) { return s.ssm(ctx, name, false) },
+		Pseudo: template.Object{"AWS::AccountId": c.Account, "AWS::Region": c.Region, "AWS::StackName": stackName},
+	})
 	if err != nil {
-		return "", nil, invalid("%s", err)
+		return parsed{}, invalid("%s", err)
 	}
-	return body, t, nil
+	source := body
+	if processed != "" {
+		source = processed
+	}
+	t, err := template.Parse(source)
+	if err != nil {
+		return parsed{}, invalid("%s", err)
+	}
+	return parsed{body, processed, t}, nil
+}
+
+// includeSnippet reads the object an AWS::Include location (s3://bucket/key) names.
+func (s *Service) includeSnippet(ctx context.Context, location string) (string, error) {
+	bucket, key, _ := strings.Cut(strings.TrimPrefix(location, "s3://"), "/")
+	if bucket == "" || key == "" {
+		return "", fmt.Errorf("%s isn't of the form s3://bucket/key", location)
+	}
+	return s.readObject(ctx, bucket, key, "")
+}
+
+func (s *Service) readObject(ctx context.Context, bucket, key, version string) (string, error) {
+	out, err := s.client.Call(ctx, "s3", "GetObject", providers.Object{"Bucket": bucket, "Key": key, "VersionId": version})
+	if err != nil {
+		return "", err
+	}
+	data, err := base64.StdEncoding.DecodeString(template.String(out["Body"]))
+	return string(data), err
 }
 
 func (s *Service) templateBody(ctx context.Context, body, location string) (string, error) {
@@ -58,12 +103,11 @@ func (s *Service) templateBody(ctx context.Context, body, location string) (stri
 	if bucket == "" || key == "" {
 		return "", invalid("TemplateURL must reference a local S3 object")
 	}
-	out, err := s.client.Call(ctx, "s3", "GetObject", providers.Object{"Bucket": bucket, "Key": key, "VersionId": u.Query().Get("versionId")})
+	object, err := s.readObject(ctx, bucket, key, u.Query().Get("versionId"))
 	if err != nil {
 		return "", invalid("Could not read template from S3: %s", err)
 	}
-	data, err := base64.StdEncoding.DecodeString(template.String(out["Body"]))
-	return string(data), err
+	return object, nil
 }
 
 func (s *Service) ssm(ctx context.Context, key string, decrypt bool) (string, error) {

@@ -30,6 +30,44 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "route53":
+		route53ResourceFields(fields, operation)
+	case "ecs":
+		// The service reference's placeholders; the API takes names or ARNs.
+		alias("ClusterName", "cluster", "clusters")
+		alias("ServiceName", "service", "services")
+		alias("TaskId", "task", "tasks")
+		alias("CapacityProviderName", "name", "capacityProvider", "capacityProviders")
+		cluster, _ := fields["ClusterName"].(string)
+		if operation != "DescribeClusters" {
+			switch {
+			case cluster == "":
+				fields["ClusterName"] = "default"
+			case strings.Contains(cluster, ":cluster/"):
+				fields["ClusterName"] = cluster[strings.LastIndex(cluster, "/")+1:]
+			}
+		}
+		var ids []string
+		for _, id := range stringsFrom(fields["TaskId"]) {
+			ids = append(ids, id[strings.LastIndex(id, "/")+1:])
+		}
+		if len(ids) > 0 {
+			fields["TaskId"] = ids
+		}
+		// taskDefinition is family, family:revision or an ARN; family alone
+		// means the latest active revision, so any revision matches.
+		definition, _ := fields["taskDefinition"].(string)
+		if definition == "" {
+			definition, _ = fields["family"].(string)
+		}
+		if definition != "" {
+			definition = definition[strings.LastIndex(definition, "/")+1:]
+			family, revision, found := strings.Cut(definition, ":")
+			if !found {
+				revision = "*"
+			}
+			fields["TaskDefinitionFamilyName"], fields["TaskDefinitionRevisionNumber"] = family, revision
+		}
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")
@@ -169,6 +207,22 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ses":
 		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
 		alias("ConfigurationSetName", "ConfigurationSet")
+	case "ec2":
+		// The service reference names resources by singular IDs; EC2 requests
+		// often take lists (InstanceId.N becomes InstanceIds).
+		alias("InstanceId", "InstanceIds")
+		alias("SecurityGroupId", "GroupId", "SecurityGroupIds", "GroupIds")
+		alias("NetworkInterfaceId", "NetworkInterfaceIds")
+		alias("VolumeId", "VolumeIds")
+		alias("SnapshotId", "SnapshotIds", "SourceSnapshotId")
+		alias("ImageId", "ImageIds", "SourceImageId")
+		alias("VpcId", "VpcIds")
+		alias("SubnetId", "SubnetIds")
+		alias("AllocationId", "AllocationIds")
+		alias("RouteTableId", "RouteTableIds")
+		alias("InternetGatewayId", "InternetGatewayIds")
+		alias("NatGatewayId", "NatGatewayIds")
+		alias("LaunchTemplateId", "LaunchTemplateIds")
 	case "rds":
 		alias("ResourceArn", "ResourceName")
 		// The service reference names resources by its own placeholders.

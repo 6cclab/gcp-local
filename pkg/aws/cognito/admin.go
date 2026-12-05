@@ -229,6 +229,9 @@ func (s *Service) adminSetUserPassword(ctx context.Context, in *adminSetPassword
 		return nil, invalidPassword(msg)
 	}
 	_, err = s.updateUser(ctx, sc, p, u.Username, func(u *user) error {
+		if err := checkPasswordHistory(p, u, in.Password); err != nil {
+			return err
+		}
 		s.setPassword(p, u, in.Password)
 		if in.Permanent {
 			u.Status = statusConfirmed
