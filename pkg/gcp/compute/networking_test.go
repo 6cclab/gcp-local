@@ -93,6 +93,14 @@ func TestSubnetworksAndAddresses(t *testing.T) {
 		t.Errorf("peering range: %v", got)
 	}
 
+	prefix, err := e.svc.SQLPrivateRange(project, "projects/"+project+"/global/networks/main", "psa")
+	if err != nil || !prefix.IsValid() || prefix.Bits() != 16 || !strings.HasPrefix(prefix.String(), "10.") {
+		t.Fatalf("Cloud SQL private range: %s, %v", prefix, err)
+	}
+	if _, err := e.svc.SQLPrivateRange(project, "projects/"+project+"/global/networks/main", "missing"); err == nil {
+		t.Fatal("unreserved peering range was accepted")
+	}
+
 	// The network can't go while a subnetwork or address uses it.
 	if code, out := e.call("DELETE", "global/networks/main", ""); code != 400 || !strings.Contains(out["error"].(map[string]any)["message"].(string), "already being used") {
 		t.Errorf("deleting a network in use: %d %v", code, out)

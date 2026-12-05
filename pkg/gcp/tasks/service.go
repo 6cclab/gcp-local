@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"math/big"
+	mrand "math/rand/v2"
 	"net/http"
 	"sort"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	"cloud.google.com/go/iam/apiv1/iampb"
+	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,8 +28,11 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"gcp-local/pkg/gcp/delivery"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
+	"gcp-local/pkg/gcp/logging"
+	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
 )
@@ -49,11 +54,20 @@ CREATE TABLE tasks_tombstones (
 	name  TEXT PRIMARY KEY,
 	until INTEGER NOT NULL
 );
-`}
+`, `
+CREATE TABLE tasks_cmek (
+	name TEXT PRIMARY KEY,
+	spec TEXT NOT NULL
+);
+` + lro.Schema("tasks_operations")}
 
 // tombstone is how long a task's name stays taken after it ran or was
 // deleted, as in Cloud Tasks.
 const tombstone = time.Hour
+
+// queueTombstone is how long a deleted queue's name stays taken, as in Cloud
+// Tasks: seven days.
+const queueTombstone = 7 * 24 * time.Hour
 
 // Options configures the service.
 type Options struct {
@@ -61,15 +75,37 @@ type Options struct {
 	Now func() time.Time
 	// Client sends the tasks; nil means a plain HTTP client.
 	Client *http.Client
+	// IDTokens signs OIDC tokens; nil sends unsigned ones.
+	IDTokens delivery.IDTokenSource
+	// Logs takes task attempt log entries for queues with a logging sampling
+	// ratio; nil writes none.
+	Logs logging.Writer
+	// Sample returns a number in [0, 1) that decides whether an attempt is
+	// logged (when it's below the queue's ratio); nil means math/rand.
+	Sample func() float64
+	// Keys checks the Cloud KMS key of a CMEK configuration; nil accepts any
+	// key name.
+	Keys KeyChecker
+}
+
+// KeyChecker is Cloud KMS, as far as Cloud Tasks needs it: gcp-local's
+// kms.Service.
+type KeyChecker interface {
+	CheckKey(name, member string) (string, error)
 }
 
 // Service is the Cloud Tasks API and its dispatcher.
 type Service struct {
 	cloudtaskspb.UnimplementedCloudTasksServer
+	*lro.Store
 
 	stateDir string
 	now      func() time.Time
 	client   *http.Client
+	idTokens delivery.IDTokenSource
+	logs     logging.Writer
+	sample   func() float64
+	keys     KeyChecker
 
 	mu      sync.Mutex
 	dbs     map[string]*sql.DB
@@ -92,6 +128,7 @@ type taskState struct {
 	t       *cloudtaskspb.Task
 	running bool
 	force   bool // RunTask: dispatch now, paused or rate limited
+	logged  bool // the current attempt is in the task log
 	// previous is the last attempt's HTTP status, for the next attempt's
 	// headers.
 	previous int32
@@ -106,8 +143,13 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts.Client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	if opts.Sample == nil {
+		opts.Sample = mrand.Float64
+	}
 	s := &Service{stateDir: stateDir, now: opts.Now, client: opts.Client, dbs: map[string]*sql.DB{},
-		queues: map[string]*queueState{}, changed: make(chan struct{}), ctx: ctx, cancel: cancel}
+		queues: map[string]*queueState{}, changed: make(chan struct{}), ctx: ctx, cancel: cancel,
+		idTokens: opts.IDTokens, logs: opts.Logs, sample: opts.Sample, keys: opts.Keys}
+	s.Store = &lro.Store{Table: "tasks_operations", Lock: &s.mu, DB: s.db}
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
@@ -190,8 +232,12 @@ func (s *Service) Close() error {
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	cloudtaskspb.RegisterCloudTasksServer(g, s)
+	longrunningpb.RegisterOperationsServer(g, s.Store)
 	r := &rest.Handler{}
 	if err := r.Register(cloudtaskspb.File_google_cloud_tasks_v2_cloudtasks_proto.Services().Get(0), s); err != nil {
+		return nil, err
+	}
+	if err := s.Store.RegisterRegionalREST(r, false); err != nil {
 		return nil, err
 	}
 	return rest.Mux(g, r), nil
@@ -312,6 +358,9 @@ func (s *Service) CreateQueue(_ context.Context, r *cloudtaskspb.CreateQueueRequ
 	defer s.mu.Unlock()
 	if _, ok := s.queues[q.Name]; ok {
 		return nil, status.Errorf(codes.AlreadyExists, "Queue already exists. (queue %s)", q.Name)
+	}
+	if err := s.checkQueueNameFreeLocked(n); err != nil {
+		return nil, err
 	}
 	qs := &queueState{name: n, q: q, tasks: map[string]*taskState{}}
 	if err := s.saveQueueLocked(qs); err != nil {
@@ -441,6 +490,10 @@ func (s *Service) DeleteQueue(_ context.Context, r *cloudtaskspb.DeleteQueueRequ
 	}
 	iampolicy.Delete(db, r.GetName())
 	delete(s.queues, r.GetName())
+	if _, err := db.Exec(`INSERT INTO tasks_tombstones (name, until) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET until = excluded.until`,
+		r.GetName(), s.now().Add(queueTombstone).Unix()); err != nil {
+		return nil, err
+	}
 	return &emptypb.Empty{}, nil
 }
 
@@ -560,14 +613,19 @@ func (s *Service) queueFor(parent string) (*queueState, error) {
 }
 
 func (s *Service) CreateTask(_ context.Context, r *cloudtaskspb.CreateTaskRequest) (*cloudtaskspb.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.createTaskLocked(r)
+}
+
+// createTaskLocked creates one task. Callers hold s.mu.
+func (s *Service) createTaskLocked(r *cloudtaskspb.CreateTaskRequest) (*cloudtaskspb.Task, error) {
 	in := r.GetTask()
 	if in == nil {
 		return nil, status.Error(codes.InvalidArgument, "The request needs a task.")
 	}
 	t := cloneTask(in)
 	now := s.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	qs, err := s.queueFor(r.GetParent())
 	if err != nil {
 		return nil, err

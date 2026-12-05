@@ -113,3 +113,9 @@ elasticache subnet-groups list=DescribeCacheSubnetGroups items=CacheSubnetGroups
 elasticache security-groups list=DescribeCacheSecurityGroups items=CacheSecurityGroups id=CacheSecurityGroupName page=Marker:Marker create=CreateCacheSecurityGroup delete=DeleteCacheSecurityGroup
 elasticache users list=DescribeUsers items=Users id=UserId page=Marker:Marker create=CreateUser update=ModifyUser delete=DeleteUser
 elasticache user-groups list=DescribeUserGroups items=UserGroups id=UserGroupId page=Marker:Marker create=CreateUserGroup update=ModifyUserGroup delete=DeleteUserGroup
+
+eks clusters list=ListClusters items=clusters id=clusterName:name get=DescribeCluster unwrap=cluster create=CreateCluster update=UpdateClusterConfig delete=DeleteCluster
+eks nodegroups parent=clusters list=ListNodegroups items=nodegroups id=nodegroupName get=DescribeNodegroup unwrap=nodegroup create=CreateNodegroup update=UpdateNodegroupConfig delete=DeleteNodegroup
+elasticloadbalancing loadBalancers list=DescribeLoadBalancers items=LoadBalancers id=LoadBalancerArn create=CreateLoadBalancer delete=DeleteLoadBalancer
+elasticloadbalancing listeners parent=loadBalancers list=DescribeListeners items=Listeners id=ListenerArn create=CreateListener update=ModifyListener delete=DeleteListener
+elasticloadbalancing targetGroups list=DescribeTargetGroups items=TargetGroups id=TargetGroupArn create=CreateTargetGroup update=ModifyTargetGroup delete=DeleteTargetGroup

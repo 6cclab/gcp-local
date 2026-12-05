@@ -49,6 +49,17 @@ resource "google_cloud_tasks_queue" "emails" {
   }
 }
 
+# A queue that logs every attempt to Cloud Logging
+# (cloudtasks.googleapis.com/task_operations_log).
+resource "google_cloud_tasks_queue" "audit" {
+  name     = "audit"
+  location = "europe-west1"
+
+  stackdriver_logging_config {
+    sampling_ratio = 1
+  }
+}
+
 resource "google_cloud_tasks_queue_iam_member" "enqueuer" {
   name     = google_cloud_tasks_queue.emails.name
   location = google_cloud_tasks_queue.emails.location

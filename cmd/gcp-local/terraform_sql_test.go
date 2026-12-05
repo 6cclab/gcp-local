@@ -15,6 +15,24 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 )
 
+func init() {
+	examples = append(examples, example{
+		dir: "sql", files: []string{"main.tf"}, resources: 9, docker: true,
+		imports: []importCheck{
+			{"google_sql_database_instance.orders", "my-project/orders-db", []string{`"POSTGRES_16"`, `"db-f1-micro"`}},
+			{"google_sql_database.orders", "my-project/orders-db/orders", []string{`"orders"`}},
+			{"google_sql_user.orders_app", "my-project/orders-db/orders-app", []string{`"orders-app"`}},
+			{"google_sql_user.orders_iam", "my-project/orders-db/orders-dev@example.com", []string{`"CLOUD_IAM_USER"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/sql/v1beta4/projects/my-project/instances", sqlBase(base))
+		},
+		listKey:    "items",
+		afterApply: checkSQL,
+	})
+}
+
 // sqlBase is the port of the Cloud SQL service. Tests don't hard-code it: it
 // depends on which services this build has.
 func sqlBase(base int) int { return base + slices.Index(gcplocal.ServiceNames, "sql") }

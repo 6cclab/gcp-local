@@ -125,3 +125,11 @@ output "orders_queue_url" {
 output "topic_arn" {
   value = aws_sns_topic.events.arn
 }
+
+# SMS settings for the region. The SMS sandbox isn't a Terraform resource:
+# turn it on for aws-local with "sandbox": true in its config.
+resource "aws_sns_sms_preferences" "main" {
+  default_sms_type    = "Transactional"
+  default_sender_id   = "Orders"
+  monthly_spend_limit = 10
+}

@@ -16,11 +16,6 @@ import (
 //go:embed reference.json
 var referenceJSON []byte
 
-// reference_extra.json holds services whose snapshot is kept apart (execute-api).
-//
-//go:embed reference_extra.json
-var referenceExtraJSON []byte
-
 type specification struct {
 	Resources  map[string][]string
 	Conditions []string
@@ -30,13 +25,6 @@ var reference = func() map[string]map[string]specification {
 	var table map[string]map[string]specification
 	if err := json.Unmarshal(referenceJSON, &table); err != nil {
 		panic(err)
-	}
-	var extra map[string]map[string]specification
-	if err := json.Unmarshal(referenceExtraJSON, &extra); err != nil {
-		panic(err)
-	}
-	for service, actions := range extra {
-		table[service] = actions
 	}
 	return table
 }()
@@ -99,7 +87,7 @@ var aliases = map[string]map[string]string{
 		"DeleteBucketPublicAccessBlock":       "s3:PutBucketPublicAccessBlock",
 		"DeleteBucketTagging":                 "s3:PutBucketTagging",
 	},
-	"lambda": {"Invoke": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
+	"lambda": {"Invoke": "lambda:InvokeFunction", "InvokeWithResponseStream": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
 }
 
 func InputMap(in any) map[string]any {
@@ -133,6 +121,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 			if spec, ok := fields["EventBusName"].(string); service == "events" && ok && strings.Contains(template, ":rule/") {
 				isDefault := spec == "" || spec == "default"
 				if strings.Contains(template, "${EventBusName}") == isDefault {
+					continue
+				}
+			}
+			if service == "elasticloadbalancing" && name == "CreateLoadBalancer" {
+				suffix := ":loadbalancer/app/"
+				if fields["Type"] == "network" {
+					suffix = ":loadbalancer/net/"
+				}
+				if !strings.Contains(template, suffix) {
 					continue
 				}
 			}

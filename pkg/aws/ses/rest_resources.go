@@ -179,6 +179,10 @@ func (s *Service) registerRESTConfigurations() {
 		}
 		delete(in, "ConfigurationSetName")
 		delete(in, "Tags")
+		if options := object(in["SendingOptions"]); options != nil {
+			// A false SendingEnabled arrives as an empty object. See setConfigurationOptions.
+			options["SendingEnabled"] = options["SendingEnabled"] == true
+		}
 		return create(d, "configuration set", name, c, duplicateREST)
 	})
 	restOp(s, "GetConfigurationSet", func(d dataStore, in, out document) error {
@@ -260,6 +264,11 @@ func setConfigurationOptions(d dataStore, in document, key string) error {
 		c.Options = document{}
 	}
 	delete(in, "ConfigurationSetName")
+	if key == "SendingOptions" {
+		// The AWS SDKs leave a false boolean out of the body, so no field means disabled.
+		c.Options[key] = document{"SendingEnabled": in["SendingEnabled"] == true}
+		return d.put("configuration set", c.Name, c)
+	}
 	value := any(in)
 	if v, ok := in[key]; ok {
 		value = v
@@ -279,15 +288,17 @@ func (s *Service) registerRESTAccount() {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		production, ok := details["ProductionAccessEnabled"].(bool)
-		if !ok {
-			production = true
+		account, err := s.accountSettings(d)
+		if err != nil {
+			return err
 		}
 		delete(details, "ProductionAccessEnabled")
-		out["ProductionAccessEnabled"], out["SendingEnabled"], out["EnforcementStatus"] = production, true, "HEALTHY"
+		out["ProductionAccessEnabled"], out["SendingEnabled"], out["EnforcementStatus"] = account.production, true, "HEALTHY"
 		out["DedicatedIpAutoWarmupEnabled"], out["Details"] = false, details
+		out["SuppressionAttributes"] = document{"SuppressedReasons": account.reasons}
 		sent, err := s.sentLast24(d)
-		out["SendQuota"] = GetSendQuotaResponse{200, 1, float64(sent)}
+		daily, rate := s.sendLimits(account.production)
+		out["SendQuota"] = GetSendQuotaResponse{daily, rate, float64(sent)}
 		return err
 	})
 	restOp(s, "PutAccountDetails", func(d dataStore, in, _ document) error {
