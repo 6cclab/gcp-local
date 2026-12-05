@@ -97,7 +97,7 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
-require github.com/blues/jsonata-go v1.5.4 // indirect
+require github.com/blues/jsonata-go v1.5.4
 
 require (
 	cel.dev/expr v0.25.3 // indirect
