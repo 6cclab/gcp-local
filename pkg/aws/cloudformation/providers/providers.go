@@ -23,6 +23,13 @@ type State struct {
 
 type Client map[string]*protocol.Table
 
+type authorizerKey struct{}
+
+// WithAuthorizer selects the request authorizer for each downstream service.
+func WithAuthorizer(ctx context.Context, authorize func(string) protocol.Authorizer) context.Context {
+	return context.WithValue(ctx, authorizerKey{}, authorize)
+}
+
 func (c Client) Call(ctx context.Context, service, operation string, in Object) (Object, error) {
 	t := c[service]
 	if t == nil {
@@ -31,6 +38,11 @@ func (c Client) Call(ctx context.Context, service, operation string, in Object) 
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
+	}
+	if authorize, ok := ctx.Value(authorizerKey{}).(func(string) protocol.Authorizer); ok {
+		ctx = protocol.WithAuthorizer(ctx, authorize(service))
+	} else {
+		ctx = protocol.WithAuthorizer(ctx, nil)
 	}
 	data, err := t.CallJSON(ctx, operation, body)
 	if err != nil {

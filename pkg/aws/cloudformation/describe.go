@@ -131,8 +131,8 @@ type terminationInput struct {
 type policyInput struct{ StackName, StackPolicyBody, StackPolicyURL string }
 type policyResult struct{ StackPolicyBody string }
 type continueInput struct {
-	StackName, ClientRequestToken string
-	ResourcesToSkip               []string
+	StackName, ClientRequestToken, RoleARN string
+	ResourcesToSkip                        []string
 }
 
 func (s *Service) termination(ctx context.Context, in *terminationInput) (*stackID, error) {
@@ -202,5 +202,5 @@ func (s *Service) continueRollback(ctx context.Context, in *continueInput) (*str
 	if r.View.StackStatus != "UPDATE_ROLLBACK_FAILED" {
 		return nil, invalid("Stack [%s] cannot continue rollback from %s", in.StackName, r.View.StackStatus)
 	}
-	return nil, s.enqueue(c, r, job{action: "CONTINUE", next: r.Revision, retain: in.ResourcesToSkip, token: in.ClientRequestToken}, "UPDATE_ROLLBACK_IN_PROGRESS")
+	return nil, s.enqueue(ctx, r, job{action: "CONTINUE", next: r.Revision, retain: in.ResourcesToSkip, token: in.ClientRequestToken}, "UPDATE_ROLLBACK_IN_PROGRESS", in.RoleARN)
 }
