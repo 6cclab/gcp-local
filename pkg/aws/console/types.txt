@@ -59,3 +59,6 @@ lambda layers list=ListLayers items=Layers id=Arn:LayerVersionArn get=GetLayerVe
 ses identities list=ListEmailIdentities items=EmailIdentities id=EmailIdentity:IdentityName get=GetEmailIdentity create=CreateEmailIdentity delete=DeleteEmailIdentity
 ses templates list=ListEmailTemplates items=TemplatesMetadata id=TemplateName get=GetEmailTemplate create=CreateEmailTemplate update=UpdateEmailTemplate delete=DeleteEmailTemplate
 ses configurationSets list=ListConfigurationSets items=ConfigurationSets id=ConfigurationSetName get=GetConfigurationSet create=CreateConfigurationSet delete=DeleteConfigurationSet
+states stateMachines list=ListStateMachines items=stateMachines id=stateMachineArn get=DescribeStateMachine create=CreateStateMachine update=UpdateStateMachine delete=DeleteStateMachine
+states activities list=ListActivities items=activities id=activityArn get=DescribeActivity create=CreateActivity delete=DeleteActivity
+states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
