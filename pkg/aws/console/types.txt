@@ -1,0 +1,56 @@
+# The resource types the console manages, and the operations that work on
+# each. AWS models list operations, not resources, so this mapping is by hand.
+# Run `go run ./pkg/aws/console/gencatalog` after changing it.
+#
+#   SERVICE TYPE key=value ...
+#
+# SERVICE is the SigV4 signing name aws-local serves. A type's key is its name
+# in the console's lists and URLs. Keys:
+#
+#   list= get= create= update= delete=   operations (get and update are optional)
+#   id=PARAM[:ITEMFIELD]                 the input member that names one resource;
+#                                        ITEMFIELD is the same thing in a list item
+#                                        when the list calls it something else
+#   parent=TYPE                          the type this one lives under; its list
+#                                        takes the parent's id as a parameter
+#   items=FIELD                          the list output member holding the items
+#   unwrap=FIELD                         the get output member that holds the
+#                                        resource, when the output only wraps it
+#   page=OUT:IN                          list paging members, when the model's
+#                                        names aren't the usual ones
+#   getbody= listbody= delbody= updbody= JSON merged into that call's input
+#   kv=true                              the update sets one attribute per call
+#                                        (AttributeName, AttributeValue)
+
+s3 buckets list=ListBuckets items=Buckets id=Bucket:Name get=GetBucketVersioning create=CreateBucket update=PutBucketVersioning delete=DeleteBucket
+s3 objects parent=buckets list=ListObjectsV2 items=Contents id=Key get=HeadObject delete=DeleteObject
+
+sqs queues list=ListQueues items=QueueUrls id=QueueUrl get=GetQueueAttributes getbody={"AttributeNames":["All"]} create=CreateQueue update=SetQueueAttributes delete=DeleteQueue
+
+sns topics list=ListTopics items=Topics id=TopicArn get=GetTopicAttributes create=CreateTopic update=SetTopicAttributes kv=true delete=DeleteTopic
+sns subscriptions list=ListSubscriptions items=Subscriptions id=SubscriptionArn get=GetSubscriptionAttributes create=Subscribe update=SetSubscriptionAttributes kv=true delete=Unsubscribe
+
+secretsmanager secrets list=ListSecrets items=SecretList id=SecretId:Name get=DescribeSecret create=CreateSecret update=UpdateSecret delete=DeleteSecret delbody={"ForceDeleteWithoutRecovery":true}
+
+ssm parameters list=DescribeParameters items=Parameters id=Name get=GetParameter unwrap=Parameter getbody={"WithDecryption":false} create=PutParameter update=PutParameter updbody={"Overwrite":true} delete=DeleteParameter
+
+kms keys list=ListKeys items=Keys id=KeyId get=DescribeKey unwrap=KeyMetadata create=CreateKey update=UpdateKeyDescription delete=ScheduleKeyDeletion delbody={"PendingWindowInDays":7}
+kms aliases list=ListAliases items=Aliases id=AliasName create=CreateAlias update=UpdateAlias delete=DeleteAlias
+
+dynamodb tables list=ListTables items=TableNames id=TableName page=LastEvaluatedTableName:ExclusiveStartTableName get=DescribeTable unwrap=Table create=CreateTable update=UpdateTable delete=DeleteTable
+
+iam roles list=ListRoles items=Roles id=RoleName get=GetRole unwrap=Role create=CreateRole update=UpdateRole delete=DeleteRole
+iam users list=ListUsers items=Users id=UserName get=GetUser unwrap=User create=CreateUser update=UpdateUser delete=DeleteUser
+iam policies list=ListPolicies items=Policies id=PolicyArn:Arn get=GetPolicy unwrap=Policy create=CreatePolicy delete=DeletePolicy
+
+logs groups list=DescribeLogGroups items=logGroups id=logGroupName create=CreateLogGroup update=PutRetentionPolicy delete=DeleteLogGroup
+logs streams parent=groups list=DescribeLogStreams items=logStreams id=logStreamName create=CreateLogStream delete=DeleteLogStream
+
+events buses list=ListEventBuses items=EventBuses id=Name get=DescribeEventBus create=CreateEventBus update=UpdateEventBus delete=DeleteEventBus
+events rules list=ListRules items=Rules id=Name get=DescribeRule create=PutRule update=PutRule delete=DeleteRule
+
+firehose streams list=ListDeliveryStreams items=DeliveryStreamNames id=DeliveryStreamName get=DescribeDeliveryStream unwrap=DeliveryStreamDescription create=CreateDeliveryStream delete=DeleteDeliveryStream
+
+kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=DescribeStreamSummary unwrap=StreamDescriptionSummary create=CreateStream delete=DeleteStream
+
+lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction

@@ -1,10 +1,13 @@
-// Calls to the console API and, through its proxy, to each service's own
-// GCP API.
+// Calls to the console API: through its proxy to each GCP service's own API
+// (gcp-local), or to an AWS operation (aws-local).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Catalog } from "./lib/catalog";
+import { currentCloud, prefixes } from "./lib/cloud";
+import type { Scope } from "./lib/routes";
 
-export const apiBase = "/_gcp-local/api/v1/";
+/** The console API of the cloud whose address the app was opened at. */
+export const apiBase = `${prefixes[currentCloud()]}/api/v1/`;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -52,6 +55,13 @@ export function gcp<T>(service: string, path: string, method = "GET", body?: unk
     }
   }
   return call<T>(proxyURL(service, path), init);
+}
+
+/** Runs an AWS operation as the scope's account and region: the service's own
+ *  operation, with a JSON input, as an SDK call would. */
+export function awsCall<T>(scope: Extract<Scope, { cloud: "aws" }>, service: string, op: string, body: unknown = {}): Promise<T> {
+  const q = new URLSearchParams({ account: scope.account, region: scope.region });
+  return call<T>(`${apiBase}call/${service}/${op}?${q}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 export function proxyURL(service: string, path: string): string {

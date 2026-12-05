@@ -1,0 +1,23 @@
+package stack
+
+import (
+	"gcp-local/pkg/aws/iam"
+	"gcp-local/pkg/aws/sts"
+)
+
+func init() {
+	// IAM opens before STS, which reads its roles.
+	register("iam", 10, func(s *Stack) error {
+		svc := iam.Open(s.StateDir(), s.Creds, s.Clock())
+		s.OnClose(svc.Close)
+		s.Add("iam", svc.Table(), svc.Handler())
+		s.Provide("iam", svc)
+		return nil
+	})
+	register("sts", 11, func(s *Stack) error {
+		svc := sts.New(s.Creds, Get[*iam.Service](s, "iam").RoleID, s.Clock())
+		s.Add("sts", svc.Table(), svc.Handler())
+		s.Edge.UnsignedActions("sts", sts.UnsignedActions...)
+		return nil
+	})
+}

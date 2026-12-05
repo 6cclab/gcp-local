@@ -1,47 +1,85 @@
-// The console's routes. A new resource's page is ".../TYPE/:new" (no GCP id
-// has a colon). Every page is under /_gcp-local/projects/P/, so
-// a link names its project; "/" goes to the default project's overview.
+// The console's routes. A new resource's page is ".../TYPE/:new" (no GCP
+// resource id has a colon, and no AWS id is ":new"). Every page is under a
+// scope, so a link names where it is: GCP's is a project
+// (/_gcp-local/projects/P/...), AWS's an account and a region
+// (/_aws-local/accounts/A/regions/R/...). "/" goes to the default scope's
+// overview. The prefix (/_gcp-local or /_aws-local) is read from the URL.
 
-export const base = "/_gcp-local";
+import { cloudOf, prefixes, type Cloud } from "./cloud";
+
+export type Scope = { cloud: "gcp"; project: string } | { cloud: "aws"; account: string; region: string };
+
+export function gcpScope(project: string): Scope {
+  return { cloud: "gcp", project };
+}
+
+export function awsScope(account: string, region: string): Scope {
+  return { cloud: "aws", account, region };
+}
 
 export type Route =
-  | { page: "home" }
-  | { page: "overview"; project: string }
-  | { page: "logs"; project: string; filter: string }
-  | { page: "terraform"; project: string }
-  | { page: "service"; project: string; service: string }
-  | { page: "list"; project: string; service: string; type: string; params: Record<string, string> }
-  | { page: "new"; project: string; service: string; type: string; params: Record<string, string> }
-  | { page: "resource"; project: string; service: string; type: string; id: string; params: Record<string, string>; tab: string }
-  | { page: "documents"; project: string; database: string; path: string }
-  | { page: "notfound" };
+  | { page: "home"; cloud: Cloud }
+  | { page: "overview"; scope: Scope }
+  | { page: "logs"; scope: Scope; filter: string }
+  | { page: "terraform"; scope: Scope }
+  | { page: "service"; scope: Scope; service: string }
+  | { page: "list"; scope: Scope; service: string; type: string; params: Record<string, string> }
+  | { page: "new"; scope: Scope; service: string; type: string; params: Record<string, string> }
+  | { page: "resource"; scope: Scope; service: string; type: string; id: string; params: Record<string, string>; tab: string }
+  | { page: "documents"; scope: Scope; database: string; path: string }
+  | { page: "notfound"; cloud: Cloud };
 
 const reserved = new Set(["tab", "filter"]);
 
+/** The part of a scope that's in the URL: "projects/P" or
+ *  "accounts/A/regions/R", as segments. */
+function scopeParts(parts: string[], cloud: Cloud): { scope: Scope; rest: string[] } | null {
+  if (cloud === "gcp") {
+    return parts[0] === "projects" && parts.length >= 2 ? { scope: gcpScope(parts[1]), rest: parts.slice(2) } : null;
+  }
+  if (parts[0] === "accounts" && parts[2] === "regions" && parts.length >= 4) return { scope: awsScope(parts[1], parts[3]), rest: parts.slice(4) };
+  return null;
+}
+
 export function parse(pathname: string, search: string): Route {
+  const cloud = cloudOf(pathname);
+  const base = prefixes[cloud];
   const rest = pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
-  const parts = rest.split("/").filter(Boolean).map(decodeURIComponent);
+  const all = rest.split("/").filter(Boolean).map(decodeURIComponent);
   const q = new URLSearchParams(search);
   const params: Record<string, string> = {};
   q.forEach((v, k) => {
     if (!reserved.has(k)) params[k] = v;
   });
-  if (parts.length === 0) return { page: "home" };
-  if (parts[0] !== "projects" || parts.length < 2) return { page: "notfound" };
-  const project = parts[1];
-  if (parts.length === 2) return { page: "overview", project };
-  if (parts.length === 3 && parts[2] === "logs") return { page: "logs", project, filter: q.get("filter") ?? "" };
-  if (parts.length === 3 && parts[2] === "terraform") return { page: "terraform", project };
-  if (parts.length === 4 && parts[2] === "firestore" && parts[3] === "documents") {
-    return { page: "documents", project, database: q.get("database") ?? "(default)", path: q.get("path") ?? "" };
+  if (all.length === 0) return { page: "home", cloud };
+  const s = scopeParts(all, cloud);
+  if (!s) return { page: "notfound", cloud };
+  const { scope, rest: parts } = s;
+  if (parts.length === 0) return { page: "overview", scope };
+  if (parts.length === 1 && parts[0] === "logs") return { page: "logs", scope, filter: q.get("filter") ?? "" };
+  if (parts.length === 1 && parts[0] === "terraform") return { page: "terraform", scope };
+  if (cloud === "gcp" && parts.length === 2 && parts[0] === "firestore" && parts[1] === "documents") {
+    return { page: "documents", scope, database: q.get("database") ?? "(default)", path: q.get("path") ?? "" };
   }
-  const service = parts[2];
-  if (parts.length === 3) return { page: "service", project, service };
-  const type = parts[3];
-  if (parts.length === 4) return { page: "list", project, service, type, params };
-  if (parts.length === 5 && parts[4] === ":new") return { page: "new", project, service, type, params };
-  if (parts.length === 5) return { page: "resource", project, service, type, id: parts[4], params, tab: q.get("tab") ?? "" };
-  return { page: "notfound" };
+  const service = parts[0];
+  if (parts.length === 1) return { page: "service", scope, service };
+  const type = parts[1];
+  if (parts.length === 2) return { page: "list", scope, service, type, params };
+  if (parts.length === 3 && parts[2] === ":new") return { page: "new", scope, service, type, params };
+  if (parts.length === 3) return { page: "resource", scope, service, type, id: parts[2], params, tab: q.get("tab") ?? "" };
+  return { page: "notfound", cloud };
+}
+
+/** The prefix and the scope's segments: "/_gcp-local/projects/P". */
+export function scopeBase(scope: Scope): string {
+  const enc = encodeURIComponent;
+  if (scope.cloud === "gcp") return `${prefixes.gcp}/projects/${enc(scope.project)}`;
+  return `${prefixes.aws}/accounts/${enc(scope.account)}/regions/${enc(scope.region)}`;
+}
+
+/** A scope's name as the top bar shows it: the project, or "account · region". */
+export function scopeLabel(scope: Scope): string {
+  return scope.cloud === "gcp" ? scope.project : `${scope.account} · ${scope.region}`;
 }
 
 /** A route's URL. Params go in the query, sorted, so a URL is stable. */
@@ -51,26 +89,24 @@ export function href(r: Route): string {
     const keys = Object.keys(o).filter((k) => o[k] !== "" && o[k] !== undefined).sort();
     return keys.length ? "?" + keys.map((k) => `${enc(k)}=${enc(o[k])}`).join("&") : "";
   };
+  if (r.page === "home" || r.page === "notfound") return prefixes[r.cloud] + "/";
+  const base = scopeBase(r.scope);
   switch (r.page) {
-    case "home":
-      return base + "/";
     case "overview":
-      return `${base}/projects/${enc(r.project)}`;
+      return base;
     case "logs":
-      return `${base}/projects/${enc(r.project)}/logs${qs({ filter: r.filter })}`;
+      return `${base}/logs${qs({ filter: r.filter })}`;
     case "terraform":
-      return `${base}/projects/${enc(r.project)}/terraform`;
+      return `${base}/terraform`;
     case "service":
-      return `${base}/projects/${enc(r.project)}/${enc(r.service)}`;
+      return `${base}/${enc(r.service)}`;
     case "list":
-      return `${base}/projects/${enc(r.project)}/${enc(r.service)}/${enc(r.type)}${qs(r.params)}`;
+      return `${base}/${enc(r.service)}/${enc(r.type)}${qs(r.params)}`;
     case "new":
-      return `${base}/projects/${enc(r.project)}/${enc(r.service)}/${enc(r.type)}/:new${qs(r.params)}`;
+      return `${base}/${enc(r.service)}/${enc(r.type)}/:new${qs(r.params)}`;
     case "resource":
-      return `${base}/projects/${enc(r.project)}/${enc(r.service)}/${enc(r.type)}/${enc(r.id)}${qs({ ...r.params, tab: r.tab })}`;
+      return `${base}/${enc(r.service)}/${enc(r.type)}/${enc(r.id)}${qs({ ...r.params, tab: r.tab })}`;
     case "documents":
-      return `${base}/projects/${enc(r.project)}/firestore/documents${qs({ database: r.database === "(default)" ? "" : r.database, path: r.path })}`;
-    case "notfound":
-      return base + "/";
+      return `${base}/firestore/documents${qs({ database: r.database === "(default)" ? "" : r.database, path: r.path })}`;
   }
 }

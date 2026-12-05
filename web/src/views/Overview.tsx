@@ -5,10 +5,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, gcp, port, useFetch } from "../api";
 import { useApp } from "../App";
-import { clock, message, source, topSource, withSince, type LogEntry } from "../lib/logs";
-import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime, windowMinutes, type ContainerStat, type Sample, type Window } from "../lib/overview";
+import { awsLine, errorPattern, logsPath, type AwsLogEntry } from "../lib/awslogs";
+import { clock, gcpLine, topOf, withSince, type Line, type LogEntry } from "../lib/logs";
+import { containerLabel, countsOf, inWindow, managedCounts, meter, perMinute, size, sizeText, spark, summaryPath, uptime, windowMinutes, type ContainerStat, type Sample, type Window } from "../lib/overview";
+import { scopeLabel, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
-import { serviceOf } from "../lib/terraform";
+import { managedByService, serviceOf } from "../lib/terraform";
 import { Icon, Link, navigate, Seg } from "../ui";
 
 interface MetricsReport {
@@ -17,8 +19,19 @@ interface MetricsReport {
   dockerError?: string;
 }
 
-const needDocker = new Set(["functions", "run", "firestore", "datastore", "bigtable", "spanner", "bigquery", "alloydb", "redis", "sql"]);
+const needDocker = new Set(["functions", "run", "firestore", "datastore", "bigtable", "spanner", "bigquery", "alloydb", "redis", "sql", "dynamodb", "lambda"]);
 
+/** Log lines from the scope's cloud: its error entries since a time, or its latest. */
+async function readLines(scope: Scope, what: { errorsSince: Date; limit: number } | { limit: number }): Promise<Line[]> {
+  if (scope.cloud === "aws") {
+    const q = "errorsSince" in what ? { filter: errorPattern, since: what.errorsSince.getTime(), limit: what.limit } : { limit: what.limit };
+    const res = await api<{ entries: AwsLogEntry[] }>(logsPath(scope, q));
+    return res.entries.map(awsLine);
+  }
+  const filter = "errorsSince" in what ? withSince("severity>=ERROR", what.errorsSince) : undefined;
+  const res = await gcp<{ entries?: LogEntry[] }>("logging", "/v2/entries:list", "POST", { resourceNames: [`projects/${scope.project}`], ...(filter ? { filter } : {}), orderBy: "timestamp desc", pageSize: what.limit });
+  return (res.entries ?? []).map(gcpLine);
+}
 /** Re-renders every `ms`, for the numbers that move on their own. */
 function useTick(ms: number) {
   const [n, setN] = useState(0);
@@ -30,25 +43,22 @@ function useTick(ms: number) {
 }
 
 export function Overview() {
-  const { project, services, terraform } = useApp();
+  const { scope, services, terraform } = useApp();
   const [win, setWin] = useState<Window>("1h");
   const [filter, setFilter] = useState<"all" | "resources" | "docker">("all");
   const tick = useTick(10_000);
   const now = useMemo(() => new Date(), [tick, win]); // eslint-disable-line react-hooks/exhaustive-deps
   const metrics = useFetch(() => api<MetricsReport>("metrics"), [tick]);
-  const summary = useFetch(() => api<Record<string, unknown>>(`projects/${project}/summary`), [project]);
+  const summary = useFetch(() => api<Record<string, unknown>>(summaryPath(scope)), [JSON.stringify(scope)]);
   const samples = metrics.data?.samples ?? [];
   const started = samples.length ? new Date(samples[0].at) : now;
   const minutes = win === "start" ? Math.max(1, Math.ceil((now.getTime() - started.getTime()) / 60_000)) : windowMinutes[win];
   const since = new Date(now.getTime() - minutes * 60_000);
-  const errors = useFetch(
-    () => gcp<{ entries?: LogEntry[] }>("logging", "/v2/entries:list", "POST", { resourceNames: [`projects/${project}`], filter: withSince("severity>=ERROR", since), orderBy: "timestamp desc", pageSize: 1000 }),
-    [project, tick, minutes],
-  );
-  const recent = useFetch(() => gcp<{ entries?: LogEntry[] }>("logging", "/v2/entries:list", "POST", { resourceNames: [`projects/${project}`], orderBy: "timestamp desc", pageSize: 8 }), [project, tick]);
+  const errors = useFetch(() => readLines(scope, { errorsSince: since, limit: 1000 }), [JSON.stringify(scope), tick, minutes]);
+  const recent = useFetch(() => readLines(scope, { limit: 8 }), [JSON.stringify(scope), tick]);
 
-  const counts = summary.data ? resourceCounts(summary.data) : {};
-  const tf = summary.data ? managedCounts(summary.data, terraform, serviceOf) : {};
+  const counts = summary.data ? countsOf(scope, summary.data) : {};
+  const tf = scope.cloud === "aws" ? managedByService(terraform) : summary.data ? managedCounts(summary.data, terraform, serviceOf) : {};
   const rows = services
     .map((s) => ({ ...s, meta: meta(s.name), count: s.name === "gateway" ? null : counts[s.name] ?? 0, tf: s.name === "gateway" ? null : tf[s.name] ?? 0 }))
     .filter((s) => filter === "all" || (filter === "resources" ? (s.count ?? 0) > 0 : needDocker.has(s.name)))
@@ -56,20 +66,20 @@ export function Overview() {
 
   const shown = inWindow(samples, win, now);
   const latest = samples[samples.length - 1];
-  const errorEntries = errors.data?.entries ?? [];
+  const errorEntries = errors.data ?? [];
   const containers = [...(metrics.data?.containers ?? [])].sort((a, b) => b.memoryMB - a.memoryMB);
   const memTotal = containers.reduce((n, c) => n + c.memoryMB, 0);
   const windowText = { "15m": "last 15 minutes", "1h": "last hour", start: "since start" }[win];
   const growth = shown.length ? (latest?.stateBytes ?? 0) - shown[0].stateBytes : 0;
   const state = size(latest?.stateBytes ?? 0);
-  const top = topSource(errorEntries);
+  const top = topOf(errorEntries);
 
   const stats = [
     {
       value: String(errorEntries.length), unit: "", label: `Errors in logs, ${windowText}`, icon: "triangle-alert",
       tone: errorEntries.length ? "bad" : "plain", delta: errorEntries.length ? `from ${top}` : "none",
-      vals: perMinute(errorEntries.map((e) => e.timestamp ?? ""), Math.min(minutes, 120), now), stroke: "#f06a72",
-      to: { page: "logs" as const, project, filter: "severity>=ERROR" },
+      vals: perMinute(errorEntries.map((e) => e.at), Math.min(minutes, 120), now), stroke: "#f06a72",
+      to: { page: "logs" as const, scope, filter: scope.cloud === "aws" ? errorPattern : "severity>=ERROR" },
     },
     {
       value: String(containers.length), unit: "", label: "Containers running", icon: "container", tone: "plain",
@@ -139,7 +149,7 @@ export function Overview() {
               <span className="r">terraform</span>
             </div>
             {rows.map((s) => (
-              <div key={s.name} className="tr click" onClick={() => s.name !== "gateway" && navigate({ page: "service", project, service: s.name })}>
+              <div key={s.name} className="tr click" onClick={() => s.name !== "gateway" && navigate({ page: "service", scope, service: s.name })}>
                 <span className="svc">
                   <Icon name={s.meta.icon} />
                   <span className="ell">{s.meta.title}</span>
@@ -180,20 +190,20 @@ export function Overview() {
           <section className="panel" style={{ flex: 1 }}>
             <div className="ph">
               <h2>Recent logs</h2>
-              <Link to={{ page: "logs", project, filter: "" }} className="chip plain" style={{ marginLeft: "auto" }}>
+              <Link to={{ page: "logs", scope, filter: "" }} className="chip plain" style={{ marginLeft: "auto" }}>
                 live
               </Link>
             </div>
             <div className="scroll">
-              {(recent.data?.entries ?? []).map((e, i) => (
-                <div key={e.insertId ?? i} className="log">
-                  <span className="t">{clock(e.timestamp)}</span>
+              {(recent.data ?? []).map((e, i) => (
+                <div key={e.id || i} className="log">
+                  <span className="t">{clock(e.at)}</span>
                   <span className="ell">
-                    <b>{source(e)}</b> {message(e)}
+                    <b>{e.source}</b> {e.text}
                   </span>
                 </div>
               ))}
-              {recent.data && !recent.data.entries?.length && <div className="empty">No log entries in {project} yet.</div>}
+              {recent.data && recent.data.length === 0 && <div className="empty">No log entries in {scopeLabel(scope)} yet.</div>}
               {recent.error && <div className="empty err">{recent.error}</div>}
             </div>
           </section>

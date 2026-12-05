@@ -40,7 +40,13 @@ func RunStatePath() string {
 // ReadRunState returns nil, without an error, when there is no run state:
 // gcp-local isn't running, or was stopped without cleaning up.
 func ReadRunState() (*RunState, error) {
-	data, err := os.ReadFile(RunStatePath())
+	return ReadRunStateFile(RunStatePath())
+}
+
+// ReadRunStateFile reads a run state from path, returning nil without an
+// error when there is none.
+func ReadRunStateFile(path string) (*RunState, error) {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -56,14 +62,19 @@ func ReadRunState() (*RunState, error) {
 
 // WriteRunState records rs.
 func WriteRunState(rs RunState) error {
+	return WriteRunStateFile(RunStatePath(), rs)
+}
+
+// WriteRunStateFile records rs at path.
+func WriteRunStateFile(path string, rs RunState) error {
 	data, err := json.MarshalIndent(rs, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(RunStatePath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(RunStatePath(), data, 0o644)
+	return os.WriteFile(path, data, 0o644)
 }
 
 // RemoveRunState deletes the run state, if any.

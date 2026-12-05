@@ -1,7 +1,7 @@
 // The generic editor's rules: what an edit changed, the request that saves
 // it, and what the schema says is wrong with it.
 
-import { type Catalog, type Schema, type Type, isOutputOnly, resolve, typeLabel } from "./catalog";
+import { type Catalog, type Schema, type Type, http, isOutputOnly, resolve, typeLabel } from "./catalog";
 
 export type Obj = Record<string, unknown>;
 
@@ -26,7 +26,7 @@ export interface SaveRequest {
 export function saveRequest(cat: Catalog, service: string, t: Type, before: Obj, after: Obj): SaveRequest | null {
   const changed = changedFields(before, after);
   if (changed.length === 0) return null;
-  const patch = t.methods.patch;
+  const patch = http(t.methods.patch);
   if (patch) {
     const body: Obj = {};
     for (const k of changed) body[k] = after[k] === undefined ? null : after[k];
@@ -45,7 +45,7 @@ export function saveRequest(cat: Catalog, service: string, t: Type, before: Obj,
     if (patch.query?.some((q) => q.name === "updateMask")) query.updateMask = changed.join(",");
     return { method: patch.http, query, body };
   }
-  const update = t.methods.update;
+  const update = http(t.methods.update);
   if (update) return { method: update.http, query: {}, body: after };
   return null;
 }
@@ -77,6 +77,9 @@ export function validate(cat: Catalog, service: string, schemaName: string, valu
     const label = path || "the resource";
     if (want === "object" || s.properties) {
       if (typeof v !== "object" || Array.isArray(v)) return out.push({ path, message: `${label} should be an object.` });
+      for (const r of s.required ?? []) {
+        if (!(r in (v as Obj))) out.push({ path: path ? `${path}.${r}` : r, message: `${r} is required.` });
+      }
       for (const [k, sub] of Object.entries(v as Obj)) {
         const p = path ? `${path}.${k}` : k;
         if (s.properties) {

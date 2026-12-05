@@ -15,6 +15,27 @@ export interface LogEntry {
   httpRequest?: { requestMethod?: string; requestUrl?: string; status?: number; latency?: string };
 }
 
+/** A log entry as the overview lists it, from either cloud's logs. */
+export interface Line {
+  id: string;
+  at: string; // ISO time
+  source: string;
+  text: string;
+}
+
+export function gcpLine(e: LogEntry): Line {
+  return { id: e.insertId ?? "", at: e.timestamp ?? "", source: source(e), text: message(e) };
+}
+
+/** The source with the most lines, for the errors card. */
+export function topOf(lines: Line[]): string {
+  const n = new Map<string, number>();
+  for (const l of lines) n.set(l.source, (n.get(l.source) ?? 0) + 1);
+  let best = "";
+  for (const [k, v] of n) if (!best || v > n.get(best)!) best = k;
+  return best;
+}
+
 /** What wrote an entry: the function, service, job or log it came from. */
 export function source(e: LogEntry): string {
   const l = e.resource?.labels ?? {};

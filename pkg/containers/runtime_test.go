@@ -23,7 +23,9 @@ func TestContainerArgs(t *testing.T) {
 
 // fakeDocker writes a docker command that runs containers as the test
 // says: the image name is the exit code, "block" waits until the container
-// is removed, and "broken" fails as docker itself does.
+// is removed, and "broken" fails as docker itself does. Run removes a
+// leftover container before it starts, so "block" clears that removal first
+// and only a later one (the cancel's) ends it.
 func fakeDocker(t *testing.T) (*Docker, string) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
@@ -43,7 +45,7 @@ run)
   for last; do :; done
   case "$last" in
   split) echo "to stdout"; echo "to stderr" >&2; exit 0 ;;
-  block) echo started > "$dir/started"; while [ ! -e "$dir/removed-job" ]; do :; done; exit 137 ;;
+  block) rm -f "$dir/removed-job"; echo started > "$dir/started"; while [ ! -e "$dir/removed-job" ]; do :; done; exit 137 ;;
   broken) echo "Unable to find image" >&2; exit 125 ;;
   *) echo "output of $last"; exit "$last" ;;
   esac ;;

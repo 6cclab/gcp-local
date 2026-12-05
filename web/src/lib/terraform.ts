@@ -1,5 +1,5 @@
-// What Terraform manages (GET /_gcp-local/api/v1/terraform), matched to
-// the resources the console shows, and what the next apply would undo.
+// What Terraform manages (GET api/v1/terraform), matched to the resources
+// the console shows, and what the next apply would undo.
 
 import type { Obj } from "./edit";
 import { apiRoot } from "./catalog";
@@ -39,8 +39,76 @@ const prefixes: [string, string][] = [
   ["google_bigquery_", "bigquery"],
 ];
 
+/** Terraform resource types by the aws-local console type that shows them:
+ *  [Terraform type, service, type key]. Only these are matched; the provider
+ *  has hundreds more, which aws-local doesn't serve or the console doesn't list. */
+const awsTypes: [string, string, string][] = [
+  ["aws_s3_bucket", "s3", "buckets"],
+  ["aws_sqs_queue", "sqs", "queues"],
+  ["aws_sns_topic", "sns", "topics"],
+  ["aws_sns_topic_subscription", "sns", "subscriptions"],
+  ["aws_secretsmanager_secret", "secretsmanager", "secrets"],
+  ["aws_ssm_parameter", "ssm", "parameters"],
+  ["aws_kms_key", "kms", "keys"],
+  ["aws_kms_alias", "kms", "aliases"],
+  ["aws_dynamodb_table", "dynamodb", "tables"],
+  ["aws_iam_role", "iam", "roles"],
+  ["aws_iam_user", "iam", "users"],
+  ["aws_iam_policy", "iam", "policies"],
+  ["aws_cloudwatch_log_group", "logs", "groups"],
+  ["aws_cloudwatch_log_stream", "logs", "streams"],
+  ["aws_cloudwatch_event_bus", "events", "buses"],
+  ["aws_cloudwatch_event_rule", "events", "rules"],
+  ["aws_kinesis_firehose_delivery_stream", "firehose", "streams"],
+  ["aws_kinesis_stream", "kinesis", "streams"],
+  ["aws_lambda_function", "lambda", "functions"],
+];
+
+/** The console service and type an AWS Terraform resource type is shown as. */
+export function awsTypeOf(tfType: string): { service: string; type: string } | undefined {
+  const t = awsTypes.find(([name]) => name === tfType);
+  return t && { service: t[1], type: t[2] };
+}
+
 export function serviceOf(tfType: string): string {
-  return prefixes.find(([p]) => tfType.startsWith(p))?.[1] ?? "";
+  return prefixes.find(([p]) => tfType.startsWith(p))?.[1] ?? awsTypeOf(tfType)?.service ?? "";
+}
+
+/** The Terraform resource that manages an AWS resource, if any: of the type
+ *  the console shows it as, with its id, ARN or name the resource's own. id is
+ *  what the console names it by (a queue's URL, a role's name); item is the
+ *  resource as the service returns it. */
+export function managedByAws(rs: TFResource[], service: string, typeKey: string, id: string, item: Obj): TFResource | undefined {
+  const arns = [item.Arn, item.ARN, item.QueueArn, item.TopicArn, item.SubscriptionArn, item.FunctionArn, item.KeyArn, item.DeliveryStreamARN, item.StreamARN].filter((v): v is string => typeof v === "string");
+  const attrs = typeof item.Attributes === "object" && item.Attributes !== null ? (item.Attributes as Obj) : {};
+  for (const k of ["QueueArn", "TopicArn", "SubscriptionArn"]) if (typeof attrs[k] === "string") arns.push(attrs[k] as string);
+  const mine = new Set([id, id.split("/").pop() ?? id, ...arns]);
+  return rs.find((r) => {
+    const t = awsTypeOf(r.type);
+    if (!t || t.service !== service || t.type !== typeKey) return false;
+    const a = r.attributes;
+    return ["id", "arn", "name", "url", "function_name"].some((k) => typeof a[k] === "string" && mine.has(a[k] as string));
+  });
+}
+
+/** How many Terraform resources manage each AWS service's resources: the
+ *  ones of a type the console lists, by service. */
+export function managedByService(rs: TFResource[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rs) {
+    const t = awsTypeOf(r.type);
+    if (t) out[t.service] = (out[t.service] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** An AWS resource with its Attributes map spread out beside its other
+ *  fields, which is how Terraform has a queue's or a topic's settings: as
+ *  attributes of the resource. Everything else is as it is. */
+export function flattenAttributes(doc: Obj): Obj {
+  if (typeof doc.Attributes !== "object" || doc.Attributes === null || Array.isArray(doc.Attributes)) return doc;
+  const { Attributes, ...rest } = doc;
+  return { ...rest, ...(Attributes as Obj) };
 }
 
 const pathOf = (u: string) => u.replace(/^[a-z]+:\/\/[^/]+/, "");
@@ -98,7 +166,19 @@ export function same(a: unknown, b: unknown): boolean {
  *  the attribute, and where in the API's value the attribute's value is. */
 const aliases: Record<string, Record<string, { attribute: string; path: string[] }>> = {
   google_storage_bucket: { lifecycle: { attribute: "lifecycle_rule", path: ["rule"] } },
+  aws_sqs_queue: attributes({
+    VisibilityTimeout: "visibility_timeout_seconds", DelaySeconds: "delay_seconds", MaximumMessageSize: "max_message_size",
+    MessageRetentionPeriod: "message_retention_seconds", ReceiveMessageWaitTimeSeconds: "receive_wait_time_seconds", KmsMasterKeyId: "kms_master_key_id",
+    KmsDataKeyReusePeriodSeconds: "kms_data_key_reuse_period_seconds", ContentBasedDeduplication: "content_based_deduplication", FifoQueue: "fifo_queue",
+    SqsManagedSseEnabled: "sqs_managed_sse_enabled", RedrivePolicy: "redrive_policy", Policy: "policy",
+  }),
+  aws_sns_topic: attributes({ DisplayName: "display_name", Policy: "policy", DeliveryPolicy: "delivery_policy", KmsMasterKeyId: "kms_master_key_id", FifoTopic: "fifo_topic", ContentBasedDeduplication: "content_based_deduplication" }),
 };
+
+/** Aliases for the API fields that are Terraform attributes under another name. */
+function attributes(names: Record<string, string>): Record<string, { attribute: string; path: string[] }> {
+  return Object.fromEntries(Object.entries(names).map(([field, attribute]) => [field, { attribute, path: [] }]));
+}
 
 const pick = (v: unknown, path: string[]) => path.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), v);
 

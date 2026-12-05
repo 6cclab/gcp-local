@@ -15,11 +15,11 @@ interface Doc {
 }
 
 export function Documents({ database, path }: { database: string; path: string }) {
-  const { project } = useApp();
+  const { project, scope } = useApp();
   const root = `/v1/projects/${encodeURIComponent(project)}/databases/${encodeURIComponent(database)}/documents`;
   const segs = path.split("/").filter(Boolean);
   const isDoc = segs.length % 2 === 0 && segs.length > 0;
-  const go = (p: string) => navigate({ page: "documents", project, database, path: p });
+  const go = (p: string) => navigate({ page: "documents", scope, database, path: p });
   return (
     <Work service="firestore">
       <div className="head">
@@ -37,7 +37,7 @@ export function Documents({ database, path }: { database: string; path: string }
           </div>
         </div>
         <div className="spacer"></div>
-        <Link to={{ page: "list", project, service: "firestore", type: "projects.databases", params: {} }} className="btn">Databases</Link>
+        <Link to={{ page: "list", scope, service: "firestore", type: "projects.databases", params: {} }} className="btn">Databases</Link>
       </div>
       {isDoc ? <Document root={root} path={path} go={go} /> : <Collection root={root} path={path} go={go} />}
     </Work>

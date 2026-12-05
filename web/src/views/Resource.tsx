@@ -1,28 +1,52 @@
 // design-studio: local-stack / Console {"screen":"resource"}
 // One resource: its fields edited in place, its JSON in the editor, its
 // activity, and the actions its type has (pull messages, add a secret
-// version, run a job, invoke a function).
+// version, run a job, invoke a function). For AWS the reads and writes are
+// service operations (lib/aws.ts).
 
 import { useState } from "react";
-import { api, gcp, useFetch } from "../api";
+import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
-import { type Params, type Type, children, fillPath, idParam, isOutputOnly, resolve, singular, typeTitle } from "../lib/catalog";
+import { canChange, deleteCall, describe as describeAws, getCall, resourceOf, saveCalls, scheduledDeletion } from "../lib/aws";
+import { type AwsLogEntry, logsPath } from "../lib/awslogs";
+import { cloudNames } from "../lib/cloud";
+import { type Params, type Type, children, fillPath, http, idParam, isAws, isOutputOnly, resolve, singular, typeTitle } from "../lib/catalog";
 import { changedFields, saveRequest, type Obj } from "../lib/edit";
 import { clock, message, resourceFilter, source, type LogEntry } from "../lib/logs";
-import type { Route } from "../lib/routes";
+import { scopeLabel, type Route, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
-import { drift, managedBy, type TFResource } from "../lib/terraform";
+import { drift, flattenAttributes, managedBy, managedByAws, type TFResource } from "../lib/terraform";
 import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
+import { Actions, awsLogGroup, hasActions } from "./Actions";
 import { DriftDialog, Editor } from "./Editor";
 import { Invoke } from "./Invoke";
-import { capital, resourceRoute, useType, Work } from "./Resources";
+import { firstCursors } from "../lib/paging";
+import { capital, listPages, resourceRoute, useType, Work } from "./Resources";
 import type { Field } from "../lib/bigquery";
 import { Incidents, JobRuns, Messages, Publish, Query, TableRows, TaskLog, Versions } from "./Curated";
 
 type ResourceRoute = Extract<Route, { page: "resource" }>;
 
+/** Reads an AWS resource: its get operation, or, for a type that has none, its
+ *  item in the list. */
+async function readAws(scope: Extract<Scope, { cloud: "aws" }>, service: string, t: Type, params: Params): Promise<Obj> {
+  const call = getCall(t, params);
+  if (call) return resourceOf(t, await awsCall<Obj>(scope, service, call.op, call.body));
+  const id = t.id!;
+  const parent = Object.fromEntries(Object.entries(params).filter(([k]) => k !== id));
+  let cursors = firstCursors([parent]);
+  while (cursors.length > 0) {
+    const page = await listPages(service, t, scope, cursors);
+    if (page.errors.length) throw new Error(page.errors[0]);
+    const hit = page.items.find((r) => r.params[id] === params[id]);
+    if (hit) return hit.item;
+    cursors = page.more;
+  }
+  throw new Error(`Couldn't find ${params[id]}.`);
+}
+
 export function ResourcePage({ route }: { route: ResourceRoute }) {
-  const { project, terraform, catalog } = useApp();
+  const { scope, cloud, project, terraform, catalog } = useApp();
   const { service } = route;
   const found = useType(service, route.type);
   const toast = useToast();
@@ -30,30 +54,46 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const t = found?.type;
   const params: Params = t ? { ...route.params, [idParam(t)]: route.id } : {};
-  const get = t?.methods.get;
+  const aws = !!t && isAws(t);
+  const get = http(t?.methods.get);
   let getPath = "";
   try {
     getPath = get ? fillPath(get.path, params, project) : "";
   } catch {
     getPath = "";
   }
-  const res = useFetch(() => (getPath ? gcp<Obj>(service, getPath) : Promise.reject(new Error("This resource type can't be read on its own."))), [getPath]);
+  const res = useFetch(
+    () => {
+      if (aws && scope.cloud === "aws") return readAws(scope, service, t!, params);
+      return getPath ? gcp<Obj>(service, getPath) : Promise.reject(new Error("This resource type can't be read on its own."));
+    },
+    [aws ? JSON.stringify([scope, params, route.type]) : getPath],
+  );
   if (!found || !t) return <Work service={service}><p className="muted">{meta(service).title} has no resource type {route.type}.</p></Work>;
   const { svc } = found;
   const item = res.data;
-  const tf = item ? managedBy(terraform, service, t.name, getPath, item) : undefined;
+  const tf = item ? (aws ? managedByAws(terraform, service, t.key, route.id, item) : managedBy(terraform, service, t.name, getPath, item)) : undefined;
   const invokable = (service === "functions" && t.key === "projects.locations.functions") || (service === "run" && t.key === "projects.locations.services");
-  const tabs: [string, string][] = [["fields", "Fields"], ["json", "JSON"], ...(invokable ? [["invoke", "Invoke"] as [string, string]] : []), ["activity", "Activity"]];
+  const hasActivity = !aws || awsLogGroup(service, t, params) !== "";
+  const tabs: [string, string][] = [["fields", "Fields"], ["json", "JSON"], ...(invokable ? [["invoke", "Invoke"] as [string, string]] : []), ...(hasActivity ? [["activity", "Activity"] as [string, string]] : [])];
+  // What the next terraform apply compares: a queue's attributes beside its other fields.
+  const view = (o: Obj) => (aws ? flattenAttributes(o) : o);
   const tab = tabs.some(([k]) => k === route.tab) ? route.tab : "fields";
   const setTab = (k: string) => navigate({ ...route, tab: k === "fields" ? "" : k }, true);
 
   const doSave = async (after: Obj) => {
     setPending(null);
-    const req = saveRequest(catalog, service, t, item!, after);
-    if (!req) return;
-    const m = t.methods.patch ?? t.methods.update;
-    const q = new URLSearchParams(req.query).toString();
     try {
+      if (scope.cloud === "aws") {
+        for (const call of saveCalls(catalog, service, t, item!, after, params)) await awsCall(scope, service, call.op, call.body);
+        toast("Saved.");
+        res.reload();
+        return;
+      }
+      const req = saveRequest(catalog, service, t, item!, after);
+      if (!req) return;
+      const m = http(t.methods.patch ?? t.methods.update)!;
+      const q = new URLSearchParams(req.query).toString();
       const out = await gcp<Obj>(service, fillPath(m.path, params, project) + (q ? "?" + q : ""), req.method, req.body);
       toast(out && out.done === false ? "Saving. The changes show when the operation finishes." : "Saved.");
       res.reload();
@@ -63,7 +103,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
   };
   const requestSave = async (after: Obj) => {
     if (tf) {
-      const d = drift(tf, changedFields(item!, after), after, item!);
+      const d = drift(tf, changedFields(view(item!), view(after)), view(after), view(item!));
       if (d.drift.length + d.unknown.length > 0) {
         setPending(after);
         return;
@@ -71,12 +111,19 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
     }
     await doSave(after);
   };
+  const sched = aws ? scheduledDeletion(t) : undefined;
   const del = async () => {
     setConfirmDelete(false);
     try {
-      await gcp(service, fillPath(t.methods.delete.path, params, project), t.methods.delete.http);
-      toast(`Deleted ${route.id}.`);
-      navigate({ page: "list", project, service, type: t.key, params: route.params });
+      if (scope.cloud === "aws") {
+        const call = deleteCall(t, params);
+        await awsCall(scope, service, call.op, call.body);
+      } else {
+        const m = http(t.methods.delete)!;
+        await gcp(service, fillPath(m.path, params, project), m.http);
+      }
+      toast(sched ? `Scheduled ${route.id} for deletion.` : `Deleted ${route.id}.`);
+      navigate({ page: "list", scope, service, type: t.key, params: route.params });
     } catch (e) {
       toast((e as Error).message, true);
     }
@@ -88,18 +135,18 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       <div className="head">
         <div style={{ minWidth: 0 }}>
           <div className="crumb">
-            {project} / {meta(service).title}
+            {scopeLabel(scope)} / {meta(service).title}
             {parentType && (
               <>
                 {" / "}
-                <Link to={resourceRoute(project, service, parentType, route.params)}>{route.params[idParam(parentType)]}</Link>
+                <Link to={resourceRoute(scope, service, parentType, route.params)}>{route.params[idParam(parentType)]}</Link>
               </>
             )}
             {" / "}
-            <Link to={{ page: "list", project, service, type: t.key, params: route.params }}>{typeTitle(t)}</Link>
+            <Link to={{ page: "list", scope, service, type: t.key, params: route.params }}>{typeTitle(t)}</Link>
           </div>
           <h1 className="id ell">{route.id}</h1>
-          <p className="ell">{item ? describe(service, t, item) : res.error ? "" : "Loading…"}</p>
+          <p className="ell">{item ? (aws ? describeAws(item) : describe(service, t, item)) : res.error ? "" : "Loading…"}</p>
         </div>
         <div className="spacer"></div>
         {t.methods.delete && (
@@ -113,7 +160,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       {tf && <TFBanner tf={tf} />}
       {res.error && <p className="err">{res.error}</p>}
       {item && tab === "fields" && (
-        <div className="detail" style={curated.includes(`${service}/${t.key}`) || children(svc, t.key).length > 0 ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
+        <div className="detail" style={curated.includes(`${service}/${t.key}`) || children(svc, t.key).length > 0 || (aws && hasActions(service, t.key)) ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
           <Fields key={JSON.stringify(item)} service={service} type={t} item={item} onSave={requestSave} />
           <Side service={service} type={t} params={params} item={item} getPath={getPath} />
         </div>
@@ -122,17 +169,25 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         <Editor key={JSON.stringify(item)} service={service} type={t} schemaName={t.schema} original={item} title={capital(singular(typeTitle(t)))} onSave={requestSave} />
       )}
       {item && tab === "invoke" && <Invoke service={service} item={item} />}
-      {item && tab === "activity" && <Activity service={service} type={t} id={route.id} item={item} />}
-      {pending && tf && <DriftDialog tf={tf} name={route.id} changed={changedFields(item!, pending)} before={item!} after={pending} onCancel={() => setPending(null)} onSave={() => doSave(pending)} />}
+      {item && tab === "activity" && (aws ? <AwsActivity group={awsLogGroup(service, t, params)} /> : <Activity service={service} type={t} id={route.id} item={item} />)}
+      {pending && tf && <DriftDialog tf={tf} name={route.id} changed={changedFields(view(item!), view(pending))} before={view(item!)} after={view(pending)} onCancel={() => setPending(null)} onSave={() => doSave(pending)} />}
       {confirmDelete && (
-        <Dialog title={`Delete ${route.id}?`} onClose={() => setConfirmDelete(false)}>
+        <Dialog title={sched ? `Schedule ${route.id} for deletion?` : `Delete ${route.id}?`} onClose={() => setConfirmDelete(false)}>
           <p>
-            This deletes <span className="mono">{route.id}</span> from gcp-local. It can't be undone.
+            {sched ? (
+              <>
+                This schedules <span className="mono">{route.id}</span> for deletion in {sched.days} days. {cloudNames[cloud].binary} disables the key now and lists it as pending deletion until then.
+              </>
+            ) : (
+              <>
+                This deletes <span className="mono">{route.id}</span> from {cloudNames[cloud].binary}. It can't be undone.
+              </>
+            )}
             {tf && " Terraform still has it in its state: the next apply creates it again."}
           </p>
           <div className="acts">
             <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>Delete</button>
+            <button className="btn danger" onClick={del}>{sched ? "Schedule deletion" : "Delete"}</button>
           </div>
         </Dialog>
       )}
@@ -180,7 +235,15 @@ export function describe(service: string, t: Type, item: Obj): string {
 const curated = ["pubsub/projects.subscriptions", "pubsub/projects.topics", "secretmanager/projects.secrets", "run/projects.locations.jobs", "bigquery/tables", "monitoring/projects.alertPolicies"];
 
 function Side({ service, type: t, params, item, getPath }: { service: string; type: Type; params: Params; item: Obj; getPath: string }) {
-  const { project, catalog } = useApp();
+  const { project, catalog, cloud } = useApp();
+  if (cloud === "aws" && hasActions(service, t.key)) {
+    return (
+      <div className="stack">
+        <Actions service={service} type={t} params={params} item={item} />
+        <Kids service={service} type={t} params={params} />
+      </div>
+    );
+  }
   switch (`${service}/${t.key}`) {
     case "pubsub/projects.subscriptions":
       return <Messages subscription={getPath} />;
@@ -206,15 +269,22 @@ function Side({ service, type: t, params, item, getPath }: { service: string; ty
   );
 }
 
+/** The types under this one, when it has any. */
+function Kids({ service, type: t, params }: { service: string; type: Type; params: Params }) {
+  const { catalog } = useApp();
+  const kids = children(catalog.services.find((s) => s.name === service)!, t.key);
+  return kids.length ? <InThis service={service} type={t} kids={kids} params={params} /> : null;
+}
+
 function InThis({ service, type: t, kids, params }: { service: string; type: Type; kids: Type[]; params: Params }) {
-  const { project } = useApp();
+  const { scope } = useApp();
   return (
     <section className="panel">
       <div className="ph">
         <h2>In this {singular(typeTitle(t))}</h2>
       </div>
       {kids.map((k) => (
-        <Link key={k.key} to={{ page: "list", project, service, type: k.key, params }} className="tr click" style={{ gridTemplateColumns: "1fr 20px" }}>
+        <Link key={k.key} to={{ page: "list", scope, service, type: k.key, params }} className="tr click" style={{ gridTemplateColumns: "1fr 20px" }}>
           <span>{capital(typeTitle(k))}</span>
           <Icon name="chevron-right" />
         </Link>
@@ -231,18 +301,23 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
   const [busy, setBusy] = useState(false);
   const props = catalog.schemas[service]?.[t.schema]?.properties ?? {};
   const changed = changedFields(item, draft);
+  const aws = isAws(t);
   const canSave = !!(t.methods.patch || t.methods.update);
   const editable = (k: string) => {
     const s = resolve(catalog, service, props[k]);
     const v = item[k];
-    return canSave && !!s && !isOutputOnly(props[k]) && !isOutputOnly(s) && k !== "name" && ["string", "integer", "number", "boolean"].includes(s.type ?? "") && (v === undefined || typeof v !== "object");
+    return canSave && !!s && !isOutputOnly(props[k]) && !isOutputOnly(s) && k !== "name" && ["string", "integer", "number", "boolean"].includes(s.type ?? "") && (v === undefined || typeof v !== "object") && (!aws || canChange(catalog, service, t, k));
   };
   const set = (k: string, raw: string) => {
     const s = resolve(catalog, service, props[k]);
     const v = s?.type === "integer" || s?.type === "number" ? (raw === "" ? undefined : Number(raw)) : s?.type === "boolean" ? raw === "true" : raw;
     setDraft({ ...draft, [k]: v });
   };
-  const keys = Object.keys(item);
+  // An AWS resource doesn't carry a field it has no value for (a bucket that
+  // was never versioned has no Status), so the ones that can be set show too.
+  // A queue's or a topic's settings are a map: each is a row of its own, to read (JSON edits them).
+  const attrs = aws && typeof item.Attributes === "object" && item.Attributes !== null && !Array.isArray(item.Attributes) ? (item.Attributes as Obj) : undefined;
+  const keys = (aws ? [...new Set([...Object.keys(item), ...Object.keys(props).filter(editable)])] : Object.keys(item)).filter((k) => !(attrs && k === "Attributes"));
   return (
     <section className="panel kv">
       <div className="ph">
@@ -282,6 +357,13 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
             </span>
           </div>
         ))}
+        {attrs && Object.entries(attrs).map(([k, v]) => (
+          <div key={`attribute ${k}`} className="tr">
+            <span className="mono faint ell" title={k}>{k}</span>
+            <span className="mono ell" title={fmt(v)}>{fmt(v)}</span>
+            <span></span>
+          </div>
+        ))}
       </div>
       {changed.length > 0 && (
         <div className="foot">
@@ -313,7 +395,7 @@ function fmt(v: unknown): string {
 
 /** Log entries about the resource, and its build or task log. */
 function Activity({ service, type: t, id, item }: { service: string; type: Type; id: string; item: Obj }) {
-  const { project } = useApp();
+  const { project, scope } = useApp();
   const filter = resourceFilter(service, t.name, id);
   const entries = useFetch(
     () => (filter ? gcp<{ entries?: LogEntry[] }>("logging", "/v2/entries:list", "POST", { resourceNames: [`projects/${project}`], filter, orderBy: "timestamp desc", pageSize: 50 }) : Promise.resolve({ entries: [] })),
@@ -327,7 +409,7 @@ function Activity({ service, type: t, id, item }: { service: string; type: Type;
       <section className="panel">
         <div className="ph">
           <h2>Log entries</h2>
-          {filter && <Link to={{ page: "logs", project, filter }} className="meta">Open in Logs</Link>}
+          {filter && <Link to={{ page: "logs", scope, filter }} className="meta">Open in Logs</Link>}
         </div>
         <div className="scroll">
           {!filter && <div className="empty">gcp-local doesn't write log entries for {typeTitle(t)}.</div>}
@@ -350,6 +432,37 @@ function Activity({ service, type: t, id, item }: { service: string; type: Type;
         </section>
       )}
       {isTask && <TaskLog task={String(item.name)} />}
+    </div>
+  );
+}
+
+/** A log group's latest events, for the resources that write to one. */
+function AwsActivity({ group }: { group: string }) {
+  const { scope } = useApp();
+  const entries = useFetch(
+    () => api<{ entries: AwsLogEntry[] }>(logsPath(scope, { group, limit: 50 })),
+    [group, JSON.stringify(scope)],
+  );
+  return (
+    <div className="detail" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
+      <section className="panel">
+        <div className="ph">
+          <h2>Log events</h2>
+          <Link to={{ page: "logs", scope, filter: "" }} className="meta">Open in Logs</Link>
+        </div>
+        <div className="scroll">
+          <Loading {...entries} />
+          {(entries.data?.entries ?? []).map((e) => (
+            <div key={e.id} className="log">
+              <span className="t">{clock(new Date(e.timestamp).toISOString())}</span>
+              <span className="ell">
+                <b>{e.stream}</b> {e.message.replace(/\s+$/, "")}
+              </span>
+            </div>
+          ))}
+          {entries.data && entries.data.entries.length === 0 && <div className="empty">No events in {group} yet.</div>}
+        </div>
+      </section>
     </div>
   );
 }

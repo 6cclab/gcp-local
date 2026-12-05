@@ -3,7 +3,8 @@ import { fromFields, toFields } from "./firestore";
 import { duration, eventCall, httpPath, triggerKind } from "./invoke";
 import { clock, message, resourceFilter, source, topSource, when, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
-import { href, parse, type Route } from "./routes";
+import { cloudOf } from "./cloud";
+import { awsScope, gcpScope, href, parse, scopeLabel, type Route } from "./routes";
 import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
 import { decodeText, encodeText, parsePairs } from "./text";
 
@@ -97,26 +98,69 @@ describe("overview", () => {
 });
 
 describe("routes", () => {
-  it("round-trips every page through its URL", () => {
+  const gcp = gcpScope("my-project");
+  const aws = awsScope("000000000000", "us-east-1");
+  it("round-trips every page through its URL, in a project scope", () => {
     const rs: Route[] = [
-      { page: "overview", project: "my-project" },
-      { page: "logs", project: "p", filter: 'severity>=ERROR resource.labels.service_name="a b"' },
-      { page: "terraform", project: "p" },
-      { page: "service", project: "p", service: "pubsub" },
-      { page: "list", project: "p", service: "storage", type: "objects", params: { bucket: "b", prefix: "a/b/" } },
-      { page: "new", project: "p", service: "pubsub", type: "projects.topics", params: {} },
-      { page: "resource", project: "p", service: "storage", type: "objects", id: "dir/file name.txt", params: { bucket: "b" }, tab: "json" },
-      { page: "resource", project: "p", service: "pubsub", type: "projects.topics", id: "new", params: {}, tab: "" },
-      { page: "documents", project: "p", database: "(default)", path: "orders/1" },
+      { page: "overview", scope: gcp },
+      { page: "logs", scope: gcp, filter: 'severity>=ERROR resource.labels.service_name="a b"' },
+      { page: "terraform", scope: gcp },
+      { page: "service", scope: gcp, service: "pubsub" },
+      { page: "list", scope: gcp, service: "storage", type: "objects", params: { bucket: "b", prefix: "a/b/" } },
+      { page: "new", scope: gcp, service: "pubsub", type: "projects.topics", params: {} },
+      { page: "resource", scope: gcp, service: "storage", type: "objects", id: "dir/file name.txt", params: { bucket: "b" }, tab: "json" },
+      { page: "resource", scope: gcp, service: "pubsub", type: "projects.topics", id: "new", params: {}, tab: "" },
+      { page: "documents", scope: gcp, database: "(default)", path: "orders/1" },
     ];
     for (const r of rs) {
       const u = new URL(href(r), "http://x");
+      expect(u.pathname.startsWith("/_gcp-local/projects/my-project")).toBe(true);
       expect(parse(u.pathname, u.search)).toEqual(r);
     }
   });
-  it("sends anything else to home or not found", () => {
-    expect(parse("/_gcp-local/", "")).toEqual({ page: "home" });
-    expect(parse("/_gcp-local/nope", "")).toEqual({ page: "notfound" });
+  it("round-trips every page through its URL, in an account and region scope", () => {
+    const rs: Route[] = [
+      { page: "overview", scope: aws },
+      { page: "logs", scope: aws, filter: "?ERROR ?Exception" },
+      { page: "terraform", scope: aws },
+      { page: "service", scope: aws, service: "sqs" },
+      { page: "list", scope: aws, service: "s3", type: "objects", params: { Bucket: "docs" } },
+      { page: "new", scope: aws, service: "sqs", type: "queues", params: {} },
+      // AWS ids are URLs and ARNs, which have slashes and colons of their own.
+      { page: "resource", scope: aws, service: "sqs", type: "queues", id: "http://localhost:4566/000000000000/jobs", params: {}, tab: "" },
+      { page: "resource", scope: aws, service: "sns", type: "topics", id: "arn:aws:sns:us-east-1:000000000000:orders", params: {}, tab: "json" },
+      { page: "resource", scope: awsScope("111122223333", "eu-west-1"), service: "s3", type: "objects", id: "dir/file name.txt", params: { Bucket: "docs" }, tab: "" },
+    ];
+    for (const r of rs) {
+      const u = new URL(href(r), "http://x");
+      expect(u.pathname.startsWith("/_aws-local/accounts/")).toBe(true);
+      expect(parse(u.pathname, u.search)).toEqual(r);
+    }
+    expect(href({ page: "overview", scope: aws })).toBe("/_aws-local/accounts/000000000000/regions/us-east-1");
+    expect(href({ page: "resource", scope: aws, service: "sns", type: "topics", id: "arn:aws:sns:us-east-1:000000000000:t", params: {}, tab: "" })).toBe(
+      "/_aws-local/accounts/000000000000/regions/us-east-1/sns/topics/arn%3Aaws%3Asns%3Aus-east-1%3A000000000000%3At",
+    );
+  });
+  it("reads the cloud from the URL's prefix", () => {
+    expect(cloudOf("/_aws-local/accounts/1/regions/r")).toBe("aws");
+    expect(cloudOf("/_aws-local")).toBe("aws");
+    expect(cloudOf("/_gcp-local/projects/p")).toBe("gcp");
+    expect(cloudOf("/_aws-localish/x")).toBe("gcp");
+  });
+  it("sends anything else to home or not found, in the URL's cloud", () => {
+    expect(parse("/_gcp-local/", "")).toEqual({ page: "home", cloud: "gcp" });
+    expect(parse("/_aws-local/", "")).toEqual({ page: "home", cloud: "aws" });
+    expect(parse("/_gcp-local/nope", "")).toEqual({ page: "notfound", cloud: "gcp" });
+    expect(parse("/_aws-local/projects/p", "")).toEqual({ page: "notfound", cloud: "aws" });
+    expect(parse("/_gcp-local/accounts/1/regions/r", "")).toEqual({ page: "notfound", cloud: "gcp" });
+    expect(parse("/_aws-local/accounts/1/regions", "")).toEqual({ page: "notfound", cloud: "aws" });
+  });
+  it("keeps documents to GCP", () => {
+    expect(parse("/_aws-local/accounts/1/regions/us-east-1/firestore/documents", "")).toEqual({ page: "list", scope: awsScope("1", "us-east-1"), service: "firestore", type: "documents", params: {} });
+  });
+  it("labels a scope for the top bar", () => {
+    expect(scopeLabel(gcp)).toBe("my-project");
+    expect(scopeLabel(aws)).toBe("000000000000 · us-east-1");
   });
 });
 

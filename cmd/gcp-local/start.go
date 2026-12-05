@@ -23,6 +23,7 @@ import (
 	"gcp-local/pkg/cloudsql"
 	"gcp-local/pkg/compute"
 	"gcp-local/pkg/console"
+	gcpconsole "gcp-local/pkg/console/gcp"
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/datastore"
 	"gcp-local/pkg/dns"
@@ -475,7 +476,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("firebase", gw.FirebaseHandler())
 	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
 	enforce.mount(gw)
-	dash := &console.Services{}
+	dash := &gcpconsole.Services{}
 	// The console shows a disabled service as not running.
 	if cfg.Services["storage"].Enabled {
 		dash.Storage = store
@@ -528,7 +529,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if cfg.Services["artifactregistry"].Enabled {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
-	ui := &console.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
+	ui := &gcpconsole.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
 	handlers := map[string]http.Handler{
 		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          enforce.storage(store.Handler()),
@@ -640,7 +641,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		fmt.Fprintln(out, line)
 	}
 	if gw := rs.URL("gateway"); gw != "" {
-		fmt.Fprintf(out, "\nConsole: %s%s\n", gw, console.Prefix)
+		fmt.Fprintf(out, "\nConsole: %s%s\n", gw, gcpconsole.Prefix)
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))

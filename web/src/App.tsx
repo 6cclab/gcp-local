@@ -1,22 +1,29 @@
 // design-studio: local-stack / Console {"screen":"overview"}
 // The shell every screen shares: the logo, the search, the stack's state,
-// the project picker and the rail; and the router.
+// the cloud picker, the scope picker (a project for GCP, an account and a
+// region for AWS) and the rail; and the router.
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
-import { href, parse, type Route } from "./lib/routes";
-import { meta } from "./lib/services";
+import { cloudNames, cloudOf, type Cloud, type CloudInfo } from "./lib/cloud";
+import { regionOptions } from "./lib/regions";
+import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/routes";
+import { meta, serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
 import { Icon, Link, navigate, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
 import { Logs } from "./views/Logs";
+import { AwsLogs } from "./views/AwsLogs";
 import { Terraform } from "./views/Terraform";
 import { Documents } from "./views/Firestore";
 
 export interface Ctx {
+  cloud: Cloud;
+  scope: Scope;
+  /** The GCP project; "" in an AWS scope. */
   project: string;
   catalog: Catalog;
   services: ServiceHealth[];
@@ -35,18 +42,33 @@ interface Projects {
   default: string;
 }
 
+interface Accounts {
+  accounts: string[];
+  defaultAccount: string;
+  defaultRegion: string;
+}
+
+/** The scope a console opens in, from what its API says is the default. */
+function defaultScope(cloud: Cloud, projects?: Projects, accounts?: Accounts): Scope | undefined {
+  if (cloud === "gcp") return projects && gcpScope(projects.default);
+  return accounts && awsScope(accounts.defaultAccount, accounts.defaultRegion);
+}
+
 export function App() {
   const loc = useLocation();
   const route = parse(loc.pathname, loc.search);
-  const projects = useFetch(() => api<Projects>("projects"), []);
+  const cloud = cloudOf(loc.pathname);
+  const projects = useFetch(() => (cloud === "gcp" ? api<Projects>("projects") : Promise.resolve(undefined)), [cloud]);
+  const accounts = useFetch(() => (cloud === "aws" ? api<Accounts>("accounts") : Promise.resolve(undefined)), [cloud]);
   const cat = useFetch(catalog, []);
   const services = useFetch(() => api<ServiceHealth[]>("services"), []);
   const tf = useFetch(() => api<{ resources: TFResource[] }>("terraform"), []);
   const [palette, setPalette] = useState(false);
+  const fallback = defaultScope(cloud, projects.data, accounts.data);
 
   useEffect(() => {
-    if (route.page === "home" && projects.data) navigate({ page: "overview", project: projects.data.default }, true);
-  }, [route.page, projects.data]);
+    if (route.page === "home" && fallback) navigate({ page: "overview", scope: fallback }, true);
+  }, [route.page, fallback?.cloud === "gcp" ? fallback.project : fallback && `${fallback.account}/${fallback.region}`]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -58,14 +80,17 @@ export function App() {
     return () => window.removeEventListener("keydown", on);
   }, []);
 
-  const project = "project" in route ? route.project : projects.data?.default ?? "";
+  const scope = "scope" in route ? route.scope : fallback;
+  const project = scope?.cloud === "gcp" ? scope.project : "";
   const ctx = useMemo<Ctx | null>(
-    () => (cat.data ? { project, catalog: cat.data, services: services.data ?? [], terraform: tf.data?.resources ?? [], reloadTerraform: tf.reload } : null),
-    [project, cat.data, services.data, tf.data, tf.reload],
+    () => (cat.data && scope ? { cloud, scope, project, catalog: cat.data, services: services.data ?? [], terraform: tf.data?.resources ?? [], reloadTerraform: tf.reload } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cloud, scope && JSON.stringify(scope), cat.data, services.data, tf.data, tf.reload],
   );
-  const failed = cat.error || projects.error;
+  const failed = cat.error || projects.error || accounts.error;
   const pid = services.data?.find((s) => s.pid)?.pid;
   const area = route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
+  const first = serviceMeta.find((s) => s.group)?.name ?? "";
 
   return (
     <div className="app">
@@ -93,25 +118,28 @@ export function App() {
               <span className="dot"></span>not responding
             </span>
           ))}
-        {projects.data && <ProjectPicker project={project} projects={projects.data.projects} route={route} />}
+        <CloudPicker cloud={cloud} />
+        {scope?.cloud === "gcp" && projects.data && <ProjectPicker project={scope.project} projects={projects.data.projects} route={route} />}
+        {scope?.cloud === "aws" && accounts.data && <AwsScopePicker scope={scope} accounts={accounts.data.accounts} route={route} />}
       </header>
       <nav className="rail">
-        {(
-          [
-            ["overview", "layout-grid", "Overview", { page: "overview", project }],
-            ["resources", "boxes", "Resources", { page: "service", project, service: "storage" }],
-            ["logs", "scroll-text", "Logs", { page: "logs", project, filter: "" }],
-            ["terraform", "file-code-2", "Terraform", { page: "terraform", project }],
-          ] as [string, string, string, Route][]
-        ).map(([id, icon, label, to]) => (
-          <Link key={id} to={to} className={id === area ? "on" : ""} title={label}>
-            <Icon name={icon} size={17} />
-          </Link>
-        ))}
+        {scope &&
+          (
+            [
+              ["overview", "layout-grid", "Overview", { page: "overview", scope }],
+              ["resources", "boxes", "Resources", { page: "service", scope, service: first }],
+              ["logs", "scroll-text", "Logs", { page: "logs", scope, filter: "" }],
+              ["terraform", "file-code-2", "Terraform", { page: "terraform", scope }],
+            ] as [string, string, string, Route][]
+          ).map(([id, icon, label, to]) => (
+            <Link key={id} to={to} className={id === area ? "on" : ""} title={label}>
+              <Icon name={icon} size={17} />
+            </Link>
+          ))}
       </nav>
       {failed ? (
         <main className="main">
-          <p className="err">The console couldn't reach gcp-local: {failed}</p>
+          <p className="err">The console couldn't reach {cloudNames[cloud].binary}: {failed}</p>
         </main>
       ) : ctx ? (
         <AppContext.Provider value={ctx}>
@@ -128,11 +156,12 @@ export function App() {
 }
 
 function Page({ route }: { route: Route }) {
+  const { cloud } = useApp();
   switch (route.page) {
     case "overview":
       return <Overview />;
     case "logs":
-      return <Logs filter={route.filter} />;
+      return cloud === "aws" ? <AwsLogs filter={route.filter} /> : <Logs filter={route.filter} />;
     case "terraform":
       return <Terraform />;
     case "service":
@@ -156,58 +185,127 @@ function Page({ route }: { route: Route }) {
   }
 }
 
-function ProjectPicker({ project, projects, route }: { project: string; projects: string[]; route: Route }) {
+/** The same kind of page in another scope. A resource doesn't exist in the
+ *  other project, account or region, so its list is as close as it gets. */
+function inScope(route: Route, scope: Scope): Route {
+  switch (route.page) {
+    case "logs":
+      return { page: "logs", scope, filter: route.filter };
+    case "terraform":
+      return { page: "terraform", scope };
+    case "list":
+    case "resource":
+    case "new":
+    case "service":
+      return { page: "service", scope, service: route.service };
+    default:
+      return { page: "overview", scope };
+  }
+}
+
+/** A drop-down list: a button with the current value, and its menu. */
+function Menu({ label, items, current, onPick }: { label: string; items: string[]; current: string; onPick: (v: string) => void }) {
   const [open, setOpen] = useState(false);
-  const list = projects.includes(project) ? projects : [...projects, project].sort();
-  const go = (p: string) => {
-    setOpen(false);
-    // Stay on the same kind of page; a resource doesn't exist in the other project.
-    const next: Route =
-      route.page === "logs" ? { page: "logs", project: p, filter: route.filter } :
-      route.page === "terraform" ? { page: "terraform", project: p } :
-      route.page === "list" || route.page === "resource" || route.page === "new" || route.page === "service" ? { page: "service", project: p, service: route.service } :
-      { page: "overview", project: p };
-    navigate(next);
-  };
   return (
-    <>
-      <button className="btn mono" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
-        {project}
+    <div className="pick">
+      <button className="btn mono" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label}>
+        {current}
         <Icon name="chevrons-up-down" />
       </button>
       {open && (
         <div className="menu" role="menu">
-          {list.map((p) => (
-            <a key={p} role="menuitem" className={p === project ? "on" : ""} onClick={() => go(p)}>
+          {items.map((p) => (
+            <a
+              key={p}
+              role="menuitem"
+              className={p === current ? "on" : ""}
+              onClick={() => {
+                setOpen(false);
+                onPick(p);
+              }}
+            >
               {p}
             </a>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function ProjectPicker({ project, projects, route }: { project: string; projects: string[]; route: Route }) {
+  const list = projects.includes(project) ? projects : [...projects, project].sort();
+  return <Menu label="Project" items={list} current={project} onPick={(p) => navigate(inScope(route, gcpScope(p)))} />;
+}
+
+/** AWS's account and region, where GCP has its project. */
+function AwsScopePicker({ scope, accounts, route }: { scope: Extract<Scope, { cloud: "aws" }>; accounts: string[]; route: Route }) {
+  const list = accounts.includes(scope.account) ? accounts : [...accounts, scope.account].sort();
+  return (
+    <>
+      <Menu label="Account" items={list} current={scope.account} onPick={(a) => navigate(inScope(route, awsScope(a, scope.region)))} />
+      <Menu label="Region" items={regionOptions(scope.region)} current={scope.region} onPick={(r) => navigate(inScope(route, awsScope(scope.account, r)))} />
     </>
+  );
+}
+
+/** The other cloud's console, one click away. When its binary isn't running
+ *  the menu says so and shows what starts it. */
+function CloudPicker({ cloud }: { cloud: Cloud }) {
+  const [open, setOpen] = useState(false);
+  const clouds = useFetch(() => api<CloudInfo[]>("clouds"), [open]);
+  return (
+    <div className="pick">
+      <button className="btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Cloud">
+        {cloudNames[cloud].title}
+        <Icon name="chevrons-up-down" />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {(clouds.data ?? []).map((c) =>
+            c.current ? (
+              <a key={c.name} role="menuitem" className="on">
+                {c.title}
+              </a>
+            ) : c.running ? (
+              <a key={c.name} role="menuitem" href={c.url}>
+                {c.title}
+              </a>
+            ) : (
+              <div key={c.name} role="menuitem" aria-disabled="true" className="off">
+                <div>{c.title} isn't running.</div>
+                <div className="mono faint">Start it with {c.command}</div>
+              </div>
+            ),
+          )}
+          {clouds.loading && !clouds.data && <div className="faint">Loading…</div>}
+          {clouds.error && <div className="err">{clouds.error}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
 /** ⌘K: jump to a service or a resource type by name. */
 function Palette({ onClose }: { onClose: () => void }) {
-  const { catalog, project } = useApp();
+  const { catalog, scope, cloud } = useApp();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
     const out: { label: string; hint: string; icon: string; to: Route }[] = [];
     for (const s of catalog.services) {
       const m = meta(s.name);
-      out.push({ label: m.title, hint: m.api, icon: m.icon, to: { page: "service", project, service: s.name } });
+      out.push({ label: m.title, hint: m.api, icon: m.icon, to: { page: "service", scope, service: s.name } });
       for (const t of s.types) {
         if (t.parent) continue;
-        out.push({ label: `${m.title}: ${t.name}`, hint: t.key, icon: m.icon, to: { page: "list", project, service: s.name, type: t.key, params: {} } });
+        out.push({ label: `${m.title}: ${t.name}`, hint: t.key, icon: m.icon, to: { page: "list", scope, service: s.name, type: t.key, params: {} } });
       }
     }
-    out.push({ label: "Firestore: documents", hint: "documents", icon: "flame", to: { page: "documents", project, database: "(default)", path: "" } });
-    out.push({ label: "Logs", hint: "logging", icon: "scroll-text", to: { page: "logs", project, filter: "" } });
+    if (cloud === "gcp") out.push({ label: "Firestore: documents", hint: "documents", icon: "flame", to: { page: "documents", scope, database: "(default)", path: "" } });
+    out.push({ label: "Logs", hint: cloud === "gcp" ? "logging" : "logs", icon: "scroll-text", to: { page: "logs", scope, filter: "" } });
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return out.filter((i) => words.every((w) => (i.label + " " + i.hint).toLowerCase().includes(w))).slice(0, 12);
-  }, [catalog, project, q]);
+  }, [catalog, scope, cloud, q]);
   const go = (i: number) => {
     if (!items[i]) return;
     onClose();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../../pkg/console/catalog.json";
+import raw from "../../../pkg/console/gcp/catalog.json";
 import {
-  type Catalog, apiRoot, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isOutputOnly, itemParams, listNeeds,
+  type Catalog, type HttpMethod, type Type, apiRoot, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isOutputOnly, itemParams, listNeeds,
   listURL, placeholders, referenceId, singular, countOf, referenceStart, resolve, typeLabel, typeTitle,
 } from "./catalog";
 
@@ -9,7 +9,7 @@ const cat = raw as unknown as Catalog;
 const type = (service: string, key: string) => {
   const f = findType(cat, service, key);
   if (!f) throw new Error(`no ${service} ${key}`);
-  return f.type;
+  return f.type as Type & { methods: Record<string, HttpMethod> };
 };
 
 describe("paths", () => {

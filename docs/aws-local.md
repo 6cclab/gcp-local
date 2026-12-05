@@ -1,0 +1,179 @@
+# aws-local
+
+AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
+DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
+EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+OpenTofu work against it unchanged.
+
+It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
+policies are stored and returned but not enforced.
+
+## Install
+
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB and Lambda also need Docker.
+
+```sh
+git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
+go install ./cmd/aws-local
+```
+
+## Start
+
+```sh
+aws-local start
+```
+
+```
+aws-local is running (pid 4242). Press Ctrl+C to stop.
+
+  Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
+  Console   http://localhost:4566/_aws-local/
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda
+  Account   000000000000 (or the 12-digit access key you sign with)
+  Region    us-east-1 (or the one you sign for)
+
+State: /Users/you/.aws-local
+```
+
+`aws-local status` shows whether it's running and its settings, and `aws-local stop` stops it.
+
+## Use it from code
+
+Current AWS SDKs and the AWS CLI v2 send every service to `AWS_ENDPOINT_URL`. `aws-local env`
+prints that and the rest of what a shell needs:
+
+```sh
+eval "$(aws-local env)"
+aws s3 mb s3://uploads
+aws sqs create-queue --queue-name jobs
+```
+
+```
+unset AWS_PROFILE
+export AWS_ENDPOINT_URL='http://localhost:4566'
+export AWS_ACCESS_KEY_ID='test'
+export AWS_SECRET_ACCESS_KEY='test'
+export AWS_REGION='us-east-1'
+export AWS_DEFAULT_REGION='us-east-1'
+export AWS_EC2_METADATA_DISABLED='true'
+```
+
+It unsets `AWS_PROFILE` and sets placeholder keys, so even in a shell set up for real AWS, a call
+meant for aws-local can't reach AWS or carry your real credentials. When aws-local isn't running, `env` still prints
+the variables, says on stderr that calls will fail until you start it, and exits with status 3.
+`aws-local env --unset` prints the lines that undo it.
+
+For S3, use path-style addressing (`s3_use_path_style = true` in Terraform, `addressing_style:
+"path"` in boto3, `UsePathStyle` in Go). Virtual-hosted requests work too when the host is
+`<bucket>.s3.<anything>` or `<bucket>.localhost` and resolves to aws-local.
+
+## Accounts and regions
+
+There's no sign-up: the access key you sign with picks the account.
+
+- A 12-digit access key acts as the root of that account: `AWS_ACCESS_KEY_ID=111111111111`.
+- Any other key, or none, acts as account `000000000000`.
+- Keys issued by aws-local (STS `AssumeRole` and its siblings, IAM `CreateAccessKey`) act as the
+  identity they were issued for. Assuming a role in another account switches to that account.
+- The region is the one in the request's signature, or `default_region` (`us-east-1`) if there's
+  none.
+
+Each account has its own SQLite database under `accounts/<id>/` in the state directory. Regional
+services keep their regions apart; IAM is global per account, as in AWS.
+
+## How requests are routed
+
+Every service shares one port, so the edge works out which service each request is for:
+
+1. An `X-Amz-Target` header names a JSON protocol operation (`AmazonSQS.SendMessage`,
+   `DynamoDB_20120810.PutItem`).
+2. Otherwise, the service in the SigV4 credential scope (`Authorization` header or
+   `X-Amz-Credential`).
+3. Otherwise, an unsigned form with an `Action` goes to the service that has that action (STS
+   `AssumeRoleWithWebIdentity` needs no credentials).
+4. Anything else is S3: path-style or virtual-hosted requests, presigned URLs, and unsigned reads of
+   public objects.
+
+A request for a service aws-local doesn't emulate gets an error in that protocol's shape, such as
+`aws-local doesn't emulate AWSGlue.`
+
+## Terraform and OpenTofu
+
+```sh
+aws-local terraform init
+aws-local terraform apply
+aws-local tofu plan
+```
+
+`aws-local terraform` and `aws-local tofu` run the tool with the AWS provider pointed at aws-local,
+without editing your configuration. For the length of the command they add
+`aws_local_override.tf`, which keeps state in `aws-local.tfstate` (never your real backend), signs
+with a placeholder key and sends every AWS API call to aws-local. Calls to any other host are
+blocked, except during `init`, which downloads providers and modules. Run `init` once first.
+
+The examples in `examples/aws/terraform/` (S3, messaging, DynamoDB, Lambda, Kinesis, IAM, secrets,
+events) each apply, show no changes on a second plan, import, and destroy cleanly with both tools;
+the acceptance tests in `cmd/aws-local` check that.
+
+## The console
+
+`http://localhost:4566/_aws-local/` opens the console. gcp-local serves the same app, and the cloud
+picker in the top bar switches between them: it opens the other cloud's console, or says that cloud
+isn't running and how to start it. The account and region pickers set the scope.
+
+- **Overview**: the services, resource counts, errors in logs in the last hour, and container and state-directory metrics.
+- **Resources**: list, open, edit in place or as JSON, create and delete. Changes run the service's
+  own operation, as an SDK call does, so they're validated the same way.
+- **Logs**: CloudWatch Logs events across log groups, with filter patterns.
+- **Terraform**: what `aws-local.tfstate` manages, with a warning before you change a managed
+  resource.
+- **Actions**: upload, download and delete S3 objects; send, receive and delete SQS messages;
+  publish to SNS; save and read secrets and parameters; scan, add and delete DynamoDB items; send
+  Firehose records; send and read Kinesis records; invoke a Lambda function with your own event or
+  an S3, SQS or EventBridge sample, and see its result and log lines.
+
+## Services
+
+| Service | What works | What doesn't |
+|---|---|---|
+| IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policies aren't enforced; any role can be assumed |
+| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
+| SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
+| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries | Email, SMS and mobile push subscriptions are stored, not delivered |
+| DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
+| KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
+| Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
+| SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
+| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
+| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
+| EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
+| Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
+| Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
+
+Lambda runs each function in AWS's public base image for its runtime
+(`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
+container, `AWS_ENDPOINT_URL` points back at aws-local through `host.docker.internal`, so a
+function's SDK calls stay local.
+
+## Configuration
+
+`~/.aws-local/config.json` (or `$AWS_LOCAL_HOME/config.json`):
+
+| Setting | Default | Environment |
+|---|---|---|
+| `listen` | `localhost` | |
+| `port` | `4566` | `AWS_LOCAL_PORT` |
+| `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
+| `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
+| `disabled_services` | none | |
+
+## Reset
+
+```sh
+aws-local stop
+aws-local reset --account 111111111111 --yes   # one account
+aws-local reset --yes                           # every account, and the keys STS and IAM issued
+```
+
+Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
+run while aws-local is running. It can't be undone.

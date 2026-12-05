@@ -57,13 +57,20 @@ func (s *managedServer) closeFresh() {
 // ServerManager coordinates the lifecycle of all per-service HTTP servers.
 // Call Register for each service, then Listen, then Serve.
 type ServerManager struct {
-	mu      sync.Mutex
-	servers []*managedServer
+	mu         sync.Mutex
+	servers    []*managedServer
+	healthPath string
 }
 
-// NewServerManager creates an empty manager.
+// NewServerManager creates an empty manager whose servers answer HealthPath.
 func NewServerManager() *ServerManager {
-	return &ServerManager{}
+	return NewServerManagerWithHealth(HealthPath)
+}
+
+// NewServerManagerWithHealth creates an empty manager whose servers answer
+// health checks at path: aws-local uses its own.
+func NewServerManagerWithHealth(path string) *ServerManager {
+	return &ServerManager{healthPath: path}
 }
 
 // Register adds a service to be served on addr.
@@ -79,7 +86,7 @@ func (sm *ServerManager) Register(name, addr string, handler http.Handler) {
 		name: name,
 		addr: addr,
 		server: &http.Server{
-			Handler:           withHealth(name, handler),
+			Handler:           withHealth(sm.healthPath, name, handler),
 			ReadHeaderTimeout: 10 * time.Second,
 			Protocols:         protocols,
 		},
@@ -101,12 +108,12 @@ func (sm *ServerManager) OnShutdown(name string, f func()) {
 	}
 }
 
-// withHealth answers HealthPath and passes everything else to next. It doesn't use
+// withHealth answers the health path and passes everything else to next. It doesn't use
 // http.ServeMux, which would redirect paths with "//" or "..": those are valid
 // object names in Cloud Storage.
-func withHealth(name string, next http.Handler) http.Handler {
+func withHealth(path, name string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == HealthPath {
+		if r.URL.Path == path {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(Health{Service: name, Status: "ok", PID: os.Getpid()})
 			return
