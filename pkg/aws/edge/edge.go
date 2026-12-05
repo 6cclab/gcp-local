@@ -12,6 +12,7 @@ package edge
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,6 +31,29 @@ type Edge struct {
 	actions  map[string]string // unsigned awsQuery action -> service
 	console  http.Handler
 	disabled []string
+	hosts    []hostRoute
+	paths    []pathRoute
+}
+
+type hostRoute struct {
+	match   func(string) bool
+	handler http.Handler
+}
+
+type pathRoute struct {
+	prefix  string
+	handler http.Handler
+}
+
+// HandleHost routes matching hostnames before service routing. The match
+// receives a lowercase hostname without a port.
+func (e *Edge) HandleHost(match func(host string) bool, h http.Handler) {
+	e.hosts = append(e.hosts, hostRoute{match, h})
+}
+
+// HandlePathPrefix routes a local path prefix before the console.
+func (e *Edge) HandlePathPrefix(prefix string, h http.Handler) {
+	e.paths = append(e.paths, pathRoute{prefix, h})
 }
 
 // New returns an edge that resolves callers through creds (may be nil in
@@ -133,6 +157,23 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect || r.URL.IsAbs() {
 		refuseProxy(w, r)
 		return
+	}
+	host := r.Host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.ToLower(host)
+	for _, route := range e.hosts {
+		if route.match(host) {
+			route.handler.ServeHTTP(w, r)
+			return
+		}
+	}
+	for _, route := range e.paths {
+		if strings.HasPrefix(r.URL.Path, route.prefix) {
+			route.handler.ServeHTTP(w, r)
+			return
+		}
 	}
 	if strings.HasPrefix(r.URL.Path, awslocal.ConsolePrefix) || r.URL.Path == strings.TrimSuffix(awslocal.ConsolePrefix, "/") || strings.HasPrefix(r.URL.Path, awslocal.AssetPrefix) {
 		if e.console == nil {

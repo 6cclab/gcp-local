@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"slices"
+
 	"gcp-local/pkg/aws/dynamodb"
 	"gcp-local/pkg/aws/kinesis"
 	"gcp-local/pkg/aws/lambda"
@@ -24,6 +26,9 @@ func init() {
 			return err
 		}
 		s.Add("lambda", svc.Table(), svc.Handler())
+		if !slices.Contains(s.cfg.Disabled, "lambda") {
+			svc.RegisterHTTP(s.Edge)
+		}
 		s.OnTick(svc)
 		s.Targets.Register("lambda", svc)
 		s.OnClose(svc.Close)
