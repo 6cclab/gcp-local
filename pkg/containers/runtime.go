@@ -62,6 +62,8 @@ type Container struct {
 	// ExtraPorts are more container ports to publish, for a container that
 	// serves more than one (HostPort finds each).
 	ExtraPorts []string
+	// NoPorts runs the container without publishing any ports.
+	NoPorts bool
 	// Command and Args replace the image's entrypoint and arguments when set.
 	Command, Args []string
 	// Platform forces an image platform ("linux/amd64"); empty means the
@@ -195,16 +197,23 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := []string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1:" + c.HostPort + ":" + port}
-	for _, extra := range c.ExtraPorts {
-		args = append(args, "-p", "127.0.0.1::"+extra)
+	args := []string{"run", "-d", "--rm", "--name", c.Name}
+	if !c.NoPorts {
+		args = append(args, "-p", "127.0.0.1:"+c.HostPort+":"+port)
+		for _, extra := range c.ExtraPorts {
+			args = append(args, "-p", "127.0.0.1::"+extra)
+		}
 	}
 	if err := d.run(ctx, nil, append(args, containerArgs(c)...)...); err != nil {
 		return "", err
 	}
-	addr, err := d.HostPort(ctx, c.Name, port)
-	if err != nil {
-		return "", err
+	var addr string
+	if !c.NoPorts {
+		var err error
+		addr, err = d.HostPort(ctx, c.Name, port)
+		if err != nil {
+			return "", err
+		}
 	}
 	if c.Stdout != nil || c.Stderr != nil {
 		// docker logs follows the container until it's removed, with its

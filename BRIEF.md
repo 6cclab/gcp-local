@@ -1306,6 +1306,25 @@ The billing Terraform example covers project creation with a link, unlinking on 
 subaccounts, account IAM, separate billing associations and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
+## Phase 36: Compute Engine VMs
+
+**Built:** Compute serves zonal instances, zonal and regional persistent disks, public and custom
+images, snapshots, a machine-type catalog, global and regional templates, and zonal and regional
+managed instance groups. Zonal unmanaged groups have explicit membership. Instance lifecycle
+transitions advance on the service clock. Disk references track attachments, and instance IP
+allocations share the subnetwork allocator with internal addresses and forwarding rules.
+
+With Docker, a running VM uses its mapped container image and a named boot volume. Each start
+runs the startup script, with per-instance metadata and IAM access tokens available to the
+container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
+metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
+readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+
+The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
+REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
+token and serial output.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1325,7 +1344,7 @@ Subaccounts persist after Terraform destroy, matching the provider's behavior.
 - **Vertex AI**: `generateContent` (and streaming), `countTokens` and embeddings, answered by a local
   model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
-- Compute Engine (minimal VM/instance management)
+- ~~Compute Engine (minimal VM/instance management)~~ Built in Phase 36.
 - **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
 - **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
 

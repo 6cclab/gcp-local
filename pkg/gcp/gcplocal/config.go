@@ -34,6 +34,11 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
+// ComputeConfig holds settings for Compute Engine.
+type ComputeConfig struct {
+	VMContainers string `json:"vm_containers"`
+}
+
 // ServiceConfig holds per-service settings.
 type ServiceConfig struct {
 	Port    int    `json:"port"`
@@ -57,6 +62,7 @@ type Config struct {
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
+	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
@@ -92,6 +98,7 @@ func DefaultConfigPath() string {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
+		Compute:        ComputeConfig{VMContainers: "auto"},
 		PortBase:       9000,
 		StateDir:       Home(),
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
@@ -113,6 +120,7 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	Compute  *ComputeConfig           `json:"compute"`
 	Projects map[string]ProjectConfig `json:"projects"`
 }
 
@@ -153,6 +161,9 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
+	}
+	if fc.Compute != nil && fc.Compute.VMContainers != "" {
+		cfg.Compute = *fc.Compute
 	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
@@ -208,6 +219,9 @@ func LoadConfig(path string) (*Config, error) {
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	if c.Compute.VMContainers != "" && c.Compute.VMContainers != "auto" && c.Compute.VMContainers != "off" {
+		return fmt.Errorf("compute.vm_containers must be auto or off")
+	}
 	if err := ValidateProjectID(c.DefaultProject); err != nil {
 		return err
 	}

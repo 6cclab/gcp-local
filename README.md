@@ -75,7 +75,7 @@ State: /Users/you/.gcp-local
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
-| 9008 | Compute API: load balancers and VPC networking | endpoint option |
+| 9008 | Compute API: VMs, disks, images, instance groups, load balancers and VPC networking | endpoint option |
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
@@ -887,6 +887,46 @@ Cloud KMS, key rings and keys can't be deleted: destroying a version schedules i
 is erased when the key's `destroy_scheduled_duration` (30 days unless set) has passed. Keys with a
 `rotation_period` rotate on schedule.
 
+## Compute Engine VMs
+
+The Compute API on port 9008 serves instances, zonal and regional persistent disks, images,
+snapshots, machine types, global and regional instance templates, and managed and unmanaged
+instance groups. The machine-type catalog covers E2, N2, N2D, C3, T2D, F1 and G1 and accepts
+`custom-N-M` names. The public image catalog includes Debian 11 and 12, Ubuntu 22.04 and 24.04,
+Rocky Linux 9 and COS stable. The example in `examples/gcp/terraform/compute-vms` creates a VM
+with a startup script, service account and second disk, a two-instance managed group and a
+snapshot.
+
+In the default `auto` mode, Compute starts a container for each running VM when Docker is
+reachable at stack startup. Set `compute.vm_containers` to `off` in `config.json` to run the
+same API and state transitions without containers. Compute also runs in this mode when
+Docker is unavailable.
+
+The container uses the public image's mapped distribution image. COS stable uses Debian 12
+as a container substitute. The boot disk is a named Docker volume at `/mnt/disks/boot` and
+keeps its contents across stops and resets of the instance. Data disks and snapshots record
+their Compute properties and relationships. Snapshot and custom-image creation preserve the
+source's image mapping where available. Copying disk contents, mounting data disks and enforcing
+disk capacity inside the container are outside the emulation.
+
+Compute runs `startup-script` and a `startup-script-url` pointing to a local Cloud Storage
+`gs://` object as root at boot. Output goes to serial port 1 and to Cloud Logging under
+`gce_instance` when Logging is enabled. The container gets `GCE_METADATA_HOST` for its metadata
+server. Requests with `Metadata-Flavor: Google` can read instance and project information,
+metadata attributes, network interfaces and the attached service account's email, scopes and
+local access token. Set instance metadata `enable-guest-attributes=TRUE` to write guest attributes
+from inside the container and read them through Compute's API.
+
+To open a shell, find the running container with
+`docker ps --filter label=gcp-local.kind=compute-vm` and run `docker exec -it CONTAINER /bin/sh`.
+SSH, OS Login, GPUs, live migration, sole tenancy and spot preemption are outside the emulation.
+Interfaces get an IP from their subnetwork. External access configs report `127.0.0.1`.
+Docker publishes no VM workload ports. Machine types and disk sizes describe the API resource.
+Scheduling, shielded-instance settings, managed group update policies, and autoscalers are
+stored for readback. Group resize creates or removes instances. Template changes affect future
+instances, and autoscalers and rolling update policies have no runtime controller.
+Load balancers cannot send traffic to instance groups.
+
 ## Load balancers
 
 An Application Load Balancer is a set of Compute resources: a forwarding rule, a target HTTP or
@@ -920,8 +960,8 @@ Some things work differently on your machine:
   without editing `/etc/hosts`.
 - HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
   there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
-- Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
-  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, health checks aren't
+- Only serverless network endpoint groups and buckets can receive backend traffic. Cloud CDN,
+  Cloud Armor and IAP settings are stored but do nothing, health checks aren't
   run, and SSL policies don't change anything, since there's no TLS.
 - Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
 
