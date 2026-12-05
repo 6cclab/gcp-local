@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/rest"
 )
 
@@ -121,7 +122,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
+	if err := local.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -154,7 +155,7 @@ func (s *Service) splitName(name string) (project, service string, err error) {
 	if project, err = s.parent(parts[0] + "/" + parts[1]); err != nil {
 		return "", "", err
 	}
-	if !servicePattern.MatchString(parts[3]) && !gcplocal.IsLocalHost(parts[3]) {
+	if !servicePattern.MatchString(parts[3]) && !local.IsLocalHost(parts[3]) {
 		return "", "", status.Errorf(codes.PermissionDenied, "Not found or permission denied for service(s): %s.", parts[3])
 	}
 	return project, parts[3], nil
@@ -177,7 +178,7 @@ func service(project, name string, enabled bool) *serviceusagepb.Service {
 func (s *Service) stateLocked(project, name string) (bool, error) {
 	// Tools that name an API by its endpoint's host (firebase-tools) ask
 	// about gcp-local's own host when pointed at it: always on.
-	if gcplocal.IsLocalHost(name) {
+	if local.IsLocalHost(name) {
 		return true, nil
 	}
 	db, err := s.db(project)

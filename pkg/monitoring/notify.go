@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // Publisher publishes Pub/Sub messages: gcp-local's Pub/Sub.
@@ -80,7 +81,7 @@ func (s *Service) deliver(project string, ch *monitoringpb.NotificationChannel, 
 			return false, fmt.Errorf("The URL %q isn't valid.", ch.Labels["url"])
 		}
 		// A copied config's webhook can be a real on-call system.
-		if !gcplocal.IsLocalHost(req.URL.Hostname()) {
+		if !local.IsLocalHost(req.URL.Hostname()) {
 			return false, fmt.Errorf("Not sent: %s isn't on this machine. gcp-local only sends webhooks to this machine, such as localhost, so a local alert can't reach a real on-call system.", req.URL.Host)
 		}
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")

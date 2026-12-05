@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func TestEnvRefusesARunStateThatLeavesThisMachine(t *testing.T) {
 	cfg := &gcplocal.Config{DefaultProject: "my-project"}
-	rs := &gcplocal.RunState{Services: []gcplocal.RunningService{
+	rs := &local.RunState{Services: []local.RunningService{
 		{Name: "storage", URL: "http://localhost:9001"},
 		{Name: "pubsub", URL: "https://pubsub.googleapis.com"},
 	}}
@@ -24,7 +25,7 @@ func TestEnvRefusesARunStateThatLeavesThisMachine(t *testing.T) {
 }
 
 func TestEnvWarnsAboutAStaleEmulatorVariable(t *testing.T) {
-	rs := &gcplocal.RunState{Services: []gcplocal.RunningService{
+	rs := &local.RunState{Services: []local.RunningService{
 		{Name: "storage", URL: "http://localhost:9001"},
 		{Name: "pubsub", URL: "http://localhost:9002"},
 	}}

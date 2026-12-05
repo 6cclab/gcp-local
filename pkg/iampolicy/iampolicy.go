@@ -15,13 +15,13 @@ import (
 	"slices"
 	"strings"
 
+	"gcp-local/pkg/local"
+
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
-
-	"gcp-local/pkg/gcplocal"
 )
 
 var migrations = []string{`
@@ -35,7 +35,7 @@ CREATE TABLE iam_policies (
 // stores policies calls it when it opens a database; it's safe to call from
 // several at once.
 func Migrate(db *sql.DB) error {
-	return gcplocal.Migrate(db, "iampolicy", migrations)
+	return local.Migrate(db, "iampolicy", migrations)
 }
 
 // Get returns a resource's policy, or def (an empty policy if nil) when none

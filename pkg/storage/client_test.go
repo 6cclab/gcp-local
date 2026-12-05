@@ -28,6 +28,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 const testProject = "my-project"
@@ -674,7 +675,7 @@ func TestOpenUpgradesOlderSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := gcplocal.Migrate(db, serviceName, migrations[:1]); err != nil {
+	if err := local.Migrate(db, serviceName, migrations[:1]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO buckets (name, location, storage_class, metageneration, created_at, updated_at) VALUES ('old-bucket', 'US', 'STANDARD', 1, 0, 0)`); err != nil {

@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // AssetPrefix is where both binaries serve the app's built files, so the
@@ -104,7 +104,7 @@ func Health(ctx context.Context, names []string, urls map[string]string, healthP
 }
 
 // ProbeHealth reads a health endpoint.
-func ProbeHealth(ctx context.Context, url string) (h gcplocal.Health, ok bool) {
+func ProbeHealth(ctx context.Context, url string) (h local.Health, ok bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return h, false

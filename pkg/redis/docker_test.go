@@ -19,7 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func TestRealServer(t *testing.T) {
@@ -30,7 +30,7 @@ func TestRealServer(t *testing.T) {
 	dir := t.TempDir()
 	rt := &containers.Docker{}
 	t.Cleanup(func() {
-		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindRedis, containers.LabelState: gcplocal.StateKey(dir)})
+		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindRedis, containers.LabelState: local.StateKey(dir)})
 	})
 
 	start := func() (*Service, *redisapi.CloudRedisClient, func()) {

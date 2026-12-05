@@ -19,7 +19,7 @@ import (
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/aws/sqs"
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 type LogWriter interface {
@@ -82,7 +82,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Runtime == nil {
 		opts.Runtime = &containers.Docker{}
 	}
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+	s := &Service{opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs: awslocal.NewDBs(stateDir, "lambda", steps), table: protocol.NewTable("lambda"),
 		pool: containers.Pool{Runtime: opts.Runtime}, cursors: map[string]*streamCursor{}}
 	s.stopContainers() // The control plane can run with Docker offline.

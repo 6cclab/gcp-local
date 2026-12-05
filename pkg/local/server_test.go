@@ -1,4 +1,4 @@
-package gcplocal
+package local
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 )
+
+const testHealth = "/_test/health"
 
 func echoHandler(body string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +29,7 @@ func get(t *testing.T, url string) string {
 }
 
 func TestServeHealthAndHandlerThenStop(t *testing.T) {
-	sm := NewServerManager()
+	sm := NewServerManager(testHealth)
 	sm.Register("storage", "127.0.0.1:0", echoHandler("storage"))
 	sm.Register("pubsub", "127.0.0.1:0", echoHandler("pubsub"))
 	if err := sm.Listen(); err != nil {
@@ -39,7 +41,7 @@ func TestServeHealthAndHandlerThenStop(t *testing.T) {
 	go func() { done <- sm.Serve(ctx) }()
 
 	storage := "http://" + sm.Addr("storage")
-	if got := get(t, storage+HealthPath); !strings.Contains(got, `"service":"storage"`) {
+	if got := get(t, storage+testHealth); !strings.Contains(got, `"service":"storage"`) {
 		t.Errorf("health: %s", got)
 	}
 	// Paths with "//" reach the handler unchanged (no ServeMux redirect).
@@ -54,7 +56,7 @@ func TestServeHealthAndHandlerThenStop(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Serve: %v", err)
 	}
-	if _, err := http.Get(storage + HealthPath); err == nil {
+	if _, err := http.Get(storage + testHealth); err == nil {
 		t.Error("server still answering after shutdown")
 	}
 }
@@ -66,7 +68,7 @@ func TestListenFailsFastOnBusyPort(t *testing.T) {
 	}
 	defer busy.Close()
 
-	sm := NewServerManager()
+	sm := NewServerManager(testHealth)
 	sm.Register("storage", "127.0.0.1:0", echoHandler("storage"))
 	sm.Register("pubsub", busy.Addr().String(), echoHandler("pubsub"))
 	err = sm.Listen()
@@ -79,7 +81,7 @@ func TestListenFailsFastOnBusyPort(t *testing.T) {
 }
 
 func TestOnShutdownEndsLongRequests(t *testing.T) {
-	sm := NewServerManager()
+	sm := NewServerManager(testHealth)
 	release := make(chan struct{})
 	entered := make(chan struct{})
 	sm.Register("stream", "127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +109,7 @@ func TestOnShutdownEndsLongRequests(t *testing.T) {
 // console tab) doesn't hold the shutdown: net/http would count it as idle
 // only after 5 seconds, so every stop with a browser around took that long.
 func TestShutdownClosesConnectionsWithoutRequests(t *testing.T) {
-	sm := NewServerManager()
+	sm := NewServerManager(testHealth)
 	sm.Register("gateway", "127.0.0.1:0", http.NotFoundHandler())
 	if err := sm.Listen(); err != nil {
 		t.Fatal(err)
@@ -122,7 +124,7 @@ func TestShutdownClosesConnectionsWithoutRequests(t *testing.T) {
 	defer conn.Close()
 	// A request on another connection proves the server has accepted
 	// connections, this one included, before the shutdown starts.
-	res, err := http.Get("http://" + sm.Addr("gateway") + HealthPath)
+	res, err := http.Get("http://" + sm.Addr("gateway") + testHealth)
 	if err != nil {
 		t.Fatal(err)
 	}

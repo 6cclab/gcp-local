@@ -36,6 +36,7 @@ import (
 	"gcp-local/pkg/iam"
 	"gcp-local/pkg/iamcheck"
 	"gcp-local/pkg/kms"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/logging"
 	"gcp-local/pkg/monitoring"
 	"gcp-local/pkg/netconnectivity"
@@ -252,7 +253,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	// Created before the services: Cloud Run asks it where the registry
 	// listens when it deploys.
-	sm := gcplocal.NewServerManager()
+	sm := local.NewServerManager(gcplocal.HealthPath)
 	registryHost := func() string {
 		if !cfg.Services["artifactregistry"].Enabled {
 			return ""
@@ -614,11 +615,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 
-	rs := runState{gcplocal.RunState{PID: os.Getpid()}}
+	rs := runState{local.RunState{PID: os.Getpid()}}
 	for _, name := range started {
 		// Show the configured host with the bound port (they differ when port is 0).
 		_, port, _ := net.SplitHostPort(sm.Addr(name))
-		rs.Services = append(rs.Services, gcplocal.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
+		rs.Services = append(rs.Services, local.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
 	}
 	ui.URLs = map[string]string{}
 	for _, s := range rs.Services {
@@ -659,7 +660,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	ops.arm(cfg, cancel)
 	// The overview's containers and state size, sampled every 15 seconds,
 	// so a container that just started shows soon.
-	labels := map[string]string{containers.LabelState: gcplocal.StateKey(cfg.StateDir)}
+	labels := map[string]string{containers.LabelState: local.StateKey(cfg.StateDir)}
 	ui.Metrics = console.NewMetrics(cfg.StateDir, func(ctx context.Context) ([]containers.Stat, error) {
 		return docker.Stats(ctx, labels)
 	}, time.Now)

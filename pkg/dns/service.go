@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 const serviceName = "dns"
@@ -102,7 +103,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
+	if err := local.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

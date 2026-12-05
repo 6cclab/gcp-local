@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 var (
@@ -81,7 +81,7 @@ func startInstance(t *testing.T) *instance {
 	inst := &instance{bin: bin, home: home, env: env}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		rs, _ := gcplocal.ReadRunStateFile(filepath.Join(home, "aws-local.pid"))
+		rs, _ := local.ReadRunState(filepath.Join(home, "aws-local.pid"))
 		if running(rs) {
 			inst.url = rs.URL(edgeName)
 			return inst

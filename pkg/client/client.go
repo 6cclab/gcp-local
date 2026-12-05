@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // Endpoints are the running gcp-local's services.
@@ -53,7 +54,7 @@ func SetEndpoints(project string) (*Endpoints, error) {
 		return nil, errNotRunning
 	}
 	// Never set a variable that sends a client anywhere but this machine.
-	if err := rs.CheckLocal(); err != nil {
+	if err := gcplocal.CheckLocal(rs); err != nil {
 		return nil, err
 	}
 	ep := &Endpoints{Project: project, urls: map[string]string{}}
@@ -70,14 +71,14 @@ func SetEndpoints(project string) (*Endpoints, error) {
 // answers reports whether a service of the recorded gcp-local answers its
 // health check with the recorded pid: the run state isn't left over from a
 // gcp-local that's gone.
-func answers(rs *gcplocal.RunState) bool {
+func answers(rs *local.RunState) bool {
 	c := &http.Client{Timeout: time.Second}
 	for _, s := range rs.Services {
 		res, err := c.Get(s.URL + gcplocal.HealthPath)
 		if err != nil {
 			continue
 		}
-		var h gcplocal.Health
+		var h local.Health
 		ok := res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil && h.PID == rs.PID
 		res.Body.Close()
 		if ok {

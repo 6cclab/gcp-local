@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"gcp-local/pkg/local"
 )
 
 func TestGcloudOverrides(t *testing.T) {
-	rs := &RunState{Services: []RunningService{
+	rs := &local.RunState{Services: []local.RunningService{
 		{Name: "gateway", URL: "http://localhost:9000"},
 		{Name: "storage", URL: "http://localhost:9001"},
 		{Name: "secretmanager", URL: "http://localhost:9005"},
@@ -16,7 +18,7 @@ func TestGcloudOverrides(t *testing.T) {
 		{Name: "bigtable", URL: "http://localhost:9020"},
 	}}
 	var got []string
-	for _, o := range rs.GcloudOverrides() {
+	for _, o := range GcloudOverrides(rs) {
 		got = append(got, o[0]+"="+o[1])
 	}
 	want := []string{

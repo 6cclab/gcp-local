@@ -21,6 +21,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 	lspubsub "gcp-local/pkg/pubsub"
 	lssecrets "gcp-local/pkg/secretmanager"
 	lsstorage "gcp-local/pkg/storage"
@@ -31,7 +32,7 @@ import (
 func serve(t *testing.T, h http.Handler) string {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == gcplocal.HealthPath {
-			json.NewEncoder(w).Encode(gcplocal.Health{Status: "ok", PID: os.Getpid()})
+			json.NewEncoder(w).Encode(local.Health{Status: "ok", PID: os.Getpid()})
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -82,7 +83,7 @@ func startStack(t *testing.T, pid int) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"kind":"bigquery#datasetList"}`))
 	})
-	rs := gcplocal.RunState{PID: pid, Services: []gcplocal.RunningService{
+	rs := local.RunState{PID: pid, Services: []local.RunningService{
 		{Name: "bigquery", URL: serve(t, bq)},
 		{Name: "storage", URL: serve(t, st.Handler())},
 		{Name: "pubsub", URL: serve(t, psH)},
@@ -189,7 +190,7 @@ func TestSetEndpointsRefusesAServiceThatIsNotLocal(t *testing.T) {
 	}
 	up := serve(t, http.NotFoundHandler())
 	for name, bad := range map[string]string{"Google": "https://pubsub.googleapis.com", "missing": ""} {
-		rs := gcplocal.RunState{PID: os.Getpid(), Services: []gcplocal.RunningService{
+		rs := local.RunState{PID: os.Getpid(), Services: []local.RunningService{
 			{Name: "storage", URL: up},
 			{Name: "pubsub", URL: bad},
 		}}

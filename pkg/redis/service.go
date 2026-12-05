@@ -42,6 +42,7 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/lro"
 	"gcp-local/pkg/rest"
 )
@@ -112,7 +113,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts.PollInterval = 200 * time.Millisecond
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel}
+	s := &Service{opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel}
 	s.Store = &lro.Store{Table: "redis_operations", Lock: &s.mu, DB: s.db}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels())
@@ -261,7 +262,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
+	if err := local.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

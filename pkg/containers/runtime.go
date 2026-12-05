@@ -97,7 +97,7 @@ func CloudSQLVolume(stateKey string) string { return "gcp-local-cloudsql-" + sta
 // Labels on every container gcp-local starts.
 const (
 	// LabelState is the short hash of the gcp-local home that started the
-	// container (gcplocal.StateKey).
+	// container (local.StateKey).
 	LabelState = "gcp-local.state"
 	// LabelKind is what the container runs: KindFunction or KindRun.
 	LabelKind    = "gcp-local.kind"

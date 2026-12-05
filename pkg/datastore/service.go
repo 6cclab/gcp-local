@@ -30,6 +30,7 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // DefaultImage is the Cloud SDK image with the Firestore emulator, which
@@ -87,7 +88,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		seen: map[string]bool{}, dirty: map[string]bool{},
 		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
 		ctx: ctx, cancel: cancel,

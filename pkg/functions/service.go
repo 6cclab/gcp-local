@@ -45,6 +45,7 @@ import (
 	"gcp-local/pkg/firestore"
 	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/logging"
 	"gcp-local/pkg/lro"
 	"gcp-local/pkg/rest"
@@ -153,7 +154,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
 		ctx: ctx, cancel: cancel,
 	}
@@ -241,7 +242,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, serviceName, migrations); err != nil {
+	if err := local.Migrate(db, serviceName, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

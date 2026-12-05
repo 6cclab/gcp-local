@@ -6,11 +6,11 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // DBs opens each account's database once for a service and applies the
-// service's schema steps to it (see gcplocal.Migrate).
+// service's schema steps to it (see local.Migrate).
 type DBs struct {
 	stateDir string
 	service  string
@@ -36,7 +36,7 @@ func (d *DBs) For(account string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, d.service, d.steps); err != nil {
+	if err := local.Migrate(db, d.service, d.steps); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -88,11 +88,11 @@ var credentialSteps = []string{
 
 // OpenCredentials opens the global credentials table.
 func OpenCredentials(stateDir string) (*Credentials, error) {
-	db, err := gcplocal.OpenDB(GlobalDir(stateDir))
+	db, err := local.OpenDB(GlobalDir(stateDir))
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, "credentials", credentialSteps); err != nil {
+	if err := local.Migrate(db, "credentials", credentialSteps); err != nil {
 		db.Close()
 		return nil, err
 	}

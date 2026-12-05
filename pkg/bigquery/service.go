@@ -38,6 +38,7 @@ import (
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/local"
 )
 
 // DefaultImage is the emulator image, pinned so every run uses the same
@@ -130,7 +131,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		client: client,
 		dbs:    map[string]*sql.DB{}, emulators: map[string]*emulator{}, loads: map[string]loadSource{}, uploads: map[string]*upload{},
 		ctx: ctx, cancel: cancel,
@@ -181,7 +182,7 @@ func (s *Service) projectDB(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
+	if err := local.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

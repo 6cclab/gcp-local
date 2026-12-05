@@ -6,14 +6,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
+	"gcp-local/pkg/local"
 
-	"gcp-local/pkg/gcplocal"
+	"github.com/spf13/cobra"
 )
 
 // stopWait is how long `stop` waits for gcp-local to exit: the server
 // shutdown timeout plus time to close state.
-const stopWait = gcplocal.ShutdownTimeout + 5*time.Second
+const stopWait = local.ShutdownTimeout + 5*time.Second
 
 func newStopCmd() *cobra.Command {
 	return &cobra.Command{

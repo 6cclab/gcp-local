@@ -31,6 +31,7 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/lro"
 )
 
@@ -144,7 +145,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, seen: map[string]bool{}, dirty: map[string]bool{},
 		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
 		ctx: ctx, cancel: cancel,
@@ -219,7 +220,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
+	if err := local.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

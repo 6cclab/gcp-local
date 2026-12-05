@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 
 	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // The proxy hands a service exactly the path, query, method and body the
@@ -48,7 +49,7 @@ func TestConsoleAPI(t *testing.T) {
 	}
 	db.Close()
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(gcplocal.Health{Service: "storage", Status: "ok", PID: 4242})
+		json.NewEncoder(w).Encode(local.Health{Service: "storage", Status: "ok", PID: 4242})
 	}))
 	defer healthy.Close()
 	c := &Console{StateDir: dir, DefaultProject: "my-project", Home: t.TempDir(), URLs: map[string]string{"storage": healthy.URL, "pubsub": "http://127.0.0.1:1"},

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/tls"
 	"fmt"
-	"gcp-local/pkg/gcplocal"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gcp-local/pkg/local"
 
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"google.golang.org/genproto/googleapis/api/distribution"
@@ -68,7 +69,7 @@ func (s *Service) runUptime(project string, c *monitoringpb.UptimeCheckConfig, n
 	}
 	// A config copied from a real project checks real hosts; gcp-local
 	// mustn't probe production from a developer's machine.
-	if !gcplocal.IsLocalHost(host) {
+	if !local.IsLocalHost(host) {
 		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q checks %s, which isn't on this machine, so it doesn't run. gcp-local only checks hosts on this machine, such as localhost.", c.DisplayName, host))
 		return
 	}

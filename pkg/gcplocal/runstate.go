@@ -1,80 +1,27 @@
 package gcplocal
 
 import (
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gcp-local/pkg/local"
 )
 
-// RunState is what `gcp-local start` records while it runs, in
-// RunStatePath: its pid and the base URL of each service, in start order.
-// The CLI and the client package read it to find the running services.
-type RunState struct {
-	PID      int              `json:"pid"`
-	Services []RunningService `json:"services"`
-}
-
-// RunningService is one service of a running gcp-local.
-type RunningService struct {
-	Name string `json:"name"`
-	URL  string `json:"url"` // http://host:port
-}
-
-// URL returns a running service's base URL, or "" if it isn't running.
-func (rs *RunState) URL(service string) string {
-	for _, s := range rs.Services {
-		if s.Name == service {
-			return s.URL
-		}
-	}
-	return ""
-}
-
-// RunStatePath is where the run state is written: gcp-local.pid in Home.
+// RunStatePath is where gcp-local start records its local.RunState: gcp-local.pid in Home.
 func RunStatePath() string {
 	return filepath.Join(Home(), "gcp-local.pid")
 }
 
 // ReadRunState returns nil, without an error, when there is no run state:
 // gcp-local isn't running, or was stopped without cleaning up.
-func ReadRunState() (*RunState, error) {
-	return ReadRunStateFile(RunStatePath())
-}
-
-// ReadRunStateFile reads a run state from path, returning nil without an
-// error when there is none.
-func ReadRunStateFile(path string) (*RunState, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var rs RunState
-	if err := json.Unmarshal(data, &rs); err != nil {
-		return nil, err
-	}
-	return &rs, nil
+func ReadRunState() (*local.RunState, error) {
+	return local.ReadRunState(RunStatePath())
 }
 
 // WriteRunState records rs.
-func WriteRunState(rs RunState) error {
-	return WriteRunStateFile(RunStatePath(), rs)
-}
-
-// WriteRunStateFile records rs at path.
-func WriteRunStateFile(path string, rs RunState) error {
-	data, err := json.MarshalIndent(rs, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o644)
+func WriteRunState(rs local.RunState) error {
+	return local.WriteRunState(RunStatePath(), rs)
 }
 
 // RemoveRunState deletes the run state, if any.
@@ -130,7 +77,7 @@ var gcloudAPIs = []struct{ property, service, path string }{
 // GcloudOverrides are the variables that send gcloud's calls to the running
 // services (CLOUDSDK_API_ENDPOINT_OVERRIDES_<API>), as variable and value
 // pairs.
-func (rs *RunState) GcloudOverrides() [][2]string {
+func GcloudOverrides(rs *local.RunState) [][2]string {
 	var out [][2]string
 	for _, a := range gcloudAPIs {
 		if u := rs.URL(a.service); u != "" {

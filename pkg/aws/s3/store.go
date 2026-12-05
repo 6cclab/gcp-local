@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/google/uuid"
+	"gcp-local/pkg/local"
 
-	"gcp-local/pkg/gcplocal"
+	"github.com/google/uuid"
 )
 
 // Bucket names are global across accounts, as in AWS, so S3 keeps one
@@ -91,11 +91,11 @@ type store struct {
 
 func openStore(stateDir string) (*store, error) {
 	dir := filepath.Join(stateDir, "s3")
-	db, err := gcplocal.OpenDB(dir)
+	db, err := local.OpenDB(dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, "s3", steps); err != nil {
+	if err := local.Migrate(db, "s3", steps); err != nil {
 		db.Close()
 		return nil, err
 	}

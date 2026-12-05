@@ -28,6 +28,7 @@ import (
 
 	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iampolicy"
+	"gcp-local/pkg/local"
 	"gcp-local/pkg/rest"
 )
 
@@ -205,7 +206,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := gcplocal.Migrate(db, migrationKey, migrations); err != nil {
+	if err := local.Migrate(db, migrationKey, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}

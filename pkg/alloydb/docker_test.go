@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func TestRealPostgres(t *testing.T) {
@@ -32,7 +32,7 @@ func TestRealPostgres(t *testing.T) {
 	dir := t.TempDir()
 	rt := &containers.Docker{}
 	t.Cleanup(func() {
-		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindAlloyDB, containers.LabelState: gcplocal.StateKey(dir)})
+		rt.StopAll(ctx, map[string]string{containers.LabelKind: KindAlloyDB, containers.LabelState: local.StateKey(dir)})
 	})
 
 	start := func() (*Service, *alloydb.AlloyDBAdminClient, func()) {

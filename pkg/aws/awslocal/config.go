@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strconv"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // Defaults. 4566 is the port LocalStack used, so configs written for it
@@ -153,7 +153,7 @@ func OpenAccountDB(stateDir, account string) (*sql.DB, error) {
 	if !ValidAccount(account) {
 		return nil, fmt.Errorf("%q isn't a 12-digit account ID", account)
 	}
-	return gcplocal.OpenDB(AccountDir(stateDir, account))
+	return local.OpenDB(AccountDir(stateDir, account))
 }
 
 // GlobalDir holds state that spans accounts: the access keys STS and IAM
