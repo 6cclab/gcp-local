@@ -82,6 +82,8 @@ type example struct {
 	// afterRestart, when set, runs after the stack is stopped and started
 	// again following afterApply: it checks what has to survive a restart.
 	afterRestart func(t *testing.T, base int, output func(name string) string)
+	// afterImports checks in-place changes before destroy.
+	afterImports func(t *testing.T, base int, run func(...string) string)
 	// beforeDestroy undoes what afterApply or the config made that destroy
 	// can't remove, such as holds on objects.
 	beforeDestroy func(t *testing.T, base int)
@@ -1435,8 +1437,12 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 			}
 
 			for _, im := range ex.imports {
+				id := im.id
+				if name, ok := strings.CutPrefix(id, "output."); ok {
+					id = output(name)
+				}
 				mustTF("state", "rm", im.addr)
-				if out := mustTF("import", im.addr, im.id); !strings.Contains(out, "Import successful") {
+				if out := mustTF("import", im.addr, id); !strings.Contains(out, "Import successful") {
 					t.Errorf("import %s:\n%s", im.addr, out)
 				}
 				out = mustTF("state", "show", im.addr)
@@ -1451,6 +1457,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				mustTF("apply", "-auto-approve", "-input=false")
 			}
 
+			if ex.afterImports != nil {
+				ex.afterImports(t, s.base, mustTF)
+			}
 			if ex.beforeDestroy != nil {
 				ex.beforeDestroy(t, s.base)
 			}

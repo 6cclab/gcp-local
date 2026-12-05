@@ -31,6 +31,7 @@ func TestProjectLookup(t *testing.T) {
 	}
 	db.Close()
 	h := New(stateDir)
+	h.Mount("firebase_billing", h.FirebaseBillingHandler())
 	t.Cleanup(func() { h.Close() })
 	number := gcplocal.ProjectNumber("my-project")
 
@@ -52,7 +53,7 @@ func TestProjectLookup(t *testing.T) {
 	if code != 200 || byNumber["projectId"] != "known-project" {
 		t.Errorf("by number: %d %v", code, byNumber)
 	}
-	code, billing := get(t, h, "GET", "/cloud_billing/v1/projects/my-project/billingInfo")
+	code, billing := get(t, h, "GET", "/firebase_billing/v1/projects/my-project/billingInfo")
 	// No billing account, but billing on: firebase-tools needs it to deploy.
 	if code != 200 || billing["projectId"] != "my-project" || billing["billingEnabled"] != true || billing["billingAccountName"] != nil {
 		t.Errorf("billing: %d %v", code, billing)
@@ -67,7 +68,6 @@ func TestUnemulatedAPIsAnswer501(t *testing.T) {
 	t.Cleanup(func() { h.Close() })
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/compute/projects/my-project/zones/a/instances"},
-		{"POST", "/resource_manager/v1/projects"}, // creating projects isn't emulated
 		{"GET", "/"},
 		{"GET", "/v1/projects/x"}, // a client that dropped the API name
 	} {
@@ -179,5 +179,26 @@ func TestProjectTestIamPermissionsEnforced(t *testing.T) {
 	}
 	if code, _ := call("not-a-token", "testIamPermissions", ask); code != http.StatusUnauthorized {
 		t.Errorf("an unknown token: %d", code)
+	}
+}
+
+// google_billing_project_info reaches billing through core_billing and sends
+// a trailing slash; both have to land on the billing handler's route.
+func TestBillingMountTakesEverySettingAndTrailingSlash(t *testing.T) {
+	g := New(t.TempDir())
+	var got []string
+	g.MountBilling(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+	}), func(string) error { return nil })
+	for _, path := range []string{
+		"/core_billing/v1/projects/p/billingInfo/",
+		"/cloud_billing/v1/billingAccounts",
+		"/billing_budgets/v1/billingAccounts/A/budgets",
+	} {
+		g.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, path, nil))
+	}
+	want := []string{"PUT /v1/projects/p/billingInfo", "PUT /v1/billingAccounts", "PUT /v1/billingAccounts/A/budgets"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("billing handler saw %q, want %q", got, want)
 	}
 }
