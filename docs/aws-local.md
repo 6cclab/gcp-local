@@ -162,7 +162,14 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
-| Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
+| Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
+
+Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
+If your client can't resolve subdomains of `localhost`, call
+`http://localhost:<edge-port>/_aws-local/lambda-url/<id>/<path>`. Both forms
+invoke the same function or alias. URLs configured with `AWS_IAM` require a
+SigV4 Authorization header. aws-local accepts the credential scope without
+verifying the signature.
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the

@@ -185,7 +185,7 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 	}
 	r.instance = cfg.str("_instance")
 	identity := doc{"endpoint": endpoint}
-	for _, field := range []string{"_instance", "CodeSha256", "Handler", "Runtime", "Environment", "ImageConfig", "MemorySize", "Timeout"} {
+	for _, field := range []string{"_instance", "Layers", "CodeSha256", "Handler", "Runtime", "Environment", "ImageConfig", "MemorySize", "Timeout"} {
 		identity[field] = cfg[field]
 	}
 	data, _ := json.Marshal(identity)
@@ -318,6 +318,16 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		}
 		c.Image, c.Args = image, []string{cfg.str("Handler")}
 		c.Mounts = map[string]string{cfg.str("_zip"): "/var/task:ro"}
+		dir, err := s.layerMount(ref, cfg)
+		if err != nil {
+			return c, err
+		}
+		if dir != "" {
+			c.Mounts[dir] = "/opt:ro"
+			if version, ok := strings.CutPrefix(cfg.str("Runtime"), "python"); ok && env["PYTHONPATH"] == "" {
+				env["PYTHONPATH"] = "/var/task:/opt/python/lib/python" + version + "/site-packages:/opt/python:/var/runtime"
+			}
+		}
 	}
 	return c, s.opts.Runtime.Pull(ctx, c.Image, nil)
 }

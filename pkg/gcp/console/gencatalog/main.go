@@ -49,6 +49,8 @@ var apis = []struct{ service, title, doc string }{
 	{"workflows", "Workflows", "workflows/v1"},
 	{"workflows", "Workflows", "workflowexecutions/v1"}, // the same port serves both APIs
 	{"alloydb", "AlloyDB", "alloydb/v1"},
+	{"billing", "Cloud Billing", "cloudbilling/v1"},
+	{"billing", "Cloud Billing", "billingbudgets/v1"},
 }
 
 type discovery struct {

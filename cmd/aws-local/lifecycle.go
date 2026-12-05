@@ -91,7 +91,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	st.Edge.Console(ui.Handler())
 
-	sm := local.NewServerManager(awslocal.HealthPath, local.WithUnencryptedHTTP2())
+	sm := local.NewServerManager(awslocal.HealthPath)
 	sm.Register(edgeName, cfg.Addr(), st.Edge)
 	if streams := stack.Get[*kinesis.Service](st, "kinesis"); streams != nil {
 		sm.OnShutdown(edgeName, streams.EndRequests)

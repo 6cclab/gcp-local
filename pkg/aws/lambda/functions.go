@@ -109,6 +109,9 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 		return nil, err
 	}
 	switch op {
+	case "PublishLayerVersion", "GetLayerVersion", "GetLayerVersionByArn", "ListLayers", "ListLayerVersions",
+		"DeleteLayerVersion", "AddLayerVersionPermission", "RemoveLayerVersionPermission", "GetLayerVersionPolicy":
+		return s.layerOperation(ctx, db, c, op, in)
 	case "ListFunctions", "GetAccountSettings":
 		all, err := db.list("function", nil)
 		if err != nil {
@@ -148,6 +151,10 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 	}
 	if op == "CreateFunction" {
 		return s.create(ctx, db, ref, in)
+	}
+	switch op {
+	case "CreateFunctionUrlConfig", "GetFunctionUrlConfig", "UpdateFunctionUrlConfig", "DeleteFunctionUrlConfig", "ListFunctionUrlConfigs":
+		return s.urlOperation(ctx, db, ref, op, in)
 	}
 	cfg, err := ref.configuration(db)
 	if err != nil {
@@ -197,7 +204,10 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 				return publicConfig(cfg), nil
 			}
 		} else {
-			cfg.merge(in, "FunctionName", "Qualifier", "RevisionId", "FunctionArn", "Version", "PackageType", "CodeSha256", "CodeSize", "Publish")
+			cfg.merge(in, "FunctionName", "Qualifier", "RevisionId", "FunctionArn", "Version", "PackageType", "CodeSha256", "CodeSize", "Publish", "Layers")
+			if err := s.setLayers(ref, cfg, in); err != nil {
+				return nil, err
+			}
 		}
 		if err := validateConfig(cfg); err != nil {
 			return nil, err
@@ -238,6 +248,14 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 		}
 		return page(in, "Versions", all)
 	case "CreateAlias", "GetAlias", "UpdateAlias", "DeleteAlias", "ListAliases":
+		if op == "DeleteAlias" {
+			return db.transaction(ctx, func(tx store) (doc, error) {
+				if _, err := aliasOperation(tx, ref, op, in); err != nil {
+					return nil, err
+				}
+				return nil, removeURL(tx, ref.name, in.str("Name"))
+			})
+		}
 		return aliasOperation(db, ref, op, in)
 	case "AddPermission", "RemovePermission", "GetPolicy":
 		return policyOperation(db, ref, op, in)
@@ -260,7 +278,10 @@ func (s *Service) create(ctx context.Context, db store, ref functionRef, in doc)
 	cfg := doc{"FunctionName": ref.name, "FunctionArn": ref.arn(), "Version": "$LATEST", "PackageType": "Zip", "Description": "",
 		"Timeout": 3, "MemorySize": 128, "Architectures": []string{"x86_64"}, "EphemeralStorage": doc{"Size": 512},
 		"LoggingConfig": doc{"LogFormat": "Text", "LogGroup": "/aws/lambda/" + ref.name}, "TracingConfig": doc{"Mode": "PassThrough"}}
-	cfg.merge(in, "FunctionName", "FunctionArn", "Version", "Code", "Tags", "Publish", "Qualifier")
+	cfg.merge(in, "FunctionName", "FunctionArn", "Version", "Code", "Tags", "Publish", "Qualifier", "Layers")
+	if err := s.setLayers(ref, cfg, in); err != nil {
+		return nil, err
+	}
 	cfg["_instance"] = revision()
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -316,7 +337,11 @@ func (s *Service) markUpdated(cfg doc) {
 
 func publicConfig(cfg doc) doc {
 	out := doc{}
-	out.merge(cfg, "_zip", "_image", "_instance")
+	out.merge(cfg, "_zip", "_image", "_instance", "_layerArchives")
+	// Older state could contain a raw list of ARNs without local layer packages.
+	if cfg["_layerArchives"] == nil {
+		delete(out, "Layers")
+	}
 	if image, ok := out["ImageConfig"]; ok {
 		out["ImageConfigResponse"] = doc{"ImageConfig": image}
 		delete(out, "ImageConfig")
@@ -359,7 +384,7 @@ func publish(db store, ref functionRef, cfg, in doc) (doc, error) {
 
 func (s *Service) deleteFunction(db store, ref functionRef, cfg doc) error {
 	if ref.qualifier == "" {
-		_, err := db.db.Exec(`DELETE FROM lambda_resources WHERE region=? AND owner=?`, db.region, ref.name)
+		_, err := db.db.Exec(`DELETE FROM lambda_resources WHERE region=? AND owner=? AND kind NOT IN ('layer', 'layer-counter', 'layer-policy')`, db.region, ref.name)
 		return err
 	}
 	version := cfg.str("Version")

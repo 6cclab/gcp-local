@@ -67,7 +67,7 @@ State: /Users/you/.gcp-local
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: project lookups, project IAM policies, enabled APIs (Service Usage), Certificate Manager, Serverless VPC Access, Network Connectivity, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
+| 9000 | Gateway: Resource Manager projects and project IAM, Service Usage, Certificate Manager, Serverless VPC Access, Network Connectivity, Cloud Billing and Billing Budgets, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -169,6 +169,23 @@ Checked with gcloud 594, a create or list command or two in each group: `gcloud 
 and `services`. Cloud Run functions need `--v2` (`gcloud functions list --v2`).
 `gcloud run` doesn't work: it uses Cloud Run's older v1 API, and gcp-local serves v2.
 `eval "$(gcp-local env --unset)"` puts gcloud back.
+
+## Cloud Billing
+
+Cloud Billing and Billing Budgets use the gateway port (9000 by default). Set a Go REST client's
+endpoint to `http://localhost:9000`. The Terraform wrapper routes the Cloud Billing and Billing Budgets
+provider endpoints there automatically. The [billing example](examples/gcp/terraform/billing)
+shows a project billing link, a subaccount, an IAM member, a separate project billing association
+and a budget with a Pub/Sub topic.
+
+The default open USD account is `000000-000000-000000` (`gcp-local billing account`).
+Linking a project to an unknown account creates an open account named `Billing account <ID>`.
+IDs must have three groups of six uppercase hexadecimal digits separated by hyphens. A malformed
+resource name returns `400 INVALID_ARGUMENT`. An unlinked project reports billing disabled.
+
+Billing account policies and budget notification settings are stored and returned. Local spend is
+zero, so gcp-local doesn't evaluate budgets or send their notifications. The catalog lists a fixed
+set of Compute Engine and Cloud Storage SKUs. Billing export and cost data aren't emulated.
 
 ## Terraform and OpenTofu
 
