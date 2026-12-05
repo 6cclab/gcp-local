@@ -40,7 +40,7 @@ func Action(service, operation string) (string, bool) {
 	if route, ok := apiGatewayRoutes[service][operation]; ok {
 		return "apigateway:" + route.Method, true
 	}
-	if _, ok := reference[service][operation]; ok {
+	if _, ok := reference[service][operation]; ok || service == "cognito-idp" && CognitoTokenOperation(operation) {
 		return service + ":" + operation, true
 	}
 	return service + ":" + operation, false

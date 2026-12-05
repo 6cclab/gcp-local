@@ -56,6 +56,7 @@ var steps = []string{
 		expires INTEGER NOT NULL
 	)`,
 	awslocal.OutboxSchema("cognito"),
+	`ALTER TABLE cognito_tokens ADD COLUMN oauth_scope TEXT`,
 }
 
 type queryer interface {

@@ -143,6 +143,8 @@ func (c *userPoolClient) flowAllowed(flow string) bool {
 		return false
 	}
 	switch flow {
+	case "USER_AUTH":
+		return has("ALLOW_USER_AUTH")
 	case "USER_PASSWORD_AUTH":
 		return has("ALLOW_USER_PASSWORD_AUTH", "USER_PASSWORD_AUTH")
 	case "ADMIN_USER_PASSWORD_AUTH":
