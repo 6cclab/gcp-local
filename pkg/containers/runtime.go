@@ -275,7 +275,11 @@ func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error
 func containerArgs(c Container) []string {
 	// Lets the container reach gcp-local on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
-	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
+	var args []string
+	// Docker inherits the network owner's hosts file in container mode.
+	if !strings.HasPrefix(c.Network, "container:") {
+		args = append(args, "--add-host", "host.docker.internal:host-gateway", "--add-host", HostName+":host-gateway")
+	}
 	if c.Privileged {
 		args = append(args, "--privileged")
 	}

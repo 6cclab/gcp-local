@@ -287,3 +287,30 @@ func TestScaleInOrderAndInstanceRefresh(t *testing.T) {
 		t.Fatalf("refresh = %+v", refresh)
 	}
 }
+
+// A simple scaling policy run with HonorCooldown does nothing until the
+// group's cooldown has passed since the last scaling activity.
+func TestSimpleScalingHonorsCooldown(t *testing.T) {
+	e := openTest(t, containerstest.New())
+	e.create(1, func(in *as.CreateAutoScalingGroupInput) { in.DefaultCooldown = aws.Int32(300) })
+	e.tick(2)
+	e.ready(1)
+	p := must(e.as.PutScalingPolicy(e.ctx, &as.PutScalingPolicyInput{AutoScalingGroupName: e.name, PolicyName: aws.String("add-one"),
+		PolicyType: aws.String("SimpleScaling"), AdjustmentType: aws.String("ChangeInCapacity"), ScalingAdjustment: aws.Int32(1)}))(t)
+	execute := func() {
+		_, _ = e.as.ExecutePolicy(e.ctx, &as.ExecutePolicyInput{AutoScalingGroupName: e.name, PolicyName: p.PolicyARN, HonorCooldown: aws.Bool(true)})
+	}
+	e.advance(301 * time.Second)
+	execute()
+	e.tick(2)
+	e.ready(2)
+	execute()
+	e.tick(2)
+	if got := aws.ToInt32(e.group().DesiredCapacity); got != 2 {
+		t.Fatalf("desired capacity during cooldown = %d, want 2", got)
+	}
+	e.advance(301 * time.Second)
+	execute()
+	e.tick(2)
+	e.ready(3)
+}

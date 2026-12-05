@@ -128,6 +128,20 @@ func TestRDSResources(t *testing.T) {
 	}
 }
 
+// ECS names task definitions as family, family:revision or an ARN, and
+// tasks by ID or ARN, while the service reference splits them.
+func TestECSResources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	got := Resources("ecs:RunTask", caller, map[string]any{"taskDefinition": "web:3", "cluster": "prod"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:ecs:us-east-1:000000000000:task-definition/web:3"}) {
+		t.Errorf("RunTask resources = %v", got)
+	}
+	got = Resources("ecs:StopTask", caller, map[string]any{"task": "arn:aws:ecs:us-east-1:000000000000:task/prod/abc123", "cluster": "prod"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:ecs:us-east-1:000000000000:task/prod/abc123"}) {
+		t.Errorf("StopTask resources = %v", got)
+	}
+}
+
 // EC2 requests take ID lists where the service reference names singular IDs.
 func TestEC2Resources(t *testing.T) {
 	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}

@@ -10,7 +10,6 @@
 package redis
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -41,6 +40,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/cacheserver"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
@@ -62,7 +62,6 @@ const KindRedis = "redis"
 
 const (
 	redisPort  = "6379"
-	dataMount  = "/data" // where an instance's append-only file lives in its container
 	stoppedMsg = "gcp-local stopped before this finished. Try again."
 )
 
@@ -376,49 +375,15 @@ func mustAny(m proto.Message) *anypb.Any {
 // waits until it answers and applies the instance's settings. It returns
 // the host address the server is reachable at.
 func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Instance, auth string) (string, error) {
-	rt := s.opts.Runtime
-	if rt == nil {
-		return "", errors.New("no container runtime is set up")
-	}
-	image := imageFor(inst.RedisVersion)
-	var pullLog bytes.Buffer
-	if err := rt.Pull(ctx, image, &pullLog); err != nil {
-		return "", fmt.Errorf("the image %s couldn't be pulled: %v", image, err)
-	}
-	dir := s.dataDir(n)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	// Persistence is RDB snapshots or nothing, as in Memorystore: the save
-	// setting comes with the instance's settings below. Protected mode is
-	// off because Docker's port proxy connects from outside the container's
-	// loopback.
-	args := []string{"--appendonly", "no", "--protected-mode", "no"}
-	if auth != "" {
-		args = append(args, "--requirepass", auth)
-	}
-	// A server keeps its port across restarts and upgrades, so clients
-	// configured with it keep working; a new one asks for Redis's own port.
-	// When the port is taken, any free one will do.
-	c := containers.Container{
-		Image: image, Name: s.containerName(n), Port: redisPort, Args: args,
-		HostPort: redisPort,
-		Mounts:   map[string]string{dir: dataMount},
-		User:     fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
-		Labels:   s.containerLabels(),
-	}
+	hostPort := redisPort
 	if inst.Port != 0 {
-		c.HostPort = strconv.Itoa(int(inst.Port))
+		hostPort = strconv.Itoa(int(inst.Port))
 	}
-	addr, err := rt.Start(ctx, c)
-	if err != nil && ctx.Err() == nil {
-		c.HostPort = ""
-		addr, err = rt.Start(ctx, c)
-	}
+	addr, err := s.cacheServer().Start(ctx, cacheserver.Config{
+		Name: s.containerName(n), Image: imageFor(inst.RedisVersion), DataDir: s.dataDir(n),
+		HostPort: hostPort, Password: auth, Labels: s.containerLabels(),
+	})
 	if err != nil {
-		return "", fmt.Errorf("the server couldn't start: %v", err)
-	}
-	if err := s.waitReady(ctx, addr, auth); err != nil {
 		return "", err
 	}
 	for _, cmd := range configCommands(nil, inst) {
@@ -429,23 +394,8 @@ func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Inst
 	return addr, nil
 }
 
-func (s *Service) waitReady(ctx context.Context, addr, auth string) error {
-	backstop := time.NewTimer(s.opts.ReadyTimeout)
-	defer backstop.Stop()
-	tick := time.NewTicker(s.opts.PollInterval)
-	defer tick.Stop()
-	for {
-		if _, err := s.opts.Client.Do(ctx, addr, auth, "PING"); err == nil {
-			return nil
-		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			return fmt.Errorf("the server didn't answer within %v", s.opts.ReadyTimeout)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+func (s *Service) cacheServer() cacheserver.Server {
+	return cacheserver.Server{Runtime: s.opts.Runtime, Client: s.opts.Client, ReadyTimeout: s.opts.ReadyTimeout, PollInterval: s.opts.PollInterval}
 }
 
 // markReadyLocked records the address a server runs at and makes the
@@ -480,8 +430,7 @@ func (s *Service) markReadyLocked(n instanceName, addr string, mutate func(*redi
 func (s *Service) discard(n instanceName) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s.opts.Runtime.Stop(ctx, s.containerName(n))
-	os.RemoveAll(s.dataDir(n))
+	s.cacheServer().Remove(ctx, s.containerName(n), s.dataDir(n))
 }
 
 // restart starts the server of an instance that existed before gcp-local

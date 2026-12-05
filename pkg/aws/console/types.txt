@@ -100,6 +100,19 @@ ec2 securityGroups list=DescribeSecurityGroups items=SecurityGroups id=GroupId c
 ec2 instances list=DescribeInstances items=Instances id=InstanceId create=RunInstances update=ModifyInstanceAttribute
 ec2 volumes list=DescribeVolumes items=Volumes id=VolumeId create=CreateVolume update=ModifyVolume delete=DeleteVolume
 ec2 images list=DescribeImages items=Images id=ImageId create=RegisterImage delete=DeregisterImage
+ecs clusters list=ListClusters items=clusterArns id=cluster:clusterArn get=DescribeClusters unwrap=clusters create=CreateCluster update=UpdateCluster delete=DeleteCluster
+ecs services parent=clusters list=ListServices items=serviceArns id=service:serviceArn get=DescribeServices unwrap=services create=CreateService update=UpdateService delete=DeleteService
+ecs tasks parent=clusters list=ListTasks items=taskArns id=task:taskArn get=DescribeTasks unwrap=tasks create=RunTask delete=StopTask
+ecs taskDefinitions list=ListTaskDefinitions items=taskDefinitionArns id=taskDefinition get=DescribeTaskDefinition unwrap=taskDefinition create=RegisterTaskDefinition delete=DeregisterTaskDefinition
+elasticache clusters list=DescribeCacheClusters items=CacheClusters id=CacheClusterId page=Marker:Marker listbody={"ShowCacheNodeInfo":true} create=CreateCacheCluster update=ModifyCacheCluster delete=DeleteCacheCluster
+elasticache replication-groups list=DescribeReplicationGroups items=ReplicationGroups id=ReplicationGroupId page=Marker:Marker create=CreateReplicationGroup update=ModifyReplicationGroup delete=DeleteReplicationGroup
+elasticache serverless-caches list=DescribeServerlessCaches items=ServerlessCaches id=ServerlessCacheName page=NextToken:NextToken create=CreateServerlessCache update=ModifyServerlessCache delete=DeleteServerlessCache
+elasticache snapshots list=DescribeSnapshots items=Snapshots id=SnapshotName page=Marker:Marker create=CreateSnapshot delete=DeleteSnapshot
+elasticache parameter-groups list=DescribeCacheParameterGroups items=CacheParameterGroups id=CacheParameterGroupName page=Marker:Marker create=CreateCacheParameterGroup update=ModifyCacheParameterGroup delete=DeleteCacheParameterGroup
+elasticache subnet-groups list=DescribeCacheSubnetGroups items=CacheSubnetGroups id=CacheSubnetGroupName page=Marker:Marker create=CreateCacheSubnetGroup update=ModifyCacheSubnetGroup delete=DeleteCacheSubnetGroup
+elasticache security-groups list=DescribeCacheSecurityGroups items=CacheSecurityGroups id=CacheSecurityGroupName page=Marker:Marker create=CreateCacheSecurityGroup delete=DeleteCacheSecurityGroup
+elasticache users list=DescribeUsers items=Users id=UserId page=Marker:Marker create=CreateUser update=ModifyUser delete=DeleteUser
+elasticache user-groups list=DescribeUserGroups items=UserGroups id=UserGroupId page=Marker:Marker create=CreateUserGroup update=ModifyUserGroup delete=DeleteUserGroup
 autoscaling groups list=DescribeAutoScalingGroups items=AutoScalingGroups id=AutoScalingGroupName page=NextToken:NextToken create=CreateAutoScalingGroup update=UpdateAutoScalingGroup delete=DeleteAutoScalingGroup
 autoscaling policies parent=groups list=DescribePolicies items=ScalingPolicies id=PolicyName page=NextToken:NextToken create=PutScalingPolicy update=PutScalingPolicy delete=DeletePolicy
 autoscaling scheduledActions parent=groups list=DescribeScheduledActions items=ScheduledUpdateGroupActions id=ScheduledActionName page=NextToken:NextToken create=PutScheduledUpdateGroupAction update=PutScheduledUpdateGroupAction delete=DeleteScheduledAction

@@ -69,3 +69,11 @@ func (d *Docker) IsRunning(ctx context.Context, name string) (bool, error) {
 	names, err := d.names(ctx, []string{"ps", "--filter", "name=^/" + name + "$", "--format", "{{.Names}}"}, nil)
 	return len(names) != 0, err
 }
+
+// ContainerIP returns a container's address on a private bridge.
+func (d *Docker) ContainerIP(ctx context.Context, name, network string) (string, error) {
+	var out bytes.Buffer
+	format := `{{with index .NetworkSettings.Networks "` + network + `"}}{{.IPAddress}}{{end}}`
+	err := d.run(ctx, &out, "inspect", "--format", format, name)
+	return strings.TrimSpace(out.String()), err
+}
