@@ -248,6 +248,10 @@ func (s *Service) withinSpendLimit(ctx context.Context, db querier, region strin
 // validateSMSAttributes checks the values SetSMSAttributes accepts.
 func validateSMSAttributes(attrs map[string]string) error {
 	for name, value := range attrs {
+		if value == "" {
+			// An empty value puts the setting back to its default, as Terraform's destroy does.
+			continue
+		}
 		switch name {
 		case "DefaultSMSType":
 			if value != "Promotional" && value != "Transactional" {

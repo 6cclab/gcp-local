@@ -112,7 +112,7 @@ A request for a service aws-local doesn't emulate gets an error in that protocol
 
 ## Outbox
 
-SES email, SNS email, SMS and mobile push messages, and Cognito's verification codes, temporary passwords and MFA codes (`service=cognito`) are recorded locally. The
+SES email, SES `bounce`, `feedback`, `workmail` and `connect` messages from receipt rules and feedback, SNS email, SMS (including sandbox one-time passwords) and mobile push messages, and Cognito's verification codes, temporary passwords and MFA codes (`service=cognito`) are recorded locally. The
 console API lists records newest first for one account and region. The optional
 `service`, `kind` and `to` parameters filter by exact value. Raw email bytes
 appear as base64 in `Raw`. A pending SNS email subscription records a
@@ -169,8 +169,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
-| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
-| SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
+| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox. The SMS sandbox (see [Sandboxes](#sandboxes)): `CreateSMSSandboxPhoneNumber` puts the one-time password in the outbox, and SMS goes only to verified numbers. `SetSMSAttributes` checks `DefaultSMSType`, `MonthlySpendLimit` and `DeliveryStatusSuccessSamplingRate`. A `MonthlySpendLimit` stops SMS once the month's messages in the outbox, at a flat $0.01 each on the service clock, reach it | Mobile platform credentials, `DefaultSenderID`, `UsageReportS3Bucket` and `DeliveryStatusIAMRole` are stored, not applied. Nothing opts a number out (AWS does that when a phone replies STOP), so `ListPhoneNumbersOptedOut` is empty. The sandbox is off unless you turn it on |
+| SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send, Delivery, Bounce and Complaint events to SNS, Firehose and EventBridge. Identity notification topics (Bounce, Complaint, Delivery) get SES's notification JSON, with the original headers when `SetIdentityHeadersInNotificationsEnabled` is on; with no topic, bounces and complaints go to the sender as `feedback` messages in the outbox. The mailbox simulator addresses `success@`, `ooto@`, `bounce@`, `complaint@` and `suppressionlist@` at `simulator.amazonses.com` (with or without a `+label`) give the event their name says. The account suppression list (`PutSuppressedDestination` and the other v2 operations, `PutAccountSuppressionAttributes`) is applied: a suppressed address gets a bounce event with subtype `OnAccountSuppressionList` and no outbox entry. A configuration set's `SuppressionOptions` override the account's reasons, and its `SendingOptions` (v2) or `ReputationOptions.SendingEnabled` (v1) stop sending. The sandbox and quota: see [Sandboxes](#sandboxes). A local SMTP listener receives mail (see [Receiving mail in SES](#receiving-mail-in-ses)) | Receipt rule spam, virus, SPF, DKIM and DMARC verdicts are always `PASS`, and a rule with `TlsPolicy` `Require` never matches, because the listener has no TLS. WorkMail and Amazon Connect actions write to the outbox. `DeliveryOptions.TlsPolicy`, tracking, VDM and archiving options and dedicated IPs are stored, not applied. Mail Manager isn't emulated. Nothing is sent to real addresses |
 | Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
@@ -183,7 +183,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
 | RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
-| Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
+| Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis. `InvokeWithResponseStream` answers with `PayloadChunk` and `InvokeComplete` events. `RESPONSE_STREAM` function URLs answer in chunks and read the `awslambda.HttpResponseStream.from` status, headers and cookies | Response streaming is not live. The Runtime Interface Emulator in AWS's base images returns a streaming function's output only when the function finishes, so aws-local frames that output as a stream (32 KiB chunks) and the first byte arrives after the function returns. On a `RESPONSE_STREAM` URL, output with no `HttpResponseStream` prelude is read as a payload format 2.0 response when it parses as one, and sent as the body otherwise |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
 | CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
@@ -291,8 +291,63 @@ Lambda processing failures when a backup configuration is available.
 | `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
 | `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
 | `disabled_services` | none | |
+| `smtp_port` | `2525` | |
+| `sandbox` | `false` | |
 | `iam_enforcement` | `off` | `AWS_LOCAL_IAM_ENFORCEMENT` |
 | `verify_signatures` | `false` | `AWS_LOCAL_VERIFY_SIGNATURES` |
+
+### Sandboxes
+
+AWS starts new accounts in the SES sending sandbox and the SNS SMS sandbox. aws-local starts them
+out of both, because code that sends to any address or number would otherwise stop working. Set
+`"sandbox": true` in the config to start every account in both:
+
+- **SES**: mail goes only to verified identities (the mailbox simulator is always allowed), the
+  daily quota is 200 messages and the send rate one a second, counted on the service clock.
+  `PutAccountDetails` with `ProductionAccessEnabled` lifts the sandbox for the account, and the
+  limits become 50,000 a day and 14 a second. Over a limit, the send fails with `Throttling` (v1) or
+  `TooManyRequestsException` (v2). `GetSendQuota` and `GetAccount` report the limits. With the
+  setting off, nothing is limited, and `GetSendQuota` still reports 200 and 1.
+- **SNS**: `GetSMSSandboxAccountStatus` says `IsInSandbox`, and SMS goes only to numbers that
+  `CreateSMSSandboxPhoneNumber` and `VerifySMSSandboxPhoneNumber` have verified. The one-time
+  password is the SMS to that number in the outbox (`kind=sms`). A publish to another number fails;
+  a topic's SMS subscription to one is dropped. An account keeps up to 10 numbers. There is no
+  request to leave the SMS sandbox: set `sandbox` back to `false`.
+
+The wording of the sandbox errors is written from the API's shape, not copied from AWS.
+
+### Receiving mail in SES
+
+`aws-local start` also listens for SMTP on `smtp_port` (default 2525; if it's taken, the next free
+port up to 50 further; `0` takes any free port; `-1` turns the listener off). `aws-local status`
+and the start banner show the port. The listener has no authentication or TLS, and accepts mail up
+to 40 MB.
+
+It takes mail for an address that has a verified identity (the address, its domain, or a parent
+domain) in a region with an active receipt rule set, and refuses it with `550` otherwise. For
+each account and region the address is in, the rule set's enabled rules run in order on the
+recipients each rule matches: no recipients matches all, an address matches itself, a domain
+matches its addresses, and `.example.com` matches its subdomains. A rule's actions run in order:
+
+- **S3** writes the message, with the `Return-Path` and `Received` headers SES adds, to
+  `ObjectKeyPrefix` and the message ID.
+- **SNS** publishes SES's `Received` notification, with the message as `content` (`UTF-8` or
+  `Base64`).
+- **Lambda** runs the function with SES's event. `Event` calls it asynchronously.
+  `RequestResponse` waits and reads `disposition`: `STOP_RULE` ends the rule, `STOP_RULE_SET`
+  ends the rule set, and `CONTINUE` (or an error) goes on.
+- **AddHeader** adds the header to the message for the actions after it.
+- **Stop** ends the rule, or the rule set with scope `RuleSet`.
+- **Bounce** puts a bounce to the sender in the outbox (`kind=bounce`) and ends the rule set.
+- **WorkMail** and **Connect** put the message in the outbox (`kind=workmail`, `kind=connect`).
+
+An action's `TopicArn` also gets a `Received` notification. A failed action is logged and the
+next one runs.
+
+```sh
+swaks --server localhost:2525 --from friend@elsewhere.test --to inbox@example.test \
+  --header "Subject: hello" --body "Hi"
+```
 
 ## IAM and signatures
 
