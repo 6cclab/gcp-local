@@ -2,14 +2,14 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and RDS, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB and Lambda also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, and RDS also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -167,11 +167,11 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Service | What works | What doesn't |
 |---|---|---|
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
-| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
+| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves and access point VPC settings are stored without being applied. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
-| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
+| Cognito | User pools support sign-up, confirmation, password and SRP sign-in, custom challenges, refresh and revoke, password resets, SMS and TOTP MFA, remembered devices, WebAuthn passkeys in `USER_AUTH`, groups, clients, resource servers, domains, user filters, and Lambda triggers. The hosted UI serves sign-in, sign-up, confirmation, password recovery and logout under `<endpoint>/<poolId>`. It supports authorization code with S256 or plain PKCE, implicit sign-in, OIDC, OIDC-compatible social providers and signed SAML responses. The issuer serves OpenID discovery, JWKS, token, revocation and userInfo endpoints. User pools enforce password history and pending email or phone verification, accept CSV import jobs, and support audit and enforced threat protection. Identity pools exchange user pool ID tokens for STS credentials using the configured role mapping. | Hosted pages use local issuer paths. Classic CSS and image branding and a subset of managed login styling are applied. WebAuthn uses the configured relying party and the edge or an app callback origin. SAML supports service-provider-initiated sign-in, and social providers need an OIDC issuer that returns a verifiable ID token. Import jobs complete on a stack tick and create users in `RESET_REQUIRED`. Credential-hash imports are outside the emulation. Threat protection uses a local rule and a small password list. Notification templates are stored. External identity pool logins and Cognito Sync are outside the emulation. Email and SMS use the outbox. |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
@@ -182,6 +182,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
@@ -286,6 +287,26 @@ An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records u
 its `S3Configuration`. For the other stored destinations, S3 is used only for
 Lambda processing failures when a backup configuration is available.
 
+### Cognito hosted sign-in and threat protection
+
+Open `<endpoint>/<poolId>/oauth2/authorize` with the app client's ID, a registered callback URL,
+a response type of `code` or `token`, and the requested scopes. Authorization codes expire after
+five minutes and can be exchanged once. Logout clears the hosted session and can redirect to a
+registered sign-out URL. The provider callbacks are `<issuer>/oauth2/idpresponse` for OIDC and
+`<issuer>/saml2/idpresponse` for SAML. Provider endpoints use HTTPS or plain HTTP on loopback and
+private addresses. For browser passkeys on the loopback edge, use `localhost` as the relying party
+and browser origin. SAML signature and assertion validation use the BSD-2-Clause
+[crewjam/saml library](https://github.com/crewjam/saml).
+
+A sign-in is high risk when its IP has no prior successful sign-in for the user and the sign-in
+doesn't prove possession of a registered device. Threat protection uses the IP in Cognito's
+request context data when supplied and the connection IP otherwise. Audit mode records the result.
+Enforced mode applies the configured high-risk action and IP exceptions. The local
+compromised-password list is checked for password sign-in, sign-up and password changes. Risk
+notifications, verification codes, temporary passwords and MFA codes are recorded in the Cognito
+outbox. Verification messages carry the code in `Attributes.Code`. Risk notifications carry
+`Attributes.EventId` and `Attributes.FeedbackToken`.
+
 ## Configuration
 
 `~/.aws-local/config.json` (or `$AWS_LOCAL_HOME/config.json`):
@@ -328,8 +349,13 @@ using IAM identity permissions. IAM users and role sessions can use inline and l
 policies, permissions boundaries and STS session policies. IAM exposes `SimulatePrincipalPolicy`
 and `SimulateCustomPolicy`.
 
+S3 evaluates both the access point policy and the backing bucket policy, including bucket
+delegation to access points. Bucket and object ACL grants contribute resource permissions for
+canonical accounts and public groups when object ownership permits ACLs. Explicit policy denies
+take precedence. `BucketOwnerEnforced` disables ACL grants.
+
 The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
-SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
+and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens

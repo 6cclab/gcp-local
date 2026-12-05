@@ -83,6 +83,9 @@ func TestTarget(t *testing.T) {
 		{"my-bucket.s3.localhost:4566", "/a.txt", "my-bucket", "a.txt"},
 		{"my-bucket.s3.us-east-1.localhost.localstack.cloud:4566", "/a.txt", "my-bucket", "a.txt"},
 		{"my-bucket.localhost:4566", "/a.txt", "my-bucket", "a.txt"},
+		{"localhost:4566", "/arn:aws:s3:us-east-1:111122223333:accesspoint/files/x%20y", "arn:aws:s3:us-east-1:111122223333:accesspoint/files", "x y"},
+		{"localhost:4566", "/arn%3Aaws%3As3%3Aus-east-1%3A111122223333%3Aaccesspoint%2Ffiles/x%20y", "arn:aws:s3:us-east-1:111122223333:accesspoint/files", "x y"},
+		{"files-111122223333.s3-accesspoint.us-east-1.amazonaws.com", "/x%20y", "arn:aws:s3:us-east-1:111122223333:accesspoint/files", "x y"},
 		{"s3.localhost:4566", "/b/k", "b", "k"},
 	}
 	for _, c := range cases {

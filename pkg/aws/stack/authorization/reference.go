@@ -40,7 +40,7 @@ func Action(service, operation string) (string, bool) {
 	if route, ok := apiGatewayRoutes[service][operation]; ok {
 		return "apigateway:" + route.Method, true
 	}
-	if _, ok := reference[service][operation]; ok {
+	if _, ok := reference[service][operation]; ok || service == "cognito-idp" && CognitoTokenOperation(operation) {
 		return service + ":" + operation, true
 	}
 	return service + ":" + operation, false
@@ -64,17 +64,21 @@ var aliases = map[string]map[string]string{
 		// a Delete* call against the matching Put* permission.
 		"GetBucketCors": "s3:GetBucketCORS", "PutBucketCors": "s3:PutBucketCORS", "DeleteBucketCors": "s3:PutBucketCORS",
 		"GetBucketEncryption": "s3:GetEncryptionConfiguration", "PutBucketEncryption": "s3:PutEncryptionConfiguration",
-		"DeleteBucketEncryption":                "s3:PutEncryptionConfiguration",
-		"GetBucketLifecycleConfiguration":       "s3:GetLifecycleConfiguration",
-		"PutBucketLifecycleConfiguration":       "s3:PutLifecycleConfiguration",
-		"DeleteBucketLifecycleConfiguration":    "s3:PutLifecycleConfiguration",
-		"GetBucketAccelerateConfiguration":      "s3:GetAccelerateConfiguration",
-		"PutBucketAccelerateConfiguration":      "s3:PutAccelerateConfiguration",
-		"DeleteBucketAccelerateConfiguration":   "s3:PutAccelerateConfiguration",
-		"GetBucketNotificationConfiguration":    "s3:GetBucketNotification",
-		"PutBucketNotificationConfiguration":    "s3:PutBucketNotification",
-		"DeleteBucketNotificationConfiguration": "s3:PutBucketNotification",
-		"GetBucketReplication":                  "s3:GetReplicationConfiguration", "PutBucketReplication": "s3:PutReplicationConfiguration",
+		"DeleteBucketEncryption":                      "s3:PutEncryptionConfiguration",
+		"ListBucketIntelligentTieringConfigurations":  "s3:GetIntelligentTieringConfiguration",
+		"GetBucketIntelligentTieringConfiguration":    "s3:GetIntelligentTieringConfiguration",
+		"PutBucketIntelligentTieringConfiguration":    "s3:PutIntelligentTieringConfiguration",
+		"DeleteBucketIntelligentTieringConfiguration": "s3:PutIntelligentTieringConfiguration",
+		"GetBucketLifecycleConfiguration":             "s3:GetLifecycleConfiguration",
+		"PutBucketLifecycleConfiguration":             "s3:PutLifecycleConfiguration",
+		"DeleteBucketLifecycleConfiguration":          "s3:PutLifecycleConfiguration",
+		"GetBucketAccelerateConfiguration":            "s3:GetAccelerateConfiguration",
+		"PutBucketAccelerateConfiguration":            "s3:PutAccelerateConfiguration",
+		"DeleteBucketAccelerateConfiguration":         "s3:PutAccelerateConfiguration",
+		"GetBucketNotificationConfiguration":          "s3:GetBucketNotification",
+		"PutBucketNotificationConfiguration":          "s3:PutBucketNotification",
+		"DeleteBucketNotificationConfiguration":       "s3:PutBucketNotification",
+		"GetBucketReplication":                        "s3:GetReplicationConfiguration", "PutBucketReplication": "s3:PutReplicationConfiguration",
 		"DeleteBucketReplication": "s3:PutReplicationConfiguration",
 		"DeleteBucketAcl":         "s3:PutBucketAcl", "DeleteBucketLogging": "s3:PutBucketLogging",
 		"DeleteBucketObjectLockConfiguration": "s3:PutBucketObjectLockConfiguration",
