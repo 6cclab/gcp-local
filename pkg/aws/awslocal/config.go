@@ -44,16 +44,20 @@ const (
 
 // Environment variables that override the config file.
 const (
-	EnvVerifySignatures = "AWS_LOCAL_VERIFY_SIGNATURES"
-	EnvIAMEnforcement   = "AWS_LOCAL_IAM_ENFORCEMENT"
-	EnvHome             = "AWS_LOCAL_HOME"
-	EnvPort             = "AWS_LOCAL_PORT"
-	EnvDNSPort          = "AWS_LOCAL_DNS_PORT"
-	EnvRegion           = "AWS_LOCAL_DEFAULT_REGION"
+	EnvEC2InstanceContainers = "AWS_LOCAL_EC2_INSTANCE_CONTAINERS"
+	EnvVerifySignatures      = "AWS_LOCAL_VERIFY_SIGNATURES"
+	EnvIAMEnforcement        = "AWS_LOCAL_IAM_ENFORCEMENT"
+	EnvHome                  = "AWS_LOCAL_HOME"
+	EnvPort                  = "AWS_LOCAL_PORT"
+	EnvRegion                = "AWS_LOCAL_DEFAULT_REGION"
+	EnvDNSPort               = "AWS_LOCAL_DNS_PORT"
 )
 
 // Config is aws-local's configuration.
 type Config struct {
+	EC2 struct {
+		InstanceContainers string `json:"instance_containers,omitempty"`
+	} `json:"ec2,omitempty"`
 	VerifySignatures bool   `json:"verify_signatures"`
 	IAMEnforcement   string `json:"iam_enforcement"`
 	Listen           string `json:"listen"`
@@ -103,6 +107,9 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, fmt.Errorf("parse config %s: %w", path, err)
 		}
 	}
+	if mode := os.Getenv(EnvEC2InstanceContainers); mode != "" {
+		cfg.EC2.InstanceContainers = mode
+	}
 	if p := os.Getenv(EnvPort); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil {
@@ -140,6 +147,11 @@ func ValidRegion(s string) bool { return regionPattern.MatchString(s) }
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	switch c.EC2.InstanceContainers {
+	case "", "on", "off":
+	default:
+		return fmt.Errorf("ec2.instance_containers %q: want on or off", c.EC2.InstanceContainers)
+	}
 	switch c.IAMEnforcement {
 	case "", "off", "log", "enforce":
 	default:
