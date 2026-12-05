@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda and Step Functions, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
@@ -186,6 +186,35 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
+| CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
+
+CloudFormation supports these resource types. Each row gives the namespace and the type names within it.
+
+| Namespace | Types |
+|---|---|
+| `AWS::IAM` | Role, Policy, ManagedPolicy, User, Group, InstanceProfile, AccessKey |
+| `AWS::S3` | Bucket, BucketPolicy |
+| `AWS::SQS` | Queue, QueuePolicy |
+| `AWS::SNS` | Topic, Subscription, TopicPolicy |
+| `AWS::DynamoDB` | Table |
+| `AWS::Lambda` | Function, Version, Alias, Permission, EventSourceMapping, LayerVersion, Url |
+| `AWS::Logs` | LogGroup, LogStream, SubscriptionFilter, MetricFilter |
+| `AWS::Events` | Rule, EventBus |
+| `AWS::KMS` | Key, Alias |
+| `AWS::SecretsManager` | Secret |
+| `AWS::SSM` | Parameter |
+| `AWS::Kinesis` | Stream |
+| `AWS::KinesisFirehose` | DeliveryStream |
+| `AWS::StepFunctions` | StateMachine, Activity |
+| `AWS::ECR` | Repository |
+| `AWS::CloudWatch` | Alarm, CompositeAlarm, Dashboard |
+| `AWS::SES` | EmailIdentity, ConfigurationSet, Template |
+| `AWS::CloudFormation` | Stack, WaitConditionHandle, WaitCondition, CustomResource |
+| `Custom` | User-defined types, such as `Custom::Initialize` |
+
+The [Terraform CloudFormation example](../examples/aws/terraform/cloudformation/) creates two
+stacks and passes a queue URL between them using an export.
+
 
 CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
 Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,

@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -51,6 +52,8 @@ type Options struct {
 	Now func() time.Time
 	// Runtime runs the containers DynamoDB and Lambda need; nil is Docker.
 	Runtime containers.Runtime
+	// CloudFormationRandom supplies CloudFormation resource and request IDs.
+	CloudFormationRandom io.Reader
 }
 
 type opener struct {
