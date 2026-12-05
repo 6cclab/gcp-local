@@ -112,3 +112,18 @@ func TestCloudFormationStackResource(t *testing.T) {
 		t.Errorf("DescribeStacks without a name = %v", got)
 	}
 }
+
+// RDS requests name resources by their API fields; the service reference
+// uses its own placeholder names, which the aliases bridge.
+func TestRDSResources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	got := Resources("rds:CreateDBInstance", caller, map[string]any{"DBInstanceIdentifier": "orders", "DBParameterGroupName": "tuned"})
+	want := []string{"arn:aws:rds:us-east-1:000000000000:db:orders", "arn:aws:rds:us-east-1:000000000000:pg:tuned"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CreateDBInstance resources = %v, want %v", got, want)
+	}
+	got = Resources("rds:CopyDBSnapshot", caller, map[string]any{"SourceDBSnapshotIdentifier": "a", "TargetDBSnapshotIdentifier": "b"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:rds:us-east-1:000000000000:snapshot:b"}) {
+		t.Errorf("CopyDBSnapshot resources = %v", got)
+	}
+}
