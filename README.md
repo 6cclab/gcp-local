@@ -545,7 +545,11 @@ service or function in gcp-local, or any app you run locally. Queues apply their
 concurrency and retry policy as Cloud Tasks does: a task that doesn't get a 2xx answer is retried
 with backoff, and dropped once it's out of attempts. Requests carry Cloud Tasks' headers
 (`X-CloudTasks-TaskName`, `X-CloudTasks-TaskRetryCount` and the rest). A task with an OIDC token gets
-a token with Google's claims, but it isn't signed by Google: skip verifying it locally. A queue's
+a token with Google's claims, signed with a key gcp-local keeps (`oidc.key` in the state directory).
+Its public key is a JWKS at `http://localhost:9000/oauth2/v3/certs` on the gateway port, the path
+Google's libraries read from `www.googleapis.com`; point your verifier's certs URL or HTTP client at
+it. Google's Go `idtoken` validator has no certs-URL option, so give it an HTTP client that sends
+`www.googleapis.com` to the gateway. A queue's
 URI override can send every task to a local URL, so a task created for a `*.run.app` URL reaches
 your local service. Waiting tasks survive a restart.
 
@@ -553,15 +557,25 @@ Point the client at `localhost:9009`, over gRPC without TLS (Go:
 `option.WithEndpoint("localhost:9009")`, `option.WithoutAuthentication()` and insecure transport
 credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emulated.
 
+Also built: `BatchCreateTasks` and `BatchDeleteTasks` (each request is tried on its own, and the
+operation's metadata lists the ones that failed); a deleted queue's name stays taken for seven days,
+as in Cloud Tasks; a queue with `stackdriver_logging_config.sampling_ratio` writes its attempts to
+Cloud Logging (`cloudtasks.googleapis.com/task_operations_log`); and `UpdateCmekConfig` checks that
+its Cloud KMS key exists and can encrypt. The CMEK key is stored and checked, but stored tasks aren't
+encrypted with it.
+
 ## Cloud Scheduler
 
 Jobs run on their schedule in their time zone, while gcp-local runs. Schedules are unix-cron, or
-the English-like forms Firebase's `onSchedule` uses: `every 5 minutes`, `every 2 hours`,
-`every day 02:00` and `every monday,friday 09:00` (intervals run on the clock). A Pub/Sub job
+the App Engine cron.yaml syntax: `every 5 minutes`, `every 1 hours from 08:00 to 16:00`,
+`every 2 hours synchronized`, `every day 02:00`, `every monday,friday 09:00`,
+`2nd,third wednesday of month 09:00`, `1st mon,wed of sep,oct,nov 17:00` and `1,8,15,22 of month 09:00`
+(intervals count from the start of the day, or from their `from` time). A Pub/Sub job
 publishes to the topic in gcp-local; an HTTP job calls its URL from your machine, with Cloud
-Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as with Cloud Tasks).
+Scheduler's headers and, if it has one, an OIDC token signed with gcp-local's key (see Cloud Tasks
+for where to read its public key).
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
-while gcp-local was stopped are skipped. To run a job now, use `RunJob`
+while gcp-local was stopped are skipped, as Google skips them. To run a job now, use `RunJob`
 (`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
 
 ## Cloud Run jobs
@@ -1150,6 +1164,23 @@ Ciphertexts and signatures don't work with Google's keys, and Google's don't wor
 Cloud KMS, key rings and keys can't be deleted: destroying a version schedules it, and its material
 is erased when the key's `destroy_scheduled_duration` (30 days unless set) has passed. Keys with a
 `rotation_period` rotate on schedule.
+
+- **Raw encryption**: `RAW_ENCRYPT_DECRYPT` keys with `AES_128_GCM`, `AES_256_GCM`, `AES_128_CBC`,
+  `AES_256_CBC`, `AES_128_CTR` and `AES_256_CTR`. `RawEncrypt` returns the bare AES output and the
+  IV, so any AES library decrypts it with the key.
+- **Post-quantum signing**: `PQ_SIGN_ML_DSA_44`, `_65`, `_87` and `PQ_SIGN_SLH_DSA_SHA2_128S`.
+  `AsymmetricSign` takes the data, and `GetPublicKey` returns the raw NIST encoding (`NIST_PQC`),
+  not PEM. The `_EXTERNAL_MU` and hash SLH-DSA variants aren't built.
+- **Import jobs**: the RSA methods (`RSA_OAEP_3072_SHA1_AES_256` and the other RSA-AES forms, and
+  direct `RSA_OAEP_3072_SHA256` and `RSA_OAEP_4096_SHA256`). Wrap your key material with the job's
+  public key, then `ImportCryptoKeyVersion` adds it as a version; the job expires three days after
+  it's made. The HPKE methods (ML-KEM, X-Wing) aren't built.
+- **Autokey**: `AutokeyConfig` on folders and projects, and key handles. `CreateKeyHandle` makes
+  the key ring `autokey` in the key project and an HSM key named after the handle. A project in a
+  folder uses the folder's config unless it has its own. gcp-local doesn't give the resource's
+  service agent access to the key: grant it yourself.
+- **EXTERNAL and EXTERNAL_VPC protection levels** aren't emulated (they need an external key
+  manager): creating such a key fails.
 
 ## Compute Engine VMs
 

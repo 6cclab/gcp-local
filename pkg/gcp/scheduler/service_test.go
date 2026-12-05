@@ -19,6 +19,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"gcp-local/pkg/gcp/delivery"
 )
 
 const parent = "projects/my-project/locations/europe-west1"
@@ -52,18 +54,19 @@ type call struct {
 }
 
 type env struct {
-	t      *testing.T
-	ctx    context.Context
-	dir    string
-	clock  *stepClock
-	pub    *publisher
-	svc    *Service
-	srv    *httptest.Server
-	client *scheduler.CloudSchedulerClient
-	target *httptest.Server
-	mu     sync.Mutex
-	codes  []int
-	calls  chan call
+	t        *testing.T
+	ctx      context.Context
+	dir      string
+	clock    *stepClock
+	pub      *publisher
+	svc      *Service
+	srv      *httptest.Server
+	client   *scheduler.CloudSchedulerClient
+	target   *httptest.Server
+	idTokens delivery.IDTokenSource // set before open
+	mu       sync.Mutex
+	codes    []int
+	calls    chan call
 }
 
 func newEnv(t *testing.T) *env {
@@ -88,7 +91,7 @@ func newEnv(t *testing.T) *env {
 }
 
 func (e *env) open() {
-	svc, err := Open(e.dir, Options{Now: e.clock.Now, PubSub: e.pub})
+	svc, err := Open(e.dir, Options{Now: e.clock.Now, PubSub: e.pub, IDTokens: e.idTokens})
 	if err != nil {
 		e.t.Fatal(err)
 	}

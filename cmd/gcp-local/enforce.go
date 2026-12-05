@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gcp-local/pkg/gcp/oidc"
 	"net/http"
 	"time"
 
@@ -84,12 +85,15 @@ func (e *enforcement) client(timeout ...time.Duration) *http.Client {
 	return iamcheck.Internal(c, e.addrs...)
 }
 
-// mount serves the token endpoints and guards the gateway's project policies.
-func (e *enforcement) mount(gw *gateway.Gateway) {
+// mount serves the public key that verifies task and job ID tokens
+// (/oauth2/v3/certs), and with enforcement on, the token endpoints, and
+// guards the gateway's project policies.
+func (e *enforcement) mount(gw *gateway.Gateway, signer *oidc.Signer) {
 	if !e.on {
+		gw.Mount("oauth2", signer.Handler(nil))
 		return
 	}
 	gw.SetGuard(e.guard)
-	gw.Mount("oauth2", e.iam.TokenHandler(e.tokens))
+	gw.Mount("oauth2", signer.Handler(e.iam.TokenHandler(e.tokens)))
 	gw.Mount("iam_credentials", e.iam.CredentialsHandler(e.tokens, e.guard))
 }
