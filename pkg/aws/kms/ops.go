@@ -160,6 +160,7 @@ func (s *Service) decrypt(ctx context.Context, c protocol.Caller, ref string, bl
 }
 
 type encryptIn struct {
+	GrantTokens         []string          `json:"GrantTokens"`
 	KeyId               string            `json:"KeyId"`
 	Plaintext           []byte            `json:"Plaintext"`
 	EncryptionContext   map[string]string `json:"EncryptionContext"`
@@ -173,6 +174,7 @@ type encryptOut struct {
 }
 
 type decryptIn struct {
+	GrantTokens         []string          `json:"GrantTokens"`
 	CiphertextBlob      []byte            `json:"CiphertextBlob"`
 	EncryptionContext   map[string]string `json:"EncryptionContext"`
 	KeyId               string            `json:"KeyId"`
@@ -193,6 +195,7 @@ func algOrDefault(r *keyRec, alg string) string {
 }
 
 type dataKeyIn struct {
+	GrantTokens       []string          `json:"GrantTokens"`
 	KeyId             string            `json:"KeyId"`
 	EncryptionContext map[string]string `json:"EncryptionContext"`
 	NumberOfBytes     int               `json:"NumberOfBytes"`
@@ -206,6 +209,7 @@ type dataKeyOut struct {
 }
 
 type dataKeyPairIn struct {
+	GrantTokens       []string          `json:"GrantTokens"`
 	KeyId             string            `json:"KeyId"`
 	EncryptionContext map[string]string `json:"EncryptionContext"`
 	KeyPairSpec       string            `json:"KeyPairSpec"`
@@ -286,10 +290,11 @@ func (s *Service) dataKeyPair(withPlaintext bool) func(context.Context, *dataKey
 }
 
 type signIn struct {
-	KeyId            string `json:"KeyId"`
-	Message          []byte `json:"Message"`
-	MessageType      string `json:"MessageType"`
-	SigningAlgorithm string `json:"SigningAlgorithm"`
+	GrantTokens      []string `json:"GrantTokens"`
+	KeyId            string   `json:"KeyId"`
+	Message          []byte   `json:"Message"`
+	MessageType      string   `json:"MessageType"`
+	SigningAlgorithm string   `json:"SigningAlgorithm"`
 }
 
 type signOut struct {
@@ -341,9 +346,10 @@ func (s *Service) signingKey(ctx context.Context, in *signIn, op string) (*keyRe
 }
 
 type macIn struct {
-	KeyId        string `json:"KeyId"`
-	Message      []byte `json:"Message"`
-	MacAlgorithm string `json:"MacAlgorithm"`
+	GrantTokens  []string `json:"GrantTokens"`
+	KeyId        string   `json:"KeyId"`
+	Message      []byte   `json:"Message"`
+	MacAlgorithm string   `json:"MacAlgorithm"`
 }
 
 type macOut struct {
@@ -397,6 +403,7 @@ func (s *Service) registerCrypto() {
 		return &decryptOut{KeyId: r.Meta.Arn, Plaintext: plain, EncryptionAlgorithm: algOrDefault(r, in.EncryptionAlgorithm)}, nil
 	})
 	protocol.Register(t, "ReEncrypt", func(ctx context.Context, in *struct {
+		GrantTokens                    []string          `json:"GrantTokens"`
 		CiphertextBlob                 []byte            `json:"CiphertextBlob"`
 		SourceEncryptionContext        map[string]string `json:"SourceEncryptionContext"`
 		SourceKeyId                    string            `json:"SourceKeyId"`

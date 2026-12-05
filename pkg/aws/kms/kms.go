@@ -76,6 +76,7 @@ func Open(stateDir string, _ *awslocal.Targets, now func() time.Time) (*Service,
 	s.registerRotation()
 	s.registerTags()
 	s.registerGrants()
+	s.registerRetirable()
 	s.registerCrypto()
 	return s, nil
 }
@@ -434,7 +435,8 @@ type keyOut struct {
 func (r *keyRec) out() *keyOut { return &keyOut{KeyMetadata: r.Meta} }
 
 type keyIDIn struct {
-	KeyId string `json:"KeyId"`
+	GrantTokens []string `json:"GrantTokens"`
+	KeyId       string   `json:"KeyId"`
 }
 
 func (s *Service) createKey(ctx context.Context, in *createKeyIn) (*keyOut, error) {
@@ -1010,8 +1012,8 @@ type listKeysIn2 struct {
 	Marker string `json:"Marker"`
 }
 
-// Grants are stored and listed; they grant nothing, as aws-local doesn't
-// enforce key policies either.
+// A grant lets its grantee do the listed operations on the key. The IAM
+// authorizer evaluates grants (GrantAllows) when IAM enforcement is on.
 type grantRec struct {
 	KeyId             string         `json:"KeyId"`
 	GrantId           string         `json:"GrantId"`
@@ -1044,6 +1046,7 @@ func parseGrantToken(tok string) (region, account, keyID, grantID string, ok boo
 func (s *Service) registerGrants() {
 	t := s.table
 	protocol.Register(t, "CreateGrant", func(ctx context.Context, in *struct {
+		GrantTokens       []string       `json:"GrantTokens"`
 		KeyId             string         `json:"KeyId"`
 		GranteePrincipal  string         `json:"GranteePrincipal"`
 		RetiringPrincipal string         `json:"RetiringPrincipal"`

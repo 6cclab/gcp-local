@@ -97,6 +97,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				return nil
 			}
 		}
+		if service == "kms" {
+			if err := kmsGrantFields(operation, fields); err != nil {
+				return err
+			}
+		}
 		if service == "kms" && (operation == "Decrypt" || operation == "ReEncrypt") {
 			return a.kmsCryptAuthorization(ctx, r, operation, caller, principal, fields)
 		}
@@ -325,6 +330,7 @@ func inputContext(service string, r *http.Request, fields map[string]any, keys m
 				}
 			}
 		}
+		kmsGrantContext(r, fields, keys)
 	}
 }
 
@@ -369,6 +375,9 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 	}
 	result := policy.Evaluate(req, policies)
 	if result.Allowed {
+		return nil
+	}
+	if !result.Explicit && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
 		return nil
 	}
 	message := "User: " + req.Principal + " is not authorized to perform: " + req.Action + " on resource: " + req.Resource + " " + result.Reason(req.Action)
