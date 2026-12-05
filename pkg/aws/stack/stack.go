@@ -162,6 +162,15 @@ func Get[T any](s *Stack, name string) T {
 	return svc
 }
 
+// Lookup returns a service some opener provided, and whether it is there
+// and is a T. Call it when a request arrives, not when a service opens:
+// openers run in a fixed order, so a service opening earlier may not see
+// one that opens later.
+func Lookup[T any](s *Stack, name string) (T, bool) {
+	svc, ok := s.services[name].(T)
+	return svc, ok
+}
+
 // OnClose closes something when the stack closes, last added first.
 func (s *Stack) OnClose(f func() error) { s.closers = append(s.closers, f) }
 
