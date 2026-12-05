@@ -80,7 +80,7 @@ func TestClientCredentialsAtTheTokenEndpoint(t *testing.T) {
 		{"openid isn't for machines", url.Values{"grant_type": {"client_credentials"}, "scope": {"openid"}}, id, secret, 400, "invalid_scope"},
 		{"no grant", url.Values{}, id, secret, 400, "invalid_request"},
 		{"other grant", url.Values{"grant_type": {"password"}}, id, secret, 400, "unsupported_grant_type"},
-		{"code requires a code-enabled client", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}}, id, secret, 400, "unsupported_grant_type"},
+		{"unknown code", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}}, id, secret, 400, "invalid_grant"},
 	} {
 		status, out := e.postToken(t, poolID, c.form, c.user, c.secret)
 		if status != c.status || out["error"] != c.errCode {

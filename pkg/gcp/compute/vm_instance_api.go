@@ -147,7 +147,7 @@ func (x instances) GetSerialPortOutput(_ context.Context, r *computepb.GetSerial
 		serial := x.s.vm.serial[vm.GetSelfLink()]
 		x.s.mu.Unlock()
 		if serial != nil {
-			data, start, next := serial.read(r.GetStart())
+			data, start, next := serial.Read(r.GetStart())
 			out.Contents, out.Start, out.Next = &data, &start, &next
 		}
 	}

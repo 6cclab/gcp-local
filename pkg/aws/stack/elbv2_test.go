@@ -17,7 +17,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -197,11 +196,10 @@ func TestELBCognitoHostedLogin(t *testing.T) {
 	page := mustOK[*http.Response](t)(browser.Get(local + "/account"))
 	html := mustOK[[]byte](t)(io.ReadAll(page.Body))
 	page.Body.Close()
-	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(string(html))
-	if page.StatusCode != 200 || len(csrf) != 2 || !strings.HasPrefix(page.Request.URL.String(), edge.URL+"/"+*pool.Id+"/") {
+	if page.StatusCode != 200 || !strings.Contains(string(html), `name="username"`) || !strings.HasPrefix(page.Request.URL.String(), edge.URL+"/"+*pool.Id+"/") {
 		t.Fatalf("hosted login = %d %s %s", page.StatusCode, page.Request.URL, html)
 	}
-	signedIn := mustOK[*http.Response](t)(browser.PostForm(page.Request.URL.String(), url.Values{"username": {*username}, "password": {*password}, "csrf": {csrf[1]}}))
+	signedIn := mustOK[*http.Response](t)(browser.PostForm(page.Request.URL.String(), url.Values{"username": {*username}, "password": {*password}}))
 	body := mustOK[[]byte](t)(io.ReadAll(signedIn.Body))
 	signedIn.Body.Close()
 	if signedIn.StatusCode != 200 || signedIn.Request.URL.String() != local+"/account" || string(body) != "hello member@example.test" {

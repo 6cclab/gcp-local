@@ -74,6 +74,14 @@ func writeSignatureError(w http.ResponseWriter, r *http.Request, service string,
 }
 
 func writeServiceError(w http.ResponseWriter, r *http.Request, service string, failure *protocol.Error) {
+	if service == "ec2" {
+		protocol.WriteEC2Error(w, failure)
+		return
+	}
+	if service == "route53" {
+		protocol.WriteRestXMLError(w, "https://route53.amazonaws.com/doc/2013-04-01/", failure)
+		return
+	}
 	if r.Header.Get("Smithy-Protocol") == "rpc-v2-cbor" {
 		protocol.WriteCBORError(w, r, failure)
 		return

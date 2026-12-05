@@ -402,6 +402,9 @@ func (c *poolConfig) validate() error {
 		return invalidParam("1 validation error detected: Value '%s' at 'deletionProtection' failed to satisfy constraint: Member must satisfy enum value set: [ACTIVE, INACTIVE]", c.DeletionProtection)
 	}
 	if c.Policies != nil && c.Policies.PasswordPolicy != nil {
+		if n := c.Policies.PasswordPolicy.PasswordHistorySize; n != nil && (*n < 0 || *n > 24) {
+			return invalidParam("PasswordHistorySize must be between 0 and 24.")
+		}
 		if n := c.Policies.PasswordPolicy.MinimumLength; n != 0 && (n < 6 || n > 99) {
 			return invalidParam("1 validation error detected: Value '%d' at 'policies.passwordPolicy.minimumLength' failed to satisfy constraint: Member must have value greater than or equal to 6", n)
 		}
@@ -648,6 +651,7 @@ func (s *Service) listTagsForResource(ctx context.Context, in *tagResourceInput)
 }
 
 type mfaConfigInput struct {
+	WebAuthnConfiguration         *webAuthnSettings       `json:",omitempty"`
 	UserPoolId                    string                  `json:"UserPoolId"`
 	SmsMfaConfiguration           *smsMfaConfig           `json:"SmsMfaConfiguration,omitempty"`
 	SoftwareTokenMfaConfiguration *softwareTokenMfaConfig `json:"SoftwareTokenMfaConfiguration,omitempty"`
@@ -666,6 +670,7 @@ type softwareTokenMfaConfig struct {
 // mfaState is the pool's MFA settings, which a pool's row keeps beside the
 // rest of its configuration.
 type mfaState struct {
+	WebAuthn *webAuthnSettings `json:",omitempty"`
 	Sms      *smsMfaConfig
 	Software *softwareTokenMfaConfig
 }
@@ -689,7 +694,23 @@ func (s *Service) setUserPoolMfaConfig(ctx context.Context, in *mfaConfigInput) 
 	if in.SmsMfaConfiguration != nil && len(in.SmsMfaConfiguration.SmsConfiguration) > 0 {
 		p.Pool.SmsConfiguration = in.SmsMfaConfiguration.SmsConfiguration
 	}
-	if err := putObj(ctx, sc.db, p.Pool.Id, "mfa", p.Pool.Id, &mfaState{in.SmsMfaConfiguration, in.SoftwareTokenMfaConfiguration}); err != nil {
+	state, err := getObj[mfaState](ctx, sc.db, p.Pool.Id, "mfa", p.Pool.Id)
+	if err != nil {
+		return nil, err
+	}
+	if state == nil {
+		state = &mfaState{}
+	}
+	if in.SmsMfaConfiguration != nil {
+		state.Sms = in.SmsMfaConfiguration
+	}
+	if in.SoftwareTokenMfaConfiguration != nil {
+		state.Software = in.SoftwareTokenMfaConfiguration
+	}
+	if in.WebAuthnConfiguration != nil {
+		state.WebAuthn = in.WebAuthnConfiguration
+	}
+	if err := putObj(ctx, sc.db, p.Pool.Id, "mfa", p.Pool.Id, state); err != nil {
 		return nil, err
 	}
 	if err := putObj(ctx, sc.db, p.Pool.Id, "pool", p.Pool.Id, p); err != nil {
@@ -711,6 +732,7 @@ func (s *Service) getUserPoolMfaConfig(ctx context.Context, in *userPoolIDInput)
 	if st != nil {
 		out.SoftwareTokenMfaConfiguration = st.Software
 		out.SmsMfaConfiguration = st.Sms
+		out.WebAuthnConfiguration = st.WebAuthn
 	}
 	if out.SmsMfaConfiguration == nil && (p.Pool.SmsAuthenticationMessage != "" || len(p.Pool.SmsConfiguration) > 0) {
 		out.SmsMfaConfiguration = &smsMfaConfig{p.Pool.SmsAuthenticationMessage, p.Pool.SmsConfiguration}

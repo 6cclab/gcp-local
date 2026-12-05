@@ -2,8 +2,10 @@ package cognito
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"gcp-local/pkg/aws/protocol"
@@ -57,6 +59,9 @@ func (s *Service) signUp(ctx context.Context, in *signUpInput) (*signUpOutput, e
 	}
 	if msg := checkPassword(p.policy(), in.Password); msg != "" {
 		return nil, invalidPassword(msg)
+	}
+	if err := s.rejectCompromised(ctx, sc, p, c.ClientId, "SIGN_UP", in.Password); err != nil {
+		return nil, err
 	}
 	if old, err := s.findUser(ctx, sc, p, in.Username); err != nil {
 		return nil, err
@@ -340,9 +345,15 @@ func (s *Service) confirmForgotPassword(ctx context.Context, in *confirmForgotIn
 	if msg := checkPassword(p.policy(), in.Password); msg != "" {
 		return nil, invalidPassword(msg)
 	}
+	if err := s.rejectCompromised(ctx, sc, p, c.ClientId, "PASSWORD_CHANGE", in.Password); err != nil {
+		return nil, err
+	}
 	u, err = s.updateUser(ctx, sc, p, u.Username, func(u *user) error {
 		attr, err := s.checkCode(u, codeReset, in.ConfirmationCode)
 		if err != nil {
+			return err
+		}
+		if err := checkPasswordHistory(p, u, in.Password); err != nil {
 			return err
 		}
 		s.setPassword(p, u, in.Password)
@@ -374,9 +385,16 @@ func (s *Service) changePassword(ctx context.Context, in *changePasswordInput) (
 	if msg := checkPassword(t.p.policy(), in.ProposedPassword); msg != "" {
 		return nil, invalidPassword(msg)
 	}
+	clientID, _ := t.claims["client_id"].(string)
+	if err := s.rejectCompromised(ctx, t.sc, t.p, clientID, "PASSWORD_CHANGE", in.ProposedPassword); err != nil {
+		return nil, err
+	}
 	_, err = s.updateUser(ctx, t.sc, t.p, t.u.Username, func(u *user) error {
 		if !u.passwordMatches(in.PreviousPassword) {
 			return wrongPassword()
+		}
+		if err := checkPasswordHistory(t.p, u, in.ProposedPassword); err != nil {
+			return err
 		}
 		s.setPassword(t.p, u, in.ProposedPassword)
 		return nil
@@ -450,6 +468,11 @@ func (s *Service) setAttributes(ctx context.Context, sc scope, p *poolRecord, cl
 	if err := checkContact(set); err != nil {
 		return nil, err
 	}
+	var settings struct{ AttributesRequireVerificationBeforeUpdate []string }
+	json.Unmarshal(p.Pool.UserAttributeUpdateSettings, &settings)
+	pending := func(attr string) bool {
+		return set[attr] != "" && slices.Contains(settings.AttributesRequireVerificationBeforeUpdate, attr) && !(admin && set[attr+"_verified"] == "true")
+	}
 	var sends []recipient
 	var codes []string
 	for _, attr := range []string{"email", "phone_number"} {
@@ -457,7 +480,7 @@ func (s *Service) setAttributes(ctx context.Context, sc scope, p *poolRecord, cl
 		if !ok || u.Attrs[attr] == v {
 			continue
 		}
-		if !admin && p.autoVerifies(attr) && v != "" {
+		if pending(attr) || !admin && p.autoVerifies(attr) && v != "" {
 			sends = append(sends, recipientFor(attr, v))
 		}
 	}
@@ -478,8 +501,33 @@ func (s *Service) setAttributes(ctx context.Context, sc scope, p *poolRecord, cl
 		codes = append(codes, code)
 		out.CodeDeliveryDetailsList = append(out.CodeDeliveryDetailsList, to.details())
 	}
-	_, err := s.updateUser(ctx, sc, p, u.Username, func(u *user) error {
+	_, err := s.updateUser(ctx, sc, p, u.Username, func(current *user) error {
+		for _, attr := range []string{"email", "phone_number"} {
+			_, valueSet := set[attr]
+			_, verifiedSet := set[attr+"_verified"]
+			if (valueSet || verifiedSet) && (current.Attrs[attr] != u.Attrs[attr] || current.PendingAttributes[attr] != u.PendingAttributes[attr]) {
+				return invalidParam("The contact attribute changed. Submit the update again.")
+			}
+		}
+		u := current
 		for k, v := range set {
+			if (k == "email_verified" || k == "phone_number_verified") && pending(strings.TrimSuffix(k, "_verified")) {
+				continue
+			}
+			if k == "email" || k == "phone_number" {
+				delete(u.PendingAttributes, k)
+				delete(u.Codes, codeAttr+k)
+				if u.Attrs[k] == v {
+					continue
+				}
+				if pending(k) {
+					if u.PendingAttributes == nil {
+						u.PendingAttributes = map[string]string{}
+					}
+					u.PendingAttributes[k] = v
+					continue
+				}
+			}
 			if v == "" {
 				delete(u.Attrs, k)
 			} else {
@@ -490,7 +538,9 @@ func (s *Service) setAttributes(ctx context.Context, sc scope, p *poolRecord, cl
 			}
 		}
 		for i, to := range sends {
-			s.newCodeWith(u, codeAttr+to.attr, to.attr, codes[i], confirmCodeLife)
+			if u.PendingAttributes[to.attr] != "" || u.Attrs[to.attr] == set[to.attr] {
+				s.newCodeWith(u, codeAttr+to.attr, to.attr, codes[i], confirmCodeLife)
+			}
 		}
 		return nil
 	})
@@ -525,6 +575,8 @@ func (s *Service) removeAttributes(ctx context.Context, sc scope, p *poolRecord,
 			delete(u.Attrs, n)
 			if n == "email" || n == "phone_number" {
 				delete(u.Attrs, n+"_verified")
+				delete(u.PendingAttributes, n)
+				delete(u.Codes, codeAttr+n)
 			}
 		}
 		return nil
@@ -548,6 +600,9 @@ func (s *Service) getUserAttributeVerificationCode(ctx context.Context, in *attr
 		return nil, invalidParam("Verification is only supported for the email and phone_number attributes.")
 	}
 	to, ok := pickRecipient(t.u, in.AttributeName)
+	if pending := t.u.PendingAttributes[in.AttributeName]; pending != "" {
+		to, ok = recipientFor(in.AttributeName, pending), true
+	}
 	if !ok {
 		return nil, invalidParam("User has no %s to verify.", in.AttributeName)
 	}
@@ -557,6 +612,9 @@ func (s *Service) getUserAttributeVerificationCode(ctx context.Context, in *attr
 		return nil, err
 	}
 	_, err = s.updateUser(ctx, t.sc, t.p, t.u.Username, func(u *user) error {
+		if firstOf(u.PendingAttributes[in.AttributeName], u.Attrs[in.AttributeName]) != firstOf(t.u.PendingAttributes[in.AttributeName], t.u.Attrs[in.AttributeName]) {
+			return invalidParam("Attribute changed. Request a new verification code.")
+		}
 		s.newCodeWith(u, codeAttr+in.AttributeName, in.AttributeName, code, confirmCodeLife)
 		return nil
 	})
@@ -571,6 +629,19 @@ func (s *Service) verifyUserAttribute(ctx context.Context, in *attributeCodeInpu
 	_, err = s.updateUser(ctx, t.sc, t.p, t.u.Username, func(u *user) error {
 		if _, err := s.checkCode(u, codeAttr+in.AttributeName, in.Code); err != nil {
 			return err
+		}
+		if v := u.PendingAttributes[in.AttributeName]; v != "" {
+			if slices.Contains(t.p.Pool.AliasAttributes, in.AttributeName) || slices.Contains(t.p.Pool.UsernameAttributes, in.AttributeName) {
+				other, err := s.findUser(ctx, t.sc, t.p, v)
+				if err != nil {
+					return err
+				}
+				if other != nil && other.Username != u.Username {
+					return fail("AliasExistsException", "An account with the given %s already exists.", in.AttributeName)
+				}
+			}
+			u.Attrs[in.AttributeName] = v
+			delete(u.PendingAttributes, in.AttributeName)
 		}
 		u.Attrs[in.AttributeName+"_verified"] = "true"
 		return nil

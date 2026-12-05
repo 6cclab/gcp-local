@@ -71,6 +71,7 @@ type pendingOperation struct {
 	RollbackReason                        string
 	Removed                               []string
 	Cleaned                               map[string]bool
+	Policy                                *string
 }
 
 // Resume requeues persisted operations after the stack has opened its services
@@ -116,7 +117,7 @@ func (s *Service) resumeAccount(account string) error {
 		p := r.Pending
 		if s.running[r.View.StackId] == nil {
 			s.queueJob(caller, &r, job{action: p.Action, next: p.Next, retain: p.Retain, imports: p.Imports,
-				token: p.Token, onFailure: p.OnFailure, changeSetID: p.ChangeSetID})
+				token: p.Token, onFailure: p.OnFailure, changeSetID: p.ChangeSetID, policy: p.Policy})
 		}
 	}
 	return rows.Err()

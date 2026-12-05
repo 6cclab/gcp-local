@@ -169,6 +169,12 @@ type rotateIn struct {
 	RotateImmediately  *bool          `json:"RotateImmediately"`
 }
 
+type rotateOut struct {
+	ARN       string `json:"ARN"`
+	Name      string `json:"Name"`
+	VersionId string `json:"VersionId,omitempty"`
+}
+
 func (s *Service) registerMisc() {
 	t := s.table
 	protocol.Register(t, "BatchGetSecretValue", func(ctx context.Context, in *batchGetIn) (*struct {
@@ -293,35 +299,48 @@ func (s *Service) registerMisc() {
 		}
 		return out, nil
 	})
-	protocol.Register(t, "RotateSecret", func(ctx context.Context, in *rotateIn) (*secretRef, error) {
-		if _, err := checkToken(in.ClientRequestToken); err != nil {
+	protocol.Register(t, "RotateSecret", func(ctx context.Context, in *rotateIn) (*rotateOut, error) {
+		token, err := checkToken(in.ClientRequestToken)
+		if err != nil {
 			return nil, err
 		}
-		if in.RotationRules != nil && in.RotationRules.AutomaticallyAfterDays < 0 {
-			return nil, invalidParam("AutomaticallyAfterDays must be positive.")
+		if err := checkRules(in.RotationRules); err != nil {
+			return nil, err
 		}
+		var already bool
 		r, err := s.modify(ctx, in.SecretId, false, func(_ protocol.Caller, r *secretRec) error {
-			r.RotationEnabled, r.RotationEver = true, true
 			if in.RotationLambdaARN != "" {
 				r.RotationLambda = in.RotationLambdaARN
 			}
+			if r.RotationLambda == "" {
+				return invalidReq("No Lambda rotation function ARN is associated with this secret.")
+			}
+			if err := s.authorizeInvoke(ctx, r); err != nil {
+				return err
+			}
+			r.RotationEnabled, r.RotationEver = true, true
 			if in.RotationRules != nil {
 				r.RotationRules = in.RotationRules
 			}
-			r.NextRotation = nil
-			if r.RotationRules != nil && r.RotationRules.AutomaticallyAfterDays > 0 {
-				r.NextRotation = protocol.TimePtr(s.now().AddDate(0, 0, int(r.RotationRules.AutomaticallyAfterDays)))
+			r.NextRotation = nextRotation(r.RotationRules, s.now())
+			// The same token again is the same request: the version exists
+			// and isn't waiting on a rotation.
+			if v, ok := r.Versions[token]; ok && !slices.Contains(v.Stages, pending) {
+				already = true
 			}
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
-		return &secretRef{ARN: r.ARN, Name: r.Name}, nil
+		if !already && (in.RotateImmediately == nil || *in.RotateImmediately) {
+			s.rotate(ctx, r.ARN, token)
+		}
+		return &rotateOut{ARN: r.ARN, Name: r.Name, VersionId: token}, nil
 	})
 	protocol.Register(t, "CancelRotateSecret", func(ctx context.Context, in *secretIDIn) (*secretRef, error) {
 		r, err := s.modify(ctx, in.SecretId, false, func(_ protocol.Caller, r *secretRec) error {
-			r.RotationEnabled, r.NextRotation = false, nil
+			r.RotationEnabled, r.NextRotation, r.RetryAfter = false, nil, nil
 			return nil
 		})
 		if err != nil {
