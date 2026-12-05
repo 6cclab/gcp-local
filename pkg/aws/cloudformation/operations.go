@@ -22,7 +22,9 @@ type stackInput struct {
 	OnFailure                                     string
 	TimeoutInMinutes                              int
 	ClientRequestToken                            string
-	StackPolicyBody                               string
+	StackPolicyBody, StackPolicyURL               string
+	StackPolicyDuringUpdateBody                   string
+	StackPolicyDuringUpdateURL                    string
 }
 
 type stackID struct{ StackId string }
@@ -90,7 +92,9 @@ func (s *Service) register() {
 	s.registerExports()
 	s.registerChanges()
 	s.registerDrift()
-	for _, name := range strings.Fields("CreateStackSet UpdateStackSet DeleteStackSet DescribeStackSet ListStackSets CreateStackInstances UpdateStackInstances DeleteStackInstances DescribeStackInstance ListStackInstances ListStackSetOperations DescribeStackSetOperation ListStackSetOperationResults StopStackSetOperation DetectStackSetDrift ImportStacksToStackSet RegisterType DeregisterType DescribeType ListTypes ListTypeVersions SetTypeDefaultVersion ActivateType DeactivateType PublishType SetTypeConfiguration BatchDescribeTypeConfigurations CreateGeneratedTemplate DescribeGeneratedTemplate GetGeneratedTemplate ListGeneratedTemplates UpdateGeneratedTemplate DeleteGeneratedTemplate ListHookResults GetHookResult DescribeChangeSetHooks ActivateOrganizationsAccess DeactivateOrganizationsAccess DescribeOrganizationsAccess DescribePublisher RegisterPublisher DescribeTypeRegistration ListTypeRegistrations TestType RecordHandlerProgress ListStackSetAutoDeploymentTargets ListStackInstanceResourceDrifts StartResourceScan DescribeResourceScan ListResourceScans ListResourceScanResources ListResourceScanRelatedResources") {
+	s.registerStackSets()
+	s.registerRegistry()
+	for _, name := range strings.Fields("DetectStackSetDrift ImportStacksToStackSet PublishType CreateGeneratedTemplate DescribeGeneratedTemplate GetGeneratedTemplate ListGeneratedTemplates UpdateGeneratedTemplate DeleteGeneratedTemplate GetHookResult DescribeChangeSetHooks ActivateOrganizationsAccess DeactivateOrganizationsAccess DescribeOrganizationsAccess DescribePublisher RegisterPublisher TestType RecordHandlerProgress ListStackSetAutoDeploymentTargets ListStackInstanceResourceDrifts StartResourceScan DescribeResourceScan ListResourceScans ListResourceScanResources ListResourceScanRelatedResources") {
 		protocol.Register(t, name, func(context.Context, *struct{}) (*struct{}, error) {
 			return nil, protocol.Errorf(http.StatusNotImplemented, "UnsupportedOperation", "CloudFormation %s is not emulated", name)
 		})
@@ -105,10 +109,6 @@ func (s *Service) prepare(ctx context.Context, in *stackInput, old revision) (re
 		}
 		body = old.Body
 	}
-	body, t, err := s.parse(ctx, body, in.TemplateURL)
-	if err != nil {
-		return revision{}, nil, err
-	}
 	values := map[string]string{}
 	for _, p := range in.Parameters {
 		if p.UsePreviousValue {
@@ -121,6 +121,11 @@ func (s *Service) prepare(ctx context.Context, in *stackInput, old revision) (re
 			values[p.ParameterKey] = p.ParameterValue
 		}
 	}
+	parsed, err := s.parse(ctx, body, in.TemplateURL, values, in.StackName)
+	if err != nil {
+		return revision{}, nil, err
+	}
+	t := parsed.Template
 	caps := in.Capabilities
 	if caps == nil {
 		caps = old.Capabilities
@@ -140,7 +145,7 @@ func (s *Service) prepare(ctx context.Context, in *stackInput, old revision) (re
 	if notifications == nil {
 		notifications = old.Notifications
 	}
-	return revision{Body: body, Values: values, Tags: tags, Capabilities: caps, Notifications: notifications}, t, nil
+	return revision{Body: parsed.Body, Processed: parsed.Processed, Values: values, Tags: tags, Capabilities: caps, Notifications: notifications}, t, nil
 }
 
 func checkCapabilities(t *template.Template, caps []string) error {
@@ -189,7 +194,9 @@ func (s *Service) create(ctx context.Context, in *stackInput) (*stackID, error) 
 	r.View.TimeoutInMinutes = in.TimeoutInMinutes
 	r.View.DisableRollback = in.DisableRollback
 	r.View.EnableTerminationProtection = in.EnableTerminationProtection
-	r.Policy = in.StackPolicyBody
+	if r.Policy, err = s.policyBody(ctx, in.StackPolicyBody, in.StackPolicyURL); err != nil {
+		return nil, err
+	}
 	s.setView(r, t)
 	err = s.enqueue(ctx, r, job{action: "CREATE", next: next, token: in.ClientRequestToken, onFailure: in.OnFailure}, "CREATE_IN_PROGRESS", in.RoleARN)
 	return &stackID{r.View.StackId}, err
@@ -216,17 +223,32 @@ func (s *Service) update(ctx context.Context, in *stackInput) (*stackID, error) 
 	if equalRevision(r.Revision, next) && (s.authorization == nil || in.RoleARN == "" || in.RoleARN == r.View.RoleARN) {
 		return nil, invalid("No updates are to be performed.")
 	}
-	r.View.DisableRollback = in.DisableRollback
-	if in.StackPolicyBody != "" {
-		r.Policy = in.StackPolicyBody
+	newPolicy, err := s.policyBody(ctx, in.StackPolicyBody, in.StackPolicyURL)
+	if err != nil {
+		return nil, err
 	}
-	err = s.enqueue(ctx, r, job{action: "UPDATE", next: next, token: in.ClientRequestToken}, "UPDATE_IN_PROGRESS", in.RoleARN)
+	// The policy in force during the update is the stack's current one, or
+	// the temporary one the caller supplied. A new StackPolicyBody applies
+	// from the next update.
+	inForce := r.Policy
+	if in.StackPolicyDuringUpdateBody != "" || in.StackPolicyDuringUpdateURL != "" {
+		temporary, err := s.policyBody(ctx, in.StackPolicyDuringUpdateBody, in.StackPolicyDuringUpdateURL)
+		if err != nil {
+			return nil, err
+		}
+		inForce = temporary
+	}
+	r.View.DisableRollback = in.DisableRollback
+	if newPolicy != "" {
+		r.Policy = newPolicy
+	}
+	err = s.enqueue(ctx, r, job{action: "UPDATE", next: next, token: in.ClientRequestToken, policy: &inForce}, "UPDATE_IN_PROGRESS", in.RoleARN)
 	return &stackID{r.View.StackId}, err
 }
 
 func equalRevision(a, b revision) bool {
-	ta, errA := template.Parse(a.Body)
-	tb, errB := template.Parse(b.Body)
+	ta, errA := template.Parse(a.source())
+	tb, errB := template.Parse(b.source())
 	return errA == nil && errB == nil && reflect.DeepEqual(ta, tb) && maps.Equal(a.Values, b.Values) && slices.Equal(a.Tags, b.Tags) && slices.Equal(a.Notifications, b.Notifications)
 }
 
@@ -289,10 +311,11 @@ func (s *Service) setView(r *record, t *template.Template) {
 }
 
 func (s *Service) validate(ctx context.Context, in *templateInput) (*validation, error) {
-	_, t, err := s.parse(ctx, in.TemplateBody, in.TemplateURL)
+	p, err := s.parse(ctx, in.TemplateBody, in.TemplateURL, nil, "")
 	if err != nil {
 		return nil, err
 	}
+	t := p.Template
 	out := &validation{Description: t.Description, Capabilities: t.Capabilities()}
 	for _, name := range template.Keys(t.Parameters) {
 		p := t.Parameters[name]
@@ -319,10 +342,11 @@ func (s *Service) templateSummary(ctx context.Context, in *templateInput) (*summ
 		}
 		body = out.TemplateBody
 	}
-	_, t, err := s.parse(ctx, body, in.TemplateURL)
+	p, err := s.parse(ctx, body, in.TemplateURL, nil, in.StackName)
 	if err != nil {
 		return nil, err
 	}
+	t := p.Template
 	out := &summary{Description: t.Description, Capabilities: t.Capabilities(), Version: "2010-09-09"}
 	if t.Version != "" {
 		out.Version = t.Version
@@ -348,22 +372,26 @@ func (s *Service) getTemplate(ctx context.Context, in *templateInput) (*template
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := protocol.CallerFrom(ctx)
-	var body string
+	var stored revision
 	if in.ChangeSetName != "" {
 		_, cs, err := s.findChange(c, in.StackName, in.ChangeSetName)
 		if err != nil {
 			return nil, err
 		}
-		body = cs.Next.Body
+		stored = cs.Next
 	} else {
 		r, err := s.find(c, in.StackName)
 		if err != nil {
 			return nil, err
 		}
-		body = r.Revision.Body
+		stored = r.Revision
 	}
 	if in.TemplateStage != "" && in.TemplateStage != "Original" && in.TemplateStage != "Processed" {
 		return nil, invalid("Invalid template stage %s", in.TemplateStage)
+	}
+	body := stored.Body
+	if in.TemplateStage == "Processed" {
+		body = stored.source()
 	}
 	return &templateResult{body, []string{"Original", "Processed"}}, nil
 }

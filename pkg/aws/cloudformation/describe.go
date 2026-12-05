@@ -152,7 +152,10 @@ func (s *Service) termination(ctx context.Context, in *terminationInput) (*stack
 
 func (s *Service) setPolicy(ctx context.Context, in *policyInput) (*struct{}, error) {
 	c := protocol.CallerFrom(ctx)
-	body, err := s.templateBody(ctx, in.StackPolicyBody, in.StackPolicyURL)
+	if in.StackPolicyBody == "" && in.StackPolicyURL == "" {
+		return nil, invalid("Either StackPolicyBody or StackPolicyURL must be specified")
+	}
+	body, err := s.policyBody(ctx, in.StackPolicyBody, in.StackPolicyURL)
 	if err != nil {
 		return nil, err
 	}
