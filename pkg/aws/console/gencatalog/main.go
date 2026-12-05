@@ -48,6 +48,8 @@ var services = []struct{ name, title, dir, version string }{
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
 	{"ecr", "ECR", "ecr", "2015-09-21"},
+	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
+	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
 }
 
 // Catalog is what catalog.json holds, and what the console app reads

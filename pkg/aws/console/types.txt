@@ -66,3 +66,9 @@ ecr repositories list=DescribeRepositories items=repositories id=repositoryName 
 ecr images parent=repositories list=DescribeImages items=imageDetails id=imageDigest
 cloudwatch alarms list=DescribeAlarms items=MetricAlarms id=AlarmName create=PutMetricAlarm update=PutMetricAlarm
 cloudwatch dashboards list=ListDashboards items=DashboardEntries id=DashboardName get=GetDashboard create=PutDashboard update=PutDashboard
+
+cognito-idp userPools list=ListUserPools items=UserPools id=UserPoolId:Id get=DescribeUserPool unwrap=UserPool create=CreateUserPool update=UpdateUserPool delete=DeleteUserPool listbody={"MaxResults":60}
+cognito-idp users parent=userPools list=ListUsers items=Users id=Username get=AdminGetUser create=AdminCreateUser delete=AdminDeleteUser
+cognito-idp groups parent=userPools list=ListGroups items=Groups id=GroupName get=GetGroup unwrap=Group create=CreateGroup update=UpdateGroup delete=DeleteGroup
+
+cognito-identity identityPools list=ListIdentityPools items=IdentityPools id=IdentityPoolId get=DescribeIdentityPool create=CreateIdentityPool update=UpdateIdentityPool delete=DeleteIdentityPool listbody={"MaxResults":60}

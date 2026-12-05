@@ -168,6 +168,17 @@ func (s *Service) assumeRoleWithSAML(ctx context.Context, in *assumeRoleWithSAML
 	return &assumeRoleWithSAMLOutput{Credentials: creds, AssumedRoleUser: user, Issuer: in.PrincipalArn}, nil
 }
 
+// IssueRoleCredentials issues credentials that act as roleARN's assumed-role
+// session, as AssumeRoleWithWebIdentity does. Cognito identity pools use it
+// to give an identity the role its pool maps it to.
+func (s *Service) IssueRoleCredentials(ctx context.Context, roleARN, sessionName string, d time.Duration) (accessKey, secretKey, sessionToken string, expires time.Time, err error) {
+	_, creds, err := s.assume(ctx, roleARN, sessionName, int(d/time.Second))
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	return creds.AccessKeyId, creds.SecretAccessKey, creds.SessionToken, creds.Expiration.Time, nil
+}
+
 // assume issues session credentials for a role.
 func (s *Service) assume(ctx context.Context, roleArn, session string, duration int) (AssumedRoleUser, Credentials, error) {
 	account, roleName, ok := ParseRoleArn(roleArn)
