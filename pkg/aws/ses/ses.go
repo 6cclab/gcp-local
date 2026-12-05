@@ -38,7 +38,7 @@ func Open(stateDir string, now func() time.Time) *Service {
 		)`,
 		awslocal.OutboxSchema("ses"), eventSchema,
 	})
-	s := &Service{stateDir: stateDir, dbs: dbs, now: now, query: protocol.NewTable("ses"), rest: protocol.NewTable("ses"),
+	s := &Service{stateDir: stateDir, dbs: dbs, now: now, query: queryTable(), rest: protocol.NewTable("ses"),
 		OutboxStore: awslocal.OutboxStore{DBs: dbs, Service: "ses"}}
 	s.registerQuery()
 	s.registerREST()
@@ -174,4 +174,12 @@ func resourceMissing(code, kind, name string) error {
 
 func invalidName(kind string) error {
 	return protocol.Invalid("%s name is required.", kind)
+}
+
+// queryTable is SES v1's table. Its operations with empty output shapes still
+// answer <OpResult/>, which the SDK requires.
+func queryTable() *protocol.Table {
+	t := protocol.NewTable("ses")
+	t.NamedEmptyResults = true
+	return t
 }
