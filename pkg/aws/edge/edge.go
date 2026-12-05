@@ -140,6 +140,25 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		return "route53", false
 	}
 
+	switch {
+	case r.Method == http.MethodPost && e.services["sso-oidc"] != nil:
+		switch r.URL.Path {
+		case "/client/register", "/device_authorization", "/token":
+			return "sso-oidc", false
+		}
+	case r.Method == http.MethodGet:
+		switch r.URL.Path {
+		case "/aws-local/sso/start":
+			if e.services["sso-oidc"] != nil {
+				return "sso-oidc", false
+			}
+		case "/federation/credentials":
+			if e.services["sso"] != nil && r.Header.Get("X-Amz-Sso_bearer_token") != "" {
+				return "sso", false
+			}
+		}
+	}
+
 	if e.signatureClock != nil && r.URL.Query().Has("AWSAccessKeyId") {
 		return "s3", false
 	}

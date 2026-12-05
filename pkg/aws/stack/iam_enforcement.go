@@ -17,6 +17,7 @@ import (
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
 	"gcp-local/pkg/aws/lambda"
+	"gcp-local/pkg/aws/organizations"
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/aws/sfn"
 	"gcp-local/pkg/aws/stack/authorization"
@@ -77,6 +78,16 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			return a.failure(service, "aws-local doesn't know which IAM action "+service+"."+operation+" needs.")
 		}
 		fields := authorization.InputMap(input)
+		if service == "organizations" || service == "account" {
+			if org, ok := Lookup[*organizations.Service](a.stack, "organizations"); ok {
+				if fields == nil {
+					fields = map[string]any{}
+				}
+				if err := org.AuthorizationFields(ctx, service, fields); err != nil {
+					return a.failure(service, "aws-local couldn't resolve the organization resources.")
+				}
+			}
+		}
 		if service == "iam" && !strings.HasPrefix(operation, "Create") {
 			fields = a.iamResources(ctx, caller, principal, operation, fields)
 		}
@@ -362,6 +373,9 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 				delegation.Principal, delegation.PrincipalARN = "arn:aws:iam::"+req.ResourceAccount+":root", ""
 				delegation.PrincipalType = "Service"
 				delegation.Account = req.ResourceAccount
+				if err := a.organizationContext(ctx, &delegation, &policy.Policies{}); err != nil {
+					return a.failure(service, "aws-local couldn't evaluate the organization policies.")
+				}
 				allowsIAM := req.Account == req.ResourceAccount && policy.Evaluate(delegation, policy.Policies{Resource: []policy.Document{delegated}}).Allowed
 				if req.Root {
 					grants = append(grants, delegated...)
@@ -373,11 +387,14 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 			policies.Resource = append(policies.Resource, doc)
 		}
 	}
+	if err := a.organizationContext(ctx, &req, &policies); err != nil {
+		return a.failure(service, "aws-local couldn't evaluate the organization policies.")
+	}
 	result := policy.Evaluate(req, policies)
 	if result.Allowed {
 		return nil
 	}
-	if !result.Explicit && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
+	if !result.Explicit && result.Policy != policy.SCP && result.Policy != policy.RCP && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
 		return nil
 	}
 	message := "User: " + req.Principal + " is not authorized to perform: " + req.Action + " on resource: " + req.Resource + " " + result.Reason(req.Action)
@@ -405,7 +422,7 @@ func (a iamAuthorization) failure(service, message string) error {
 		status, code = http.StatusBadRequest, "AccessDeniedException"
 	case "sns":
 		code = "AuthorizationError"
-	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity":
+	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account":
 		code = "AccessDeniedException"
 	}
 	return protocol.Errorf(status, code, "%s", message)

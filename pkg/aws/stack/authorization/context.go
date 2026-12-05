@@ -7,19 +7,21 @@ import (
 )
 
 var conditionFields = map[string]string{
-	"cloudwatch:namespace":    "Namespace",
-	"iam:PolicyARN":           "PolicyArn",
-	"iam:PermissionsBoundary": "PermissionsBoundary",
-	"kms:KeySpec":             "KeySpec",
-	"kms:KeyUsage":            "KeyUsage",
-	"kms:KeyOrigin":           "Origin",
-	"kms:EncryptionAlgorithm": "EncryptionAlgorithm",
-	"kms:SigningAlgorithm":    "SigningAlgorithm",
-	"kms:MessageType":         "MessageType",
-	"kms:MacAlgorithm":        "MacAlgorithm",
-	"ssm:Overwrite":           "Overwrite",
-	"ssm:Recursive":           "Recursive",
-	"ssm:WithDecryption":      "WithDecryption",
+	"organizations:PolicyType":      "PolicyType",
+	"account:AlternateContactTypes": "AlternateContactType",
+	"cloudwatch:namespace":          "Namespace",
+	"iam:PolicyARN":                 "PolicyArn",
+	"iam:PermissionsBoundary":       "PermissionsBoundary",
+	"kms:KeySpec":                   "KeySpec",
+	"kms:KeyUsage":                  "KeyUsage",
+	"kms:KeyOrigin":                 "Origin",
+	"kms:EncryptionAlgorithm":       "EncryptionAlgorithm",
+	"kms:SigningAlgorithm":          "SigningAlgorithm",
+	"kms:MessageType":               "MessageType",
+	"kms:MacAlgorithm":              "MacAlgorithm",
+	"ssm:Overwrite":                 "Overwrite",
+	"ssm:Recursive":                 "Recursive",
+	"ssm:WithDecryption":            "WithDecryption",
 }
 
 // ConditionInputs supplies modeled request parameters for condition keys

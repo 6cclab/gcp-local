@@ -113,3 +113,10 @@ elasticache subnet-groups list=DescribeCacheSubnetGroups items=CacheSubnetGroups
 elasticache security-groups list=DescribeCacheSecurityGroups items=CacheSecurityGroups id=CacheSecurityGroupName page=Marker:Marker create=CreateCacheSecurityGroup delete=DeleteCacheSecurityGroup
 elasticache users list=DescribeUsers items=Users id=UserId page=Marker:Marker create=CreateUser update=ModifyUser delete=DeleteUser
 elasticache user-groups list=DescribeUserGroups items=UserGroups id=UserGroupId page=Marker:Marker create=CreateUserGroup update=ModifyUserGroup delete=DeleteUserGroup
+
+organizations roots list=ListRoots items=Roots id=RootId:Id
+organizations organizational-units parent=roots list=ListOrganizationalUnitsForParent items=OrganizationalUnits id=OrganizationalUnitId:Id get=DescribeOrganizationalUnit unwrap=OrganizationalUnit create=CreateOrganizationalUnit update=UpdateOrganizationalUnit delete=DeleteOrganizationalUnit
+organizations accounts list=ListAccounts items=Accounts id=AccountId:Id get=DescribeAccount unwrap=Account create=CreateAccount delete=RemoveAccountFromOrganization
+organizations policies list=ListPolicies items=Policies id=PolicyId:Id listbody={"Filter":"SERVICE_CONTROL_POLICY"} get=DescribePolicy unwrap=Policy create=CreatePolicy update=UpdatePolicy delete=DeletePolicy
+sso-admin instances list=ListInstances items=Instances id=InstanceArn get=DescribeInstance
+sso-admin permission-sets parent=instances list=ListPermissionSets items=PermissionSets id=PermissionSetArn get=DescribePermissionSet unwrap=PermissionSet create=CreatePermissionSet update=UpdatePermissionSet delete=DeletePermissionSet

@@ -169,6 +169,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Service | What works | What doesn't |
 |---|---|---|
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
+| Organizations, Account Management | One organization per aws-local home, with roots, OUs, account creation and ID-based invitations, moves, removal, suspension, tags, policy attachments, delegated administrators, trusted service access and alternate contacts | Tag policy inheritance is available through `DescribeEffectivePolicy`. Tag, backup and AI opt-out policies and trusted-service settings are stored without applying service behavior. Billing and Control Tower are outside the emulator scope. |
+| IAM Identity Center | One instance per organization, with Identity Store users, groups and memberships. Permission sets provision IAM roles with managed and inline policies and permissions boundaries. The local device-code flow trades an assignment for STS credentials. | Local login automatically approves the named user. Portal account and role discovery, PKCE, external identity providers and token refresh are outside the emulator scope. |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves and access point VPC settings are stored without being applied. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
 | VPC | Default VPC and three default subnets per account and region, CIDRs, DNS attributes, private IPv4 allocation, ENIs, Elastic IPs, route tables, gateways, security groups and rules, ACLs, endpoints, peering, DHCP options, prefix lists, and flow log configuration | Routing, filtering, and flow log delivery are stored configuration only. Docker guests use Docker networking. |
 | EC2 | Instance lifecycle, Docker boot scripts and console output, IMDSv2 with instance-profile STS credentials, public and registered AMIs, key pairs, EBS metadata and launch templates | Docker mounts the boot volume at `/mnt/disks/boot`. Additional EBS volumes, attachments, snapshots, and custom AMIs track metadata without copying disk contents. User data runs as a root shell script on first boot. |
@@ -388,8 +390,18 @@ delegation to access points. Bucket and object ACL grants contribute resource pe
 canonical accounts and public groups when object ownership permits ACLs. Explicit policy denies
 take precedence. `BucketOwnerEnforced` disables ACL grants.
 
-The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
-and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
+An Organizations SCP limits principals in member accounts. An RCP limits access to resources
+in member accounts in S3, STS, KMS, SQS and Secrets Manager, including access from other
+accounts. Both apply in `log` and `enforce` modes. The management account is exempt on its
+respective side, and service-linked roles are exempt. An explicit deny at any level wins.
+Otherwise, the root, each OU on the path, and the account must each have an applicable allow.
+New targets start with `FullAWSAccess` when SCPs are enabled. Enabling RCPs attaches
+`RCPFullAWSAccess` to every target. These policies set permission ceilings while IAM and
+resource policies supply the grants. The evaluator supplies `aws:PrincipalAccount`,
+`aws:ResourceAccount` and, for organization members, the corresponding `aws:*OrgID` and
+`aws:*OrgPaths` condition keys.
+
+The emulator omits VPC endpoint policies, `aws:SourceVpc`, and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens
@@ -403,6 +415,46 @@ and a CloudFormation call that names a stack acts on `stack/NAME/*`. In `log` an
 CloudFormation evaluates resource operations using the caller's permissions or the stack's service
 role. Setting a role checks `iam:PassRole` and trust for `cloudformation.amazonaws.com`. The operation
 uses the same identity during rollback and after a restart.
+
+### Organizations and Identity Center
+
+The [Terraform example](../examples/aws/terraform/organizations/) creates a member account,
+moves it into an OU, attaches an SCP, and assigns the `Developer` permission set to the
+`developer` user. Account creation completes on the service clock and provisions
+`OrganizationAccountAccessRole` for the management account to assume. The management account
+is the account that called `CreateOrganization`.
+
+For a local CLI session, use a dedicated config file and point the endpoint at your local edge.
+Set the start URL's `user` query parameter to the Identity Store username, and replace the
+account ID with the member account ID from Terraform. The example uses the default edge port.
+
+```ini
+[sso-session aws-local]
+sso_start_url = http://localhost:4566/aws-local/sso/start?user=developer
+sso_region = us-east-1
+sso_registration_scopes = sso:account:access
+
+[profile local-developer]
+sso_session = aws-local
+sso_account_id = 100000000005
+sso_role_name = Developer
+region = us-east-1
+```
+
+```sh
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_CONFIG_FILE=/path/to/aws-local-config
+export AWS_SHARED_CREDENTIALS_FILE=/dev/null
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+aws sso login --profile local-developer --use-device-code --no-browser
+aws s3 ls --profile local-developer
+```
+
+Use this flow on a local development edge. Anyone who can reach the edge can request device
+approval for a named local user. The portal checks the user's current account assignments and
+group memberships when it issues role credentials. Device tokens expire after one hour or when
+the emulator restarts. Run login again to obtain a fresh token. Provisioned roles follow the
+permission set's session duration.
 
 ## Reset
 

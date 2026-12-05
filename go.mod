@@ -109,8 +109,14 @@ require (
 )
 
 require (
+	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
+	github.com/aws/aws-sdk-go-v2/service/identitystore v1.50.4
+	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
+	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
+	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8
 	github.com/blues/jsonata-go v1.5.4
 )
 
