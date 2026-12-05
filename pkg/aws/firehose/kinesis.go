@@ -12,9 +12,11 @@ import (
 	"gcp-local/pkg/aws/protocol"
 )
 
-// KinesisReader invokes the source stream's operations.
+// KinesisReader invokes the source stream's operations, and gives a shard's
+// newest sequence number (where a delivery stream created now starts).
 type KinesisReader interface {
 	Call(context.Context, string, []byte) ([]byte, error)
+	LatestSequence(ctx context.Context, streamARN, shardID string) (string, error)
 }
 
 func (s *Service) SetKinesisReader(reader KinesisReader) {
@@ -89,13 +91,11 @@ func latestKinesisCheckpoints(ctx context.Context, reader KinesisReader, rec str
 	}
 	checkpoints := make(map[string]string, len(shards))
 	for _, shard := range shards {
-		var pos struct{ LatestSequenceNumber string }
-		if err := source.call(ctx, "GetShardIterator", object{"StreamARN": source.arn, "ShardId": shard, "ShardIteratorType": "LATEST"}, &pos); err != nil {
+		seq, err := reader.LatestSequence(ctx, source.arn, shard)
+		if err != nil {
 			return nil, err
 		}
-		if pos.LatestSequenceNumber != "" {
-			checkpoints[shard] = pos.LatestSequenceNumber
-		}
+		checkpoints[shard] = seq
 	}
 	return checkpoints, nil
 }

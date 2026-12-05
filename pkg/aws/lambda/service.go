@@ -34,6 +34,7 @@ type StreamSource interface {
 }
 type KinesisSource interface {
 	Call(context.Context, string, []byte) ([]byte, error)
+	LatestSequence(ctx context.Context, streamARN, shardID string) (string, error)
 }
 type ObjectReader interface {
 	GetObject(context.Context, string, string, string, string, string) ([]byte, error)

@@ -9,6 +9,20 @@ import (
 	"syscall"
 )
 
+// HelpOnly reports whether a wrapper's arguments ask for nothing but help:
+// none at all, or just -h, -help or --help. The wrapper then shows its own
+// help rather than run the tool, which would read the provider schema
+// first. A subcommand's help (plan -help) still goes to the tool.
+func HelpOnly(args []string) bool {
+	switch len(args) {
+	case 0:
+		return true
+	case 1:
+		return args[0] == "-h" || args[0] == "-help" || args[0] == "--help"
+	}
+	return false
+}
+
 // Target returns the subcommand and the config directory (from -chdir, else
 // the current directory) of a Terraform command line.
 func Target(args []string) (subcommand, dir string) {

@@ -489,7 +489,7 @@ func TestClientKinesisMapping(t *testing.T) {
 	must[*sdk.DeleteEventSourceMappingOutput](t)(c.DeleteEventSourceMapping(ctx, &sdk.DeleteEventSourceMappingInput{UUID: created.UUID}))
 	mapping.StartingPosition = types.EventSourcePositionAtTimestamp
 	mapping.StartingPositionTimestamp = aws.Time(clock.Now())
-	must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, mapping))
+	atTimestamp := must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, mapping))
 	svc.Tick(ctx)
 	svc.Tick(ctx)
 	if len(events) != 1 {
@@ -501,4 +501,25 @@ func TestClientKinesisMapping(t *testing.T) {
 		t.Fatalf("AT_TIMESTAMP event = %s: %v", body, err)
 	}
 
+	// LATEST skips what the stream already holds, and delivers what comes next.
+	must[*sdk.DeleteEventSourceMappingOutput](t)(c.DeleteEventSourceMapping(ctx, &sdk.DeleteEventSourceMappingInput{UUID: atTimestamp.UUID}))
+	mapping.StartingPosition, mapping.StartingPositionTimestamp = types.EventSourcePositionLatest, nil
+	must[*sdk.CreateEventSourceMappingOutput](t)(c.CreateEventSourceMapping(ctx, mapping))
+	svc.Tick(ctx)
+	if len(events) != 0 {
+		t.Fatalf("LATEST delivered %d events of records already in the stream", len(events))
+	}
+	next := must[*kin.PutRecordOutput](t)(k.PutRecord(ctx, &kin.PutRecordInput{
+		StreamARN: aws.String(arn), PartitionKey: aws.String("key"), Data: []byte("next"),
+	}))
+	svc.Tick(ctx)
+	svc.Tick(ctx)
+	if len(events) != 1 {
+		t.Fatalf("received %d LATEST events, want 1", len(events))
+	}
+	body = <-events
+	if err := json.Unmarshal(body, &event); err != nil || len(event.Records) != 1 ||
+		event.Records[0].EventID != aws.ToString(next.ShardId)+":"+aws.ToString(next.SequenceNumber) {
+		t.Fatalf("LATEST event = %s: %v", body, err)
+	}
 }

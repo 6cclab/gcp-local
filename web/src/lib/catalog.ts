@@ -339,6 +339,8 @@ export function countOf(n: number, t: Type): string {
 /** A type's title for one resource: "key rings" → "key ring". */
 export function singular(plural: string): string {
   if (/ies$/.test(plural)) return plural.replace(/ies$/, "y");
+  // Not every "-ses" (databases): AWS's two, by name.
+  if (/(alias|bus)es$/.test(plural)) return plural.replace(/es$/, "");
   if (/(ss|x|ch|sh)es$/.test(plural)) return plural.replace(/es$/, "");
   return plural.replace(/s$/, "");
 }

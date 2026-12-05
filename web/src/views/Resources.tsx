@@ -7,10 +7,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
-import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion } from "../lib/aws";
+import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion, shown } from "../lib/aws";
 import { cloudNames } from "../lib/cloud";
 import {
-  type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, http, idParam, isAws, isProjectParam, itemParams, referenceStart,
+  type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, http, idParam, isAws, isProjectParam, itemParams, referenceStart, resolve,
   listNeeds, listURL, singular, typeTitle,
 } from "../lib/catalog";
 import { countsOf, summaryPath } from "../lib/overview";
@@ -171,7 +171,7 @@ export function capital(s: string) {
 }
 
 export function ResourceList({ service, typeKey, params }: { service: string; typeKey: string; params: Params }) {
-  const { scope, cloud, terraform } = useApp();
+  const { scope, cloud, terraform, catalog } = useApp();
   const found = useType(service, typeKey);
   const toast = useToast();
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -196,6 +196,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   const items = [...(list.data?.items ?? []), ...later.items].sort((a, b) => nameOf(t, a.item).localeCompare(nameOf(t, b.item)));
   const aws = isAws(t);
   const cols = columns(items.map((i) => i.item), 4, aws ? [t.itemId ?? t.id!] : []);
+  const itemProps = catalog.schemas[service]?.[t.schema]?.properties ?? {};
   const tops = svc.types.filter((x) => !x.parent);
   const parentType = t.parent ? svc.types.find((x) => x.key === t.parent) : undefined;
   const parentId = parentType ? params[idParam(parentType)] : "";
@@ -323,7 +324,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                 </span>
                 <span className="mono ell">{nameOf(t, r.item)}</span>
                 {cols.map((c) => (
-                  <span key={c} className="mono muted ell">{cellText(r.item[c])}</span>
+                  <span key={c} className="mono muted ell">{cellText(aws ? shown(resolve(catalog, service, itemProps[c]), r.item[c]) : r.item[c])}</span>
                 ))}
                 <span className="r">{r.tf && <span className="tf" title={r.tf.address}>tf</span>}</span>
               </div>

@@ -51,9 +51,15 @@ editing your configuration. For the length of the command it adds
 
 Calls to any other host are blocked, except during init, which downloads
 providers and modules. ` + display + `'s own files for local runs
-go in ` + terraformDataDir + `/. Run "gcp-local ` + binary + ` init" once first.`,
+go in ` + terraformDataDir + `/. Run "gcp-local ` + binary + ` init" once first.
+
+For ` + display + `'s own help, run "` + binary + ` -help", or add -help after a
+command: "gcp-local ` + binary + ` plan -help".`,
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if iac.HelpOnly(args) {
+				return cmd.Help()
+			}
 			return runTerraform(cmd, binary, display, args)
 		},
 	}

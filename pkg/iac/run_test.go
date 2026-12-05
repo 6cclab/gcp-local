@@ -2,6 +2,19 @@ package iac
 
 import "testing"
 
+func TestHelpOnly(t *testing.T) {
+	for _, args := range [][]string{nil, {"-h"}, {"-help"}, {"--help"}} {
+		if !HelpOnly(args) {
+			t.Errorf("%q isn't asking for help?", args)
+		}
+	}
+	for _, args := range [][]string{{"plan"}, {"plan", "-help"}, {"-chdir=infra", "--help"}, {"version"}} {
+		if HelpOnly(args) {
+			t.Errorf("%q only asks for help?", args)
+		}
+	}
+}
+
 func TestTarget(t *testing.T) {
 	tests := []struct {
 		args         []string
