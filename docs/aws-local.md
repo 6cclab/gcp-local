@@ -2,14 +2,14 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, ECR, ECS, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and RDS, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, and ECS workloads use Docker.
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, and RDS also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -182,6 +182,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
 | ECS | Clusters, capacity providers, account settings, task definition revisions, EC2 and Fargate tasks, and replica services. Tasks share a Docker network namespace and publish mapped ports on loopback. Task definitions support environment variables, Secrets Manager and SSM parameters, volumes, container dependencies and health checks. Task roles use local STS, execution roles can pull from local ECR and write to CloudWatch Logs, and the service controller replaces stopped tasks and rolls out revisions with circuit-breaker rollback. Without Docker the control plane still advances tasks to RUNNING. | CPU and memory, load balancer associations, Cloud Map configuration, Service Connect, placement settings, and ExecuteCommand requests are stored without applying their effects. StartTask records the supplied instance IDs and runs on the local Docker host. The [Terraform example](../examples/aws/terraform/ecs/) runs two tasks and reads container output from CloudWatch Logs. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |

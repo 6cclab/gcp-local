@@ -86,6 +86,12 @@ apigatewayv2 apis list=GetApis items=items id=apiId get=GetApi create=CreateApi 
 apigatewayv2 routes parent=apis list=GetRoutes items=items id=routeId get=GetRoute create=CreateRoute update=UpdateRoute delete=DeleteRoute
 apigatewayv2 stages parent=apis list=GetStages items=items id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
 
+rds instances list=DescribeDBInstances items=DBInstances id=DBInstanceIdentifier create=CreateDBInstance update=ModifyDBInstance delete=DeleteDBInstance delbody={"SkipFinalSnapshot":true}
+rds clusters list=DescribeDBClusters items=DBClusters id=DBClusterIdentifier create=CreateDBCluster update=ModifyDBCluster delete=DeleteDBCluster delbody={"SkipFinalSnapshot":true}
+rds snapshots list=DescribeDBSnapshots items=DBSnapshots id=DBSnapshotIdentifier create=CreateDBSnapshot delete=DeleteDBSnapshot
+rds cluster-snapshots list=DescribeDBClusterSnapshots items=DBClusterSnapshots id=DBClusterSnapshotIdentifier create=CreateDBClusterSnapshot delete=DeleteDBClusterSnapshot
+rds parameter-groups list=DescribeDBParameterGroups items=DBParameterGroups id=DBParameterGroupName create=CreateDBParameterGroup update=ModifyDBParameterGroup delete=DeleteDBParameterGroup
+rds cluster-parameter-groups list=DescribeDBClusterParameterGroups items=DBClusterParameterGroups id=DBClusterParameterGroupName create=CreateDBClusterParameterGroup update=ModifyDBClusterParameterGroup delete=DeleteDBClusterParameterGroup
 ecs clusters list=ListClusters items=clusterArns id=cluster:clusterArn get=DescribeClusters unwrap=clusters create=CreateCluster update=UpdateCluster delete=DeleteCluster
 ecs services parent=clusters list=ListServices items=serviceArns id=service:serviceArn get=DescribeServices unwrap=services create=CreateService update=UpdateService delete=DeleteService
 ecs tasks parent=clusters list=ListTasks items=taskArns id=task:taskArn get=DescribeTasks unwrap=tasks create=RunTask delete=StopTask

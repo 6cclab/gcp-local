@@ -112,3 +112,32 @@ func TestCloudFormationStackResource(t *testing.T) {
 		t.Errorf("DescribeStacks without a name = %v", got)
 	}
 }
+
+// RDS requests name resources by their API fields; the service reference
+// uses its own placeholder names, which the aliases bridge.
+func TestRDSResources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	got := Resources("rds:CreateDBInstance", caller, map[string]any{"DBInstanceIdentifier": "orders", "DBParameterGroupName": "tuned"})
+	want := []string{"arn:aws:rds:us-east-1:000000000000:db:orders", "arn:aws:rds:us-east-1:000000000000:pg:tuned"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CreateDBInstance resources = %v, want %v", got, want)
+	}
+	got = Resources("rds:CopyDBSnapshot", caller, map[string]any{"SourceDBSnapshotIdentifier": "a", "TargetDBSnapshotIdentifier": "b"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:rds:us-east-1:000000000000:snapshot:b"}) {
+		t.Errorf("CopyDBSnapshot resources = %v", got)
+	}
+}
+
+// ECS names task definitions as family, family:revision or an ARN, and
+// tasks by ID or ARN, while the service reference splits them.
+func TestECSResources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	got := Resources("ecs:RunTask", caller, map[string]any{"taskDefinition": "web:3", "cluster": "prod"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:ecs:us-east-1:000000000000:task-definition/web:3"}) {
+		t.Errorf("RunTask resources = %v", got)
+	}
+	got = Resources("ecs:StopTask", caller, map[string]any{"task": "arn:aws:ecs:us-east-1:000000000000:task/prod/abc123", "cluster": "prod"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:ecs:us-east-1:000000000000:task/prod/abc123"}) {
+		t.Errorf("StopTask resources = %v", got)
+	}
+}

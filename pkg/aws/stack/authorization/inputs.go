@@ -31,23 +31,40 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	}
 	switch service {
 	case "ecs":
+		// The service reference's placeholders; the API takes names or ARNs.
 		alias("ClusterName", "cluster", "clusters")
 		alias("ServiceName", "service", "services")
-		alias("TaskID", "task", "tasks")
-		alias("TaskDefinitionName", "taskDefinition", "taskDefinitions")
-		alias("ProviderName", "name", "capacityProvider", "capacityProviders")
+		alias("TaskId", "task", "tasks")
+		alias("CapacityProviderName", "name", "capacityProvider", "capacityProviders")
 		cluster, _ := fields["ClusterName"].(string)
 		if operation != "DescribeClusters" {
 			switch {
 			case cluster == "":
 				fields["ClusterName"] = "default"
 			case strings.Contains(cluster, ":cluster/"):
-				// Both the cluster name and ARN can appear with short task and service IDs.
 				fields["ClusterName"] = cluster[strings.LastIndex(cluster, "/")+1:]
 			}
 		}
-		if name, ok := fields["TaskDefinitionName"].(string); ok && !strings.Contains(name, ":") {
-			fields["TaskDefinitionName"] = name + ":*"
+		var ids []string
+		for _, id := range stringsFrom(fields["TaskId"]) {
+			ids = append(ids, id[strings.LastIndex(id, "/")+1:])
+		}
+		if len(ids) > 0 {
+			fields["TaskId"] = ids
+		}
+		// taskDefinition is family, family:revision or an ARN; family alone
+		// means the latest active revision, so any revision matches.
+		definition, _ := fields["taskDefinition"].(string)
+		if definition == "" {
+			definition, _ = fields["family"].(string)
+		}
+		if definition != "" {
+			definition = definition[strings.LastIndex(definition, "/")+1:]
+			family, revision, found := strings.Cut(definition, ":")
+			if !found {
+				revision = "*"
+			}
+			fields["TaskDefinitionFamilyName"], fields["TaskDefinitionRevisionNumber"] = family, revision
 		}
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
@@ -188,6 +205,16 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ses":
 		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
 		alias("ConfigurationSetName", "ConfigurationSet")
+	case "rds":
+		alias("ResourceArn", "ResourceName")
+		// The service reference names resources by its own placeholders.
+		alias("DbInstanceName", "DBInstanceIdentifier")
+		alias("DbClusterInstanceName", "DBClusterIdentifier")
+		alias("SnapshotName", "TargetDBSnapshotIdentifier", "DBSnapshotIdentifier")
+		alias("ClusterSnapshotName", "TargetDBClusterSnapshotIdentifier", "DBClusterSnapshotIdentifier")
+		alias("ParameterGroupName", "DBParameterGroupName")
+		alias("ClusterParameterGroupName", "DBClusterParameterGroupName")
+		alias("SubnetGroupName", "DBSubnetGroupName")
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")

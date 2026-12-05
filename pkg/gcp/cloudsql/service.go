@@ -8,7 +8,6 @@
 package cloudsql
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -18,7 +17,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -26,6 +24,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/dbserver"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
@@ -343,29 +342,11 @@ func (s *Service) up(ctx context.Context, project, name, region, version string,
 		return "", nil, errors.New("no container runtime is set up")
 	}
 	v := versions[version]
-	var pullLog bytes.Buffer
-	if err := rt.Pull(ctx, v.image, &pullLog); err != nil {
-		return "", nil, fmt.Errorf("the image %s couldn't be pulled: %v", v.image, err)
-	}
 	dir := s.dataDir(project, name)
-	data, init := filepath.Join(dir, "data"), filepath.Join(dir, "init")
-	if err := os.MkdirAll(data, 0o755); err != nil {
-		return "", nil, err
-	}
-	c := containers.Container{
-		Image: v.image, Name: containerName(s.stateKey, project, name), Port: v.engine.port,
-		Labels: s.labels(), Env: map[string]string{}, Mounts: map[string]string{},
-	}
-	switch v.engine.name {
-	case "postgres":
-		c.Env["POSTGRES_USER"], c.Env["POSTGRES_DB"], c.Env["POSTGRES_PASSWORD"] = adminUser, "postgres", adminPassword
-		c.Env["PGDATA"] = "/var/lib/postgresql/data/pgdata"
-		c.Mounts[data] = "/var/lib/postgresql/data"
-	case "mysql":
-		// root@% is the account Cloud SQL users know. The setup script
-		// gives it its password.
+	c := dbserver.Container(v.engine.name, v.image, containerName(s.stateKey, project, name), dir, s.labels(), adminUser, adminPassword, "postgres")
+	if v.engine.name == "mysql" {
+		delete(c.Env, "MYSQL_ROOT_PASSWORD")
 		c.Env["MYSQL_ALLOW_EMPTY_PASSWORD"] = "yes"
-		c.Mounts[data] = "/var/lib/mysql"
 	}
 	if cmd, env, ok := socketCommand(v.engine, connectionName(project, region, name)); ok {
 		c.Command = cmd
@@ -376,48 +357,13 @@ func (s *Service) up(ctx context.Context, project, name, region, version string,
 	} else {
 		log.Printf("sql: %s: the instance's name is too long for a Unix socket, so Cloud Run can't reach it through /cloudsql", key(project, name))
 	}
-	if entries, _ := os.ReadDir(data); len(entries) == 0 {
-		// A new server runs the setup script once.
-		if err := os.MkdirAll(init, 0o700); err != nil {
-			return "", nil, err
-		}
-		defer os.RemoveAll(init) // it holds passwords
-		if err := os.WriteFile(filepath.Join(init, "00-gcp-local.sql"), []byte(initSQL(v.engine, adminPassword, rootPassword)), 0o600); err != nil {
-			return "", nil, err
-		}
-		c.Mounts[init] = "/docker-entrypoint-initdb.d"
-	}
-
 	if port == 0 {
 		port = standardPort(v.engine)
 	}
 	c.HostPort = strconv.Itoa(port)
-	addr, err := rt.Start(ctx, c)
-	if err != nil && ctx.Err() == nil {
-		c.HostPort = "" // the port is taken: any free one will do
-		addr, err = rt.Start(ctx, c)
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("the server couldn't start: %v", err)
-	}
-	deadline := time.NewTimer(s.opts.StartTimeout)
-	defer deadline.Stop()
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		server, err := s.opts.Dial(ctx, v.engine.name, addr, adminPassword)
-		if err == nil {
-			return addr, server, nil
-		}
-		select {
-		case <-ctx.Done():
-			return "", nil, ctx.Err()
-		case <-deadline.C:
-			rt.Stop(context.Background(), c.Name)
-			return "", nil, fmt.Errorf("the server didn't accept logins in %v: %v", s.opts.StartTimeout, err)
-		case <-tick.C:
-		}
-	}
+	return dbserver.Start(ctx, rt, c, dir, initSQL(v.engine, adminPassword, rootPassword), s.opts.StartTimeout, func(ctx context.Context, addr string) (Server, error) {
+		return s.opts.Dial(ctx, v.engine.name, addr, adminPassword)
+	})
 }
 
 // server returns an instance's server, waiting for it to start.
@@ -672,15 +618,16 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 			rn.server.Close()
 		}
 	}
-	if s.opts.Runtime != nil {
-		if err := s.opts.Runtime.Stop(context.Background(), containerName(s.stateKey, project, name)); err != nil {
+	dir := s.dataDir(project, name)
+	image := versions[str(r.spec, "databaseVersion")].image
+	if err := dbserver.Remove(context.Background(), s.opts.Runtime, containerName(s.stateKey, project, name), dir, image); err != nil {
+		var cleanup *dbserver.CleanupError
+		if !errors.As(err, &cleanup) {
 			return nil, fmt.Errorf("stop the server: %w", err)
 		}
+		log.Printf("sql: %s: the data in %s wasn't removed: %v", key(project, name), dir, err)
 	}
-	if err := os.RemoveAll(s.dataDir(project, name)); err != nil {
-		// On Linux Docker can leave files only root can remove.
-		log.Printf("sql: %s: the data in %s wasn't removed: %v", key(project, name), s.dataDir(project, name), err)
-	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.db(project)
