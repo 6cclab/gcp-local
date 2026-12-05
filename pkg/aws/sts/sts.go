@@ -35,6 +35,7 @@ type Service struct {
 	creds             *awslocal.Credentials
 	roles             RoleLookup
 	trust             TrustAuthorizer
+	webIdentity       webIdentityVerifier
 	now               func() time.Time
 	table             *protocol.Table
 	serviceSessionsMu sync.Mutex
@@ -197,7 +198,7 @@ func (s *Service) assumeRoleWithWebIdentity(ctx context.Context, in *assumeRoleW
 	}
 	subject, provider, audience := in.RoleSessionName, in.ProviderId, ""
 	if s.trust != nil {
-		trust, sub, iss, aud, err := webIdentityTrust(in)
+		trust, sub, iss, aud, err := s.webIdentityTrust(ctx, in)
 		if err != nil {
 			return nil, err
 		}

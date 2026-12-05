@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/cognito"
 	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
@@ -36,6 +37,11 @@ func (s *Stack) enableIAM() {
 	s.Edge.SetAuthorizer(a.edge)
 	stsService := Get[*sts.Service](s, "sts")
 	stsService.SetTrustAuthorizer(a.trust)
+	userPools, _ := Lookup[awslocal.TokenVerifier](s, "cognito-idp")
+	stsService.SetWebIdentityOptions(sts.WebIdentityOptions{
+		ClientIDs: a.iam.OIDCClientIDs, UserPools: userPools, Endpoint: s.Endpoint,
+		IdentityPools: Get[*cognito.Identity](s, "cognito-identity").VerifyOpenIDToken,
+	})
 	Get[*lambda.Service](s, "lambda").SetExecutionCredentials(func(ctx context.Context, role, source, account string) (string, string, string, time.Time, error) {
 		credentials, err := stsService.IssueServiceRoleCredentials(ctx, role, "lambda.amazonaws.com", source, account)
 		return credentials.AccessKeyId, credentials.SecretAccessKey, credentials.SessionToken, credentials.Expiration.Time, err
@@ -494,14 +500,24 @@ func (a iamAuthorization) task(ctx context.Context, role, source, service string
 	if err != nil {
 		return ctx, nil, err
 	}
-	call := serviceCall{source, arn.Account, "states.amazonaws.com"}
-	caller, err := a.roleCaller(ctx, role, call, arn.Region)
+	ctx, err = a.serviceRoleContext(ctx, role, serviceCall{source, arn.Account, "states.amazonaws.com"}, arn.Region)
 	if err != nil {
 		return ctx, nil, err
 	}
-	ctx = protocol.WithCaller(context.WithValue(ctx, serviceCallKey{}, call), caller)
+	return ctx, a.serviceAuthorizer(ctx, service), nil
+}
+
+func (a iamAuthorization) serviceRoleContext(ctx context.Context, role string, call serviceCall, region string) (context.Context, error) {
+	caller, err := a.roleCaller(ctx, role, call, region)
+	if err != nil {
+		return ctx, err
+	}
+	return protocol.WithCaller(context.WithValue(ctx, serviceCallKey{}, call), caller), nil
+}
+
+func (a iamAuthorization) serviceAuthorizer(ctx context.Context, service string) protocol.Authorizer {
 	request := &http.Request{Header: http.Header{}}
-	return ctx, a.edge(request.WithContext(ctx), service), nil
+	return a.edge(request.WithContext(ctx), service)
 }
 
 func (a iamAuthorization) mapping(ctx context.Context, role, source, account, target string, actions []string) error {

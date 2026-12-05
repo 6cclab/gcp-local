@@ -4,6 +4,11 @@ package authorization
 func PassedRoles(service, operation string, fields map[string]any) (string, []string) {
 	var values []string
 	switch service {
+	case "cloudformation":
+		switch operation {
+		case "CreateStack", "UpdateStack", "CreateChangeSet", "DeleteStack", "ContinueUpdateRollback":
+			values = stringsFrom(fields["RoleARN"])
+		}
 	case "lambda":
 		if operation == "CreateFunction" || operation == "UpdateFunctionConfiguration" {
 			values = stringsFrom(fields["Role"])

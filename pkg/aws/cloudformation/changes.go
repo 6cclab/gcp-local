@@ -17,7 +17,7 @@ type resourceImport struct {
 }
 
 type changeInput struct {
-	StackName, TemplateBody, TemplateURL                   string
+	StackName, TemplateBody, TemplateURL, RoleARN          string
 	UsePreviousTemplate                                    bool
 	Parameters                                             []parameter
 	Tags                                                   []tag
@@ -62,6 +62,7 @@ type changeView struct {
 }
 
 type changeSet struct {
+	RoleARN string `json:",omitempty"`
 	View    changeView
 	Action  string
 	Token   string
@@ -123,10 +124,17 @@ func (s *Service) createChange(ctx context.Context, in *changeInput) (*changeID,
 		return nil, err
 	}
 	id := "arn:aws:cloudformation:" + c.Region + ":" + c.Account + ":changeSet/" + in.ChangeSetName + "/" + s.uuid()
+	identity, err := s.operationIdentity(ctx, r, in.RoleARN)
+	if err != nil {
+		return nil, err
+	}
 	cs := changeSet{Action: action, Token: in.ClientToken, Next: next, Imports: in.ResourcesToImport, View: changeView{
 		ChangeSetId: id, ChangeSetName: in.ChangeSetName, StackId: r.View.StackId, StackName: r.View.StackName, Description: in.Description,
 		Status: "CREATE_COMPLETE", ExecutionStatus: "AVAILABLE", CreationTime: protocol.At(s.now()), Capabilities: next.Capabilities, Tags: next.Tags,
 	}}
+	if identity != nil && in.RoleARN != "" {
+		cs.RoleARN = identity.RoleARN
+	}
 	for _, key := range template.Keys(next.Values) {
 		value := next.Values[key]
 		if template.String(t.Parameters[key]["NoEcho"]) == "true" {
@@ -134,7 +142,7 @@ func (s *Service) createChange(ctx context.Context, in *changeInput) (*changeID,
 		}
 		cs.View.Parameters = append(cs.View.Parameters, parameter{ParameterKey: key, ParameterValue: value})
 	}
-	if action == "UPDATE" && equalRevision(r.Revision, next) {
+	if action == "UPDATE" && equalRevision(r.Revision, next) && (cs.RoleARN == "" || cs.RoleARN == r.View.RoleARN) {
 		cs.View.Status, cs.View.ExecutionStatus = "FAILED", "UNAVAILABLE"
 		cs.View.StatusReason = "The submitted information didn't contain changes. Submit different information to create a change set."
 	} else if action == "IMPORT" {
@@ -276,7 +284,7 @@ func (s *Service) executeChange(ctx context.Context, in *changeName) (*executeRe
 	if cs.Action == "CREATE" {
 		r.Revision = cs.Next
 	}
-	return nil, s.enqueue(c, r, job{action: cs.Action, next: cs.Next, imports: cs.Imports, token: in.ClientRequestToken, changeSetID: cs.View.ChangeSetId}, cs.Action+"_IN_PROGRESS")
+	return nil, s.enqueue(ctx, r, job{action: cs.Action, next: cs.Next, imports: cs.Imports, token: in.ClientRequestToken, changeSetID: cs.View.ChangeSetId}, cs.Action+"_IN_PROGRESS", cs.RoleARN)
 }
 
 func (s *Service) deleteChange(ctx context.Context, in *changeName) (*struct{}, error) {
