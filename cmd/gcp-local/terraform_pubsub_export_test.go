@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// checkPubSubExport uses what examples/terraform/pubsub-export made, through
+// checkPubSubExport uses what examples/gcp/terraform/pubsub-export made, through
 // Google's Go clients: messages published to the topic end up as rows of the
 // BigQuery table and, once a file reaches max_bytes, as one Cloud Storage
 // object. Delivery is in the background, so each check waits for its outcome.

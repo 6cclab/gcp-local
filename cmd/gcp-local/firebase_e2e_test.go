@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// TestFirebaseDeploy deploys examples/firebase with the Firebase CLI through
+// TestFirebaseDeploy deploys examples/gcp/firebase with the Firebase CLI through
 // `gcp-local firebase`, sets each function off, and redeploys a change.
 func TestFirebaseDeploy(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
@@ -26,7 +26,7 @@ func TestFirebaseDeploy(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("../../examples/firebase")); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("../../examples/gcp/firebase")); err != nil {
 		t.Fatal(err)
 	}
 	npm := exec.Command("npm", "install", "--no-audit", "--no-fund")

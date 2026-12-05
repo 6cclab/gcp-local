@@ -139,7 +139,7 @@ gcp-local/
 │   ├── invoke.go          # Function URLs, cold starts, Pub/Sub events as CloudEvents
 │   ├── runtime.go         # Docker: buildpacks builds and containers
 │   └── rules.go           # Pure rules: names, validation, defaults, build env, archives
-├── examples/terraform/    # Terraform configs used by the IaC acceptance tests
+├── examples/gcp/terraform/    # Terraform configs used by the IaC acceptance tests
 ├── README.md
 ├── BRIEF.md               # This document
 └── go.mod
@@ -171,7 +171,7 @@ detach, and a deleted topic's subscriptions moving to `_deleted-topic_`. Push re
 10s to 600s even without a retry policy; real Pub/Sub's push backoff isn't documented in the API, so
 this is a guess. Stopping the stack ends open streams with UNAVAILABLE, which clients retry.
 Topics, subscriptions and dead-letter topics can be in different projects (each is stored in its own
-project's state; `pkg/gcp/pubsub/crossproject_test.go`, `examples/terraform/pubsub-cross-project`).
+project's state; `pkg/gcp/pubsub/crossproject_test.go`, `examples/gcp/terraform/pubsub-cross-project`).
 
 BigQuery and Cloud Storage subscriptions: built in wave 2 (`pkg/gcp/pubsub/export.go`, `exportrules.go`).
 An export loop beside the push loop leases messages, writes them, acks what was written and nacks the
@@ -317,7 +317,7 @@ Built:
   proxy) moved to `pkg/containers`, and long-running operations to `pkg/gcp/lro`. Every container is
   labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
   killed stack left behind.
-- **IaC**: `examples/terraform/run`: a service with a service account, a plain and a secret
+- **IaC**: `examples/gcp/terraform/run`: a service with a service account, a plain and a secret
   environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
 
 Not emulated: more than one container per service (sidecars), volumes other than Cloud SQL's, traffic splits and tags that
@@ -353,7 +353,7 @@ Built:
   `namespace` filters. gcp-local registers each with the emulator's trigger API, and again each
   time the emulator starts. The emulator posts every change to the Firestore port, which routes it to
   the function (Eventarc triggers share the routing: Phase 27).
-- **IaC**: `examples/terraform/firestore`: `google_firestore_database`, `google_firestore_index`,
+- **IaC**: `examples/gcp/terraform/firestore`: `google_firestore_database`, `google_firestore_index`,
   `google_firestore_field` (TTL), `google_firestore_document`, a function that writes a receipt
   for each new order, and (Phase 27) an Eventarc trigger on the same collection.
 
@@ -392,7 +392,7 @@ Built:
 - **Backends**: serverless network endpoint groups for Cloud Run services and functions, reached
   in-process with the path unchanged; backend buckets, with the bucket's `website` settings (main
   page and 404 page).
-- **IaC**: `examples/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
+- **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
 Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
@@ -412,7 +412,7 @@ Built:
   emulated API works whether it's enabled or not.
 - **System parameters**: REST handlers now ignore `fields`, `quotaUser` and the other parameters
   every Google API takes (the provider sends `fields` when it lists services).
-- **IaC**: `examples/terraform/iam` enables two APIs, one with `disable_on_destroy`.
+- **IaC**: `examples/gcp/terraform/iam` enables two APIs, one with `disable_on_destroy`.
 - **VPC networking**, stored in the Compute API's generic store: networks (with peering, which is
   `ACTIVE` once both networks peer, `INACTIVE` otherwise), subnetworks (CIDR checked, gateway
   address, secondary ranges, private Google access, range expansion), firewalls, routers (Cloud
@@ -425,7 +425,7 @@ Built:
   account. IAM answers for Google's default service accounts (Compute Engine's
   `NUMBER-compute@developer.gserviceaccount.com`, App Engine's `PROJECT@appspot.gserviceaccount.com`)
   without their being created.
-- **IaC**: `examples/terraform/network`: a custom-mode network, a subnetwork with secondary ranges,
+- **IaC**: `examples/gcp/terraform/network`: a custom-mode network, a subnetwork with secondary ranges,
   three firewall rules, a router with NAT, an internal address, a private services range, a route,
   and a two-way peering.
 
@@ -459,7 +459,7 @@ Built:
   `TaskRetryReason`); the queue's HTTP target overrides (URI, method, headers, tokens); and for OIDC,
   an ID token with Google's claims (audience defaulting to the URL), not signed by Google.
 - **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks.
-- **IaC**: `examples/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
+- **IaC**: `examples/gcp/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
   enqueuer IAM member. Its acceptance check sends a task to gcp-local's Cloud Storage upload URL
   and waits for the object.
 
@@ -483,7 +483,7 @@ Built:
   `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
   `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
   (shared with Cloud Tasks in `pkg/gcp/delivery`) and never run into the next scheduled run.
-- **IaC**: `examples/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
+- **IaC**: `examples/gcp/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
   token and retries, and a paused job.
 
 Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
@@ -507,7 +507,7 @@ Built:
   when a key is next read.
 - **Storage**: key material sealed with AES-256-GCM under `kms.key` in the state directory
   (`pkg/seal`, shared with Secret Manager).
-- **IaC**: `examples/terraform/kms`: a rotating key, a signing key, an IAM binding and
+- **IaC**: `examples/gcp/terraform/kms`: a rotating key, a signing key, an IAM binding and
   `google_kms_secret_ciphertext`.
 
 Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection levels, key handles
@@ -528,7 +528,7 @@ Built:
   directory; unreferenced ones are deleted an hour after upload, at the next delete.
 - **Cloud Run**: images at `LOCATION-docker.pkg.dev/PROJECT/REPO/...` are pulled from the local
   registry when that repository exists in gcp-local; others (Google's public images) from Google.
-- **IaC**: `examples/terraform/artifactregistry`: Docker repositories (cleanup policy, immutable
+- **IaC**: `examples/gcp/terraform/artifactregistry`: Docker repositories (cleanup policy, immutable
   tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
   `docker pull` and a Cloud Run deploy of the pushed image.
 
@@ -550,7 +550,7 @@ Built:
   report counts, conditions and attempt results as Cloud Run does; the job tracks its latest
   execution. Output is kept per task (first 1 MiB) and shown in the console.
 - **Restarts**: executions stopped by gcp-local, cleanly or not, are marked failed.
-- **IaC**: `examples/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
+- **IaC**: `examples/gcp/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
 Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
 other than Cloud SQL's,
@@ -573,7 +573,7 @@ Built:
   attempt acknowledges them. An update that keeps the source keeps the subscription and what's
   waiting in it.
 - **Dashboard**: triggers, with deliveries since start and the last answer.
-- **IaC**: `examples/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
+- **IaC**: `examples/gcp/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
   service, with the IAM a real project needs.
 
 Not emulated: other event types (audit logs and third-party providers), filter operators such as
@@ -604,7 +604,7 @@ Built:
   fields), and each request to `run.googleapis.com/requests` with its status, sizes, latency and
   trace. Container output comes from `docker logs --follow`, or alongside a job task's log.
 - **Dashboard**: logs with entry counts, and a page of newest entries with a filter box.
-- **IaC**: `examples/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
+- **IaC**: `examples/gcp/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
 
 Not emulated: folders, organizations and billing accounts, sinks to another
@@ -635,7 +635,7 @@ Built:
   display name); services and SLOs; snoozes; dashboards (etags).
 - **Dashboard**: metrics with series counts and latest points, and counts of policies, channels,
   uptime checks and dashboards.
-- **IaC**: `examples/terraform/monitoring`: a custom metric with an alert, an alert on a log-based
+- **IaC**: `examples/gcp/terraform/monitoring`: a custom metric with an alert, an alert on a log-based
   metric, email and webhook channels, an uptime check, a group, a service with an SLO, and a
   dashboard.
 
@@ -649,7 +649,7 @@ condition and series (`AND`: per policy), `autoClose`, `notificationPrompts`,
 `Service.Incidents` and `OpenIncidents` for the console. Webhook and Pub/Sub channels get Google's
 incident JSON 1.2; other types are logged. HTTP(S) and TCP uptime checks write `check_passed` and
 `request_latency`. Uptime checks and webhooks reach only this machine (`gcplocal.IsLocalHost`).
-`examples/terraform/monitoring-alerts`.
+`examples/gcp/terraform/monitoring-alerts`.
 
 Not emulated: SLO computation, MQL and PromQL alert conditions, forecast conditions, delivery for
 email, SMS, Slack, PagerDuty and Google Chat, uptime checks of other hosts and of resource groups,
@@ -678,7 +678,7 @@ Built:
   with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
   type the API accepts is served.
 - **Dashboard**: zones with their record set counts.
-- **IaC**: `examples/terraform/dns`: a public zone with DNSSEC and records of seven types, a
+- **IaC**: `examples/gcp/terraform/dns`: a public zone with DNSSEC and records of seven types, a
   private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
 
 Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
@@ -722,7 +722,7 @@ Built:
   failure shown in `status_message`); ones still being created are removed and their operation
   fails; containers are stopped when gcp-local stops.
 - **Dashboard**: instances with state, version, tier, memory and address.
-- **IaC**: `examples/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
+- **IaC**: `examples/gcp/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
   `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
   settings and the read endpoint against the real servers.
 
@@ -764,7 +764,7 @@ Built:
   directory, so the sockets never cross a file share between the host and Docker's VM.
   Instances whose socket path would pass Linux's 107-byte limit get no socket (logged).
 - **Dashboard**: instances with version, state, address and databases.
-- **IaC**: `examples/terraform/sql`: a PostgreSQL and a MySQL instance, each with a database and a
+- **IaC**: `examples/gcp/terraform/sql`: a PostgreSQL and a MySQL instance, each with a database and a
   user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
   creates and reads a table, and runs the job.
 
@@ -798,7 +798,7 @@ Built:
 - **IAM** on instances and databases (REST): policies with etags and conditions through `iampolicy`,
   for an instance or database that exists, dropped when it's deleted.
 - **Dashboard**: instances (config, capacity) with their databases (dialect, tables).
-- **IaC**: `examples/terraform/spanner`: an instance with labels, a database with DDL and an index,
+- **IaC**: `examples/gcp/terraform/spanner`: an instance with labels, a database with DDL and an index,
   IAM members on both; the e2e writes and reads rows (through the index) with Google's Go client.
 
 Rows that last (wave 2): `pkg/gcp/spanner/rows.go` saves each database's rows to
@@ -854,7 +854,7 @@ Built (Bigtable, port 9020):
   clients too); the app profile resource calls REST at `bigtable_custom_endpoint`. Client libraries
   find it through `BIGTABLE_EMULATOR_HOST`, as with Google's emulator.
 - **Dashboard**: instances with their type, clusters and tables.
-- **IaC**: `examples/terraform/bigtable`: `google_bigtable_instance` (two clusters),
+- **IaC**: `examples/gcp/terraform/bigtable`: `google_bigtable_instance` (two clusters),
   `google_bigtable_table` (two column families), `google_bigtable_gc_policy`,
   `google_bigtable_app_profile` (multi-cluster and single-cluster routing) and
   `google_bigtable_instance_iam_member`; the test writes and reads a row through Google's Go client.
@@ -961,7 +961,7 @@ Built:
 - **Console**: datasets, tables and jobs from the discovery document, a query panel on a dataset,
   a table's rows, and the overview's dataset count (from gcp-local's records, without starting an
   emulator).
-- **IaC**: `examples/terraform/bigquery`: a dataset, a partitioned table, a view, dataset and table
+- **IaC**: `examples/gcp/terraform/bigquery`: a dataset, a partitioned table, a view, dataset and table
   IAM, a log sink with its writer on the dataset; the e2e streams rows, queries the view, loads a
   CSV from Cloud Storage and reads a log entry back from the sink's table, with Google's Go client.
   Python and Node.js clients were checked by hand (queries, loads from a local file, access lists).
@@ -992,7 +992,7 @@ Built:
   `ModifyAckDeadline` (`FAILED_PRECONDITION`), ack IDs valid once and until the deadline,
   `exactly_once_delivery_enabled` in streaming-pull subscription properties. Push subscriptions can't
   turn it on.
-- **IaC**: `examples/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
+- **IaC**: `examples/gcp/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
   with an acceptance check.
 
 Not emulated: ack and deadline confirmations on the
@@ -1023,7 +1023,7 @@ Built:
   exist, be usable and be shared with the Cloud Storage service agent
   (`roles/cloudkms.cryptoKeyEncrypterDecrypter`); reads fail when the version is disabled or destroyed.
 - **Customer-supplied keys (CSEK)**: the key's hash is recorded, and required on reads and on copy sources.
-- **IaC**: `examples/terraform/storage-protect`, with acceptance checks through the Go client.
+- **IaC**: `examples/gcp/terraform/storage-protect`, with acceptance checks through the Go client.
 
 Not emulated: encrypting bytes on disk with either kind of key, key location checks, soft-deleted
 buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and anywhere caches.
@@ -1050,7 +1050,7 @@ Built:
 - **Eventarc**: the Firestore provider (`firestore.googleapis.com`); a trigger's source reads
   `documents <path>`. Firestore events are `application/protobuf`; another `event_data_content_type` is
   refused. An operator on any other event filter is refused with 501.
-- **IaC**: `examples/terraform/firestore` adds a `google_eventarc_trigger` (type `written`, document pattern
+- **IaC**: `examples/gcp/terraform/firestore` adds a `google_eventarc_trigger` (type `written`, document pattern
   `orders/{orderId}`) to a Cloud Run service, next to the function.
 
 Not emulated: Datastore mode triggers, auth context on `.withAuthContext` events (the emulator sends
@@ -1078,7 +1078,7 @@ Built:
   raise `NotImplementedError`.
 - **Logs**: `sys.log` and call logs go to Cloud Logging (`workflows.googleapis.com/executions` and
   `executions_system`).
-- **IaC**: `workflows_custom_endpoint`; `examples/terraform/workflows`, with an acceptance check that runs
+- **IaC**: `workflows_custom_endpoint`; `examples/gcp/terraform/workflows`, with an acceptance check that runs
   an execution with the Go Executions client.
 - **gcloud**: `workflows` and `workflowexecutions` endpoint overrides; `gcloud workflows deploy`, `run`
   and `executions list` and `describe` checked with gcloud 594.
@@ -1119,7 +1119,7 @@ Built:
   annotation says `copied` or why not.
 - **Local restarts**: primaries restart on `Open` (instance state MAINTENANCE until the server answers).
   Creates and backups that gcp-local stopped in the middle of fail with ABORTED and are removed.
-- **IaC**: `alloydb_custom_endpoint`; `examples/terraform/alloydb` (cluster, primary, user, backup), with
+- **IaC**: `alloydb_custom_endpoint`; `examples/gcp/terraform/alloydb` (cluster, primary, user, backup), with
   an acceptance check that logs in with pgx. `Cluster.etag` is left empty, because the Terraform provider
   treats it as a setting and plans to remove it.
 - **gcloud**: the `alloydb` endpoint override; `gcloud alloydb clusters create` and `list` and
@@ -1211,7 +1211,7 @@ service or a gateway path, the gateway as the proxy for everything else, and `XD
 by name marked as enabled in its cache, so it skips a 10-second wait after each (Runtime Config is
 removed from that cache: it isn't emulated, and the CLI only reads it when it's on).
 
-What firebase-tools needed, found by deploying `examples/firebase` with `--debug` and fixing each
+What firebase-tools needed, found by deploying `examples/gcp/firebase` with `--debug` and fixing each
 failing call:
 
 - The gateway: the Firebase Management API (`/firebase/`: a project, `adminSdkConfig`), an empty
@@ -1260,7 +1260,7 @@ bugs and some gaps. Fixed:
    retryable"). Requests with `DeclarativeClientLib/` in the User-Agent get "not emulated" as 400, in
    the status and the body (`gcplocal.NotEmulatedFinal`).
 
-Tests: unit tests of each wrapper; `examples/terraform/provider-6` (pinned `~> 6.0`, 9 resources)
+Tests: unit tests of each wrapper; `examples/gcp/terraform/provider-6` (pinned `~> 6.0`, 9 resources)
 in the IaC acceptance test with Terraform and OpenTofu; `TestBucketNotificationAcrossProjects`.
 Checked by hand: providers 6.50.0, 7.12.0 and 8.12.0 apply, plan with no changes and destroy the
 repro config; the DCL resources fail in under a second on 6.50.0 and 8.12.0.
@@ -1281,8 +1281,8 @@ checked here):
   `network_connectivityv1`, the provider's two settings). The vpcaccess Go module (v1.16.1, the
   latest) has no `UpdateConnector`, so `pkg/gcp/vpcaccess/patch.go` adds that method's descriptor.
 
-Tests: unit and client tests per package; `examples/terraform/internal-lb` (16 resources) and
-`examples/terraform/network-apis` (8) in the acceptance test with Terraform and OpenTofu, and by hand
+Tests: unit and client tests per package; `examples/gcp/terraform/internal-lb` (16 resources) and
+`examples/gcp/terraform/network-apis` (8) in the acceptance test with Terraform and OpenTofu, and by hand
 with provider 6.x (apply, no-change plan, destroy) and an in-place connector update on 8.x.
 
 Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID": {"number": "…"}}`,

@@ -17,7 +17,7 @@ import (
 	"google.golang.org/api/option"
 )
 
-// checkBigQuery uses what examples/terraform/bigquery made, through Google's
+// checkBigQuery uses what examples/gcp/terraform/bigquery made, through Google's
 // Go client: rows streamed into the table, read back through the view, a
 // load job from gcp-local's Cloud Storage; and the IAM Terraform set.
 func checkBigQuery(t *testing.T, base int, output func(string) string) {

@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// checkPubSubSchema uses what examples/terraform/pubsub-schema made, through
+// checkPubSubSchema uses what examples/gcp/terraform/pubsub-schema made, through
 // Google's Pub/Sub client: a message that fits the topic's schema goes
 // through (with the schema attributes), one that doesn't is refused, an ack on
 // the exactly-once subscription reports success, and a snapshot taken before
@@ -107,7 +107,7 @@ func checkPubSubSchema(t *testing.T, base int, _ func(string) string) {
 
 // checkPubSubCrossProject publishes in the publisher project with Google's
 // Go client and receives in the subscriber project, through what
-// examples/terraform/pubsub-cross-project made.
+// examples/gcp/terraform/pubsub-cross-project made.
 func checkPubSubCrossProject(t *testing.T, base int, output func(string) string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // backstop
 	defer cancel()

@@ -1,5 +1,5 @@
 // Builds gcp-local and aws-local, starts both with their own homes and ports,
-// and applies examples/terraform/functions to gcp-local, so the flows have
+// and applies examples/gcp/terraform/functions to gcp-local, so the flows have
 // functions, a topic and buckets, some of them Terraform's. Both run at once,
 // so each console can find the other (the cloud picker).
 import { execFileSync, spawn } from "node:child_process";
@@ -57,7 +57,7 @@ export default async function setup() {
   await waitFor(`http://localhost:${p.gcp}/_gcp-local/api/v1/projects`, "gcp-local", join(dir, "gcp.log"));
   await waitFor(`http://localhost:${p.aws}/_aws-local/health`, "aws-local", join(dir, "aws.log"));
   const cfg = join(dir, "functions");
-  cpSync(join(repo, "examples/terraform/functions"), cfg, { recursive: true });
+  cpSync(join(repo, "examples/gcp/terraform/functions"), cfg, { recursive: true });
   execFileSync(gcpBin, ["terraform", "init", "-input=false"], { cwd: cfg, env, stdio: "ignore" });
   execFileSync(gcpBin, ["terraform", "apply", "-auto-approve", "-input=false"], { cwd: cfg, env, stdio: "inherit" });
   process.env.CONSOLE_URL = `http://localhost:${p.gcp}/_gcp-local`;

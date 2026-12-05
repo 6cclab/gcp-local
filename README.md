@@ -180,33 +180,33 @@ gcp-local terraform apply
 ```
 
 `gcp-local tofu …` does the same with OpenTofu. The Google provider works from 6.x (the
-[6.x example](examples/terraform/provider-6) pins it). For each command, gcp-local adds an override
+[6.x example](examples/gcp/terraform/provider-6) pins it). For each command, gcp-local adds an override
 file that points every Google API at gcp-local and keeps state in `gcp-local.tfstate`, and
 removes the file afterwards. Calls to other hosts are blocked, except during `init`.
 
-[`examples/terraform`](examples/terraform) has configs for each service:
-[Cloud Storage](examples/terraform/storage), [Pub/Sub](examples/terraform/pubsub),
-[IAM and Secret Manager](examples/terraform/iam), [functions](examples/terraform/functions),
-[Cloud Run](examples/terraform/run), [Firestore](examples/terraform/firestore), a
-[load balancer](examples/terraform/loadbalancer), an [internal load balancer](examples/terraform/internal-lb),
-a [VPC network](examples/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/terraform/network-apis), a
-[Cloud Tasks queue](examples/terraform/tasks), [Cloud Scheduler jobs](examples/terraform/scheduler),
-[Cloud KMS keys](examples/terraform/kms), [Artifact Registry repositories](examples/terraform/artifactregistry),
-a [Cloud Run job](examples/terraform/runjob), [Eventarc triggers](examples/terraform/eventarc),
-[Cloud Logging sinks, buckets and metrics](examples/terraform/logging),
-[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/terraform/monitoring),
-[Cloud Monitoring alerts that fire](examples/terraform/monitoring-alerts),
-[Cloud DNS zones, records and policies](examples/terraform/dns),
-[Memorystore for Redis instances](examples/terraform/redis) and
-[Cloud SQL instances](examples/terraform/sql) (PostgreSQL and MySQL, with databases and users),
-[Spanner instances and databases](examples/terraform/spanner) and
-[Bigtable instances, tables and app profiles](examples/terraform/bigtable),
-[Pub/Sub schemas](examples/terraform/pubsub-schema),
-[Pub/Sub across projects](examples/terraform/pubsub-cross-project),
-[Pub/Sub BigQuery and Cloud Storage subscriptions](examples/terraform/pubsub-export),
-[Cloud Storage data protection](examples/terraform/storage-protect),
-[workflows, one waiting on a callback](examples/terraform/workflows) and
-[an AlloyDB cluster](examples/terraform/alloydb).
+[`examples/gcp/terraform`](examples/gcp/terraform) has configs for each service:
+[Cloud Storage](examples/gcp/terraform/storage), [Pub/Sub](examples/gcp/terraform/pubsub),
+[IAM and Secret Manager](examples/gcp/terraform/iam), [functions](examples/gcp/terraform/functions),
+[Cloud Run](examples/gcp/terraform/run), [Firestore](examples/gcp/terraform/firestore), a
+[load balancer](examples/gcp/terraform/loadbalancer), an [internal load balancer](examples/gcp/terraform/internal-lb),
+a [VPC network](examples/gcp/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/gcp/terraform/network-apis), a
+[Cloud Tasks queue](examples/gcp/terraform/tasks), [Cloud Scheduler jobs](examples/gcp/terraform/scheduler),
+[Cloud KMS keys](examples/gcp/terraform/kms), [Artifact Registry repositories](examples/gcp/terraform/artifactregistry),
+a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/gcp/terraform/eventarc),
+[Cloud Logging sinks, buckets and metrics](examples/gcp/terraform/logging),
+[Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/gcp/terraform/monitoring),
+[Cloud Monitoring alerts that fire](examples/gcp/terraform/monitoring-alerts),
+[Cloud DNS zones, records and policies](examples/gcp/terraform/dns),
+[Memorystore for Redis instances](examples/gcp/terraform/redis) and
+[Cloud SQL instances](examples/gcp/terraform/sql) (PostgreSQL and MySQL, with databases and users),
+[Spanner instances and databases](examples/gcp/terraform/spanner) and
+[Bigtable instances, tables and app profiles](examples/gcp/terraform/bigtable),
+[Pub/Sub schemas](examples/gcp/terraform/pubsub-schema),
+[Pub/Sub across projects](examples/gcp/terraform/pubsub-cross-project),
+[Pub/Sub BigQuery and Cloud Storage subscriptions](examples/gcp/terraform/pubsub-export),
+[Cloud Storage data protection](examples/gcp/terraform/storage-protect),
+[workflows, one waiting on a callback](examples/gcp/terraform/workflows) and
+[an AlloyDB cluster](examples/gcp/terraform/alloydb).
 
 ## Firebase
 
@@ -219,7 +219,7 @@ gcp-local firebase deploy --only functions
 `gcp-local firebase …` runs your `firebase` (`npm install -g firebase-tools`) with every Google API
 it calls pointed at gcp-local. It doesn't use your Firebase login, and calls to other hosts are
 blocked. 2nd gen HTTP, Pub/Sub, scheduled, Cloud Storage and Firestore functions deploy; the
-[Firebase example](examples/firebase) shows each and what's different from Google Cloud.
+[Firebase example](examples/gcp/firebase) shows each and what's different from Google Cloud.
 
 ## Cloud Storage data protection
 
@@ -297,7 +297,7 @@ subscribes: a subscription names a topic in any project, and so can its dead-let
 topic lists the subscription; each project lists only its own. Pull, streaming pull, push, dead
 letters, snapshots and seek work across projects, and deleting the topic detaches the other
 project's subscriptions. IAM grants on either side (such as the subscriber's service account on the
-publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/terraform/pubsub-cross-project`](examples/terraform/pubsub-cross-project)
+publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/gcp/terraform/pubsub-cross-project`](examples/gcp/terraform/pubsub-cross-project)
 sets one up.
 
 **BigQuery and Cloud Storage subscriptions.** A subscription with `bigquery_config` or
@@ -321,7 +321,7 @@ sets one up.
   killed mid-batch, that batch is delivered again, so an object can hold duplicates.
 - Pull, streaming pull and push on an export subscription are refused with `FAILED_PRECONDITION`.
 
-[`examples/terraform/pubsub-export`](examples/terraform/pubsub-export) sets up both. Not emulated:
+[`examples/gcp/terraform/pubsub-export`](examples/gcp/terraform/pubsub-export) sets up both. Not emulated:
 Bigtable subscriptions, `service_account_email` (ignored), change data capture, `PERMISSION_DENIED` and
 location-restriction states, and checking that the table or bucket exists when the subscription is
 created.
@@ -343,7 +343,7 @@ container, the emulator variables point at gcp-local.
 Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. Names follow Google's rule
 (letters, digits, hyphens and underscores, so `onOrder` works), and a function's Cloud Run service is
 its name lowercased, with hyphens for underscores. The
-[functions example](examples/terraform/functions) covers build times and what's different from
+[functions example](examples/gcp/terraform/functions) covers build times and what's different from
 Google Cloud.
 
 ## Cloud Run services
@@ -565,7 +565,7 @@ Deploy a workflow, start an execution, read its result. One port serves the Work
 Workflow Executions API, over gRPC and REST. Use Google's `cloud.google.com/go/workflows` clients
 with `ep.GRPC("workflows")` or `ep.REST("workflows")` from `pkg/gcp/client`, or Terraform:
 `workflows_custom_endpoint` is set for you by `gcp-local terraform`, and
-[`examples/terraform/workflows`](examples/terraform/workflows) deploys a workflow that archives an
+[`examples/gcp/terraform/workflows`](examples/gcp/terraform/workflows) deploys a workflow that archives an
 order over HTTP and publishes it to Pub/Sub. `eval "$(gcp-local env)"` sets gcloud's endpoints for
 both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executions describe` work
 (gcloud 594).
@@ -686,7 +686,7 @@ Not emulated in alerting: MQL and PromQL conditions (logged as unsupported; they
 conditions, `notificationChannelStrategy`, label extractors on log match conditions, aggregations on
 absence conditions, aligners and reducers beyond those `ListTimeSeries` has, uptime checks of resource
 groups, JSON path content matchers and SSL certificate checks. `AND_WITH_MATCHING_RESOURCE` is judged
-like `AND`. [`examples/terraform/monitoring-alerts`](examples/terraform/monitoring-alerts) alerts on a
+like `AND`. [`examples/gcp/terraform/monitoring-alerts`](examples/gcp/terraform/monitoring-alerts) alerts on a
 custom metric through Pub/Sub and a webhook, and on an uptime check.
 
 ## Cloud DNS
@@ -804,7 +804,7 @@ removes it.
 
 Terraform's `google_alloydb_cluster`, `google_alloydb_instance`, `google_alloydb_user` and
 `google_alloydb_backup` work through `gcp-local terraform`, which sets `alloydb_custom_endpoint`; see
-[`examples/terraform/alloydb`](examples/terraform/alloydb). In Go, use
+[`examples/gcp/terraform/alloydb`](examples/gcp/terraform/alloydb). In Go, use
 `alloydb.NewAlloyDBAdminRESTClient(ctx, ep.REST("alloydb")...)`, or `NewAlloyDBAdminClient` with
 `ep.GRPC("alloydb")`. `eval "$(gcp-local env)"` sets gcloud's `alloydb` endpoint too; `gcloud alloydb
 clusters create` and `list` and `instances create` work (gcloud 594).
@@ -1105,3 +1105,15 @@ GCP_LOCAL_DOCKER_TESTS=1 go test ./...       # also real functions, services and
 
 The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run
 two copies of the suite at once.
+
+The repo builds two binaries from one module:
+
+```
+cmd/gcp-local, cmd/aws-local   the two commands
+pkg/gcp/                       gcp-local's services, its console API and its config (gcplocal)
+pkg/aws/                       aws-local's services, edge, protocols and console API
+pkg/local/                     what both share to run: server manager, run state, SQLite state
+pkg/console/                   the console app both serve, built from web/
+pkg/containers, pkg/iac, pkg/seal   Docker, Terraform wrapping, sealing secrets at rest
+examples/gcp/, examples/aws/   Terraform (and Firebase) examples, run by the acceptance tests
+```
