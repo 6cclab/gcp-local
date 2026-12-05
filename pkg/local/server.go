@@ -57,26 +57,37 @@ func (s *managedServer) closeFresh() {
 // ServerManager coordinates the lifecycle of all per-service HTTP servers.
 // Call Register for each service, then Listen, then Serve.
 type ServerManager struct {
-	mu         sync.Mutex
-	servers    []*managedServer
-	healthPath string
+	mu               sync.Mutex
+	servers          []*managedServer
+	healthPath       string
+	unencryptedHTTP2 bool
 }
 
 // NewServerManager creates an empty manager whose servers answer health
 // checks at healthPath (each tool has its own).
-func NewServerManager(healthPath string) *ServerManager {
-	return &ServerManager{healthPath: healthPath}
+func NewServerManager(healthPath string, options ...ServerOption) *ServerManager {
+	sm := &ServerManager{healthPath: healthPath}
+	for _, option := range options {
+		option(sm)
+	}
+	return sm
+}
+
+// ServerOption configures the protocols supported by a manager's servers.
+type ServerOption func(*ServerManager)
+
+// WithUnencryptedHTTP2 enables HTTP/2 prior knowledge alongside HTTP/1.
+func WithUnencryptedHTTP2() ServerOption {
+	return func(sm *ServerManager) { sm.unencryptedHTTP2 = true }
 }
 
 // Register adds a service to be served on addr.
 func (sm *ServerManager) Register(name, addr string, handler http.Handler) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
-	// Unencrypted HTTP/2 lets gRPC clients (Pub/Sub's, for one) connect
-	// without TLS; HTTP/1 clients are unaffected.
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(true)
+	protocols.SetUnencryptedHTTP2(sm.unencryptedHTTP2)
 	s := &managedServer{
 		name: name,
 		addr: addr,

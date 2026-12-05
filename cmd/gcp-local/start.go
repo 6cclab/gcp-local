@@ -253,7 +253,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	// Created before the services: Cloud Run asks it where the registry
 	// listens when it deploys.
-	sm := local.NewServerManager(gcplocal.HealthPath)
+	sm := local.NewServerManager(gcplocal.HealthPath, local.WithUnencryptedHTTP2())
 	registryHost := func() string {
 		if !cfg.Services["artifactregistry"].Enabled {
 			return ""

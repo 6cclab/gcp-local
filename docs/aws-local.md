@@ -67,6 +67,20 @@ For S3, use path-style addressing (`s3_use_path_style = true` in Terraform, `add
 "path"` in boto3, `UsePathStyle` in Go). Virtual-hosted requests work too when the host is
 `<bucket>.s3.<anything>` or `<bucket>.localhost` and resolves to aws-local.
 
+Kinesis enhanced fan-out uses an HTTP event stream. To use HTTP/2 with the Go SDK,
+give the Kinesis client a transport that uses cleartext HTTP/2 with prior knowledge.
+Use this transport with the local `http://` endpoint.
+
+```go
+protocols := new(http.Protocols)
+protocols.SetUnencryptedHTTP2(true)
+client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+    o.HTTPClient = &http.Client{Transport: &http.Transport{Protocols: protocols}}
+})
+```
+
+`SubscribeToShard` also accepts HTTP/1.1 chunked connections.
+
 ## Accounts and regions
 
 There's no sign-up: the access key you sign with picks the account.
@@ -145,15 +159,22 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
 | CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
-| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
+| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
-| Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
+| Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
 container, `AWS_ENDPOINT_URL` points back at aws-local through `host.docker.internal`, so a
 function's SDK calls stay local.
+
+Firehose writes exhausted HTTP and Splunk deliveries under `http-endpoint-failed/` and
+`splunk-failed/`, respectively. `AllData` for HTTP and `AllEvents` for Splunk also
+back up each batch. Lambda processing failures go under `processing-failed/`.
+An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records using
+its `S3Configuration`. For the other stored destinations, S3 is used only for
+Lambda processing failures when a backup configuration is available.
 
 ## Configuration
 
