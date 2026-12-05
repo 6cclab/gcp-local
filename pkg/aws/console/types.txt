@@ -64,3 +64,5 @@ states activities list=ListActivities items=activities id=activityArn get=Descri
 states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
 ecr repositories list=DescribeRepositories items=repositories id=repositoryName create=CreateRepository delete=DeleteRepository
 ecr images parent=repositories list=DescribeImages items=imageDetails id=imageDigest
+cloudwatch alarms list=DescribeAlarms items=MetricAlarms id=AlarmName create=PutMetricAlarm update=PutMetricAlarm
+cloudwatch dashboards list=ListDashboards items=DashboardEntries id=DashboardName get=GetDashboard create=PutDashboard update=PutDashboard

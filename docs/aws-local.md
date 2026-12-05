@@ -176,13 +176,20 @@ isn't running and how to start it. The account and region pickers set the scope.
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
-| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
+| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
+
+CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
+Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
+`FILL`, `METRICS()`, `RATE`, `IF`, and `SEARCH` by namespace, dimension and metric name.
+Entity metadata is stored with submitted metrics. Sub-minute statistics are
+available for high-resolution samples from the past three hours.
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
 If your client can't resolve subdomains of `localhost`, call

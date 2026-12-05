@@ -1,7 +1,8 @@
 // Package protocol is the wire layer of aws-local's services. Each service
 // registers its operations in a Table as typed handlers; codecs decode a
 // protocol's request into the operation's input and encode its output:
-// awsJson 1.0 and 1.1 (json.go), awsQuery (query.go), and plain JSON for the
+// awsJson 1.0 and 1.1 (json.go), awsQuery (query.go), RPC v2 CBOR (cbor.go),
+// and plain JSON for the
 // console (Table.CallJSON). One implementation answers every protocol, so the
 // console runs the same code the SDKs and Terraform do.
 package protocol
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"sort"
@@ -129,6 +131,15 @@ type Error struct {
 	// (SQS) report in the x-amzn-query-error header, which SDKs prefer:
 	// "AWS.SimpleQueueService.NonExistentQueue".
 	QueryCode string
+	// Details contains additional members of a modeled service error.
+	Details map[string]any
+}
+
+func (e *Error) wireDocument() map[string]any {
+	body := map[string]any{}
+	maps.Copy(body, e.Details)
+	body["__type"], body["message"] = e.Code, e.Message
+	return body
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }

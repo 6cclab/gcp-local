@@ -46,6 +46,19 @@ var steps = []string{
 	)`,
 	`CREATE INDEX logs_events_by_group ON logs_events (region, grp, ts, id)`,
 	`CREATE INDEX logs_events_by_stream ON logs_events (region, grp, stream, ts, id)`,
+	`CREATE TABLE logs_metric_minutes (
+		region TEXT NOT NULL,
+		grp TEXT NOT NULL,
+		filter TEXT NOT NULL,
+		namespace TEXT NOT NULL,
+		name TEXT NOT NULL,
+		unit TEXT NOT NULL,
+		minute INTEGER NOT NULL,
+		value REAL NOT NULL,
+		matched INTEGER NOT NULL,
+		PRIMARY KEY (region, grp, filter, namespace, name, unit, minute)
+	);
+	CREATE INDEX logs_metric_minutes_time ON logs_metric_minutes (minute)`,
 }
 
 const (
@@ -65,11 +78,12 @@ type Event struct {
 
 // Service is CloudWatch Logs.
 type Service struct {
-	dbs     *awslocal.DBs
-	targets *awslocal.Targets
-	state   string
-	now     func() time.Time
-	table   *protocol.Table
+	metricSink awslocal.MetricSink
+	dbs        *awslocal.DBs
+	targets    *awslocal.Targets
+	state      string
+	now        func() time.Time
+	table      *protocol.Table
 
 	mu        sync.Mutex
 	lastSweep time.Time

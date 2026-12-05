@@ -72,5 +72,5 @@ func WriteJSONError(w http.ResponseWriter, contentType string, e *Error) {
 		w.Header().Set("X-Amzn-Query-Error", e.QueryCode+";"+e.Fault())
 	}
 	w.WriteHeader(e.Status)
-	json.NewEncoder(w).Encode(map[string]string{"__type": e.Code, "message": e.Message})
+	json.NewEncoder(w).Encode(e.wireDocument())
 }
