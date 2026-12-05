@@ -34,6 +34,9 @@ func (h *Handler) ServeIdentity(w http.ResponseWriter, r *http.Request, rest str
 			writeAPIError(w, errorf(500, "INTERNAL", "%v", err))
 			return
 		}
+		// Cloud Identity's operations have no name. The Terraform provider
+		// takes a group's ID from the operation's name when it has one.
+		delete(op, "name")
 		writeJSON(w, http.StatusOK, op)
 	}
 	switch {
