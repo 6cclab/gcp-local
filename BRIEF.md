@@ -1316,6 +1316,25 @@ default. Configured Ollama and OpenAI-compatible backends receive translated
 messages, tools and JSON output settings. Safety settings are accepted without
 enforcement. Inference has no persistent state or Terraform-managed resources.
 
+### Phase 36: Compute Engine VMs
+
+**Built:** Compute serves zonal instances, zonal and regional persistent disks, public and custom
+images, snapshots, a machine-type catalog, global and regional templates, and zonal and regional
+managed instance groups. Zonal unmanaged groups have explicit membership. Instance lifecycle
+transitions advance on the service clock. Disk references track attachments, and instance IP
+allocations share the subnetwork allocator with internal addresses and forwarding rules.
+
+With Docker, a running VM uses its mapped container image and a named boot volume. Each start
+runs the startup script, with per-instance metadata and IAM access tokens available to the
+container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
+metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
+readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+
+The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
+REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
+token and serial output.
+
 ### Phase 37: GKE
 
 Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
@@ -1346,7 +1365,7 @@ settings are stored. GCE ingress, token exchange, and node auto-provisioning are
 
 ## Future (Post-MVP)
 - [x] **Vertex AI** (Phase 35).
-- Compute Engine (minimal VM/instance management)
+- [x] **Compute Engine VMs** (Phase 36).
 - [x] **GKE**: k3s clusters and node pools in Docker, with kubeconfig support (Phase 37).
 - **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
 

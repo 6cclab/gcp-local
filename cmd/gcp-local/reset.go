@@ -139,6 +139,11 @@ func removeFunctionImages(ctx context.Context, stateDir, project string) int {
 	}
 	_ = gke.Reset(ctx, d, stateDir, project)
 	d.StopAll(ctx, map[string]string{containers.LabelState: local.StateKey(stateDir)})
+	vmLabels := map[string]string{containers.LabelState: local.StateKey(stateDir), containers.LabelKind: "compute-vm"}
+	if project != "" {
+		vmLabels["gcp-local.project"] = project
+	}
+	d.RemoveVolumes(ctx, vmLabels)
 	if project == "" {
 		// Every project's Cloud SQL sockets; a one-project reset leaves
 		// the others'.
