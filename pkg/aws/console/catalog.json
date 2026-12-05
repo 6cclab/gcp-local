@@ -10664,18 +10664,9 @@
       "type": "string",
       "description": "The name of the dedicated IP pool to associate with the configuration set."
      },
-     "SharedPoolDeliveryMode": {
-      "type": "string",
-      "description": "The shared pool delivery mode for email that you send with the configuration set from shared IP addresses. This setting overrides the shared pool delivery mode of your account. Can be one of the following: GLOBAL – Amazon SES delivers from your sending Region first and, when it improves your deliverability, also…",
-      "enum": [
-       "ACCOUNT",
-       "GLOBAL",
-       "REGIONAL"
-      ]
-     },
      "TlsPolicy": {
       "type": "string",
-      "description": "Specifies whether messages that use the configuration set are required to use Transport Layer Security (TLS). If the value is REQUIRE, messages are only delivered if a TLS connection can be established. If the value is OPTIONAL, messages can be delivered in plain text if a TLS connection can't be established.",
+      "description": "Specifies whether messages that use the configuration set are required to use Transport Layer Security (TLS). If the value is Require, messages are only delivered if a TLS connection can be established. If the value is Optional, messages can be delivered in plain text if a TLS connection can't be established.",
       "enum": [
        "OPTIONAL",
        "REQUIRE"
@@ -10709,7 +10700,7 @@
      },
      "SigningAttributesOrigin": {
       "type": "string",
-      "description": "A string that indicates how DKIM was configured for the identity. These are the possible values: AWS_SES – Indicates that DKIM was configured for the identity by using Easy DKIM. EXTERNAL – Indicates that DKIM was configured for the identity by using Bring Your Own DKIM (BYODKIM). AWS_SES_<REGION> – Indicates…",
+      "description": "A string that indicates how DKIM was configured for the identity. These are the possible values: AWS_SES – Indicates that DKIM was configured for the identity by using Easy DKIM. EXTERNAL – Indicates that DKIM was configured for the identity by using Bring Your Own DKIM (BYODKIM). AWS_SES_ – Indicates that DKIM…",
       "enum": [
        "AWS_SES",
        "AWS_SES_AF_SOUTH_1",
@@ -11102,7 +11093,7 @@
     "properties": {
      "BehaviorOnMxFailure": {
       "type": "string",
-      "description": "The action to take if the required MX record can't be found when you send an email. When you set this value to USE_DEFAULT_VALUE, the mail is sent using amazonses.com as the MAIL FROM domain. When you set this value to REJECT_MESSAGE, the Amazon SES API v2 returns a MailFromDomainNotVerifiedException error, and…",
+      "description": "The action to take if the required MX record can't be found when you send an email. When you set this value to USE_DEFAULT_VALUE, the mail is sent using amazonses.com as the MAIL FROM domain. When you set this value to REJECT_MESSAGE, the Amazon SES API v2 returns a MailFromDomainNotVerified error, and doesn't attempt…",
       "enum": [
        "REJECT_MESSAGE",
        "USE_DEFAULT_VALUE"
