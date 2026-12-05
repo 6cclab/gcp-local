@@ -514,7 +514,8 @@ Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection 
 and Autokey. Ciphertexts aren't compatible with Google's.
 
 ### Phase 13: Artifact Registry
-- **Repositories** and a Docker registry, so images built locally deploy to Cloud Run
+- **Repositories** and a Docker registry, so images built locally deploy to Cloud Run; the package
+  formats (npm, Maven, Python, apt, yum, Go), remote and virtual repositories and cleanup policies
 
 Built:
 - **Artifact Registry API v1** (gRPC and REST on port 9012): repositories (create and delete as
@@ -532,8 +533,31 @@ Built:
   tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
   `docker pull` and a Cloud Run deploy of the pushed image.
 
-Not emulated: formats other than Docker (stored, not served), remote and virtual repositories (stored,
-not proxied), cleanup policies (stored, not applied), vulnerability scanning, attachments and rules.
+- **Package formats** on the same port under a prefix (`/npm/`, `/maven/`, `/python/`, `/go/`,
+  `/apt/`, `/yum/`), each in its own file in `pkg/gcp/artifactregistry`: the npm registry API
+  (publish, packument, tarballs, dist-tags), Maven paths with generated `maven-metadata.xml` and
+  checksums (version policy and release immutability enforced), the Python simple index (HTML and
+  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from the stored packages,
+  unsigned), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
+  protocol. apt packages, rpms and Go modules are uploaded through the REST media-upload endpoints
+  (`aptArtifacts:create`, `yumArtifacts:create`, `goModules:create`). All of them keep packages,
+  versions, files and tags in one generic store, so the API's `packages`, `versions`, `files`,
+  `tags`, `npmPackages`, `pythonPackages` and `mavenArtifacts` show what a tool uploaded, and a
+  delete through the API removes what the tool sees.
+- **Remote repositories** (npm, Maven, Python, yum) fetch from their upstream (npmjs, Maven Central,
+  PyPI or a custom URL) and cache files for good; index documents are fetched again after ten
+  minutes on the service clock. **Virtual repositories** (npm, Maven, Python) read through their
+  upstream policies by priority and merge indexes.
+- **Cleanup policies** (delete and keep conditions, most recent versions, dry run) run once a day per
+  repository on the service clock, for every format including Docker; `Service.Tick` is called every
+  minute by `gcp-local start`. Dry runs only record what would be deleted (`Service.CleanupLog`).
+- **Rules and attachments** are stored and served through the API.
+- **IaC**: `examples/gcp/terraform/artifactregistry-formats`: npm, Maven and Python repositories, a
+  remote npm repository, a virtual one and a cleanup policy.
+
+Not emulated: remote and virtual Docker repositories, remote apt, virtual apt/yum/Go, upstream
+credentials, apt signing, import of apt and yum artifacts from Cloud Storage, generic and KFP
+repositories (stored and listed, not served), rule conditions, vulnerability scanning.
 
 ### Phase 14: Cloud Run jobs
 - **Jobs** that run tasks to completion, for batch work
