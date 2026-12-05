@@ -142,7 +142,17 @@ func (s *Service) registerQueryConfigurations() {
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(raw, out)
+		if err := json.Unmarshal(raw, out); err != nil {
+			return err
+		}
+		// A new configuration set can send, with reputation metrics off.
+		if out.ReputationOptions.SendingEnabled == nil {
+			out.ReputationOptions.SendingEnabled = new(true)
+		}
+		if out.ReputationOptions.ReputationMetricsEnabled == nil {
+			out.ReputationOptions.ReputationMetricsEnabled = new(false)
+		}
+		return nil
 	})
 	queryOp(s, "CreateConfigurationSetEventDestination", func(d dataStore, in *CreateConfigurationSetEventDestinationRequest, _ *CreateConfigurationSetEventDestinationResponse) error {
 		return changeDestination(d, "create", in.ConfigurationSetName, in.EventDestination.Name, queryDestination(in.EventDestination),

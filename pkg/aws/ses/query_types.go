@@ -329,8 +329,8 @@ type DescribeConfigurationSetRequest struct {
 type DescribeConfigurationSetResponse struct {
 	ConfigurationSet  ConfigurationSet
 	EventDestinations []EventDestination
-	TrackingOptions   TrackingOptions
-	DeliveryOptions   DeliveryOptions
+	TrackingOptions   *TrackingOptions // nil (left out) when never set, as SES does
+	DeliveryOptions   *DeliveryOptions
 	ReputationOptions ReputationOptions
 }
 
