@@ -16,6 +16,11 @@ import (
 //go:embed reference.json
 var referenceJSON []byte
 
+// reference_extra.json holds services whose snapshot is kept apart (execute-api).
+//
+//go:embed reference_extra.json
+var referenceExtraJSON []byte
+
 type specification struct {
 	Resources  map[string][]string
 	Conditions []string
@@ -25,6 +30,13 @@ var reference = func() map[string]map[string]specification {
 	var table map[string]map[string]specification
 	if err := json.Unmarshal(referenceJSON, &table); err != nil {
 		panic(err)
+	}
+	var extra map[string]map[string]specification
+	if err := json.Unmarshal(referenceExtraJSON, &extra); err != nil {
+		panic(err)
+	}
+	for service, actions := range extra {
+		table[service] = actions
 	}
 	return table
 }()

@@ -113,9 +113,16 @@ func matchHTTPPath(pattern string, path []string) (map[string]string, []int, boo
 }
 
 func (s *Service) serveHTTPAPI(w http.ResponseWriter, r *http.Request) bool {
-	id, region, rawPath, ok := gateway.ExecuteAPIPath(r.Host, r.URL.EscapedPath())
-	if !ok {
-		return false
+	var id, region, rawPath, fixedStage string
+	t := infoOf(r).target
+	if t != nil {
+		id, rawPath, fixedStage = t.apiID, t.path, t.stage
+	} else {
+		ep, ok := gateway.ExecuteAPIRequest(r.Host, r.URL.EscapedPath(), r.Header)
+		if !ok {
+			return false
+		}
+		id, region, rawPath = ep.APIID, ep.Region, ep.Remainder
 	}
 	if !s.begin() {
 		writeMessage(w, 503, "Service Unavailable")
@@ -128,6 +135,10 @@ func (s *Service) serveHTTPAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if !found {
+		if t != nil {
+			writeMessage(w, 404, "Not Found")
+			return true
+		}
 		return false
 	}
 	st, err := s.store(protocol.Caller{Account: loc.account, Region: loc.region})
@@ -143,14 +154,24 @@ func (s *Service) serveHTTPAPI(w http.ResponseWriter, r *http.Request) bool {
 		writeMessage(w, 500, "Internal Server Error")
 		return true
 	}
-	if (region != "" && region != loc.region) || boolean(api, "disableExecuteApiEndpoint") {
+	if t == nil && ((region != "" && region != loc.region) || boolean(api, "disableExecuteApiEndpoint")) {
 		writeMessage(w, 403, "Forbidden")
 		return true
 	}
-	stageName, stage, rawPath := selectHTTPStage(obj(api, "_stages"), rawPath)
+	var stageName string
+	var stage doc
+	if fixedStage != "" {
+		stageName, stage = fixedStage, obj(obj(api, "_stages"), fixedStage)
+	} else {
+		stageName, stage, rawPath = selectHTTPStage(obj(api, "_stages"), rawPath)
+	}
 	snapshot := obj(obj(obj(api, "_deployments"), str(stage, "deploymentId")), "_snapshot")
 	if snapshot == nil {
 		writeMessage(w, 404, "Not Found")
+		return true
+	}
+	if str(api, "protocolType") == "WEBSOCKET" {
+		s.serveWebSocket(w, r, wsTarget{loc: loc, api: api, apiID: id, stageName: stageName, stage: stage, snapshot: snapshot})
 		return true
 	}
 	route, params := selectHTTPRoute(obj(snapshot, "_routes"), r.Method, rawPath)
@@ -200,6 +221,10 @@ func (inv *httpInvocation) serve(snapshot doc) {
 		}
 		applyHTTPCORS(inv.w.Header(), inv.r, cors, true)
 		inv.w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !inv.admit() {
+		inv.fail(429)
 		return
 	}
 	if inv.route == nil {
@@ -330,6 +355,8 @@ func (s *Service) httpTimeout(parent context.Context, integration doc) (context.
 func (s *Service) Tick(context.Context) {
 	now := s.now()
 	s.httpAuth.expire(now)
+	s.cache.expire(now)
+	s.ws.expire(now)
 	s.deadlinesMu.Lock()
 	defer s.deadlinesMu.Unlock()
 	for d := range s.deadlines {
@@ -460,10 +487,23 @@ func httpResponseV1(payload []byte) (int, http.Header, []byte, error) {
 }
 
 func (inv *httpInvocation) httpProxyIntegration(integration doc) (*upstream, error) {
-	if str(integration, "connectionType") == "VPC_LINK" {
-		return nil, fmt.Errorf("VPC link traffic is unavailable")
-	}
 	uri := inv.expandHTTPStageVariables(str(integration, "integrationUri"))
+	if str(integration, "connectionType") == "VPC_LINK" {
+		// There is no load balancer or Cloud Map behind a VPC link here: a
+		// private integration is sent to its URI, if that is a URL on a
+		// private network, which the client enforces.
+		st, err := inv.s.store(protocol.Caller{Account: inv.loc.account, Region: inv.loc.region})
+		if err != nil {
+			return nil, err
+		}
+		id := inv.expandHTTPStageVariables(str(integration, "connectionId"))
+		if _, err := st.get("httpvpclink", "", id); err != nil {
+			return nil, fmt.Errorf("the integration uses the VPC link %q, which doesn't exist", id)
+		}
+		if !strings.HasPrefix(uri, "http://") && !strings.HasPrefix(uri, "https://") {
+			return nil, fmt.Errorf("the private integration's URI %q is a load balancer or Cloud Map ARN, which aws-local can't resolve: use the address of the target as an http or https URL", uri)
+		}
+	}
 	for name, value := range inv.params {
 		escaped := url.PathEscape(value)
 		greedy := strings.Join(escapeHTTPPathParts(value), "/")
@@ -617,6 +657,9 @@ func parseHTTPServiceObject(body doc, name string, target any) error {
 }
 
 func (inv *httpInvocation) domain() string {
+	if d := infoOf(inv.r).domain; d != "" {
+		return d
+	}
 	if host, _, _ := strings.Cut(strings.ToLower(inv.r.Host), ":"); gateway.IsExecuteAPIHost(host) {
 		return host
 	}

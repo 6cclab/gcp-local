@@ -72,13 +72,30 @@ func createDeployment(s *Service, c protocol.Caller, st store, in doc) (doc, err
 	if err := st.put("deployment", str(api, "id"), id, d); err != nil {
 		return nil, err
 	}
+	canary := obj(in, "canarySettings")
+	if canary != nil && stageName == "" {
+		return nil, badRequest("A canary deployment needs the name of an existing stage.")
+	}
 	if stageName != "" {
 		stage, err := st.get("stage", str(api, "id"), stageName)
 		switch err {
 		case nil:
-			stage["deploymentId"] = id
+			if canary != nil {
+				// The new deployment takes a share of the stage's traffic, and the
+				// stage keeps serving the rest from its own deployment.
+				settings, err := canarySettings(canary, id)
+				if err != nil {
+					return nil, err
+				}
+				stage["canarySettings"] = settings
+			} else {
+				stage["deploymentId"] = id
+			}
 			stage["lastUpdatedDate"] = epoch(s.now())
 		case errMissing:
+			if canary != nil {
+				return nil, badRequest("A canary deployment needs the name of an existing stage.")
+			}
 			stage = newStage(s.now(), stageName, id, in)
 			if v := str(in, "stageDescription"); v != "" {
 				stage["description"] = v
@@ -91,6 +108,21 @@ func createDeployment(s *Service, c protocol.Caller, st store, in doc) (doc, err
 		}
 	}
 	return deploymentOutput(d), nil
+}
+
+// canarySettings is a stage's canary for a deployment: the share of requests
+// it takes, the stage variables it overrides, and whether it uses the stage's
+// response cache.
+func canarySettings(in doc, deploymentID string) (doc, error) {
+	percent := num(in, "percentTraffic")
+	if percent < 0 || percent > 100 {
+		return nil, badRequest("Invalid canary percentTraffic %v: use a number from 0 to 100.", percent)
+	}
+	out := doc{"deploymentId": deploymentID, "percentTraffic": percent, "useStageCache": boolean(in, "useStageCache")}
+	if overrides := obj(in, "stageVariableOverrides"); overrides != nil {
+		out["stageVariableOverrides"] = overrides
+	}
+	return out, nil
 }
 
 func getDeployment(s *Service, c protocol.Caller, st store, in doc) (doc, error) {

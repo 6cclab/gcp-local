@@ -62,6 +62,12 @@ type Options struct {
 	// Dial replaces the HTTP integrations' network, for tests; nil makes
 	// the client that only reaches local and private addresses.
 	Client *http.Client
+	// Rand returns a random number in [0, 1), to split traffic between a
+	// stage's deployment and its canary; nil is math/rand.
+	Rand func() float64
+	// VPCEndpoint says whether a VPC endpoint exists in EC2, and which VPC it
+	// is in. A nil func accepts any endpoint ID and knows no VPC.
+	VPCEndpoint func(account, region, id string) (vpcID string, ok bool)
 }
 
 // Service is API Gateway.
@@ -84,6 +90,10 @@ type Service struct {
 	client  *http.Client
 	locs    sync.Map // API id -> location
 	compile sync.Map // account/region/api/deployment -> *snapshot
+
+	cache   responseCache
+	domains domainIndex
+	ws      wsHub
 
 	closeMu sync.Mutex
 	closing bool
@@ -143,6 +153,7 @@ func (s *Service) Close() error {
 	clear(s.deadlines)
 	s.deadlinesMu.Unlock()
 	s.closeMu.Unlock()
+	s.ws.closeAll(1001, "Going away")
 	s.active.Wait()
 	return s.dbs.Close()
 }

@@ -251,6 +251,13 @@ func buildDocVersion(s *Service, api, in doc) (doc, error) {
 	if x := str(in, "description"); x != "" {
 		d["description"] = x
 	}
+	// A version keeps the documentation parts as they are now.
+	parts := obj(api, "_docparts")
+	var snapshot []any
+	for _, id := range sortedKeys(parts) {
+		snapshot = append(snapshot, clone(obj(parts, id)))
+	}
+	ensure(api, "_docsnapshots")[v] = snapshot
 	return d, nil
 }
 
