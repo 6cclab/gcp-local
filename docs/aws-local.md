@@ -211,8 +211,18 @@ CloudFormation supports these resource types. Each row gives the namespace and t
 | `AWS::SES` | EmailIdentity, ConfigurationSet, Template |
 | `AWS::Cognito` | UserPool, UserPoolClient, UserPoolDomain, UserPoolGroup, UserPoolResourceServer, IdentityPool, IdentityPoolRoleAttachment |
 | `AWS::ApiGateway` | RestApi, Resource, Method, Deployment, Stage, Authorizer, ApiKey, UsagePlan, UsagePlanKey, Model, RequestValidator, GatewayResponse |
+| `AWS::ApiGatewayV2` | Api, Route, Integration, Stage, Deployment, Authorizer, IntegrationResponse, RouteResponse, DomainName, ApiMapping |
 | `AWS::CloudFormation` | Stack, WaitConditionHandle, WaitCondition, CustomResource |
 | `Custom` | User-defined types, such as `Custom::Initialize` |
+
+An HTTP API supports quick create, CORS, and OpenAPI import from inline `Body`
+or a local S3 object in `BodyS3Location`, with optional object version and ETag.
+Stages can auto-deploy or use an explicit deployment, with stage variables and
+access logs. JWT authorizers can use a local Cognito pool's `ProviderURL` as
+their issuer. Lambda REQUEST authorizers also work. Quick-create settings apply
+at creation, and OpenAPI import uses the paths as written even when `BasePath`
+is set. Custom domains, API mappings, integration responses, and route responses
+are stored, not applied by the HTTP API data plane.
 
 A REST API can import OpenAPI from inline `Body` or from a local S3 object in
 `BodyS3Location`, including an object version and ETag. Define API Gateway method
