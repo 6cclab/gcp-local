@@ -22,6 +22,7 @@ import (
 // (AWS_ENDPOINT_URL, Terraform endpoints) work unchanged.
 const (
 	DefaultPort    = 4566
+	DefaultDNSPort = 5353
 	DefaultAccount = "000000000000"
 	DefaultRegion  = "us-east-1"
 )
@@ -44,6 +45,7 @@ const (
 	EnvIAMEnforcement   = "AWS_LOCAL_IAM_ENFORCEMENT"
 	EnvHome             = "AWS_LOCAL_HOME"
 	EnvPort             = "AWS_LOCAL_PORT"
+	EnvDNSPort          = "AWS_LOCAL_DNS_PORT"
 	EnvRegion           = "AWS_LOCAL_DEFAULT_REGION"
 )
 
@@ -53,6 +55,7 @@ type Config struct {
 	IAMEnforcement   string `json:"iam_enforcement"`
 	Listen           string `json:"listen"`
 	Port             int    `json:"port"`
+	DNSPort          int    `json:"dns_port"`
 	StateDir         string `json:"state_dir"`
 	DefaultRegion    string `json:"default_region"`
 	// Disabled lists services that answer as not emulated.
@@ -80,7 +83,7 @@ func RunStatePath() string { return filepath.Join(Home(), "aws-local.pid") }
 
 // DefaultConfig is the config with no file.
 func DefaultConfig() *Config {
-	return &Config{Listen: "localhost", Port: DefaultPort, StateDir: Home(), DefaultRegion: DefaultRegion, IAMEnforcement: "off"}
+	return &Config{Listen: "localhost", Port: DefaultPort, DNSPort: DefaultDNSPort, StateDir: Home(), DefaultRegion: DefaultRegion, IAMEnforcement: "off"}
 }
 
 // LoadConfig reads the config file over the defaults, then the environment.
@@ -103,6 +106,13 @@ func LoadConfig(path string) (*Config, error) {
 			return nil, fmt.Errorf("%s=%q: want a port number", EnvPort, p)
 		}
 		cfg.Port = n
+	}
+	if p := os.Getenv(EnvDNSPort); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q: want a port number", EnvDNSPort, p)
+		}
+		cfg.DNSPort = n
 	}
 	if r := os.Getenv(EnvRegion); r != "" {
 		cfg.DefaultRegion = r
@@ -134,6 +144,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Port < 0 || c.Port > 65535 {
 		return fmt.Errorf("port %d is out of range", c.Port)
+	}
+	if c.DNSPort < 0 || c.DNSPort > 65535 {
+		return fmt.Errorf("DNS port %d is out of range", c.DNSPort)
 	}
 	if c.StateDir == "" {
 		return errors.New("state_dir is empty")

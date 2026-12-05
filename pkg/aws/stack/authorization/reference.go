@@ -26,6 +26,7 @@ var reference = func() map[string]map[string]specification {
 	if err := json.Unmarshal(referenceJSON, &table); err != nil {
 		panic(err)
 	}
+	table["route53"] = route53Reference()
 	return table
 }()
 

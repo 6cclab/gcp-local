@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and Route 53, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
@@ -27,7 +27,8 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2
+  DNS       udp://localhost:5353
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, route53
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -55,6 +56,7 @@ export AWS_SECRET_ACCESS_KEY='test'
 export AWS_REGION='us-east-1'
 export AWS_DEFAULT_REGION='us-east-1'
 export AWS_EC2_METADATA_DISABLED='true'
+export AWS_LOCAL_DNS_PORT='5353'
 ```
 
 It unsets `AWS_PROFILE` and sets placeholder keys, so even in a shell set up for real AWS, a call
@@ -185,6 +187,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
+| Route 53 | Global API signed in `us-east-1`. Public and private hosted zones, VPC associations, delegation sets, tags, atomic record changes, and change waiters. Authoritative UDP DNS serves public zones across accounts. Supports simple, weighted, failover, latency, default geolocation, and multivalue routing. HTTP, HTTPS, TCP, and calculated health checks publish `AWS/Route53 HealthCheckStatus` in `us-east-1` when CloudWatch is enabled. | Private zones are managed through the API. Latency routing uses `default_region`. Probes connect only to loopback and private addresses. Same-zone aliases and known API Gateway and S3 website targets resolve locally. Unknown aliases are stored and return no data. Query logging, DNSSEC and key-signing configuration, traffic policies and instances, CIDR and geoproximity record settings, and health-check alarm and routing-control settings are stored without applying them. DNS answers are unsigned. |
 | CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
 
 CloudFormation supports these resource types. Each row gives the namespace and the type names within it.
@@ -287,11 +290,27 @@ Lambda processing failures when a backup configuration is available.
 |---|---|---|
 | `listen` | `localhost` | |
 | `port` | `4566` | `AWS_LOCAL_PORT` |
+| `dns_port` | `5353` (UDP) | `AWS_LOCAL_DNS_PORT` |
 | `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
 | `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
 | `disabled_services` | none | |
 | `iam_enforcement` | `off` | `AWS_LOCAL_IAM_ENFORCEMENT` |
 | `verify_signatures` | `false` | `AWS_LOCAL_VERIFY_SIGNATURES` |
+
+## Query Route 53 over DNS
+
+Point `dig` at the host configured in `listen` and the UDP port shown by
+`aws-local status`. The [Terraform example](../examples/aws/terraform/route53/)
+creates the public zone and records used here.
+
+```sh
+dig @127.0.0.1 -p 5353 www.route53.example A
+dig @127.0.0.1 -p 5353 route53.example MX
+```
+
+The listener refuses queries outside its public zones. Use `dns_port` or
+`AWS_LOCAL_DNS_PORT` to choose a different UDP port. `aws-local env` exports
+the listener's port when aws-local is running.
 
 ## IAM and signatures
 

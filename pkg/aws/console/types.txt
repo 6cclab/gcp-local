@@ -85,3 +85,6 @@ cloudformation exports list=ListExports items=Exports id=Name
 apigatewayv2 apis list=GetApis items=items id=apiId get=GetApi create=CreateApi update=UpdateApi delete=DeleteApi
 apigatewayv2 routes parent=apis list=GetRoutes items=items id=routeId get=GetRoute create=CreateRoute update=UpdateRoute delete=DeleteRoute
 apigatewayv2 stages parent=apis list=GetStages items=items id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
+
+route53 hostedZones list=ListHostedZones items=HostedZones id=Id get=GetHostedZone unwrap=HostedZone create=CreateHostedZone update=UpdateHostedZoneComment delete=DeleteHostedZone
+route53 recordSets parent=hostedZones list=ListResourceRecordSets items=ResourceRecordSets id=RecordId

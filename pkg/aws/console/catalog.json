@@ -1634,6 +1634,67 @@
      }
     }
    ]
+  },
+  {
+   "name": "route53",
+   "title": "Route 53",
+   "types": [
+    {
+     "key": "hostedZones",
+     "name": "hostedZones",
+     "parent": "",
+     "schema": "HostedZone",
+     "items": "HostedZones",
+     "id": "Id",
+     "unwrap": "HostedZone",
+     "methods": {
+      "create": {
+       "op": "CreateHostedZone",
+       "body": "CreateHostedZoneRequest",
+       "output": "CreateHostedZoneResponse"
+      },
+      "delete": {
+       "op": "DeleteHostedZone",
+       "body": "DeleteHostedZoneRequest",
+       "output": "DeleteHostedZoneResponse"
+      },
+      "get": {
+       "op": "GetHostedZone",
+       "body": "GetHostedZoneRequest",
+       "output": "GetHostedZoneResponse"
+      },
+      "list": {
+       "op": "ListHostedZones",
+       "body": "ListHostedZonesRequest",
+       "output": "ListHostedZonesResponse",
+       "tokenIn": "Marker",
+       "tokenOut": "NextMarker"
+      },
+      "update": {
+       "op": "UpdateHostedZoneComment",
+       "body": "UpdateHostedZoneCommentRequest",
+       "output": "UpdateHostedZoneCommentResponse"
+      }
+     }
+    },
+    {
+     "key": "recordSets",
+     "name": "recordSets",
+     "parent": "hostedZones",
+     "schema": "ResourceRecordSet",
+     "items": "ResourceRecordSets",
+     "id": "RecordId",
+     "methods": {
+      "list": {
+       "op": "ListResourceRecordSets",
+       "body": "ListResourceRecordSetsRequest",
+       "output": "ListResourceRecordSetsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -16039,6 +16100,612 @@
      "logGroupName",
      "retentionInDays"
     ]
+   }
+  },
+  "route53": {
+   "AliasTarget": {
+    "type": "object",
+    "description": "Alias resource record sets only: Information about the Amazon Web Services resource, such as a CloudFront distribution or an Amazon S3 bucket, that you want to route traffic to. When creating resource record sets for a private hosted zone, note the following: For information about creating failover resource record…",
+    "properties": {
+     "DNSName": {
+      "type": "string",
+      "description": "Alias resource record sets only: The value that you specify depends on where you want to route queries: Amazon API Gateway custom regional APIs and edge-optimized APIs Specify the applicable domain name for your API. You can get the applicable value using the CLI command get-domain-names : For regional APIs, specify…"
+     },
+     "EvaluateTargetHealth": {
+      "type": "boolean",
+      "description": "Applies only to alias, failover alias, geolocation alias, latency alias, and weighted alias resource record sets: When EvaluateTargetHealth is true, an alias resource record set inherits the health of the referenced Amazon Web Services resource, such as an ELB load balancer or another resource record set in the hosted…"
+     },
+     "HostedZoneId": {
+      "type": "string",
+      "description": "Alias resource records sets only : The value used depends on where you want to route traffic: Amazon API Gateway custom regional APIs and edge-optimized APIs Specify the hosted zone ID for your API. You can get the applicable value using the CLI command get-domain-names : For regional APIs, specify the value of…"
+     }
+    },
+    "required": [
+     "DNSName",
+     "EvaluateTargetHealth",
+     "HostedZoneId"
+    ]
+   },
+   "CidrRoutingConfig": {
+    "type": "object",
+    "description": "The object that is specified in resource record set object when you are linking a resource record set to a CIDR location. A LocationName with an asterisk “*” can be used to create a default CIDR record. CollectionId is still required for default record.",
+    "properties": {
+     "CollectionId": {
+      "type": "string",
+      "description": "The CIDR collection ID."
+     },
+     "LocationName": {
+      "type": "string",
+      "description": "The CIDR collection location name."
+     }
+    },
+    "required": [
+     "CollectionId",
+     "LocationName"
+    ]
+   },
+   "Coordinates": {
+    "type": "object",
+    "description": "A complex type that lists the coordinates for a geoproximity resource record.",
+    "properties": {
+     "Latitude": {
+      "type": "string",
+      "description": "Specifies a coordinate of the north–south position of a geographic point on the surface of the Earth (-90 - 90)."
+     },
+     "Longitude": {
+      "type": "string",
+      "description": "Specifies a coordinate of the east–west position of a geographic point on the surface of the Earth (-180 - 180)."
+     }
+    },
+    "required": [
+     "Latitude",
+     "Longitude"
+    ]
+   },
+   "CreateHostedZoneRequest": {
+    "type": "object",
+    "description": "A complex type that contains information about the request to create a public or private hosted zone.",
+    "properties": {
+     "CallerReference": {
+      "type": "string",
+      "description": "A unique string that identifies the request and that allows failed CreateHostedZone requests to be retried without the risk of executing the operation twice. You must use a unique CallerReference string every time you submit a CreateHostedZone request. CallerReference can be any unique string, for example, a date/time…"
+     },
+     "DelegationSetId": {
+      "type": "string",
+      "description": "If you want to associate a reusable delegation set with this hosted zone, the ID that Amazon Route 53 assigned to the reusable delegation set when you created it. For more information about reusable delegation sets, see CreateReusableDelegationSet. If you are using a reusable delegation set to create a public hosted…"
+     },
+     "HostedZoneConfig": {
+      "description": "(Optional) A complex type that contains the following optional values: For public and private hosted zones, an optional comment For private hosted zones, an optional PrivateZone element If you don't specify a comment or the PrivateZone element, omit HostedZoneConfig and the other elements.",
+      "$ref": "HostedZoneConfig"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the domain. Specify a fully qualified domain name, for example, www.example.com. The trailing dot is optional; Amazon Route 53 assumes that the domain name is fully qualified. This means that Route 53 treats www.example.com (without a trailing dot) and www.example.com. (with a trailing dot) as identical.…"
+     },
+     "VPC": {
+      "description": "(Private hosted zones only) A complex type that contains information about the Amazon VPC that you're associating with this hosted zone. You can specify only one Amazon VPC when you create a private hosted zone. If you are associating a VPC with a hosted zone with this request, the paramaters VPCId and VPCRegion are…",
+      "$ref": "VPC"
+     }
+    },
+    "required": [
+     "CallerReference",
+     "Name"
+    ]
+   },
+   "DelegationSet": {
+    "type": "object",
+    "description": "A complex type that lists the name servers in a delegation set, as well as the CallerReference and the ID for the delegation set.",
+    "properties": {
+     "CallerReference": {
+      "type": "string",
+      "description": "The value that you specified for CallerReference when you created the reusable delegation set."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The ID that Amazon Route 53 assigns to a reusable delegation set."
+     },
+     "NameServers": {
+      "type": "array",
+      "description": "A complex type that contains a list of the authoritative name servers for a hosted zone or for a reusable delegation set.",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "NameServers"
+    ]
+   },
+   "DeleteHostedZoneRequest": {
+    "type": "object",
+    "description": "A request to delete a hosted zone.",
+    "properties": {
+     "Id": {
+      "type": "string",
+      "description": "The ID of the hosted zone you want to delete."
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "GeoLocation": {
+    "type": "object",
+    "description": "A complex type that contains information about a geographic location.",
+    "properties": {
+     "ContinentCode": {
+      "type": "string",
+      "description": "The two-letter code for the continent. Amazon Route 53 supports the following continent codes: AF : Africa AN : Antarctica AS : Asia EU : Europe OC : Oceania NA : North America SA : South America Constraint: Specifying ContinentCode with either CountryCode or SubdivisionCode returns an InvalidInput error."
+     },
+     "CountryCode": {
+      "type": "string",
+      "description": "For geolocation resource record sets, the two-letter code for a country. Amazon Route 53 uses the two-letter country codes that are specified in ISO standard 3166-1 alpha-2. Route 53 also supports the country code UA for Ukraine."
+     },
+     "SubdivisionCode": {
+      "type": "string",
+      "description": "For geolocation resource record sets, the two-letter code for a state of the United States. Route 53 doesn't support any other values for SubdivisionCode. For a list of state abbreviations, see Appendix B: Two–Letter State and Possession Abbreviations on the United States Postal Service website. If you specify…"
+     }
+    }
+   },
+   "GeoProximityLocation": {
+    "type": "object",
+    "description": "(Resource record sets only): A complex type that lets you specify where your resources are located. Only one of LocalZoneGroup, Coordinates, or Amazon Web ServicesRegion is allowed per request at a time. For more information about geoproximity routing, see Geoproximity routing in the Amazon Route 53 Developer Guide.",
+    "properties": {
+     "AWSRegion": {
+      "type": "string",
+      "description": "The Amazon Web Services Region the resource you are directing DNS traffic to, is in."
+     },
+     "Bias": {
+      "type": "integer",
+      "description": "The bias increases or decreases the size of the geographic region from which Route 53 routes traffic to a resource. To use Bias to change the size of the geographic region, specify the applicable value for the bias: To expand the size of the geographic region from which Route 53 routes traffic to a resource, specify…"
+     },
+     "Coordinates": {
+      "description": "Contains the longitude and latitude for a geographic region.",
+      "$ref": "Coordinates"
+     },
+     "LocalZoneGroup": {
+      "type": "string",
+      "description": "Specifies an Amazon Web Services Local Zone Group. A local Zone Group is usually the Local Zone code without the ending character. For example, if the Local Zone is us-east-1-bue-1a the Local Zone Group is us-east-1-bue-1. You can identify the Local Zones Group for a specific Local Zone by using the…"
+     }
+    }
+   },
+   "GetHostedZoneRequest": {
+    "type": "object",
+    "description": "A request to get information about a specified hosted zone.",
+    "properties": {
+     "Id": {
+      "type": "string",
+      "description": "The ID of the hosted zone that you want to get information about."
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "GetHostedZoneResponse": {
+    "type": "object",
+    "description": "A complex type that contain the response to a GetHostedZone request.",
+    "properties": {
+     "DelegationSet": {
+      "description": "A complex type that lists the Amazon Route 53 name servers for the specified hosted zone.",
+      "$ref": "DelegationSet"
+     },
+     "HostedZone": {
+      "description": "A complex type that contains general information about the specified hosted zone.",
+      "$ref": "HostedZone"
+     },
+     "VPCs": {
+      "type": "array",
+      "description": "A complex type that contains information about the VPCs that are associated with the specified hosted zone.",
+      "items": {
+       "$ref": "VPC"
+      }
+     }
+    },
+    "required": [
+     "HostedZone"
+    ]
+   },
+   "HostedZone": {
+    "type": "object",
+    "description": "A complex type that contains general information about the hosted zone.",
+    "properties": {
+     "CallerReference": {
+      "type": "string",
+      "description": "The value that you specified for CallerReference when you created the hosted zone."
+     },
+     "Config": {
+      "description": "A complex type that includes the Comment and PrivateZone elements. If you omitted the HostedZoneConfig and Comment elements from the request, the Config and Comment elements don't appear in the response.",
+      "$ref": "HostedZoneConfig"
+     },
+     "Features": {
+      "description": "The features configuration for the hosted zone, including accelerated recovery settings and status information.",
+      "$ref": "HostedZoneFeatures"
+     },
+     "Id": {
+      "type": "string",
+      "description": "The ID that Amazon Route 53 assigned to the hosted zone when you created it."
+     },
+     "LinkedService": {
+      "description": "If the hosted zone was created by another service, the service that created the hosted zone. When a hosted zone is created by another service, you can't edit or delete it using Route 53.",
+      "$ref": "LinkedService"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the domain. For public hosted zones, this is the name that you have registered with your DNS registrar. For information about how to specify characters other than a-z, 0-9, and - (hyphen) and how to specify internationalized domain names, see CreateHostedZone."
+     },
+     "ResourceRecordSetCount": {
+      "type": "integer",
+      "description": "The number of resource record sets in the hosted zone."
+     }
+    },
+    "required": [
+     "CallerReference",
+     "Id",
+     "Name"
+    ]
+   },
+   "HostedZoneConfig": {
+    "type": "object",
+    "description": "A complex type that contains an optional comment about your hosted zone. If you don't want to specify a comment, omit both the HostedZoneConfig and Comment elements.",
+    "properties": {
+     "Comment": {
+      "type": "string",
+      "description": "Any comments that you want to include about the hosted zone."
+     },
+     "PrivateZone": {
+      "type": "boolean",
+      "description": "A value that indicates whether this is a private hosted zone."
+     }
+    }
+   },
+   "HostedZoneFailureReasons": {
+    "type": "object",
+    "description": "Contains information about why certain features failed to be enabled or configured for the hosted zone.",
+    "properties": {
+     "AcceleratedRecovery": {
+      "type": "string",
+      "description": "The reason why accelerated recovery failed to be enabled or disabled for the hosted zone, if applicable."
+     }
+    }
+   },
+   "HostedZoneFeatures": {
+    "type": "object",
+    "description": "Represents the features configuration for a hosted zone, including the status of various features and any associated failure reasons.",
+    "properties": {
+     "AcceleratedRecoveryStatus": {
+      "type": "string",
+      "description": "The current status of accelerated recovery for the hosted zone.",
+      "enum": [
+       "DISABLED",
+       "DISABLE_FAILED",
+       "DISABLING",
+       "DISABLING_HOSTED_ZONE_LOCKED",
+       "ENABLED",
+       "ENABLE_FAILED",
+       "ENABLING",
+       "ENABLING_HOSTED_ZONE_LOCKED"
+      ]
+     },
+     "FailureReasons": {
+      "description": "Information about any failures that occurred when attempting to enable or configure features for the hosted zone.",
+      "$ref": "HostedZoneFailureReasons"
+     }
+    }
+   },
+   "LinkedService": {
+    "type": "object",
+    "description": "If a health check or hosted zone was created by another service, LinkedService is a complex type that describes the service that created the resource. When a resource is created by another service, you can't edit or delete it using Amazon Route 53.",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "If the health check or hosted zone was created by another service, an optional description that can be provided by the other service. When a resource is created by another service, you can't edit or delete it using Amazon Route 53."
+     },
+     "ServicePrincipal": {
+      "type": "string",
+      "description": "If the health check or hosted zone was created by another service, the service that created the resource. When a resource is created by another service, you can't edit or delete it using Amazon Route 53."
+     }
+    }
+   },
+   "ListHostedZonesRequest": {
+    "type": "object",
+    "description": "A request to retrieve a list of the public and private hosted zones that are associated with the current Amazon Web Services account.",
+    "properties": {
+     "DelegationSetId": {
+      "type": "string",
+      "description": "If you're using reusable delegation sets and you want to list all of the hosted zones that are associated with a reusable delegation set, specify the ID of that reusable delegation set."
+     },
+     "HostedZoneType": {
+      "type": "string",
+      "description": "(Optional) Specifies if the hosted zone is private.",
+      "enum": [
+       "PrivateHostedZone"
+      ]
+     },
+     "Marker": {
+      "type": "string",
+      "description": "If the value of IsTruncated in the previous response was true, you have more hosted zones. To get more hosted zones, submit another ListHostedZones request. For the value of marker, specify the value of NextMarker from the previous response, which is the ID of the first hosted zone that Amazon Route 53 will return if…"
+     },
+     "MaxItems": {
+      "type": "integer",
+      "description": "(Optional) The maximum number of hosted zones that you want Amazon Route 53 to return. If you have more than maxitems hosted zones, the value of IsTruncated in the response is true, and the value of NextMarker is the hosted zone ID of the first hosted zone that Route 53 will return if you submit another request."
+     }
+    }
+   },
+   "ListResourceRecordSetsRequest": {
+    "type": "object",
+    "description": "A request for the resource record sets that are associated with a specified hosted zone.",
+    "properties": {
+     "HostedZoneId": {
+      "type": "string",
+      "description": "The ID of the hosted zone that contains the resource record sets that you want to list."
+     },
+     "MaxItems": {
+      "type": "integer",
+      "description": "(Optional) The maximum number of resource records sets to include in the response body for this request. If the response includes more than maxitems resource record sets, the value of the IsTruncated element in the response is true, and the values of the NextRecordName and NextRecordType elements in the response…"
+     },
+     "StartRecordIdentifier": {
+      "type": "string",
+      "description": "Resource record sets that have a routing policy other than simple: If results were truncated for a given DNS name and type, specify the value of NextRecordIdentifier from the previous response to get the next resource record set that has the current DNS name and type."
+     },
+     "StartRecordName": {
+      "type": "string",
+      "description": "The first name in the lexicographic ordering of resource record sets that you want to list. If the specified record name doesn't exist, the results begin with the first resource record set that has a name greater than the value of name."
+     },
+     "StartRecordType": {
+      "type": "string",
+      "description": "The type of resource record set to begin the record listing from. Valid values for basic resource record sets: A | AAAA | CAA | CNAME | MX | NAPTR | NS | PTR | SOA | SPF | SRV | TXT Values for weighted, latency, geolocation, and failover resource record sets: A | AAAA | CAA | CNAME | MX | NAPTR | PTR | SPF | SRV | TXT…",
+      "enum": [
+       "A",
+       "AAAA",
+       "CAA",
+       "CNAME",
+       "DS",
+       "HTTPS",
+       "MX",
+       "NAPTR",
+       "NS",
+       "PTR",
+       "SOA",
+       "SPF",
+       "SRV",
+       "SSHFP",
+       "SVCB",
+       "TLSA",
+       "TXT"
+      ]
+     }
+    },
+    "required": [
+     "HostedZoneId"
+    ]
+   },
+   "ResourceRecord": {
+    "type": "object",
+    "description": "Information specific to the resource record. If you're creating an alias resource record set, omit ResourceRecord.",
+    "properties": {
+     "Value": {
+      "type": "string",
+      "description": "The current or new DNS record value, not to exceed 4,000 characters. In the case of a DELETE action, if the current value does not match the actual value, an error is returned. For descriptions about how to format Value for different record types, see Supported DNS Resource Record Types in the Amazon Route 53…"
+     }
+    },
+    "required": [
+     "Value"
+    ]
+   },
+   "ResourceRecordSet": {
+    "type": "object",
+    "description": "Information about the resource record set to create or delete.",
+    "properties": {
+     "AliasTarget": {
+      "description": "Alias resource record sets only: Information about the Amazon Web Services resource, such as a CloudFront distribution or an Amazon S3 bucket, that you want to route traffic to. If you're creating resource records sets for a private hosted zone, note the following: You can't create an alias resource record set in a…",
+      "$ref": "AliasTarget"
+     },
+     "CidrRoutingConfig": {
+      "$ref": "CidrRoutingConfig"
+     },
+     "Failover": {
+      "type": "string",
+      "description": "Failover resource record sets only: To configure failover, you add the Failover element to two resource record sets. For one resource record set, you specify PRIMARY as the value for Failover ; for the other resource record set, you specify SECONDARY. In addition, you include the HealthCheckId element and specify the…",
+      "enum": [
+       "PRIMARY",
+       "SECONDARY"
+      ]
+     },
+     "GeoLocation": {
+      "description": "Geolocation resource record sets only: A complex type that lets you control how Amazon Route 53 responds to DNS queries based on the geographic origin of the query. For example, if you want all queries from Africa to be routed to a web server with an IP address of 192.0.2.111, create a resource record set with a Type…",
+      "$ref": "GeoLocation"
+     },
+     "GeoProximityLocation": {
+      "description": "GeoproximityLocation resource record sets only: A complex type that lets you control how Route 53 responds to DNS queries based on the geographic origin of the query and your resources.",
+      "$ref": "GeoProximityLocation"
+     },
+     "HealthCheckId": {
+      "type": "string",
+      "description": "If you want Amazon Route 53 to return this resource record set in response to a DNS query only when the status of a health check is healthy, include the HealthCheckId element and specify the ID of the applicable health check. Route 53 determines whether a resource record set is healthy based on one of the following:…"
+     },
+     "MultiValueAnswer": {
+      "type": "boolean",
+      "description": "Multivalue answer resource record sets only : To route traffic approximately randomly to multiple resources, such as web servers, create one multivalue answer record for each resource and specify true for MultiValueAnswer. Note the following: If you associate a health check with a multivalue answer resource record…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "For ChangeResourceRecordSets requests, the name of the record that you want to create, update, or delete. For ListResourceRecordSets responses, the name of a record in the specified hosted zone. ChangeResourceRecordSets Only Enter a fully qualified domain name, for example, www.example.com. You can optionally include…"
+     },
+     "Region": {
+      "type": "string",
+      "description": "Latency-based resource record sets only: The Amazon EC2 Region where you created the resource that this resource record set refers to. The resource typically is an Amazon Web Services resource, such as an EC2 instance or an ELB load balancer, and is referred to by an IP address or a DNS domain name, depending on the…",
+      "enum": [
+       "af-south-1",
+       "ap-east-1",
+       "ap-east-2",
+       "ap-northeast-1",
+       "ap-northeast-2",
+       "ap-northeast-3",
+       "ap-south-1",
+       "ap-south-2",
+       "ap-southeast-1",
+       "ap-southeast-2",
+       "ap-southeast-3",
+       "ap-southeast-4",
+       "ap-southeast-5",
+       "ap-southeast-6",
+       "ap-southeast-7",
+       "ca-central-1",
+       "ca-west-1",
+       "cn-north-1",
+       "cn-northwest-1",
+       "eu-central-1",
+       "eu-central-2",
+       "eu-north-1",
+       "eu-south-1",
+       "eu-south-2",
+       "eu-west-1",
+       "eu-west-2",
+       "eu-west-3",
+       "eusc-de-east-1",
+       "il-central-1",
+       "me-central-1",
+       "me-south-1",
+       "mx-central-1",
+       "sa-east-1",
+       "us-east-1",
+       "us-east-2",
+       "us-gov-east-1",
+       "us-gov-west-1",
+       "us-west-1",
+       "us-west-2"
+      ]
+     },
+     "ResourceRecords": {
+      "type": "array",
+      "description": "Information about the resource records to act upon. If you're creating an alias resource record set, omit ResourceRecords.",
+      "items": {
+       "$ref": "ResourceRecord"
+      }
+     },
+     "SetIdentifier": {
+      "type": "string",
+      "description": "Resource record sets that have a routing policy other than simple: An identifier that differentiates among multiple resource record sets that have the same combination of name and type, such as multiple weighted resource record sets named acme.example.com that have a type of A. In a group of resource record sets that…"
+     },
+     "TTL": {
+      "type": "integer",
+      "description": "The resource record cache time to live (TTL), in seconds. Note the following: If you're creating or updating an alias resource record set, omit TTL. Amazon Route 53 uses the value of TTL for the alias target. If you're associating this resource record set with a health check (if you're adding a HealthCheckId element),…"
+     },
+     "TrafficPolicyInstanceId": {
+      "type": "string",
+      "description": "When you create a traffic policy instance, Amazon Route 53 automatically creates a resource record set. TrafficPolicyInstanceId is the ID of the traffic policy instance that Route 53 created this resource record set for. To delete the resource record set that is associated with a traffic policy instance, use…"
+     },
+     "Type": {
+      "type": "string",
+      "description": "The DNS record type. For information about different record types and how data is encoded for them, see Supported DNS Resource Record Types in the Amazon Route 53 Developer Guide. Valid values for basic resource record sets: A | AAAA | CAA | CNAME | DS | MX | NAPTR | NS | PTR | SOA | SPF | SRV | TXT | TLSA | SSHFP |…",
+      "enum": [
+       "A",
+       "AAAA",
+       "CAA",
+       "CNAME",
+       "DS",
+       "HTTPS",
+       "MX",
+       "NAPTR",
+       "NS",
+       "PTR",
+       "SOA",
+       "SPF",
+       "SRV",
+       "SSHFP",
+       "SVCB",
+       "TLSA",
+       "TXT"
+      ]
+     },
+     "Weight": {
+      "type": "integer",
+      "description": "Weighted resource record sets only: Among resource record sets that have the same combination of DNS name and type, a value that determines the proportion of DNS queries that Amazon Route 53 responds to using the current resource record set. Route 53 calculates the sum of the weights for the resource record sets that…"
+     }
+    },
+    "required": [
+     "Name",
+     "Type"
+    ]
+   },
+   "UpdateHostedZoneCommentRequest": {
+    "type": "object",
+    "description": "A request to update the comment for a hosted zone.",
+    "properties": {
+     "Comment": {
+      "type": "string",
+      "description": "The new comment for the hosted zone. If you don't specify a value for Comment, Amazon Route 53 deletes the existing value of the Comment element, if any."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The ID for the hosted zone that you want to update the comment for."
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "VPC": {
+    "type": "object",
+    "description": "(Private hosted zones only) A complex type that contains information about an Amazon VPC. If you associate a private hosted zone with an Amazon VPC when you make a CreateHostedZone request, the following parameters are also required.",
+    "properties": {
+     "VPCId": {
+      "type": "string"
+     },
+     "VPCRegion": {
+      "type": "string",
+      "description": "(Private hosted zones only) The region that an Amazon VPC was created in.",
+      "enum": [
+       "af-south-1",
+       "ap-east-1",
+       "ap-east-2",
+       "ap-northeast-1",
+       "ap-northeast-2",
+       "ap-northeast-3",
+       "ap-south-1",
+       "ap-south-2",
+       "ap-southeast-1",
+       "ap-southeast-2",
+       "ap-southeast-3",
+       "ap-southeast-4",
+       "ap-southeast-5",
+       "ap-southeast-6",
+       "ap-southeast-7",
+       "ca-central-1",
+       "ca-west-1",
+       "cn-north-1",
+       "cn-northwest-1",
+       "eu-central-1",
+       "eu-central-2",
+       "eu-isoe-west-1",
+       "eu-north-1",
+       "eu-south-1",
+       "eu-south-2",
+       "eu-west-1",
+       "eu-west-2",
+       "eu-west-3",
+       "eusc-de-east-1",
+       "il-central-1",
+       "me-central-1",
+       "me-south-1",
+       "mx-central-1",
+       "sa-east-1",
+       "us-east-1",
+       "us-east-2",
+       "us-gov-east-1",
+       "us-gov-west-1",
+       "us-iso-east-1",
+       "us-iso-west-1",
+       "us-isob-east-1",
+       "us-isob-west-1",
+       "us-isof-east-1",
+       "us-isof-south-1",
+       "us-west-1",
+       "us-west-2"
+      ]
+     }
+    }
    }
   },
   "s3": {

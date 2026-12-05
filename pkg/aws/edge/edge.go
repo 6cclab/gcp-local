@@ -136,6 +136,10 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		}
 		return scope.Service, false
 	}
+	if strings.HasPrefix(r.URL.Path, "/2013-04-01/") && e.services["route53"] != nil {
+		return "route53", false
+	}
+
 	if e.signatureClock != nil && r.URL.Query().Has("AWSAccessKeyId") {
 		return "s3", false
 	}

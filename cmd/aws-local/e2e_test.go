@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ func binary(t *testing.T) string {
 		}
 		builtBin = filepath.Join(dir, "aws-local")
 		if out, err := exec.Command("go", "build", "-o", builtBin, ".").CombinedOutput(); err != nil {
-			buildErr = &exec.ExitError{Stderr: out}
+			buildErr = fmt.Errorf("%w\n%s", err, out)
 		}
 	})
 	if buildErr != nil {
@@ -59,7 +60,7 @@ func startInstance(t *testing.T) *instance {
 	t.Helper()
 	bin := binary(t)
 	home := t.TempDir()
-	env := append(os.Environ(), "AWS_LOCAL_HOME="+home, "AWS_LOCAL_PORT=0")
+	env := append(os.Environ(), "AWS_LOCAL_HOME="+home, "AWS_LOCAL_PORT=0", "AWS_LOCAL_DNS_PORT=0")
 	cmd := exec.Command(bin, "start")
 	cmd.Env = env
 	var out bytes.Buffer
