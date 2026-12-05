@@ -1,7 +1,16 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,bigquery}",
  "fetched": "2026-12-05",
  "roles": {
+  "roles/bigquery.admin": [
+   "bigquery.tables.updateData"
+  ],
+  "roles/bigquery.dataEditor": [
+   "bigquery.tables.updateData"
+  ],
+  "roles/bigquery.dataOwner": [
+   "bigquery.tables.updateData"
+  ],
   "roles/cloudkms.admin": [
    "cloudkms.autokeyConfigs.*",
    "cloudkms.autokeyConfigs.get",

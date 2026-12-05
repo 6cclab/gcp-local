@@ -24,10 +24,10 @@ import (
 )
 
 // pages are the reference pages, one per service.
-var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager", "container", "cloudsql"}
+var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager", "container", "cloudsql", "bigquery"}
 
 // keep are the permission prefixes gcp-local can check.
-var keep = []string{"storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
+var keep = []string{"bigquery.tables.updateData", "storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
 	"cloudsql.instances.connect", "cloudsql.instances.get", "cloudsql.instances.login", "iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects."}
 
 const out = "pkg/gcp/iamcheck/roles.json"

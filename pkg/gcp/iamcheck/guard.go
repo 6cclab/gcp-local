@@ -602,3 +602,9 @@ func changedRoles(cur *iampb.Policy, req *iampb.SetIamPolicyRequest) []string {
 	}
 	return iampolicy.ModifiedRoles(cur, req.GetPolicy())
 }
+
+// AllowedOnBucket reports whether a service principal can act on a bucket.
+func (g *Guard) AllowedOnBucket(member, permission, bucket string) bool {
+	ok, _ := g.storageAllowed(Principal{Member: member}, storageCheck{perm: permission, bucket: bucket}, nil)
+	return ok
+}
