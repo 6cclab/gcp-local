@@ -132,8 +132,14 @@ github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4 h1:WPRGNX99Z2DVFJcG8p6/KG5
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4/go.mod h1:ec4RtDp4jxo2Ou6qtMt0IUsptR52l58LBV4dOGZ6iTE=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3 h1:VZnr2KD8sOAxl070EXyNOuUX7ftVPmVwOc0DZPHbakc=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3/go.mod h1:RJREm76vMolVnZ143AIialazFYy786prupahfnyHB0k=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.255.0 h1:itmZc+F4yGJdk5mjIfalFjHu6kqz9jRSYtsnnRLjulQ=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.255.0/go.mod h1:M8WWWIfXmxA4RgTXcI/5cSByxRqjgne32Sh0VIbrn0A=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1 h1:Zg4cG/lznkw+sBL9UBVW4PnEVsUWYEZekgnJ0m5ZzFI=
 github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1/go.mod h1:aZirEDilPQxdRTENsxePi9ZV2H6KcyZJg8aJhQNP7H8=
+github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3 h1:R59Acpk4hghRLi6eOx1IYiNYBM+JcwFZ6zFG+x2HqbE=
+github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3/go.mod h1:KITKukkDG+rBj9Y+c4YXkvwUBiNM6wjYBJzCXNm+1Og=
+github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3 h1:dw4LQ4F4G3oNXyRBUyFV37hkO0XyrDuDT/B7uYw/67w=
+github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3/go.mod h1:/Fmyd/1QHvWr72aOQdy67kdRUllxQo7n7dwE4SXkF7M=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14 h1:bcDpBJmyhx1ifXrokQfGtG55BFC9NYxi9v0hykkvjek=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14/go.mod h1:OgZ93INyCy6piIxwwrKYujE/qSe075VvzDlESDNxvwE=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15 h1:m3CJs0lHZZU4jSc5rQs3oSW7EVvfhbwEBJFinkOi0Us=
@@ -158,6 +164,8 @@ github.com/aws/aws-sdk-go-v2/service/lambda v1.118.3 h1:fM3LkWj64odqajWXgUhusQwr
 github.com/aws/aws-sdk-go-v2/service/lambda v1.118.3/go.mod h1:xSb89mhkz1Rm9ryvDfjiAwHE1xZENyiGLWY1wJLXxaY=
 github.com/aws/aws-sdk-go-v2/service/rds v1.136.0 h1:RwksDPSJ9gJI4l+FvdDc0YfsGR3plqIKheuyAphWyp0=
 github.com/aws/aws-sdk-go-v2/service/rds v1.136.0/go.mod h1:hc7jT+fVlBr6jYuOM1uDQwynlPavUJBOZFs/7GMm9wc=
+github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3 h1:Y8qDPkYt9KuytX9ENGOF2aAQWOSkkG+dCUFte3IlVfQ=
+github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3/go.mod h1:T262VnlWvuAhq/HJ4g+1GkfK9hAJmY3bG07Zcq+s6x4=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 h1:fOeEIKMlgwKbMFSNMM+pLo2NPRJ1dSKbaAuZYGXUVR0=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1/go.mod h1:xHaAZkbYuIc9UtLZxdoeyhzmx06g1paDjPkHgljJU/I=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1 h1:g4xyuOlrVfYC5BcjMduJ6yjIASmpbbV4g+WCLGBaAYQ=
@@ -188,6 +196,8 @@ github.com/aws/smithy-go v1.28.11 h1:2aArhkXe0dFld6IFMlaVy47SbSdU/ZGbDaE7X2DjZkI
 github.com/aws/smithy-go v1.28.11/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/beevik/etree v1.8.1 h1:MchsAnqPGCGsfQezhwcouHPlAHlcAOqWpyCVZoyWfjU=
 github.com/beevik/etree v1.8.1/go.mod h1:bh4zJxiIr62SOf9pRzN7UUYaEDa9HEKafK25+sLc0Gc=
+github.com/blues/jsonata-go v1.5.4 h1:XCsXaVVMrt4lcpKeJw6mNJHqQpWU751cnHdCFUq3xd8=
+github.com/blues/jsonata-go v1.5.4/go.mod h1:uns2jymDrnI7y+UFYCqsRTEiAH22GyHnNXrkupAVFWI=
 github.com/bufbuild/protocompile v0.14.1 h1:iA73zAf/fyljNjQKwYzUHD6AD4R8KMasmwa/FBatYVw=
 github.com/bufbuild/protocompile v0.14.1/go.mod h1:ppVdAIhbr2H8asPk6k4pY7t9zB1OU5DoEw9xY/FUi1c=
 github.com/census-instrumentation/opencensus-proto v0.2.1/go.mod h1:f6KPmirojxKA12rnyqOA5BBL4O983OfeGPqjHWSTneU=
