@@ -167,7 +167,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Service | What works | What doesn't |
 |---|---|---|
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
-| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
+| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves and access point VPC settings are stored without being applied. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
@@ -321,8 +321,13 @@ using IAM identity permissions. IAM users and role sessions can use inline and l
 policies, permissions boundaries and STS session policies. IAM exposes `SimulatePrincipalPolicy`
 and `SimulateCustomPolicy`.
 
+S3 evaluates both the access point policy and the backing bucket policy, including bucket
+delegation to access points. Bucket and object ACL grants contribute resource permissions for
+canonical accounts and public groups when object ownership permits ACLs. Explicit policy denies
+take precedence. `BucketOwnerEnforced` disables ACL grants.
+
 The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
-SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
+and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens

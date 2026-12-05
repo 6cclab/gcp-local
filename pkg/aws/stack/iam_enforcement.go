@@ -114,6 +114,8 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				action = "s3:DeleteObjectVersionTagging"
 			case "s3:GetObjectAcl":
 				action = "s3:GetObjectVersionAcl"
+			case "s3:PutObjectAcl":
+				action = "s3:PutObjectVersionAcl"
 			}
 		}
 		scope := a.requestContext(ctx, r, caller, principal, service, fields)
@@ -130,6 +132,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			}
 		}
 		resources := authorization.Resources(action, caller, fields)
+		if service == "s3" {
+			if resource := s3AuthorizationResource(fields); resource != "" {
+				resources = []string{resource}
+			}
+		}
 		if arn, ok := authorization.APIGatewayResource(service, operation, caller, fields); ok {
 			resources = []string{arn}
 		}
@@ -168,7 +175,14 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				req.Context["aws:PrincipalAccount"] = []string{"anonymous"}
 				req.Context["aws:PrincipalType"] = []string{"Anonymous"}
 			}
-			if err := a.check(ctx, service, req, principal.Policies); err != nil {
+			var err error
+			if bucket, _ := fields["Bucket"].(string); service == "s3" && bucket != "" {
+				apARN, _ := fields["AccessPointArn"].(string)
+				err = a.checkS3(ctx, req, principal.Policies, fields, apARN)
+			} else {
+				err = a.check(ctx, service, req, principal.Policies)
+			}
+			if err != nil {
 				return err
 			}
 		}
