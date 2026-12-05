@@ -1,0 +1,55 @@
+# Mirrors every branch and tag to gitlab.com/6cclab/gcp-local after each push
+# or branch delete. GitHub is where changes land (pull requests merge here),
+# and GitLab follows: a branch or tag deleted here is deleted there.
+#
+# GitLab's free plan has no pull mirroring and no project access tokens, so
+# the push uses a deploy key with write access, registered on the GitLab
+# project ("GitHub Actions mirror") and allowed to push its protected main.
+# Its private half is the GITLAB_MIRROR_KEY secret. This workflow runs only
+# on pushes to this repository, never on pull requests, so a fork's pull
+# request can't reach the key.
+name: Mirror to GitLab
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Each run mirrors the whole current state, so a queued run makes the one
+# before it redundant.
+concurrency:
+  group: mirror-gitlab
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch every branch and tag
+        run: |
+          git init --quiet --bare repo.git
+          git -C repo.git fetch --quiet "https://github.com/${GITHUB_REPOSITORY}.git" \
+            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+
+      - name: Push them to GitLab
+        env:
+          GITLAB_MIRROR_KEY: ${{ secrets.GITLAB_MIRROR_KEY }}
+          # gitlab.com's ED25519 host key, SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8
+          # (GitLab publishes it in its SSH key fingerprints docs).
+          GITLAB_HOST_KEY: gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$GITLAB_MIRROR_KEY" > ~/.ssh/gitlab_mirror
+          chmod 600 ~/.ssh/gitlab_mirror
+          printf '%s\n' "$GITLAB_HOST_KEY" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitlab_mirror -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          # --prune deletes what GitHub no longer has. --force follows a
+          # rewritten branch; GitLab still refuses one on its protected main.
+          git -C repo.git push --prune --force git@gitlab.com:6cclab/gcp-local.git \
+            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
