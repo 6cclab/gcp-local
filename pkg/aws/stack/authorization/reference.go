@@ -83,7 +83,7 @@ var aliases = map[string]map[string]string{
 		"DeleteBucketPublicAccessBlock":       "s3:PutBucketPublicAccessBlock",
 		"DeleteBucketTagging":                 "s3:PutBucketTagging",
 	},
-	"lambda": {"Invoke": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
+	"lambda": {"Invoke": "lambda:InvokeFunction", "InvokeWithResponseStream": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
 }
 
 func InputMap(in any) map[string]any {
