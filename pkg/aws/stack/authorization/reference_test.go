@@ -127,3 +127,31 @@ func TestRDSResources(t *testing.T) {
 		t.Errorf("CopyDBSnapshot resources = %v", got)
 	}
 }
+
+// EC2 requests take ID lists where the service reference names singular IDs.
+func TestEC2Resources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	got := Resources("ec2:TerminateInstances", caller, map[string]any{"InstanceIds": []any{"i-0123456789abcdef0", "i-0fedcba9876543210"}})
+	want := []string{"arn:aws:ec2:us-east-1:000000000000:instance/i-0123456789abcdef0", "arn:aws:ec2:us-east-1:000000000000:instance/i-0fedcba9876543210"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("TerminateInstances resources = %v, want %v", got, want)
+	}
+	got = Resources("ec2:AuthorizeSecurityGroupIngress", caller, map[string]any{"GroupId": "sg-1"})
+	if !reflect.DeepEqual(got, []string{"arn:aws:ec2:us-east-1:000000000000:security-group/sg-1"}) {
+		t.Errorf("AuthorizeSecurityGroupIngress resources = %v", got)
+	}
+}
+
+// Route 53 IDs arrive with a "/hostedzone/" style prefix, and tag operations
+// name the resource type, so only that type's ARN is checked.
+func TestRoute53Resources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	in := map[string]any{"Id": "/hostedzone/Z123"}
+	if got := Resources("route53:GetHostedZone", caller, resourceFields("route53", "GetHostedZone", in)); !reflect.DeepEqual(got, []string{"arn:aws:route53:::hostedzone/Z123"}) {
+		t.Errorf("GetHostedZone resources = %v", got)
+	}
+	tags := map[string]any{"ResourceType": "healthcheck", "ResourceId": "hc-1"}
+	if got := Resources("route53:ChangeTagsForResource", caller, resourceFields("route53", "ChangeTagsForResource", tags)); !reflect.DeepEqual(got, []string{"arn:aws:route53:::healthcheck/hc-1"}) {
+		t.Errorf("ChangeTagsForResource resources = %v", got)
+	}
+}

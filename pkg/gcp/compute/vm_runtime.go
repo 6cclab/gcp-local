@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"gcp-local/pkg/containers"
+	vmbox "gcp-local/pkg/containers/vm"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/logging"
@@ -31,10 +31,7 @@ import (
 )
 
 // VMRuntime runs the containers used by VM instances.
-type VMRuntime interface {
-	Start(context.Context, containers.Container) (string, error)
-	Stop(context.Context, string) error
-}
+type VMRuntime = vmbox.Runtime
 
 // VMOptions wires Compute VMs to local services. A nil runtime simulates
 // instance states without starting containers.
@@ -51,6 +48,7 @@ type VMOptions struct {
 }
 
 const vmKind = "compute-vm"
+const vmStartupMount = "/run/gcp-local/startup:ro"
 
 type vmContainer struct {
 	name       string
@@ -61,38 +59,7 @@ type vmContainer struct {
 	guest      map[string]string
 }
 
-type vmSerial struct {
-	mu    sync.Mutex
-	start int64
-	data  []byte
-}
-
-const vmSerialLimit = 1 << 20
-
-func (s *vmSerial) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(p) >= vmSerialLimit {
-		s.start += int64(len(s.data) + len(p) - vmSerialLimit)
-		s.data = append(s.data[:0], p[len(p)-vmSerialLimit:]...)
-		return len(p), nil
-	}
-	if trim := len(s.data) + len(p) - vmSerialLimit; trim > 0 {
-		copy(s.data, s.data[trim:])
-		s.data = s.data[:len(s.data)-trim]
-		s.start += int64(trim)
-	}
-	s.data = append(s.data, p...)
-	return len(p), nil
-}
-
-func (s *vmSerial) read(start int64) (string, int64, int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := s.start + int64(len(s.data))
-	start = min(max(start, s.start), next)
-	return strings.ToValidUTF8(string(s.data[start-s.start:]), "\uFFFD"), start, next
-}
+type vmSerial = vmbox.Console
 
 type vmLogWriter struct {
 	io.Writer
@@ -120,10 +87,6 @@ func metadataValue(vm *computepb.Instance, key string) string {
 	}
 	return ""
 }
-
-// The startup directory is a read-only bind mount. It keeps scripts out of
-// Docker's config and supports scripts larger than an individual argument.
-const vmStartupMount = "/run/gcp-local/startup:ro"
 
 func (s *Service) vmStartupScripts(project string, vm *computepb.Instance, serial io.Writer) (string, error) {
 	inline := metadataValue(vm, "startup-script")
@@ -178,19 +141,6 @@ func (s *Service) copyVMStartupObject(path, source string) error {
 	return nil
 }
 
-const vmEntrypoint = `
-for script in /run/gcp-local/startup/*; do
-    if [ -x "$script" ]; then
-        "$script"
-        result=$?
-        if [ "$result" -ne 0 ]; then
-            echo "${script##*/} exited with status $result" >&2
-        fi
-    fi
-done
-exec sleep infinity
-`
-
 func (s *Service) vmDockerName(id uint64) string {
 	return fmt.Sprintf("gcp-local-vm-%s-%x", local.StateKey(s.stateDir), id)
 }
@@ -240,17 +190,7 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	host := s.opts.VM.MetadataListen
-	if host == "" {
-		host = "127.0.0.1"
-		if docker, ok := s.opts.VM.Runtime.(*containers.Docker); ok && runtime.GOOS == "linux" {
-			host, err = docker.BridgeGateway(ctx)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	listener, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	listener, err := vmbox.ListenMetadata(ctx, s.opts.VM.Runtime, s.opts.VM.MetadataListen)
 	if err != nil {
 		return err
 	}
@@ -269,13 +209,6 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 	}
 	volume := s.vmVolumeName(boot)
 	labels := s.vmLabels(project)
-	if creator, ok := s.opts.VM.Runtime.(interface {
-		CreateVolume(context.Context, string, map[string]string) error
-	}); ok {
-		if err := creator.CreateVolume(ctx, volume, labels); err != nil {
-			return err
-		}
-	}
 	output := func(stream string) io.Writer {
 		if s.opts.VM.Logs == nil {
 			return serial
@@ -288,23 +221,17 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 		}, "serialconsole.googleapis.com/serial_port_1_"+stream)
 		return vmLogWriter{io.MultiWriter(serial, writer), writer}
 	}
-	mounts := map[string]string{volume: "/mnt/disks/boot"}
-	if startupDir != "" {
-		mounts[startupDir] = vmStartupMount
-	}
 	args := containers.Container{
-		Name: container.name, Image: image, Unpublished: true,
-		Command: []string{"/bin/sh", "-c", vmEntrypoint}, User: "0:0",
-		Labels: labels, Mounts: mounts,
+		Name: container.name, Image: image, Labels: labels,
 		Env: map[string]string{
-			"GCE_METADATA_HOST": net.JoinHostPort("host.docker.internal", strconv.Itoa(port)),
+			"GCE_METADATA_HOST": net.JoinHostPort(vmbox.GuestHost, strconv.Itoa(port)),
 		},
 		Stdout: output("stdout"), Stderr: output("stderr"),
 	}
 	// Serve metadata before Docker launches the startup scripts.
 	go container.server.Serve(listener)
 	listener = nil
-	if _, err := s.opts.VM.Runtime.Start(ctx, args); err != nil {
+	if err := vmbox.Start(ctx, s.opts.VM.Runtime, args, volume, startupDir, vmStartupMount); err != nil {
 		container.server.Close()
 		return err
 	}
@@ -320,7 +247,7 @@ func (s *Service) stopVMContainerLocked(link string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := s.opts.VM.Runtime.Stop(ctx, container.name); err != nil {
+	if err := vmbox.Stop(ctx, s.opts.VM.Runtime, container.name); err != nil {
 		return err
 	}
 	container.server.Close()
@@ -334,14 +261,10 @@ func (s *Service) stopVMContainerLocked(link string) error {
 }
 
 func (s *Service) removeVMVolume(disk *computepb.Disk) {
-	if remover, ok := s.opts.VM.Runtime.(interface {
-		RemoveVolume(context.Context, string) error
-	}); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := remover.RemoveVolume(ctx, s.vmVolumeName(disk)); err != nil {
-			log.Printf("remove Compute disk volume: %v", err)
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := vmbox.RemoveVolume(ctx, s.opts.VM.Runtime, s.vmVolumeName(disk)); err != nil {
+		log.Printf("remove Compute disk volume: %v", err)
 	}
 }
 

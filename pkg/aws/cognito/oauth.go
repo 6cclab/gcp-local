@@ -10,7 +10,6 @@ import (
 
 // The pool's HTTP endpoints, served on the edge under /<poolId>/: the JWKS
 // and OpenID configuration documents, the OAuth token endpoint and userInfo.
-// The hosted UI (login, authorize, logout) isn't emulated.
 
 // HTTPMatch reports whether a request path belongs to a user pool's HTTP
 // endpoints: its first segment is a pool ID. No S3 bucket name can match,
@@ -29,13 +28,18 @@ func (s *Service) HTTPHandler() http.Handler {
 			s.serveJWKS(w, r, poolID)
 		case ".well-known/openid-configuration":
 			s.serveOpenIDConfiguration(w, r, poolID)
-		case "oauth2/token":
-			s.serveToken(w, r, poolID)
+		case "oauth2/token", "oauth2/revoke":
+			s.serveToken(w, r, poolID, rest == "oauth2/revoke")
 		case "oauth2/userInfo":
 			s.serveUserInfo(w, r, poolID)
-		case "login", "logout", "signup", "confirmUser", "forgotPassword", "oauth2/authorize", "oauth2/idpresponse", "oauth2/revoke":
-			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "unsupported_operation",
-				"error_description": "aws-local doesn't emulate Cognito's hosted UI or the authorization code flow."})
+		case "login", "logout", "signup", "confirm", "confirmUser", "forgotPassword", "oauth2/authorize":
+			s.hosted(w, r, poolID, rest)
+		case "branding.css", "branding-image":
+			s.serveBranding(w, r, poolID, rest)
+		case "oauth2/idpresponse", "saml2/idpresponse":
+			s.federationResponse(w, r, poolID, rest)
+		case "import":
+			s.uploadImport(w, r, poolID)
 		default:
 			http.NotFound(w, r)
 		}
@@ -77,6 +81,8 @@ func (s *Service) serveOpenIDConfiguration(w http.ResponseWriter, r *http.Reques
 		"issuer": iss, "jwks_uri": iss + "/.well-known/jwks.json",
 		"authorization_endpoint": iss + "/oauth2/authorize", "token_endpoint": iss + "/oauth2/token",
 		"userinfo_endpoint":                     iss + "/oauth2/userInfo",
+		"code_challenge_methods_supported":      []string{"S256", "plain"},
+		"grant_types_supported":                 []string{"authorization_code", "implicit", "client_credentials", "refresh_token"},
 		"response_types_supported":              []string{"code", "token"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
@@ -89,7 +95,7 @@ func (s *Service) serveOpenIDConfiguration(w http.ResponseWriter, r *http.Reques
 
 // serveToken is the OAuth token endpoint, for client_credentials and
 // refresh_token.
-func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID string) {
+func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID string, revoke bool) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		oauthError(w, http.StatusMethodNotAllowed, "invalid_request", "Use POST.")
@@ -99,6 +105,7 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID stri
 		oauthError(w, http.StatusBadRequest, "invalid_request", "The token request must be application/x-www-form-urlencoded.")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "The request body isn't a valid form.")
 		return
@@ -122,6 +129,20 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID stri
 		oauthError(w, http.StatusBadRequest, "invalid_client", "")
 		return
 	}
+	if revoke {
+		token := r.PostForm.Get("token")
+		if token == "" {
+			oauthError(w, 400, "invalid_request", "token is required.")
+			return
+		}
+		if _, err := s.revokeToken(ctx, &revokeTokenInput{Token: token, ClientId: clientID, ClientSecret: secret}); err != nil {
+			oauthError(w, 400, "unsupported_token_type", "")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	switch grant := r.PostForm.Get("grant_type"); grant {
 	case "client_credentials":
 		s.clientCredentials(w, r, sc, p, c, secret)
@@ -131,10 +152,13 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID stri
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"access_token": res.AccessToken, "id_token": res.IdToken,
-			"expires_in": res.ExpiresIn, "token_type": "Bearer"})
+		scopes := adminScopeName + " openid"
+		if res.oauthScopes.Valid {
+			scopes = res.oauthScopes.String
+		}
+		writeJSON(w, http.StatusOK, oauthTokens(res, scopes))
 	case "authorization_code":
-		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "aws-local doesn't emulate the authorization code flow, which needs the hosted UI.")
+		s.exchangeCode(w, r, sc, p, c)
 	case "":
 		oauthError(w, http.StatusBadRequest, "invalid_request", "grant_type is required.")
 	default:
@@ -199,11 +223,42 @@ func (s *Service) serveUserInfo(w http.ResponseWriter, r *http.Request, poolID s
 		oauthError(w, http.StatusUnauthorized, "invalid_token", "")
 		return
 	}
+	scope, _ := t.claims["scope"].(string)
+	scopes := strings.Fields(scope)
+	sdkOnly := scope == adminScopeName
+	if !sdkOnly && !slices.Contains(scopes, "openid") {
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+		oauthError(w, 403, "insufficient_scope", "The access token needs the openid scope.")
+		return
+	}
+	cid, _ := t.claims["client_id"].(string)
+	c, err := getObj[userPoolClient](r.Context(), t.sc.db, poolID, "client", cid)
+	if err != nil || c == nil {
+		oauthError(w, 401, "invalid_token", "")
+		return
+	}
 	out := map[string]any{"sub": t.u.sub(), "username": t.u.Username}
 	for name, value := range t.u.Attrs {
-		if name != "sub" {
-			out[name] = t.p.claimValue(name, value)
+		if name == "sub" || len(c.ReadAttributes) > 0 && !slices.Contains(c.ReadAttributes, name) {
+			continue
 		}
+		if !sdkOnly {
+			switch name {
+			case "email", "email_verified":
+				if !slices.Contains(scopes, "email") && !slices.Contains(scopes, "profile") {
+					continue
+				}
+			case "phone_number", "phone_number_verified":
+				if !slices.Contains(scopes, "phone") && !slices.Contains(scopes, "profile") {
+					continue
+				}
+			default:
+				if !slices.Contains(scopes, "profile") {
+					continue
+				}
+			}
+		}
+		out[name] = t.p.claimValue(name, value)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

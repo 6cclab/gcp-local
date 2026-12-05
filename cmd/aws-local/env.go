@@ -52,6 +52,9 @@ eval "$(aws-local env --unset)" undoes it.`,
 			if err != nil {
 				return err
 			}
+			if cfg.Enabled("route53") || unset {
+				vars = append(vars, [2]string{awslocal.EnvDNSPort, dnsPortFor(cfg, rs, up)})
+			}
 			if unset {
 				for _, v := range vars {
 					fmt.Fprintf(out, "unset %s\n", v[0])

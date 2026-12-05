@@ -159,8 +159,15 @@ func (s *Service) createBucket(w http.ResponseWriter, rq *req) error {
 			return err
 		}
 	}
-	if acl := rq.r.Header.Get("X-Amz-Acl"); acl != "" {
-		if err := s.st.setConfig(rq.ctx, tx, rq.bucket, "acl", cannedACL(rq.caller.Account, acl)); err != nil {
+	if hasACL(rq.r) {
+		if ownership == "BucketOwnerEnforced" && (rq.r.Header.Get("X-Amz-Acl") != "private" || hasGrantHeaders(rq.r)) {
+			return s3Errorf(400, "InvalidBucketAclWithObjectOwnership", "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting")
+		}
+		acl, err := parseACL(rq.r, rq.caller.Account, rq.caller.Account, nil, true)
+		if err != nil {
+			return err
+		}
+		if err := s.st.setConfig(rq.ctx, tx, rq.bucket, "acl", acl); err != nil {
 			return err
 		}
 	}
@@ -189,6 +196,12 @@ func (s *Service) deleteBucket(w http.ResponseWriter, rq *req) error {
 		e := s3Errorf(409, "BucketNotEmpty", "The bucket you tried to delete is not empty")
 		e.resource = map[string]string{"BucketName": rq.bucket}
 		return e
+	}
+	if err := tx.QueryRowContext(rq.ctx, `SELECT COUNT(*) FROM s3_access_points WHERE bucket = ?`, rq.bucket).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return s3Errorf(409, "BucketHasAccessPointsAttached", "Delete the access points attached to this bucket before deleting the bucket.")
 	}
 	for _, q := range []string{`DELETE FROM s3_configs WHERE bucket = ?`, `DELETE FROM s3_buckets WHERE name = ?`} {
 		if _, err := tx.ExecContext(rq.ctx, q, rq.bucket); err != nil {
@@ -321,6 +334,15 @@ func (s *Service) getBucketConfig(w http.ResponseWriter, rq *req, sub subresourc
 	if err != nil {
 		return err
 	}
+	if sub.query == "acl" {
+		ownership, err := s.objectOwnership(rq.ctx, rq.bucket)
+		if err != nil {
+			return err
+		}
+		if ownership == "BucketOwnerEnforced" {
+			body, ok = cannedACL(b.Account, "private"), true
+		}
+	}
 	if !ok && sub.def != nil {
 		body = sub.def(b)
 		ok = body != nil
@@ -385,8 +407,21 @@ func (s *Service) putBucketConfig(w http.ResponseWriter, rq *req, sub subresourc
 		}
 		w.WriteHeader(200)
 		return nil
-	case sub.query == "acl" && len(bytes.TrimSpace(data)) == 0:
-		data = cannedACL(b.Account, rq.r.Header.Get("X-Amz-Acl"))
+	case sub.query == "acl":
+		ownership, err := s.objectOwnership(rq.ctx, rq.bucket)
+		if err != nil {
+			return err
+		}
+		if ownership == "BucketOwnerEnforced" {
+			return aclNotSupported()
+		}
+		data, err = parseACL(rq.r, b.Account, b.Account, data, true)
+		if err != nil {
+			return err
+		}
+		if err := s.checkPublicACL(rq, data); err != nil {
+			return err
+		}
 	case sub.json:
 		var v map[string]any
 		if json.Unmarshal(data, &v) != nil {
@@ -411,18 +446,11 @@ func (s *Service) putBucketConfig(w http.ResponseWriter, rq *req, sub subresourc
 			return err
 		}
 	}
+	if sub.query == "lifecycle" {
+		return s.putLifecycle(w, rq, data)
+	}
 	if err := s.st.setConfig(rq.ctx, s.st.db, rq.bucket, sub.query, data); err != nil {
 		return err
-	}
-	if sub.query == "lifecycle" {
-		size := rq.r.Header.Get(minSizeHeader)
-		if size == "" {
-			size = "all_storage_classes_128K"
-		}
-		if err := s.st.setConfig(rq.ctx, s.st.db, rq.bucket, "lifecycle-min-size", []byte(size)); err != nil {
-			return err
-		}
-		w.Header().Set(minSizeHeader, size)
 	}
 	if sub.query == "policy" {
 		w.WriteHeader(204)

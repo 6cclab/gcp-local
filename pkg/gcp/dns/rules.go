@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gcp-local/pkg/local/dnsserver"
+
 	mdns "github.com/miekg/dns"
 )
 
@@ -117,38 +119,12 @@ var supportedTypes = map[string]bool{
 	"SRV": true, "SSHFP": true, "SVCB": true, "TLSA": true, "TXT": true,
 }
 
-// absoluteTargets are the types whose rdata ends with a domain name that must
-// be written in full (with its final dot): DNS reads a relative one as a name
-// under the root, which is never what the user meant.
-var absoluteTargets = map[string]bool{"CNAME": true, "NS": true, "PTR": true, "MX": true, "SRV": true}
-
 type rrKey struct{ name, typ string }
 
 func (r RRSet) key() rrKey { return rrKey{r.Name, r.Type} }
 
-// parseRRs turns a record set into DNS records, rejecting rdata DNS can't read.
 func parseRRs(r RRSet) ([]mdns.RR, error) {
-	var out []mdns.RR
-	for _, data := range r.Rrdatas {
-		if strings.ContainsAny(data, "\r\n") {
-			return nil, fmt.Errorf("%q has a line break", data)
-		}
-		if absoluteTargets[r.Type] {
-			fields := strings.Fields(data)
-			if len(fields) == 0 || !strings.HasSuffix(fields[len(fields)-1], ".") {
-				return nil, fmt.Errorf("%q must end with a dot", data)
-			}
-		}
-		rr, err := mdns.NewRR(fmt.Sprintf("%s %d IN %s %s", r.Name, r.TTL, r.Type, data))
-		if err != nil {
-			return nil, fmt.Errorf("%q isn't valid %s data", data, r.Type)
-		}
-		if rr == nil || mdns.TypeToString[rr.Header().Rrtype] != r.Type {
-			return nil, fmt.Errorf("%q isn't valid %s data", data, r.Type)
-		}
-		out = append(out, rr)
-	}
-	return out, nil
+	return dnsserver.ParseRecords(answerSet(r), true)
 }
 
 // normalizeAddition checks a record set a change adds, lowercasing its name
