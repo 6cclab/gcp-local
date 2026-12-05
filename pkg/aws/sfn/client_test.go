@@ -22,6 +22,7 @@ import (
 	logssdk "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	lambdasdk "github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	sdk "github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/aws/aws-sdk-go-v2/service/sfn/types"
 	sqssdk "github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -38,6 +39,7 @@ type testEnv struct {
 	queues *sqssdk.Client
 	lambda *lambdasdk.Client
 	logs   *logssdk.Client
+	s3     *s3sdk.Client
 }
 
 func checked[T any](t *testing.T) func(T, error) T {
@@ -74,7 +76,7 @@ func setup(t *testing.T, fake *containerstest.Runtime) testEnv {
 	service := stack.Get[*sfn.Service](st, "states")
 	var ids int
 	service.SetRandom(func() float64 { return .5 }, func() string { ids++; return "fixed-" + time.Duration(ids).String() })
-	return testEnv{st, clock, sdk.NewFromConfig(edge.Config(), localSyncEndpoint), sqssdk.NewFromConfig(edge.Config()), lambdasdk.NewFromConfig(edge.Config()), logssdk.NewFromConfig(edge.Config())}
+	return testEnv{st, clock, sdk.NewFromConfig(edge.Config(), localSyncEndpoint), sqssdk.NewFromConfig(edge.Config()), lambdasdk.NewFromConfig(edge.Config()), logssdk.NewFromConfig(edge.Config()), s3sdk.NewFromConfig(edge.Config(), func(o *s3sdk.Options) { o.UsePathStyle = true })}
 }
 
 // The SDK adds a sync- hostname prefix for this operation.

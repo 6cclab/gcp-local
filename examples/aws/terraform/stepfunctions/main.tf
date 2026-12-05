@@ -1,5 +1,9 @@
 # Run with `aws-local terraform apply`. Start order-workflow:live with an
 # input such as {"orders":[{"id":"123"}]} to invoke the worker for each order.
+#
+# order-totals uses the JSONata query language. Start it with
+# {"orders":[{"price":40},{"price":75}]}. bulk-orders is a distributed Map over
+# the CSV in the order-batches bucket; it writes its results under results/.
 
 terraform {
   required_providers {
@@ -137,4 +141,100 @@ resource "aws_sfn_alias" "live" {
     state_machine_version_arn = aws_sfn_state_machine.workflow.state_machine_version_arn
     weight                    = 100
   }
+}
+
+resource "aws_sfn_state_machine" "totals" {
+  name     = "order-totals"
+  role_arn = aws_iam_role.workflow.arn
+
+  definition = jsonencode({
+    QueryLanguage = "JSONata"
+    StartAt       = "Total"
+    States = {
+      Total = {
+        Type   = "Pass"
+        Assign = { orderCount = "{% $count($states.input.orders) %}" }
+        Output = { total = "{% $sum($states.input.orders.price) %}" }
+        Next   = "Classify"
+      }
+      Classify = {
+        Type = "Choice"
+        Choices = [{
+          Condition = "{% $states.input.total > 100 %}"
+          Output    = { size = "large", total = "{% $states.input.total %}", orders = "{% $orderCount %}" }
+          Next      = "Review"
+        }]
+        Default = "Approve"
+      }
+      Review  = { Type = "Succeed" }
+      Approve = { Type = "Pass", Output = { size = "small", orders = "{% $orderCount %}" }, End = true }
+    }
+  })
+}
+
+resource "aws_s3_bucket" "batches" {
+  bucket        = "order-batches"
+  force_destroy = true
+}
+
+resource "aws_s3_object" "orders" {
+  bucket  = aws_s3_bucket.batches.bucket
+  key     = "orders.csv"
+  content = "id,price\n1,40\n2,75\n3,12\n"
+}
+
+resource "aws_iam_role_policy" "workflow_data" {
+  name = "workflow-data"
+  role = aws_iam_role.workflow.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:ListBucket"]
+        Resource = [aws_s3_bucket.batches.arn, "${aws_s3_bucket.batches.arn}/*"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["states:StartExecution", "states:DescribeExecution"]
+        Resource = "arn:aws:states:*:*:*:bulk-orders*"
+      },
+    ]
+  })
+}
+
+resource "aws_sfn_state_machine" "bulk" {
+  name     = "bulk-orders"
+  role_arn = aws_iam_role.workflow.arn
+
+  definition = jsonencode({
+    QueryLanguage = "JSONata"
+    StartAt       = "Fan"
+    States = {
+      Fan = {
+        Type                       = "Map"
+        Label                      = "Fan"
+        MaxConcurrency             = 10
+        ToleratedFailurePercentage = 5
+        ItemReader = {
+          Resource     = "arn:aws:states:::s3:getObject"
+          ReaderConfig = { InputType = "CSV", CSVHeaderLocation = "FIRST_ROW" }
+          Arguments    = { Bucket = aws_s3_bucket.batches.bucket, Key = aws_s3_object.orders.key }
+        }
+        ItemBatcher = { MaxItemsPerBatch = 100 }
+        ItemProcessor = {
+          ProcessorConfig = { Mode = "DISTRIBUTED", ExecutionType = "EXPRESS" }
+          StartAt         = "Count"
+          States = {
+            Count = { Type = "Pass", Output = { count = "{% $count($states.input.Items) %}" }, End = true }
+          }
+        }
+        ResultWriter = {
+          Resource  = "arn:aws:states:::s3:putObject"
+          Arguments = { Bucket = aws_s3_bucket.batches.bucket, Prefix = "results" }
+        }
+        End = true
+      }
+    }
+  })
 }

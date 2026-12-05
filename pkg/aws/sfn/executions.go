@@ -187,6 +187,9 @@ func (s *Service) hooks(e *execution) *asl.Hooks {
 				e.inspection[field] = jsonString(value)
 			}
 		},
+		StartMapRun: func(spec asl.MapRunSpec, now time.Time, emit func(string, document)) asl.Task {
+			return s.startMapRun(e, spec, now, emit)
+		},
 		Random: s.random, UUID: s.uuid,
 	}
 }
@@ -374,6 +377,7 @@ func (s *Service) describeExecution(d store, in document) (document, error) {
 
 func (s *Service) listExecutions(d store, in document) (document, error) {
 	arn := asl.String(in, "stateMachineArn")
+	mapRun := asl.String(in, "mapRunArn")
 	if arn != "" {
 		machine, _, err := s.resolveMachine(d, arn)
 		if err != nil {
@@ -390,7 +394,7 @@ func (s *Service) listExecutions(d store, in document) (document, error) {
 	rows = slices.DeleteFunc(rows, func(row document) bool {
 		machine, _ := row["_machine"].(document)
 		status := asl.String(in, "statusFilter")
-		return machine["type"] == "EXPRESS" || (arn != "" && row["stateMachineArn"] != arn && row["stateMachineVersionArn"] != arn && row["stateMachineAliasArn"] != arn) || (status != "" && row["status"] != status)
+		return machine["type"] == "EXPRESS" || (mapRun != "" && row["mapRunArn"] != mapRun) || (arn != "" && row["stateMachineArn"] != arn && row["stateMachineVersionArn"] != arn && row["stateMachineAliasArn"] != arn) || (status != "" && row["status"] != status)
 	})
 	slices.Reverse(rows)
 	slices.SortStableFunc(rows, func(a, b document) int {
@@ -403,7 +407,7 @@ func (s *Service) listExecutions(d store, in document) (document, error) {
 		return 1
 	})
 	for i, row := range rows {
-		rows[i] = selectFields(row, "name", "executionArn", "stateMachineArn", "stateMachineVersionArn", "stateMachineAliasArn", "status", "startDate", "stopDate", "redriveCount", "redriveDate")
+		rows[i] = selectFields(row, "name", "executionArn", "stateMachineArn", "stateMachineVersionArn", "stateMachineAliasArn", "status", "startDate", "stopDate", "redriveCount", "redriveDate", "mapRunArn", "itemCount")
 	}
 	return page(in, "executions", rows)
 }
