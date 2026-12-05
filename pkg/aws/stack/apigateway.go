@@ -64,10 +64,19 @@ func init() {
 		})
 		s.OnClose(svc.Close)
 		s.Add("apigateway", svc.Table(), svc.Handler())
-		if !slices.Contains(s.cfg.Disabled, "apigateway") {
-			svc.RegisterHTTP(s.Edge)
-		}
+		s.Provide("apigateway-shared", svc)
 		s.Provide("apigateway", svc)
+		return nil
+	})
+}
+
+func init() {
+	register("apigatewayv2", 65, func(s *Stack) error {
+		svc := Get[*apigateway.Service](s, "apigateway-shared")
+		s.Add("apigatewayv2", svc.HTTPTable(), svc.HTTPHandler())
+		s.Provide("apigatewayv2", svc)
+		s.OnTick(svc)
+		svc.RegisterGateways(s.Edge, !slices.Contains(s.cfg.Disabled, "apigateway"), !slices.Contains(s.cfg.Disabled, "apigatewayv2"))
 		return nil
 	})
 }

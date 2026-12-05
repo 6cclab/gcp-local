@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"gcp-local/pkg/aws/apigateway/internal/gateway"
 	"gcp-local/pkg/aws/apigateway/vtl"
 )
 
@@ -355,7 +356,7 @@ func (inv *invocation) callHTTP(i doc, method, rawURL string, header map[string]
 // upstreamFailure answers a backend that couldn't be reached.
 func (inv *invocation) upstreamFailure(err error) {
 	log.Printf("apigateway: %s %s on %s/%s: %v", inv.httpMethod, inv.path, inv.apiID, inv.stageName, err)
-	var rule *networkRuleError
+	var rule *gateway.NetworkRuleError
 	switch {
 	case errors.As(err, &rule):
 		inv.errorType, inv.errorMsg = "INTEGRATION_FAILURE", rule.Error()

@@ -35,3 +35,22 @@ func TestCallAPIGateway(t *testing.T) {
 		t.Errorf("get after delete: %d", code)
 	}
 }
+
+func TestCallAPIGatewayHTTP(t *testing.T) {
+	_, h, _ := open(t)
+	code, out := call(t, h, "", "apigatewayv2", "CreateApi", `{"name":"http","protocolType":"HTTP"}`)
+	if code != 200 || out["apiId"] == nil {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	id := out["apiId"].(string)
+	code, out = call(t, h, "", "apigatewayv2", "GetApis", `{}`)
+	if items, _ := out["items"].([]any); code != 200 || len(items) != 1 || items[0].(map[string]any)["apiId"] != id {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	for _, op := range []string{"GetRoutes", "GetStages"} {
+		code, out = call(t, h, "", "apigatewayv2", op, `{"apiId":"`+id+`"}`)
+		if items, ok := out["items"].([]any); code != 200 || !ok || len(items) != 0 {
+			t.Errorf("%s: %d %v", op, code, out)
+		}
+	}
+}

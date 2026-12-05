@@ -128,6 +128,9 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		return prefix, true
 	}
 	if scope, ok := protocol.SigningScope(r); ok && scope.Service != "" {
+		if scope.Service == "apigateway" && (r.URL.Path == "/v2" || strings.HasPrefix(r.URL.Path, "/v2/")) {
+			return "apigatewayv2", false
+		}
 		return scope.Service, false
 	}
 	if action := formAction(r); action != "" {
