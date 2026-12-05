@@ -31,7 +31,16 @@ func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, iss
 		}
 		return &signature.Error{Code: "InvalidClientTokenId", Message: "The security token included in the request is invalid."}
 	}
-	return signature.Verify(r, service, credential, e.signatureClock())
+	return signature.Verify(r, signingName(service), credential, e.signatureClock())
+}
+
+// signingName is the service name clients sign a routed service's requests
+// with. API Gateway HTTP APIs have their own table but sign as apigateway.
+func signingName(service string) string {
+	if service == "apigatewayv2" {
+		return "apigateway"
+	}
+	return service
 }
 
 func writeSignatureError(w http.ResponseWriter, r *http.Request, service string, failure *signature.Error) {

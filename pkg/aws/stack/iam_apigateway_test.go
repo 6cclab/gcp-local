@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
+	apigwv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	s3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
@@ -55,4 +56,23 @@ func TestIAMS3BucketSubresourceActions(t *testing.T) {
 	_, err := c.PutBucketEncryption(ctx, &s3.PutBucketEncryptionInput{Bucket: bucket, ServerSideEncryptionConfiguration: &s3types.ServerSideEncryptionConfiguration{
 		Rules: []s3types.ServerSideEncryptionRule{{ApplyServerSideEncryptionByDefault: &s3types.ServerSideEncryptionByDefault{SSEAlgorithm: s3types.ServerSideEncryptionAes256}}}}})
 	wantDenied(t, err, "s3:PutEncryptionConfiguration")
+}
+
+// HTTP APIs have their own table but are signed as apigateway: with
+// signatures verified, a signed v2 call goes through, and IAM checks it
+// against the v2 path.
+func TestIAMAPIGatewayV2SignedCalls(t *testing.T) {
+	ctx := t.Context()
+	e := openIAM(t, "enforce", nil)
+	admin := apigwv2.NewFromConfig(e.edge.Config(), func(o *apigwv2.Options) { o.HTTPSignerV4 = e.signer })
+	mustOK[*apigwv2.CreateApiOutput](t)(admin.CreateApi(ctx, &apigwv2.CreateApiInput{Name: aws.String("http"), ProtocolType: "HTTP"}))
+
+	_, cfg := e.user(t, `{"Statement":[{"Effect":"Allow","Action":"apigateway:GET","Resource":"arn:aws:apigateway:us-east-1::/v2/apis*"}]}`)
+	reader := apigwv2.NewFromConfig(cfg, func(o *apigwv2.Options) { o.HTTPSignerV4 = e.signer })
+	apis := mustOK[*apigwv2.GetApisOutput](t)(reader.GetApis(ctx, &apigwv2.GetApisInput{}))
+	if len(apis.Items) != 1 {
+		t.Fatalf("GetApis = %d APIs, want 1", len(apis.Items))
+	}
+	_, err := reader.CreateApi(ctx, &apigwv2.CreateApiInput{Name: aws.String("new"), ProtocolType: "HTTP"})
+	wantDenied(t, err, "apigateway:POST")
 }
