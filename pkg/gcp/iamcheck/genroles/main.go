@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam"
 
 // keep are the permission prefixes gcp-local can check.
 var keep = []string{"storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
-	"iam.serviceAccountKeys.", "pubsub.", "resourcemanager.projects."}
+	"iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects."}
 
 const out = "pkg/gcp/iamcheck/roles.json"
 
@@ -51,8 +52,15 @@ func main() {
 			log.Fatalf("%s: no roles found; the page's layout may have changed", page)
 		}
 		for r, ps := range roles {
+			// The Container page contributes only the cluster lookup permission.
+			// Other service permissions come from their own reference pages.
+			if page == "container" {
+				ps = slices.DeleteFunc(ps, func(p string) bool { return p != "container.clusters.get" })
+			}
 			if ps = Keep(ps); len(ps) > 0 {
-				f.Roles[r] = ps
+				merged := append(f.Roles[r], ps...)
+				slices.Sort(merged)
+				f.Roles[r] = slices.Compact(merged)
 			}
 		}
 	}

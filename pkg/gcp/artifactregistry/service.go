@@ -45,7 +45,7 @@ CREATE TABLE ar_repositories (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + registry.Schema + lro.Schema("ar_operations")}
+` + registry.Schema + lro.Schema("ar_operations"), genericSchema}
 
 // blobGrace is how long an unreferenced blob is kept: long enough for the
 // push that uploaded it to send its manifest.
@@ -90,11 +90,12 @@ func (s *Service) Close() error {
 // registry under /v2/.
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
-	artifactregistrypb.RegisterArtifactRegistryServer(g, s)
+	srv := api{s}
+	artifactregistrypb.RegisterArtifactRegistryServer(g, srv)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
 	iampb.RegisterIAMPolicyServer(g, s)
 	r := &rest.Handler{}
-	if err := r.Register(artifactregistrypb.File_google_devtools_artifactregistry_v1_service_proto.Services().Get(0), s); err != nil {
+	if err := r.Register(artifactregistrypb.File_google_devtools_artifactregistry_v1_service_proto.Services().Get(0), srv); err != nil {
 		return nil, err
 	}
 	// Artifact Registry's service config routes operations under /v1/; the
@@ -108,6 +109,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/v2" || strings.HasPrefix(req.URL.Path, "/v2/") {
 			docker.ServeHTTP(w, req)
+			return
+		}
+		if s.serveNative(w, req) {
 			return
 		}
 		api.ServeHTTP(w, req)
@@ -386,6 +390,12 @@ func (s *Service) DeleteRepository(_ context.Context, r *artifactregistrypb.Dele
 	}
 	for _, q := range []string{`DELETE FROM ar_manifests WHERE repo = ?`, `DELETE FROM ar_tags WHERE repo = ?`, `DELETE FROM ar_repositories WHERE name = ?`} {
 		if _, err := db.Exec(q, repo.Name); err != nil {
+			return nil, err
+		}
+	}
+	for _, table := range genericTables {
+		col := "repo"
+		if _, err := db.Exec(`DELETE FROM `+table+` WHERE `+col+` = ?`, repo.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -980,7 +990,13 @@ func (s *Service) Summaries(project, registryHost string) []RepositorySummary {
 		if repo.Format == artifactregistrypb.Repository_DOCKER && repo.Mode == artifactregistrypb.Repository_STANDARD_REPOSITORY {
 			sum.LocalURI = registryHost + "/" + n.Project + "/" + n.ID
 		}
-		db.QueryRow(`SELECT COUNT(DISTINCT image) FROM ar_manifests WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+		if repo.Format == artifactregistrypb.Repository_DOCKER {
+			db.QueryRow(`SELECT COUNT(DISTINCT image) FROM ar_manifests WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+		} else {
+			// Other formats count their packages, and have a prefix of their own.
+			db.QueryRow(`SELECT COUNT(*) FROM ar_packages WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+			sum.LocalURI = nativeURL("http://"+registryHost, strings.ToLower(repo.Format.String()), n)
+		}
 		out = append(out, sum)
 	}
 	return out
@@ -989,4 +1005,18 @@ func (s *Service) Summaries(project, registryHost string) []RepositorySummary {
 // protojsonUnmarshal reads a stored repository.
 func protojsonUnmarshal(spec string, m proto.Message) error {
 	return protojson.Unmarshal([]byte(spec), m)
+}
+
+// nativeURL is where a tool reaches a repository of a native format on the
+// local registry, or "" for formats that have none.
+func nativeURL(host, kind string, n repoName) string {
+	switch kind {
+	case "npm", "maven", "python", "go":
+		return host + "/" + kind + "/" + n.Project + "/" + n.ID
+	case "yum":
+		return host + "/yum/projects/" + n.Project + "/" + n.ID
+	case "apt":
+		return host + "/apt/projects/" + n.Project + " " + n.ID + " main"
+	}
+	return ""
 }
