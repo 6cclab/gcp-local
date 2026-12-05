@@ -2,8 +2,7 @@
 // (buckets, topics, subscriptions, secrets, service accounts, projects). Each
 // service keeps its resources' policies in its project's database through
 // this package, so the rules (etags, update masks, validation) are the same
-// everywhere. Policies are stored and returned, never enforced: gcp-local
-// doesn't check credentials.
+// everywhere. Enforcement is handled by iamcheck when enabled.
 package iampolicy
 
 import (
@@ -15,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"gcp-local/pkg/gcp/iamcondition"
 	"gcp-local/pkg/local"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -74,6 +74,11 @@ func get(q querier, resource string, def *iampb.Policy) (*iampb.Policy, error) {
 // in must match the current policy's, or the call fails with ABORTED, so
 // read-modify-write clients (Terraform's *_iam_member) can't lose updates.
 func Set(db *sql.DB, resource string, in *iampb.Policy, mask *fieldmaskpb.FieldMask, def *iampb.Policy) (*iampb.Policy, error) {
+	return SetChecked(context.Background(), db, resource, in, mask, def)
+}
+
+// SetChecked also verifies the policy snapshot used during authorization.
+func SetChecked(ctx context.Context, db *sql.DB, resource string, in *iampb.Policy, mask *fieldmaskpb.FieldMask, def *iampb.Policy) (*iampb.Policy, error) {
 	if in == nil {
 		return nil, status.Error(codes.InvalidArgument, "The request has no policy.")
 	}
@@ -85,6 +90,9 @@ func Set(db *sql.DB, resource string, in *iampb.Policy, mask *fieldmaskpb.FieldM
 	cur, err := get(tx, resource, def)
 	if err != nil {
 		return nil, err
+	}
+	if tag := policyCheck(ctx); len(tag) > 0 && !slices.Equal(tag, cur.Etag) {
+		return nil, status.Error(codes.Aborted, "The policy changed since it was read (etag mismatch). Read it again and retry.")
 	}
 	next, err := Merge(cur, in, mask)
 	if err != nil {
@@ -173,6 +181,9 @@ func Merge(cur, in *iampb.Policy, mask *fieldmaskpb.FieldMask) (*iampb.Policy, e
 func normalize(bindings []*iampb.Binding) []*iampb.Binding {
 	var out []*iampb.Binding
 	for _, b := range bindings {
+		if b == nil {
+			continue
+		}
 		b = proto.Clone(b).(*iampb.Binding)
 		var members []string
 		for _, m := range b.Members {
@@ -206,10 +217,13 @@ func Validate(p *iampb.Policy) error {
 		}
 		if b.Condition != nil {
 			if p.Version != 3 {
-				return status.Errorf(codes.InvalidArgument, "The binding for %s has a condition, so the policy version must be 3.", b.Role)
+				return status.Error(codes.InvalidArgument, "Policy version 1 cannot contain condition bindings.")
 			}
 			if strings.TrimSpace(b.Condition.Expression) == "" || b.Condition.Title == "" {
 				return status.Errorf(codes.InvalidArgument, "The condition on %s needs a title and an expression.", b.Role)
+			}
+			if err := iamcondition.Validate(b.Condition.Expression, false); err != nil {
+				return status.Errorf(codes.InvalidArgument, "Invalid condition expression: %v", err)
 			}
 		}
 	}

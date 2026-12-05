@@ -60,13 +60,13 @@ func (f *fakes) dial(ctx context.Context, engine, addr, password string) (Server
 	if st == nil {
 		st = &fakeState{dbs: map[string]Database{}, users: map[User]string{}}
 		if engine == "postgres" {
-			st.dbs["postgres"] = Database{"postgres", "UTF8", "en_US.UTF8"}
+			st.dbs["postgres"] = Database{Name: "postgres", Charset: "UTF8", Collation: "en_US.UTF8"}
 			st.users[User{Name: "postgres"}] = ""
 		} else {
 			for _, n := range []string{"mysql", "sys", "information_schema", "performance_schema"} {
-				st.dbs[n] = Database{n, "utf8mb4", "utf8mb4_0900_ai_ci"}
+				st.dbs[n] = Database{Name: n, Charset: "utf8mb4", Collation: "utf8mb4_0900_ai_ci"}
 			}
-			st.users[User{"root", "%"}] = ""
+			st.users[User{Name: "root", Host: "%"}] = ""
 		}
 		f.states[password] = st
 	}
@@ -93,7 +93,7 @@ func (f *fakeServer) CreateDatabase(_ context.Context, d Database) error {
 	if _, ok := f.dbs[d.Name]; ok {
 		return ErrExists
 	}
-	f.dbs[d.Name] = Database{d.Name, orDefault(d.Charset, "UTF8"), orDefault(d.Collation, "en_US.UTF8")}
+	f.dbs[d.Name] = Database{Name: d.Name, Charset: orDefault(d.Charset, "UTF8"), Collation: orDefault(d.Collation, "en_US.UTF8")}
 	return nil
 }
 
@@ -474,7 +474,7 @@ func TestDatabasesAndUsers(t *testing.T) {
 				t.Errorf("user: %+v %v", u, err)
 			}
 			e.done(e.api.Users.Update(project, name, &sqladmin.User{Name: "app", Password: "pw2"}).Host(tc.host).Name("app").Do())
-			if got := e.password(name, User{"app", tc.host}); got != "pw2" {
+			if got := e.password(name, User{Name: "app", Host: tc.host}); got != "pw2" {
 				t.Errorf("password after update: %q", got)
 			}
 			e.done(e.api.Users.Update(project, name, &sqladmin.User{Password: "root-pw2"}).Host(tc.host).Name(tc.builtIn).Do())

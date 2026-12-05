@@ -169,6 +169,32 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ses":
 		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
 		alias("ConfigurationSetName", "ConfigurationSet")
+	case "ec2":
+		// The service reference names resources by singular IDs; EC2 requests
+		// often take lists (InstanceId.N becomes InstanceIds).
+		alias("InstanceId", "InstanceIds")
+		alias("SecurityGroupId", "GroupId", "SecurityGroupIds", "GroupIds")
+		alias("NetworkInterfaceId", "NetworkInterfaceIds")
+		alias("VolumeId", "VolumeIds")
+		alias("SnapshotId", "SnapshotIds", "SourceSnapshotId")
+		alias("ImageId", "ImageIds", "SourceImageId")
+		alias("VpcId", "VpcIds")
+		alias("SubnetId", "SubnetIds")
+		alias("AllocationId", "AllocationIds")
+		alias("RouteTableId", "RouteTableIds")
+		alias("InternetGatewayId", "InternetGatewayIds")
+		alias("NatGatewayId", "NatGatewayIds")
+		alias("LaunchTemplateId", "LaunchTemplateIds")
+	case "rds":
+		alias("ResourceArn", "ResourceName")
+		// The service reference names resources by its own placeholders.
+		alias("DbInstanceName", "DBInstanceIdentifier")
+		alias("DbClusterInstanceName", "DBClusterIdentifier")
+		alias("SnapshotName", "TargetDBSnapshotIdentifier", "DBSnapshotIdentifier")
+		alias("ClusterSnapshotName", "TargetDBClusterSnapshotIdentifier", "DBClusterSnapshotIdentifier")
+		alias("ParameterGroupName", "DBParameterGroupName")
+		alias("ClusterParameterGroupName", "DBClusterParameterGroupName")
+		alias("SubnetGroupName", "DBSubnetGroupName")
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")

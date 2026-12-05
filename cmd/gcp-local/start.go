@@ -754,6 +754,24 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}()
 		defer func() { stopWorker(); <-done }()
 	}
+	if cfg.Services["artifactregistry"].Enabled {
+		// Cleanup policies run once a day per repository; a minute is often
+		// enough to notice one is due.
+		cleanupTick := time.NewTicker(time.Minute)
+		defer cleanupTick.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-cleanupTick.C:
+					if err := registry.Tick(); err != nil {
+						fmt.Fprintf(os.Stderr, "run Artifact Registry cleanup policies: %v\n", err)
+					}
+				}
+			}
+		}()
+	}
 	if lbs != nil {
 		vmTick := time.NewTicker(100 * time.Millisecond)
 		defer vmTick.Stop()
