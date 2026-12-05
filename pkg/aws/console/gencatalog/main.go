@@ -49,6 +49,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"states", "Step Functions", "sfn", "2016-11-23"},
 	{"ec2", "EC2 and VPC", "ec2", "2016-11-15"},
 	{"ecr", "ECR", "ecr", "2015-09-21"},
+	{"eks", "EKS", "eks", "2017-11-01"},
 	{"rds", "RDS", "rds", "2014-10-31"},
 	{"ecs", "ECS", "ecs", "2014-11-13"},
 	{"elasticache", "ElastiCache", "elasticache", "2015-02-02"},

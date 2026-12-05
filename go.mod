@@ -113,6 +113,7 @@ require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indir
 
 require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/aws-sdk-go-v2/service/eks v1.106.0
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/blues/jsonata-go v1.5.4
 	github.com/cloudflare/circl v1.6.5
@@ -233,5 +234,5 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
-	sigs.k8s.io/yaml v1.6.0 // indirect
+	sigs.k8s.io/yaml v1.6.0
 )

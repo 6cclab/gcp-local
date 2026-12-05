@@ -68,6 +68,11 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 			fields["TaskDefinitionFamilyName"], fields["TaskDefinitionRevisionNumber"] = family, revision
 		}
+	case "eks":
+		alias("ClusterName", "name")
+		alias("NodegroupName")
+		alias("AddonName")
+		alias("FargateProfileName")
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")

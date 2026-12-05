@@ -1302,6 +1302,89 @@
    ]
   },
   {
+   "name": "eks",
+   "title": "EKS",
+   "types": [
+    {
+     "key": "clusters",
+     "name": "clusters",
+     "parent": "",
+     "schema": "Cluster",
+     "items": "clusters",
+     "id": "clusterName",
+     "itemId": "name",
+     "unwrap": "cluster",
+     "methods": {
+      "create": {
+       "op": "CreateCluster",
+       "body": "CreateClusterRequest",
+       "output": "CreateClusterResponse"
+      },
+      "delete": {
+       "op": "DeleteCluster",
+       "body": "DeleteClusterRequest",
+       "output": "DeleteClusterResponse"
+      },
+      "get": {
+       "op": "DescribeCluster",
+       "body": "DescribeClusterRequest",
+       "output": "DescribeClusterResponse"
+      },
+      "list": {
+       "op": "ListClusters",
+       "body": "ListClustersRequest",
+       "output": "ListClustersResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateClusterConfig",
+       "body": "UpdateClusterConfigRequest",
+       "output": "UpdateClusterConfigResponse"
+      }
+     }
+    },
+    {
+     "key": "nodegroups",
+     "name": "nodegroups",
+     "parent": "clusters",
+     "schema": "Nodegroup",
+     "items": "nodegroups",
+     "id": "nodegroupName",
+     "unwrap": "nodegroup",
+     "methods": {
+      "create": {
+       "op": "CreateNodegroup",
+       "body": "CreateNodegroupRequest",
+       "output": "CreateNodegroupResponse"
+      },
+      "delete": {
+       "op": "DeleteNodegroup",
+       "body": "DeleteNodegroupRequest",
+       "output": "DeleteNodegroupResponse"
+      },
+      "get": {
+       "op": "DescribeNodegroup",
+       "body": "DescribeNodegroupRequest",
+       "output": "DescribeNodegroupResponse"
+      },
+      "list": {
+       "op": "ListNodegroups",
+       "body": "ListNodegroupsRequest",
+       "output": "ListNodegroupsResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateNodegroupConfig",
+       "body": "UpdateNodegroupConfigRequest",
+       "output": "UpdateNodegroupConfigResponse"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "rds",
    "title": "RDS",
    "types": [
@@ -22132,6 +22215,2047 @@
      "roleArn",
      "targetGroupArn"
     ]
+   }
+  },
+  "eks": {
+   "AccessConfigResponse": {
+    "type": "object",
+    "description": "The access configuration for the cluster.",
+    "properties": {
+     "authenticationMode": {
+      "type": "string",
+      "description": "The current authentication mode of the cluster.",
+      "enum": [
+       "API",
+       "API_AND_CONFIG_MAP",
+       "CONFIG_MAP"
+      ]
+     },
+     "bootstrapClusterCreatorAdminPermissions": {
+      "type": "boolean",
+      "description": "Specifies whether or not the cluster creator IAM principal was set as a cluster admin access entry during cluster creation time."
+     }
+    }
+   },
+   "ActiveCertificateAuthority": {
+    "type": "object",
+    "description": "Identifies the certificate authority that is currently signing certificates for the cluster.",
+    "properties": {
+     "activatedBy": {
+      "type": "string",
+      "description": "The entity that activated the current signing certificate authority, either CUSTOMER or EKS.",
+      "enum": [
+       "CUSTOMER",
+       "EKS"
+      ]
+     },
+     "id": {
+      "type": "string",
+      "description": "The unique identifier of the certificate authority that is currently signing certificates for the cluster."
+     }
+    }
+   },
+   "AutoScalingGroup": {
+    "type": "object",
+    "description": "An Auto Scaling group that is associated with an Amazon EKS managed node group.",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group associated with an Amazon EKS managed node group."
+     }
+    }
+   },
+   "BlockStorage": {
+    "type": "object",
+    "description": "Indicates the current configuration of the block storage capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled. If the block storage capability is enabled, EKS Auto Mode will create and delete EBS volumes in your Amazon Web Services account. For more information, see EKS Auto…",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Indicates if the block storage capability is enabled on your EKS Auto Mode cluster. If the block storage capability is enabled, EKS Auto Mode will create and delete EBS volumes in your Amazon Web Services account."
+     }
+    }
+   },
+   "Certificate": {
+    "type": "object",
+    "description": "An object representing the certificate-authority-data for your cluster.",
+    "properties": {
+     "active": {
+      "description": "An object identifying the certificate authority that is currently signing certificates for the cluster.",
+      "$ref": "ActiveCertificateAuthority"
+     },
+     "data": {
+      "type": "string",
+      "description": "The Base64-encoded certificate data required to communicate with your cluster. Add this to the certificate-authority-data section of the kubeconfig file for your cluster."
+     }
+    }
+   },
+   "Cluster": {
+    "type": "object",
+    "description": "An object representing an Amazon EKS cluster.",
+    "properties": {
+     "accessConfig": {
+      "description": "The access configuration for the cluster.",
+      "$ref": "AccessConfigResponse"
+     },
+     "arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the cluster."
+     },
+     "certificateAuthority": {
+      "description": "The certificate-authority-data for your cluster.",
+      "$ref": "Certificate"
+     },
+     "clientRequestToken": {
+      "type": "string",
+      "description": "A unique, case-sensitive identifier that you provide to ensure the idempotency of the request."
+     },
+     "computeConfig": {
+      "description": "Indicates the current configuration of the compute capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled. If the compute capability is enabled, EKS Auto Mode will create and delete EC2 Managed Instances in your Amazon Web Services account. For more information, see EKS Auto…",
+      "$ref": "ComputeConfigResponse"
+     },
+     "connectorConfig": {
+      "description": "The configuration used to connect to a cluster for registration.",
+      "$ref": "ConnectorConfigResponse"
+     },
+     "controlPlaneScalingConfig": {
+      "description": "The control plane scaling tier configuration. For more information, see EKS Provisioned Control Plane in the Amazon EKS User Guide.",
+      "$ref": "ControlPlaneScalingConfig"
+     },
+     "createdAt": {
+      "description": "The Unix epoch timestamp at object creation.",
+      "format": "timestamp"
+     },
+     "deletionProtection": {
+      "type": "boolean",
+      "description": "The current deletion protection setting for the cluster. When true, deletion protection is enabled and the cluster cannot be deleted until protection is disabled. When false, the cluster can be deleted normally. This setting only applies to clusters in an active state."
+     },
+     "encryptionConfig": {
+      "type": "array",
+      "description": "The encryption configuration for the cluster.",
+      "items": {
+       "$ref": "EncryptionConfig"
+      }
+     },
+     "endpoint": {
+      "type": "string",
+      "description": "The endpoint for your Kubernetes API server."
+     },
+     "health": {
+      "description": "An object representing the health of your Amazon EKS cluster.",
+      "$ref": "ClusterHealth"
+     },
+     "id": {
+      "type": "string",
+      "description": "The ID of your local Amazon EKS cluster on an Amazon Web Services Outpost. This property isn't available for an Amazon EKS cluster on the Amazon Web Services cloud."
+     },
+     "identity": {
+      "description": "The identity provider information for the cluster.",
+      "$ref": "Identity"
+     },
+     "kubeApiServerConfig": {
+      "description": "The Kubernetes API server configuration for the cluster.",
+      "$ref": "KubeApiServerConfigResponse"
+     },
+     "kubeControllerManagerConfig": {
+      "description": "The Kubernetes controller manager configuration for the cluster.",
+      "$ref": "KubeControllerManagerConfigResponse"
+     },
+     "kubeSchedulerConfig": {
+      "description": "The Kubernetes scheduler configuration for the cluster.",
+      "$ref": "KubeSchedulerConfigResponse"
+     },
+     "kubernetesNetworkConfig": {
+      "description": "The Kubernetes network configuration for the cluster.",
+      "$ref": "KubernetesNetworkConfigResponse"
+     },
+     "logging": {
+      "description": "The logging configuration for your cluster.",
+      "$ref": "Logging"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "outpostConfig": {
+      "description": "An object representing the configuration of your local Amazon EKS cluster on an Amazon Web Services Outpost. This object isn't available for clusters on the Amazon Web Services cloud.",
+      "$ref": "OutpostConfigResponse"
+     },
+     "platformVersion": {
+      "type": "string",
+      "description": "The platform version of your Amazon EKS cluster. For more information about clusters deployed on the Amazon Web Services Cloud, see Platform versions in the Amazon EKS User Guide. For more information about local clusters deployed on an Outpost, see Amazon EKS local cluster platform versions in the Amazon EKS User…"
+     },
+     "remoteNetworkConfig": {
+      "description": "The configuration in the cluster for EKS Hybrid Nodes. You can add, change, or remove this configuration after the cluster is created.",
+      "$ref": "RemoteNetworkConfigResponse"
+     },
+     "resourcesVpcConfig": {
+      "description": "The VPC configuration used by the cluster control plane. Amazon EKS VPC resources have specific requirements to work properly with Kubernetes. For more information, see Cluster VPC considerations and Cluster security group considerations in the Amazon EKS User Guide.",
+      "$ref": "VpcConfigResponse"
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role that provides permissions for the Kubernetes control plane to make calls to Amazon Web Services API operations on your behalf."
+     },
+     "status": {
+      "type": "string",
+      "description": "The current status of the cluster.",
+      "enum": [
+       "ACTIVE",
+       "CREATING",
+       "DELETING",
+       "FAILED",
+       "PENDING",
+       "UPDATING"
+      ]
+     },
+     "storageConfig": {
+      "description": "Indicates the current configuration of the block storage capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled. If the block storage capability is enabled, EKS Auto Mode will create and delete EBS volumes in your Amazon Web Services account. For more information, see EKS Auto…",
+      "$ref": "StorageConfigResponse"
+     },
+     "tags": {
+      "type": "object",
+      "description": "Metadata that assists with categorization and organization. Each tag consists of a key and an optional value. You define both. Tags don't propagate to any other cluster or Amazon Web Services resources.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "upgradePolicy": {
+      "description": "This value indicates if extended support is enabled or disabled for the cluster. Learn more about EKS Extended Support in the Amazon EKS User Guide.",
+      "$ref": "UpgradePolicyResponse"
+     },
+     "version": {
+      "type": "string",
+      "description": "The Kubernetes server version for the cluster."
+     },
+     "zonalShiftConfig": {
+      "description": "The configuration for zonal shift for the cluster.",
+      "$ref": "ZonalShiftConfigResponse"
+     }
+    }
+   },
+   "ClusterHealth": {
+    "type": "object",
+    "description": "An object representing the health of your Amazon EKS cluster.",
+    "properties": {
+     "issues": {
+      "type": "array",
+      "description": "An object representing the health issues of your Amazon EKS cluster.",
+      "items": {
+       "$ref": "ClusterIssue"
+      }
+     }
+    }
+   },
+   "ClusterIssue": {
+    "type": "object",
+    "description": "An issue with your Amazon EKS cluster.",
+    "properties": {
+     "code": {
+      "type": "string",
+      "description": "The error code of the issue.",
+      "enum": [
+       "AccessDenied",
+       "ClusterUnreachable",
+       "ConfigurationConflict",
+       "Ec2SecurityGroupNotFound",
+       "Ec2ServiceNotSubscribed",
+       "Ec2SubnetNotFound",
+       "IamRoleNotFound",
+       "InsufficientFreeAddresses",
+       "InternalFailure",
+       "KmsGrantRevoked",
+       "KmsKeyDisabled",
+       "KmsKeyMarkedForDeletion",
+       "KmsKeyNotFound",
+       "Other",
+       "ResourceLimitExceeded",
+       "ResourceNotFound",
+       "StsRegionalEndpointDisabled",
+       "UnsupportedVersion",
+       "VpcNotFound"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "A description of the issue."
+     },
+     "resourceIds": {
+      "type": "array",
+      "description": "The resource IDs that the issue relates to.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "ComputeConfigRequest": {
+    "type": "object",
+    "description": "Request to update the configuration of the compute capability of your EKS Auto Mode cluster. For example, enable the capability. For more information, see EKS Auto Mode compute capability in the Amazon EKS User Guide.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Request to enable or disable the compute capability on your EKS Auto Mode cluster. If the compute capability is enabled, EKS Auto Mode will create and delete EC2 Managed Instances in your Amazon Web Services account."
+     },
+     "nodePools": {
+      "type": "array",
+      "description": "Configuration for node pools that defines the compute resources for your EKS Auto Mode cluster. For more information, see EKS Auto Mode Node Pools in the Amazon EKS User Guide.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "nodeRoleArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Role EKS will assign to EC2 Managed Instances in your EKS Auto Mode cluster. This value cannot be changed after the compute capability of EKS Auto Mode is enabled. For more information, see the IAM Reference in the Amazon EKS User Guide."
+     }
+    }
+   },
+   "ComputeConfigResponse": {
+    "type": "object",
+    "description": "Indicates the status of the request to update the compute capability of your EKS Auto Mode cluster.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Indicates if the compute capability is enabled on your EKS Auto Mode cluster. If the compute capability is enabled, EKS Auto Mode will create and delete EC2 Managed Instances in your Amazon Web Services account."
+     },
+     "nodePools": {
+      "type": "array",
+      "description": "Indicates the current configuration of node pools in your EKS Auto Mode cluster. For more information, see EKS Auto Mode Node Pools in the Amazon EKS User Guide.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "nodeRoleArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Role EKS will assign to EC2 Managed Instances in your EKS Auto Mode cluster."
+     }
+    }
+   },
+   "ConnectorConfigResponse": {
+    "type": "object",
+    "description": "The full description of your connected cluster.",
+    "properties": {
+     "activationCode": {
+      "type": "string",
+      "description": "A unique code associated with the cluster for registration purposes."
+     },
+     "activationExpiry": {
+      "description": "The expiration time of the connected cluster. The cluster's YAML file must be applied through the native provider.",
+      "format": "timestamp"
+     },
+     "activationId": {
+      "type": "string",
+      "description": "A unique ID associated with the cluster for registration purposes."
+     },
+     "provider": {
+      "type": "string",
+      "description": "The cluster's cloud service provider."
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the role to communicate with services from the connected Kubernetes cluster."
+     }
+    }
+   },
+   "ControlPlanePlacementRequest": {
+    "type": "object",
+    "description": "The placement configuration for all the control plane instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+    "properties": {
+     "groupName": {
+      "type": "string",
+      "description": "The name of the placement group for the Kubernetes control plane instances. This setting can't be changed after cluster creation."
+     },
+     "spreadLevel": {
+      "type": "string",
+      "description": "Optional parameter to specify the placement group spread level for control plane instances. If not provided, Amazon EKS will deploy control plane instances without a placement group.",
+      "enum": [
+       "host",
+       "rack"
+      ]
+     }
+    }
+   },
+   "ControlPlanePlacementResponse": {
+    "type": "object",
+    "description": "The placement configuration for all the control plane instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+    "properties": {
+     "groupName": {
+      "type": "string",
+      "description": "The name of the placement group for the Kubernetes control plane instances."
+     },
+     "spreadLevel": {
+      "type": "string",
+      "description": "The spread level used with the placement group for control plane instances on your local Amazon EKS cluster on Amazon Web Services Outposts.",
+      "enum": [
+       "host",
+       "rack"
+      ]
+     }
+    }
+   },
+   "ControlPlaneScalingConfig": {
+    "type": "object",
+    "description": "The control plane scaling tier configuration. For more information, see EKS Provisioned Control Plane in the Amazon EKS User Guide.",
+    "properties": {
+     "tier": {
+      "type": "string",
+      "description": "The control plane scaling tier configuration. Available options are standard, tier-xl, tier-2xl, tier-4xl, or tier-8xl. For more information, see EKS Provisioned Control Plane in the Amazon EKS User Guide.",
+      "enum": [
+       "standard",
+       "tier-2xl",
+       "tier-4xl",
+       "tier-8xl",
+       "tier-xl"
+      ]
+     }
+    }
+   },
+   "CrdManagementConfiguration": {
+    "type": "object",
+    "description": "Indicates the current configuration of Gateway API custom resource definition (CRD) management on your EKS Auto Mode cluster. For example, if CRD management is enabled or disabled. For more information, see EKS Auto Mode load balancing capability in the Amazon EKS User Guide.",
+    "properties": {
+     "managed": {
+      "type": "boolean",
+      "description": "Indicates if Gateway API CRD management is enabled on your EKS Auto Mode cluster. If CRD management is enabled, EKS Auto Mode will create and update the Gateway API CRDs in your EKS Auto Mode cluster."
+     }
+    }
+   },
+   "CreateAccessConfigRequest": {
+    "type": "object",
+    "description": "The access configuration information for the cluster.",
+    "properties": {
+     "authenticationMode": {
+      "type": "string",
+      "description": "The desired authentication mode for the cluster. If you create a cluster by using the EKS API, Amazon Web Services SDKs, or CloudFormation, the default is CONFIG_MAP. If you create the cluster by using the Amazon Web Services Management Console, the default value is API_AND_CONFIG_MAP.",
+      "enum": [
+       "API",
+       "API_AND_CONFIG_MAP",
+       "CONFIG_MAP"
+      ]
+     },
+     "bootstrapClusterCreatorAdminPermissions": {
+      "type": "boolean",
+      "description": "Specifies whether or not the cluster creator IAM principal was set as a cluster admin access entry during cluster creation time. The default value is true."
+     }
+    }
+   },
+   "CreateClusterRequest": {
+    "type": "object",
+    "properties": {
+     "accessConfig": {
+      "description": "The access configuration for the cluster.",
+      "$ref": "CreateAccessConfigRequest"
+     },
+     "bootstrapSelfManagedAddons": {
+      "type": "boolean",
+      "description": "If you set this value to False when creating a cluster, the default networking add-ons will not be installed. The default networking add-ons include vpc-cni, coredns, and kube-proxy. Use this option when you plan to install third-party alternative add-ons or self-manage the default networking add-ons."
+     },
+     "clientRequestToken": {
+      "type": "string",
+      "description": "A unique, case-sensitive identifier that you provide to ensure the idempotency of the request."
+     },
+     "computeConfig": {
+      "description": "Enable or disable the compute capability of EKS Auto Mode when creating your EKS Auto Mode cluster. If the compute capability is enabled, EKS Auto Mode will create and delete EC2 Managed Instances in your Amazon Web Services account",
+      "$ref": "ComputeConfigRequest"
+     },
+     "controlPlaneScalingConfig": {
+      "description": "The control plane scaling tier configuration. For more information, see EKS Provisioned Control Plane in the Amazon EKS User Guide.",
+      "$ref": "ControlPlaneScalingConfig"
+     },
+     "deletionProtection": {
+      "type": "boolean",
+      "description": "Indicates whether to enable deletion protection for the cluster. When enabled, the cluster cannot be deleted unless deletion protection is first disabled. This helps prevent accidental cluster deletion. Default value is false."
+     },
+     "encryptionConfig": {
+      "type": "array",
+      "description": "The encryption configuration for the cluster.",
+      "items": {
+       "$ref": "EncryptionConfig"
+      }
+     },
+     "kubeApiServerConfig": {
+      "description": "The Kubernetes API server configuration for the new cluster.",
+      "$ref": "KubeApiServerConfigRequest"
+     },
+     "kubeControllerManagerConfig": {
+      "description": "The Kubernetes controller manager configuration for the new cluster.",
+      "$ref": "KubeControllerManagerConfigRequest"
+     },
+     "kubeSchedulerConfig": {
+      "description": "The Kubernetes scheduler configuration for the new cluster.",
+      "$ref": "KubeSchedulerConfigRequest"
+     },
+     "kubernetesNetworkConfig": {
+      "description": "The Kubernetes network configuration for the cluster.",
+      "$ref": "KubernetesNetworkConfigRequest"
+     },
+     "logging": {
+      "description": "Enable or disable exporting the Kubernetes control plane logs for your cluster to CloudWatch Logs. By default, cluster control plane logs aren't exported to CloudWatch Logs. For more information, see Amazon EKS Cluster control plane logs in the Amazon EKS User Guide. CloudWatch Logs ingestion, archive storage, and…",
+      "$ref": "Logging"
+     },
+     "name": {
+      "type": "string",
+      "description": "The unique name to give to your cluster. The name can contain only alphanumeric characters (case-sensitive), hyphens, and underscores. It must start with an alphanumeric character and can't be longer than 100 characters. The name must be unique within the Amazon Web Services Region and Amazon Web Services account that…"
+     },
+     "outpostConfig": {
+      "description": "An object representing the configuration of your local Amazon EKS cluster on an Amazon Web Services Outpost. Before creating a local cluster on an Outpost, review Local clusters for Amazon EKS on Amazon Web Services Outposts in the Amazon EKS User Guide. This object isn't available for creating Amazon EKS clusters on…",
+      "$ref": "OutpostConfigRequest"
+     },
+     "remoteNetworkConfig": {
+      "description": "The configuration in the cluster for EKS Hybrid Nodes. You can add, change, or remove this configuration after the cluster is created.",
+      "$ref": "RemoteNetworkConfigRequest"
+     },
+     "resourcesVpcConfig": {
+      "description": "The VPC configuration that's used by the cluster control plane. Amazon EKS VPC resources have specific requirements to work properly with Kubernetes. For more information, see Cluster VPC Considerations and Cluster Security Group Considerations in the Amazon EKS User Guide. You must specify at least two subnets. You…",
+      "$ref": "VpcConfigRequest"
+     },
+     "roleArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role that provides permissions for the Kubernetes control plane to make calls to Amazon Web Services API operations on your behalf. For more information, see Amazon EKS Service IAM Role in the Amazon EKS User Guide."
+     },
+     "storageConfig": {
+      "description": "Enable or disable the block storage capability of EKS Auto Mode when creating your EKS Auto Mode cluster. If the block storage capability is enabled, EKS Auto Mode will create and delete EBS volumes in your Amazon Web Services account.",
+      "$ref": "StorageConfigRequest"
+     },
+     "tags": {
+      "type": "object",
+      "description": "Metadata that assists with categorization and organization. Each tag consists of a key and an optional value. You define both. Tags don't propagate to any other cluster or Amazon Web Services resources.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "upgradePolicy": {
+      "description": "New clusters, by default, have extended support enabled. You can disable extended support when creating a cluster by setting this value to STANDARD.",
+      "$ref": "UpgradePolicyRequest"
+     },
+     "version": {
+      "type": "string",
+      "description": "The desired Kubernetes version for your cluster. If you don't specify a value here, the default version available in Amazon EKS is used. The default version might not be the latest version available."
+     },
+     "zonalShiftConfig": {
+      "description": "Enable or disable ARC zonal shift for the cluster. If zonal shift is enabled, Amazon Web Services configures zonal autoshift for the cluster. Zonal shift is a feature of Amazon Application Recovery Controller (ARC). ARC zonal shift is designed to be a temporary measure that allows you to move traffic for a resource…",
+      "$ref": "ZonalShiftConfigRequest"
+     }
+    },
+    "required": [
+     "name",
+     "resourcesVpcConfig",
+     "roleArn"
+    ]
+   },
+   "CreateNodegroupRequest": {
+    "type": "object",
+    "properties": {
+     "amiType": {
+      "type": "string",
+      "description": "The AMI type for your node group. If you specify launchTemplate, and your launch template uses a custom AMI, then don't specify amiType, or the node group deployment will fail. If your launch template uses a Windows custom AMI, then add eks:kube-proxy-windows to your Windows nodes rolearn in the aws-auth ConfigMap.…",
+      "enum": [
+       "AL2023_ARM_64_NVIDIA",
+       "AL2023_ARM_64_STANDARD",
+       "AL2023_x86_64_NEURON",
+       "AL2023_x86_64_NVIDIA",
+       "AL2023_x86_64_STANDARD",
+       "AL2_ARM_64",
+       "AL2_x86_64",
+       "AL2_x86_64_GPU",
+       "BOTTLEROCKET_ARM_64",
+       "BOTTLEROCKET_ARM_64_FIPS",
+       "BOTTLEROCKET_ARM_64_NVIDIA",
+       "BOTTLEROCKET_ARM_64_NVIDIA_FIPS",
+       "BOTTLEROCKET_x86_64",
+       "BOTTLEROCKET_x86_64_FIPS",
+       "BOTTLEROCKET_x86_64_NVIDIA",
+       "BOTTLEROCKET_x86_64_NVIDIA_FIPS",
+       "CUSTOM",
+       "WINDOWS_CORE_2019_x86_64",
+       "WINDOWS_CORE_2022_x86_64",
+       "WINDOWS_CORE_2025_x86_64",
+       "WINDOWS_FULL_2019_x86_64",
+       "WINDOWS_FULL_2022_x86_64",
+       "WINDOWS_FULL_2025_x86_64"
+      ]
+     },
+     "capacityType": {
+      "type": "string",
+      "description": "The capacity type for your node group.",
+      "enum": [
+       "CAPACITY_BLOCK",
+       "ON_DEMAND",
+       "SPOT"
+      ]
+     },
+     "clientRequestToken": {
+      "type": "string",
+      "description": "A unique, case-sensitive identifier that you provide to ensure the idempotency of the request."
+     },
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "diskSize": {
+      "type": "integer",
+      "description": "The root device disk size (in GiB) for your node group instances. The default disk size is 20 GiB for Linux and Bottlerocket. The default disk size is 50 GiB for Windows. If you specify launchTemplate, then don't specify diskSize, or the node group deployment will fail. For more information about using launch…"
+     },
+     "instanceTypes": {
+      "type": "array",
+      "description": "Specify the instance types for a node group. If you specify a GPU instance type, make sure to also specify an applicable GPU AMI type with the amiType parameter. If you specify launchTemplate, then you can specify zero or one instance type in your launch template or you can specify 0-20 instance types for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "labels": {
+      "type": "object",
+      "description": "The Kubernetes labels to apply to the nodes in the node group when they are created.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "launchTemplate": {
+      "description": "An object representing a node group's launch template specification. When using this object, don't directly specify instanceTypes, diskSize, or remoteAccess. You cannot later specify a different launch template ID or name than what was used to create the node group. Make sure that the launch template meets the…",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "nodeRepairConfig": {
+      "description": "The node auto repair configuration for the node group.",
+      "$ref": "NodeRepairConfig"
+     },
+     "nodeRole": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the IAM role to associate with your node group. The Amazon EKS worker node kubelet daemon makes calls to Amazon Web Services APIs on your behalf. Nodes receive permissions for these API calls through an IAM instance profile and associated policies. Before you can launch nodes and…"
+     },
+     "nodegroupName": {
+      "type": "string",
+      "description": "The unique name to give your node group."
+     },
+     "releaseVersion": {
+      "type": "string",
+      "description": "The AMI version of the Amazon EKS optimized AMI to use with your node group. By default, the latest available AMI version for the node group's current Kubernetes version is used. For information about Linux versions, see Amazon EKS optimized Amazon Linux AMI versions in the Amazon EKS User Guide. Amazon EKS managed…"
+     },
+     "remoteAccess": {
+      "description": "The remote access configuration to use with your node group. For Linux, the protocol is SSH. For Windows, the protocol is RDP. If you specify launchTemplate, then don't specify remoteAccess, or the node group deployment will fail. For more information about using launch templates with Amazon EKS, see Customizing…",
+      "$ref": "RemoteAccessConfig"
+     },
+     "scalingConfig": {
+      "description": "The scaling configuration details for the Auto Scaling group that is created for your node group.",
+      "$ref": "NodegroupScalingConfig"
+     },
+     "subnets": {
+      "type": "array",
+      "description": "The subnets to use for the Auto Scaling group that is created for your node group. If you specify launchTemplate, then don't specify SubnetId in your launch template, or the node group deployment will fail. For more information about using launch templates with Amazon EKS, see Customizing managed nodes with launch…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "Metadata that assists with categorization and organization. Each tag consists of a key and an optional value. You define both. Tags don't propagate to any other cluster or Amazon Web Services resources.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "taints": {
+      "type": "array",
+      "description": "The Kubernetes taints to be applied to the nodes in the node group. For more information, see Node taints on managed node groups.",
+      "items": {
+       "$ref": "Taint"
+      }
+     },
+     "updateConfig": {
+      "description": "The node group update configuration.",
+      "$ref": "NodegroupUpdateConfig"
+     },
+     "version": {
+      "type": "string",
+      "description": "The Kubernetes version to use for your managed nodes. By default, the Kubernetes version of the cluster is used, and this is the only accepted specified value. If you specify launchTemplate, and your launch template uses a custom AMI, then don't specify version, or the node group deployment will fail. For more…"
+     },
+     "warmPoolConfig": {
+      "description": "The warm pool configuration for the node group. Warm pools maintain pre-initialized EC2 instances that can quickly join your cluster during scale-out events, improving application scaling performance and reducing costs.",
+      "$ref": "WarmPoolConfig"
+     }
+    },
+    "required": [
+     "clusterName",
+     "nodeRole",
+     "nodegroupName",
+     "subnets"
+    ]
+   },
+   "DeleteClusterRequest": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The name of the cluster to delete."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "DeleteNodegroupRequest": {
+    "type": "object",
+    "properties": {
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "nodegroupName": {
+      "type": "string",
+      "description": "The name of the node group to delete."
+     }
+    },
+    "required": [
+     "clusterName",
+     "nodegroupName"
+    ]
+   },
+   "DescribeClusterRequest": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The name of your cluster."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "DescribeClusterResponse": {
+    "type": "object",
+    "properties": {
+     "cluster": {
+      "description": "The full description of your specified cluster.",
+      "$ref": "Cluster"
+     }
+    }
+   },
+   "DescribeNodegroupRequest": {
+    "type": "object",
+    "properties": {
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "nodegroupName": {
+      "type": "string",
+      "description": "The name of the node group to describe."
+     }
+    },
+    "required": [
+     "clusterName",
+     "nodegroupName"
+    ]
+   },
+   "DescribeNodegroupResponse": {
+    "type": "object",
+    "properties": {
+     "nodegroup": {
+      "description": "The full description of your node group.",
+      "$ref": "Nodegroup"
+     }
+    }
+   },
+   "ElasticLoadBalancing": {
+    "type": "object",
+    "description": "Indicates the current configuration of the load balancing capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled. For more information, see EKS Auto Mode load balancing capability in the Amazon EKS User Guide.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Indicates if the load balancing capability is enabled on your EKS Auto Mode cluster. If the load balancing capability is enabled, EKS Auto Mode will create and delete load balancers in your Amazon Web Services account."
+     },
+     "gatewayApi": {
+      "description": "Indicates the current configuration of the Kubernetes Gateway API for the load balancing capability on your EKS Auto Mode cluster. For more information, see EKS Auto Mode load balancing capability in the Amazon EKS User Guide.",
+      "$ref": "GatewayApiConfiguration"
+     }
+    }
+   },
+   "EncryptionConfig": {
+    "type": "object",
+    "description": "The encryption configuration for the cluster.",
+    "properties": {
+     "provider": {
+      "description": "Key Management Service (KMS) key. Either the ARN or the alias can be used.",
+      "$ref": "Provider"
+     },
+     "resources": {
+      "type": "array",
+      "description": "Amazon EKS encrypts all Kubernetes API data with envelope encryption by default for clusters running Kubernetes version 1.28 or higher, so this field no longer affects which resources are encrypted. Specifies the resources to be encrypted. The only supported value is secrets.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "EtcdPlacementRequest": {
+    "type": "object",
+    "description": "The placement configuration for the etcd instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+    "properties": {
+     "spreadLevel": {
+      "type": "string",
+      "description": "Optional parameter to specify the placement group spread level for etcd instances. If not provided, Amazon EKS will deploy etcd instances without a placement group.",
+      "enum": [
+       "host",
+       "rack"
+      ]
+     }
+    }
+   },
+   "EtcdPlacementResponse": {
+    "type": "object",
+    "description": "The placement configuration for the etcd instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+    "properties": {
+     "spreadLevel": {
+      "type": "string",
+      "description": "The spread level used with the placement group for etcd instances on your local Amazon EKS cluster on Amazon Web Services Outposts.",
+      "enum": [
+       "host",
+       "rack"
+      ]
+     }
+    }
+   },
+   "GatewayApiConfiguration": {
+    "type": "object",
+    "description": "Indicates the current configuration of the Kubernetes Gateway API for the load balancing capability on your EKS Auto Mode cluster. For more information, see EKS Auto Mode load balancing capability in the Amazon EKS User Guide.",
+    "properties": {
+     "crds": {
+      "description": "Indicates the current configuration of Gateway API custom resource definition (CRD) management on your EKS Auto Mode cluster. For example, if CRD management is enabled or disabled.",
+      "$ref": "CrdManagementConfiguration"
+     }
+    }
+   },
+   "HorizontalPodAutoscalerControllerConfigRequest": {
+    "type": "object",
+    "description": "The horizontal pod autoscaler controller configuration for the Kubernetes controller manager.",
+    "properties": {
+     "horizontalPodAutoscalerSyncPeriod": {
+      "type": "string",
+      "description": "The interval between each sync of the horizontal pod autoscaler. Valid values are single-unit durations such as 15s or 1m."
+     }
+    }
+   },
+   "HorizontalPodAutoscalerControllerConfigResponse": {
+    "type": "object",
+    "description": "The horizontal pod autoscaler controller configuration for the Kubernetes controller manager.",
+    "properties": {
+     "horizontalPodAutoscalerSyncPeriod": {
+      "type": "string",
+      "description": "The interval between each sync of the horizontal pod autoscaler."
+     }
+    }
+   },
+   "Identity": {
+    "type": "object",
+    "description": "An object representing an identity provider.",
+    "properties": {
+     "oidc": {
+      "description": "An object representing the OpenID Connect identity provider information.",
+      "$ref": "OIDC"
+     }
+    }
+   },
+   "Issue": {
+    "type": "object",
+    "description": "An object representing an issue with an Amazon EKS resource.",
+    "properties": {
+     "code": {
+      "type": "string",
+      "description": "A brief description of the error. AccessDenied : Amazon EKS or one or more of your managed nodes is failing to authenticate or authorize with your Kubernetes cluster API server. AsgInstanceLaunchFailures : Your Auto Scaling group is experiencing failures while attempting to launch instances. AutoScalingGroupNotFound :…",
+      "enum": [
+       "AccessDenied",
+       "AmiIdNotFound",
+       "AsgInstanceLaunchFailures",
+       "AutoScalingGroupInstanceRefreshActive",
+       "AutoScalingGroupInvalidConfiguration",
+       "AutoScalingGroupNotFound",
+       "AutoScalingGroupOptInRequired",
+       "AutoScalingGroupRateLimitExceeded",
+       "ClusterUnreachable",
+       "Ec2InstanceTypeDoesNotExist",
+       "Ec2LaunchTemplateDeletionFailure",
+       "Ec2LaunchTemplateInvalidConfiguration",
+       "Ec2LaunchTemplateMaxLimitExceeded",
+       "Ec2LaunchTemplateNotFound",
+       "Ec2LaunchTemplateVersionMaxLimitExceeded",
+       "Ec2LaunchTemplateVersionMismatch",
+       "Ec2SecurityGroupDeletionFailure",
+       "Ec2SecurityGroupNotFound",
+       "Ec2SubnetInvalidConfiguration",
+       "Ec2SubnetListTooLong",
+       "Ec2SubnetMissingIpv6Assignment",
+       "Ec2SubnetNotFound",
+       "IamInstanceProfileNotFound",
+       "IamLimitExceeded",
+       "IamNodeRoleNotFound",
+       "IamThrottling",
+       "InstanceLimitExceeded",
+       "InsufficientFreeAddresses",
+       "InternalFailure",
+       "KubernetesLabelInvalid",
+       "LimitExceeded",
+       "NodeCreationFailure",
+       "NodeTerminationFailure",
+       "PodEvictionFailure",
+       "SourceEc2LaunchTemplateNotFound",
+       "Unknown"
+      ]
+     },
+     "message": {
+      "type": "string",
+      "description": "The error message associated with the issue."
+     },
+     "resourceIds": {
+      "type": "array",
+      "description": "The Amazon Web Services resources that are afflicted by this issue.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "KubeApiServerConfigRequest": {
+    "type": "object",
+    "description": "The configuration for the Kubernetes API server on an Amazon EKS cluster.",
+    "properties": {
+     "eventTtl": {
+      "type": "string",
+      "description": "The duration that Kubernetes events are retained. Valid values are single-unit durations such as 30m or 1h."
+     },
+     "serviceNodePortRange": {
+      "description": "The port range for NodePort services.",
+      "$ref": "ServiceNodePortRange"
+     }
+    }
+   },
+   "KubeApiServerConfigResponse": {
+    "type": "object",
+    "description": "The Kubernetes API server configuration for an Amazon EKS cluster.",
+    "properties": {
+     "eventTtl": {
+      "type": "string",
+      "description": "The duration that Kubernetes events are retained."
+     },
+     "serviceNodePortRange": {
+      "description": "The port range for NodePort services.",
+      "$ref": "ServiceNodePortRange"
+     }
+    }
+   },
+   "KubeControllerManagerConfigRequest": {
+    "type": "object",
+    "description": "The configuration for the Kubernetes controller manager on an Amazon EKS cluster.",
+    "properties": {
+     "horizontalPodAutoscalerControllerConfig": {
+      "description": "The horizontal pod autoscaler controller configuration.",
+      "$ref": "HorizontalPodAutoscalerControllerConfigRequest"
+     },
+     "podGcControllerConfig": {
+      "description": "The pod garbage collection controller configuration.",
+      "$ref": "PodGcControllerConfigRequest"
+     }
+    }
+   },
+   "KubeControllerManagerConfigResponse": {
+    "type": "object",
+    "description": "The Kubernetes controller manager configuration for an Amazon EKS cluster.",
+    "properties": {
+     "horizontalPodAutoscalerControllerConfig": {
+      "description": "The horizontal pod autoscaler controller configuration.",
+      "$ref": "HorizontalPodAutoscalerControllerConfigResponse"
+     },
+     "podGcControllerConfig": {
+      "description": "The pod garbage collection controller configuration.",
+      "$ref": "PodGcControllerConfigResponse"
+     }
+    }
+   },
+   "KubeSchedulerConfigRequest": {
+    "type": "object",
+    "description": "The configuration for the Kubernetes scheduler on an Amazon EKS cluster.",
+    "properties": {
+     "nodeResourcesFit": {
+      "description": "The node resource fit scoring configuration for the scheduler.",
+      "$ref": "NodeResourcesFitConfig"
+     }
+    }
+   },
+   "KubeSchedulerConfigResponse": {
+    "type": "object",
+    "description": "The Kubernetes scheduler configuration for an Amazon EKS cluster.",
+    "properties": {
+     "nodeResourcesFit": {
+      "description": "The node resource fit scoring configuration for the scheduler.",
+      "$ref": "NodeResourcesFitConfig"
+     }
+    }
+   },
+   "KubernetesNetworkConfigRequest": {
+    "type": "object",
+    "description": "The Kubernetes network configuration for the cluster.",
+    "properties": {
+     "elasticLoadBalancing": {
+      "description": "Request to enable or disable the load balancing capability on your EKS Auto Mode cluster. For more information, see EKS Auto Mode load balancing capability in the Amazon EKS User Guide.",
+      "$ref": "ElasticLoadBalancing"
+     },
+     "ipFamily": {
+      "type": "string",
+      "description": "Specify which IP family is used to assign Kubernetes pod and service IP addresses. If you don't specify a value, ipv4 is used by default. You can only specify an IP family when you create a cluster and can't change this value once the cluster is created. If you specify ipv6, the VPC and subnets that you specify for…",
+      "enum": [
+       "ipv4",
+       "ipv6"
+      ]
+     },
+     "serviceIpv4Cidr": {
+      "type": "string",
+      "description": "Don't specify a value if you select ipv6 for ipFamily. The CIDR block to assign Kubernetes service IP addresses from. If you don't specify a block, Kubernetes assigns addresses from either the 10.100.0.0/16 or 172.20.0.0/16 CIDR blocks. We recommend that you specify a block that does not overlap with resources in…"
+     }
+    }
+   },
+   "KubernetesNetworkConfigResponse": {
+    "type": "object",
+    "description": "The Kubernetes network configuration for the cluster. The response contains a value for serviceIpv6Cidr or serviceIpv4Cidr, but not both.",
+    "properties": {
+     "elasticLoadBalancing": {
+      "description": "Indicates the current configuration of the load balancing capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled.",
+      "$ref": "ElasticLoadBalancing"
+     },
+     "ipFamily": {
+      "type": "string",
+      "description": "The IP family used to assign Kubernetes Pod and Service objects IP addresses. The IP family is always ipv4, unless you have a 1.21 or later cluster running version 1.10.1 or later of the Amazon VPC CNI plugin for Kubernetes and specified ipv6 when you created the cluster.",
+      "enum": [
+       "ipv4",
+       "ipv6"
+      ]
+     },
+     "serviceIpv4Cidr": {
+      "type": "string",
+      "description": "The CIDR block that Kubernetes Pod and Service object IP addresses are assigned from. Kubernetes assigns addresses from an IPv4 CIDR block assigned to a subnet that the node is in. If you didn't specify a CIDR block when you created the cluster, then Kubernetes assigns addresses from either the 10.100.0.0/16 or…"
+     },
+     "serviceIpv6Cidr": {
+      "type": "string",
+      "description": "The CIDR block that Kubernetes pod and service IP addresses are assigned from if you created a 1.21 or later cluster with version 1.10.1 or later of the Amazon VPC CNI add-on and specified ipv6 for ipFamily when you created the cluster. Kubernetes assigns service addresses from the unique local address range (…"
+     }
+    }
+   },
+   "LaunchTemplateSpecification": {
+    "type": "object",
+    "description": "An object representing a node group launch template specification. The launch template can't include SubnetId, IamInstanceProfile, RequestSpotInstances, HibernationOptions, or TerminateInstances, or the node group deployment or update will fail. For more information about launch templates, see CreateLaunchTemplate in…",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The ID of the launch template. You must specify either the launch template ID or the launch template name in the request, but not both. After node group creation, you cannot use a different ID."
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the launch template. You must specify either the launch template name or the launch template ID in the request, but not both. After node group creation, you cannot use a different name."
+     },
+     "version": {
+      "type": "string",
+      "description": "The version number of the launch template to use. If no version is specified, then the template's default version is used. You can use a different version for node group updates."
+     }
+    }
+   },
+   "ListClustersRequest": {
+    "type": "object",
+    "properties": {
+     "include": {
+      "type": "array",
+      "description": "Indicates whether external clusters are included in the returned list. Use ' all ' to return https://docs.aws.amazon.com/eks/latest/userguide/eks-connector.html connected clusters, or blank to return only Amazon EKS clusters. ' all ' must be in lowercase otherwise an error occurs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of results, returned in paginated output. You receive maxResults in a single page, along with a nextToken response element. You can see the remaining results of the initial request by sending another request with the returned nextToken value. This value can be between 1 and 100. If you don't use…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated request, where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return. This token should be…"
+     }
+    }
+   },
+   "ListNodegroupsRequest": {
+    "type": "object",
+    "properties": {
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of results, returned in paginated output. You receive maxResults in a single page, along with a nextToken response element. You can see the remaining results of the initial request by sending another request with the returned nextToken value. This value can be between 1 and 100. If you don't use…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated request, where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return. This token should be…"
+     }
+    },
+    "required": [
+     "clusterName"
+    ]
+   },
+   "LogSetup": {
+    "type": "object",
+    "description": "An object representing the enabled or disabled Kubernetes control plane logs for your cluster.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "If a log type is enabled, that log type exports its control plane logs to CloudWatch Logs. If a log type isn't enabled, that log type doesn't export its control plane logs. Each individual log type can be enabled or disabled independently."
+     },
+     "types": {
+      "type": "array",
+      "description": "The available cluster control plane log types.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "api",
+        "audit",
+        "authenticator",
+        "controllerManager",
+        "scheduler"
+       ]
+      }
+     }
+    }
+   },
+   "Logging": {
+    "type": "object",
+    "description": "An object representing the logging configuration for resources in your cluster.",
+    "properties": {
+     "clusterLogging": {
+      "type": "array",
+      "description": "The cluster control plane logging configuration for your cluster.",
+      "items": {
+       "$ref": "LogSetup"
+      }
+     }
+    }
+   },
+   "NodeRepairConfig": {
+    "type": "object",
+    "description": "The node auto repair configuration for the node group.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether to enable node auto repair for the node group. Node auto repair is disabled by default."
+     },
+     "maxParallelNodesRepairedCount": {
+      "type": "integer",
+      "description": "Specify the maximum number of nodes that can be repaired concurrently or in parallel, expressed as a count of unhealthy nodes. This gives you finer-grained control over the pace of node replacements. When using this, you cannot also set maxParallelNodesRepairedPercentage at the same time."
+     },
+     "maxParallelNodesRepairedPercentage": {
+      "type": "integer",
+      "description": "Specify the maximum number of nodes that can be repaired concurrently or in parallel, expressed as a percentage of unhealthy nodes. This gives you finer-grained control over the pace of node replacements. When using this, you cannot also set maxParallelNodesRepairedCount at the same time."
+     },
+     "maxUnhealthyNodeThresholdCount": {
+      "type": "integer",
+      "description": "Specify a count threshold of unhealthy nodes, above which node auto repair actions will stop. When using this, you cannot also set maxUnhealthyNodeThresholdPercentage at the same time."
+     },
+     "maxUnhealthyNodeThresholdPercentage": {
+      "type": "integer",
+      "description": "Specify a percentage threshold of unhealthy nodes, above which node auto repair actions will stop. When using this, you cannot also set maxUnhealthyNodeThresholdCount at the same time."
+     },
+     "nodeRepairConfigOverrides": {
+      "type": "array",
+      "description": "Specify granular overrides for specific repair actions. These overrides control the repair action and the repair delay time before a node is considered eligible for repair. If you use this, you must specify all the values.",
+      "items": {
+       "$ref": "NodeRepairConfigOverrides"
+      }
+     }
+    }
+   },
+   "NodeRepairConfigOverrides": {
+    "type": "object",
+    "description": "Specify granular overrides for specific repair actions. These overrides control the repair action and the repair delay time before a node is considered eligible for repair. If you use this, you must specify all the values.",
+    "properties": {
+     "minRepairWaitTimeMins": {
+      "type": "integer",
+      "description": "Specify the minimum time in minutes to wait before attempting to repair a node with this specific nodeMonitoringCondition and nodeUnhealthyReason."
+     },
+     "nodeMonitoringCondition": {
+      "type": "string",
+      "description": "Specify an unhealthy condition reported by the node monitoring agent that this override would apply to."
+     },
+     "nodeUnhealthyReason": {
+      "type": "string",
+      "description": "Specify a reason reported by the node monitoring agent that this override would apply to."
+     },
+     "repairAction": {
+      "type": "string",
+      "description": "Specify the repair action to take for nodes when all of the specified conditions are met.",
+      "enum": [
+       "NoAction",
+       "Reboot",
+       "Replace"
+      ]
+     }
+    }
+   },
+   "NodeResourcesFitConfig": {
+    "type": "object",
+    "description": "The NodeResourcesFit plugin configuration for the Kubernetes scheduler.",
+    "properties": {
+     "scoringStrategy": {
+      "description": "The scoring strategy used to rank nodes during scheduling.",
+      "$ref": "ScoringStrategy"
+     }
+    }
+   },
+   "Nodegroup": {
+    "type": "object",
+    "description": "An object representing an Amazon EKS managed node group.",
+    "properties": {
+     "amiType": {
+      "type": "string",
+      "description": "If the node group was deployed using a launch template with a custom AMI, then this is CUSTOM. For node groups that weren't deployed using a launch template, this is the AMI type that was specified in the node group configuration.",
+      "enum": [
+       "AL2023_ARM_64_NVIDIA",
+       "AL2023_ARM_64_STANDARD",
+       "AL2023_x86_64_NEURON",
+       "AL2023_x86_64_NVIDIA",
+       "AL2023_x86_64_STANDARD",
+       "AL2_ARM_64",
+       "AL2_x86_64",
+       "AL2_x86_64_GPU",
+       "BOTTLEROCKET_ARM_64",
+       "BOTTLEROCKET_ARM_64_FIPS",
+       "BOTTLEROCKET_ARM_64_NVIDIA",
+       "BOTTLEROCKET_ARM_64_NVIDIA_FIPS",
+       "BOTTLEROCKET_x86_64",
+       "BOTTLEROCKET_x86_64_FIPS",
+       "BOTTLEROCKET_x86_64_NVIDIA",
+       "BOTTLEROCKET_x86_64_NVIDIA_FIPS",
+       "CUSTOM",
+       "WINDOWS_CORE_2019_x86_64",
+       "WINDOWS_CORE_2022_x86_64",
+       "WINDOWS_CORE_2025_x86_64",
+       "WINDOWS_FULL_2019_x86_64",
+       "WINDOWS_FULL_2022_x86_64",
+       "WINDOWS_FULL_2025_x86_64"
+      ]
+     },
+     "capacityType": {
+      "type": "string",
+      "description": "The capacity type of your managed node group.",
+      "enum": [
+       "CAPACITY_BLOCK",
+       "ON_DEMAND",
+       "SPOT"
+      ]
+     },
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "createdAt": {
+      "description": "The Unix epoch timestamp at object creation.",
+      "format": "timestamp"
+     },
+     "diskSize": {
+      "type": "integer",
+      "description": "If the node group wasn't deployed with a launch template, then this is the disk size in the node group configuration. If the node group was deployed with a launch template, then this is null."
+     },
+     "health": {
+      "description": "The health status of the node group. If there are issues with your node group's health, they are listed here.",
+      "$ref": "NodegroupHealth"
+     },
+     "instanceTypes": {
+      "type": "array",
+      "description": "If the node group wasn't deployed with a launch template, then this is the instance type that is associated with the node group. If the node group was deployed with a launch template, then this is null.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "labels": {
+      "type": "object",
+      "description": "The Kubernetes labels applied to the nodes in the node group. Only labels that are applied with the Amazon EKS API are shown here. There may be other Kubernetes labels applied to the nodes in this group.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "launchTemplate": {
+      "description": "If a launch template was used to create the node group, then this is the launch template that was used.",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "modifiedAt": {
+      "description": "The Unix epoch timestamp for the last modification to the object.",
+      "format": "timestamp"
+     },
+     "nodeRepairConfig": {
+      "description": "The node auto repair configuration for the node group.",
+      "$ref": "NodeRepairConfig"
+     },
+     "nodeRole": {
+      "type": "string",
+      "description": "The IAM role associated with your node group. The Amazon EKS node kubelet daemon makes calls to Amazon Web Services APIs on your behalf. Nodes receive permissions for these API calls through an IAM instance profile and associated policies."
+     },
+     "nodegroupArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) associated with the managed node group."
+     },
+     "nodegroupName": {
+      "type": "string",
+      "description": "The name associated with an Amazon EKS managed node group."
+     },
+     "releaseVersion": {
+      "type": "string",
+      "description": "If the node group was deployed using a launch template with a custom AMI, then this is the AMI ID that was specified in the launch template. For node groups that weren't deployed using a launch template, this is the version of the Amazon EKS optimized AMI that the node group was deployed with."
+     },
+     "remoteAccess": {
+      "description": "If the node group wasn't deployed with a launch template, then this is the remote access configuration that is associated with the node group. If the node group was deployed with a launch template, then this is null.",
+      "$ref": "RemoteAccessConfig"
+     },
+     "resources": {
+      "description": "The resources associated with the node group, such as Auto Scaling groups and security groups for remote access.",
+      "$ref": "NodegroupResources"
+     },
+     "scalingConfig": {
+      "description": "The scaling configuration details for the Auto Scaling group that is associated with your node group.",
+      "$ref": "NodegroupScalingConfig"
+     },
+     "status": {
+      "type": "string",
+      "description": "The current status of the managed node group.",
+      "enum": [
+       "ACTIVE",
+       "CREATE_FAILED",
+       "CREATING",
+       "DEGRADED",
+       "DELETE_FAILED",
+       "DELETING",
+       "UPDATING"
+      ]
+     },
+     "subnets": {
+      "type": "array",
+      "description": "The subnets that were specified for the Auto Scaling group that is associated with your node group.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "Metadata that assists with categorization and organization. Each tag consists of a key and an optional value. You define both. Tags don't propagate to any other cluster or Amazon Web Services resources.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "taints": {
+      "type": "array",
+      "description": "The Kubernetes taints to be applied to the nodes in the node group when they are created. Effect is one of No_Schedule, Prefer_No_Schedule, or No_Execute. Kubernetes taints can be used together with tolerations to control how workloads are scheduled to your nodes. For more information, see Node taints on managed node…",
+      "items": {
+       "$ref": "Taint"
+      }
+     },
+     "updateConfig": {
+      "description": "The node group update configuration.",
+      "$ref": "NodegroupUpdateConfig"
+     },
+     "version": {
+      "type": "string",
+      "description": "The Kubernetes version of the managed node group."
+     },
+     "warmPoolConfig": {
+      "description": "The warm pool configuration attached to the node group. Amazon EKS manages warm pools throughout the node group lifecycle using the AWSServiceRoleForAmazonEKSNodegroup service-linked role to create, update, and delete warm pool resources.",
+      "$ref": "WarmPoolConfig"
+     }
+    }
+   },
+   "NodegroupHealth": {
+    "type": "object",
+    "description": "An object representing the health status of the node group.",
+    "properties": {
+     "issues": {
+      "type": "array",
+      "description": "Any issues that are associated with the node group.",
+      "items": {
+       "$ref": "Issue"
+      }
+     }
+    }
+   },
+   "NodegroupResources": {
+    "type": "object",
+    "description": "An object representing the resources associated with the node group, such as Auto Scaling groups and security groups for remote access.",
+    "properties": {
+     "autoScalingGroups": {
+      "type": "array",
+      "description": "The Auto Scaling groups associated with the node group.",
+      "items": {
+       "$ref": "AutoScalingGroup"
+      }
+     },
+     "remoteAccessSecurityGroup": {
+      "type": "string",
+      "description": "The remote access security group associated with the node group. This security group controls SSH access to the nodes."
+     }
+    }
+   },
+   "NodegroupScalingConfig": {
+    "type": "object",
+    "description": "An object representing the scaling configuration details for the Auto Scaling group that is associated with your node group. When creating a node group, you must specify all or none of the properties. When updating a node group, you can specify any or none of the properties.",
+    "properties": {
+     "desiredSize": {
+      "type": "integer",
+      "description": "The current number of nodes that the managed node group should maintain. If you use the Kubernetes Cluster Autoscaler, you shouldn't change the desiredSize value directly, as this can cause the Cluster Autoscaler to suddenly scale up or scale down. Whenever this parameter changes, the number of worker nodes in the…"
+     },
+     "maxSize": {
+      "type": "integer",
+      "description": "The maximum number of nodes that the managed node group can scale out to. For information about the maximum number that you can specify, see Amazon EKS service quotas in the Amazon EKS User Guide."
+     },
+     "minSize": {
+      "type": "integer",
+      "description": "The minimum number of nodes that the managed node group can scale in to."
+     }
+    }
+   },
+   "NodegroupUpdateConfig": {
+    "type": "object",
+    "description": "The node group update configuration. An Amazon EKS managed node group updates by replacing nodes with new nodes of newer AMI versions in parallel. You choose the maximum unavailable and the update strategy.",
+    "properties": {
+     "maxUnavailable": {
+      "type": "integer",
+      "description": "The maximum number of nodes unavailable at once during a version update. Nodes are updated in parallel. This value or maxUnavailablePercentage is required to have a value.The maximum number is 100."
+     },
+     "maxUnavailablePercentage": {
+      "type": "integer",
+      "description": "The maximum percentage of nodes unavailable during a version update. This percentage of nodes are updated in parallel, up to 100 nodes at once. This value or maxUnavailable is required to have a value."
+     },
+     "updateStrategy": {
+      "type": "string",
+      "description": "The configuration for the behavior to follow during a node group version update of this managed node group. You choose between two possible strategies for replacing nodes during an UpdateNodegroupVersion action. An Amazon EKS managed node group updates by replacing nodes with new nodes of newer AMI versions in…",
+      "enum": [
+       "DEFAULT",
+       "MINIMAL"
+      ]
+     }
+    }
+   },
+   "OIDC": {
+    "type": "object",
+    "description": "An object representing the OpenID Connect (OIDC) identity provider information for the cluster.",
+    "properties": {
+     "issuer": {
+      "type": "string",
+      "description": "The issuer URL for the OIDC identity provider."
+     }
+    }
+   },
+   "OutpostConfigRequest": {
+    "type": "object",
+    "description": "The configuration of your local Amazon EKS cluster on an Amazon Web Services Outpost. Before creating a cluster on an Outpost, review Creating a local cluster on an Outpost in the Amazon EKS User Guide. This API isn't available for Amazon EKS clusters on the Amazon Web Services cloud.",
+    "properties": {
+     "controlPlaneInstanceType": {
+      "type": "string",
+      "description": "The Amazon EC2 instance type for the Kubernetes control plane instances of your local Amazon EKS cluster on Amazon Web Services Outposts. This instance type applies to all control plane instances and cannot be changed after cluster creation. For more information, see Capacity considerations in the Amazon EKS User…"
+     },
+     "controlPlanePlacement": {
+      "description": "An object representing the placement configuration for all the control plane instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+      "$ref": "ControlPlanePlacementRequest"
+     },
+     "etcdInstanceType": {
+      "type": "string",
+      "description": "The Amazon EC2 instance type for etcd instances of your local Amazon EKS cluster on Amazon Web Services Outposts. This instance type applies to all etcd instances and cannot be changed after cluster creation."
+     },
+     "etcdPlacement": {
+      "description": "An object representing the placement configuration for the etcd instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+      "$ref": "EtcdPlacementRequest"
+     },
+     "outpostArns": {
+      "type": "array",
+      "description": "The ARN of the Outpost that you want to use for your local Amazon EKS cluster on Outposts. Only a single Outpost ARN is supported.",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "controlPlaneInstanceType",
+     "outpostArns"
+    ]
+   },
+   "OutpostConfigResponse": {
+    "type": "object",
+    "description": "An object representing the configuration of your local Amazon EKS cluster on an Amazon Web Services Outpost. This API isn't available for Amazon EKS clusters on the Amazon Web Services cloud.",
+    "properties": {
+     "controlPlaneInstanceType": {
+      "type": "string",
+      "description": "The Amazon EC2 instance type for the Kubernetes control plane instances of your local Amazon EKS cluster on Amazon Web Services Outposts. The instance type is the same for all control plane instances."
+     },
+     "controlPlanePlacement": {
+      "description": "An object representing the placement configuration for all the control plane instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+      "$ref": "ControlPlanePlacementResponse"
+     },
+     "etcdInstanceType": {
+      "type": "string",
+      "description": "The Amazon EC2 instance type for etcd instances of your local Amazon EKS cluster on Amazon Web Services Outposts. The instance type is the same for all etcd instances."
+     },
+     "etcdPlacement": {
+      "description": "An object representing the placement configuration for the etcd instances of your local Amazon EKS cluster on an Amazon Web Services Outpost. For more information, see Capacity considerations in the Amazon EKS User Guide.",
+      "$ref": "EtcdPlacementResponse"
+     },
+     "outpostArns": {
+      "type": "array",
+      "description": "The ARN of the Outpost that you specified for use with your local Amazon EKS cluster on Outposts.",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "controlPlaneInstanceType",
+     "outpostArns"
+    ]
+   },
+   "PodGcControllerConfigRequest": {
+    "type": "object",
+    "description": "The pod garbage collection controller configuration for the Kubernetes controller manager.",
+    "properties": {
+     "terminatedPodGcThreshold": {
+      "type": "integer",
+      "description": "The number of terminated pods that can exist before the garbage collector starts deleting them."
+     }
+    }
+   },
+   "PodGcControllerConfigResponse": {
+    "type": "object",
+    "description": "The pod garbage collection controller configuration for the Kubernetes controller manager.",
+    "properties": {
+     "terminatedPodGcThreshold": {
+      "type": "integer",
+      "description": "The number of terminated pods that can exist before the garbage collector starts deleting them."
+     }
+    }
+   },
+   "Provider": {
+    "type": "object",
+    "description": "Identifies the Key Management Service (KMS) key used to encrypt the secrets.",
+    "properties": {
+     "keyArn": {
+      "type": "string",
+      "description": "Amazon Resource Name (ARN) or alias of the KMS key. The KMS key must be symmetric and created in the same Amazon Web Services Region as the cluster. If the KMS key was created in a different account, the IAM principal must have access to the KMS key. For more information, see Allowing users in other accounts to use a…"
+     }
+    }
+   },
+   "RemoteAccessConfig": {
+    "type": "object",
+    "description": "An object representing the remote access configuration for the managed node group.",
+    "properties": {
+     "ec2SshKey": {
+      "type": "string",
+      "description": "The Amazon EC2 SSH key name that provides access for SSH communication with the nodes in the managed node group. For more information, see Amazon EC2 key pairs and Linux instances in the Amazon Elastic Compute Cloud User Guide for Linux Instances. For Windows, an Amazon EC2 SSH key is used to obtain the RDP password.…"
+     },
+     "sourceSecurityGroups": {
+      "type": "array",
+      "description": "The security group IDs that are allowed SSH access (port 22) to the nodes. For Windows, the port is 3389. If you specify an Amazon EC2 SSH key but don't specify a source security group when you create a managed node group, then the port on the nodes is opened to the internet ( 0.0.0.0/0 ). For more information, see…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "RemoteNetworkConfigRequest": {
+    "type": "object",
+    "description": "The configuration in the cluster for EKS Hybrid Nodes. You can add, change, or remove this configuration after the cluster is created.",
+    "properties": {
+     "remoteNodeNetworks": {
+      "type": "array",
+      "description": "The list of network CIDRs that can contain hybrid nodes. These CIDR blocks define the expected IP address range of the hybrid nodes that join the cluster. These blocks are typically determined by your network administrator. Enter one or more IPv4 CIDR blocks in decimal dotted-quad notation (for example, 10.2.0.0/16 ).…",
+      "items": {
+       "$ref": "RemoteNodeNetwork"
+      }
+     },
+     "remotePodNetworks": {
+      "type": "array",
+      "description": "The list of network CIDRs that can contain pods that run Kubernetes webhooks on hybrid nodes. These CIDR blocks are determined by configuring your Container Network Interface (CNI) plugin. We recommend the Calico CNI or Cilium CNI. Note that the Amazon VPC CNI plugin for Kubernetes isn't available for on-premises and…",
+      "items": {
+       "$ref": "RemotePodNetwork"
+      }
+     }
+    }
+   },
+   "RemoteNetworkConfigResponse": {
+    "type": "object",
+    "description": "The configuration in the cluster for EKS Hybrid Nodes. You can add, change, or remove this configuration after the cluster is created.",
+    "properties": {
+     "remoteNodeNetworks": {
+      "type": "array",
+      "description": "The list of network CIDRs that can contain hybrid nodes.",
+      "items": {
+       "$ref": "RemoteNodeNetwork"
+      }
+     },
+     "remotePodNetworks": {
+      "type": "array",
+      "description": "The list of network CIDRs that can contain pods that run Kubernetes webhooks on hybrid nodes.",
+      "items": {
+       "$ref": "RemotePodNetwork"
+      }
+     }
+    }
+   },
+   "RemoteNodeNetwork": {
+    "type": "object",
+    "description": "A network CIDR that can contain hybrid nodes. These CIDR blocks define the expected IP address range of the hybrid nodes that join the cluster. These blocks are typically determined by your network administrator. Enter one or more IPv4 CIDR blocks in decimal dotted-quad notation (for example, 10.2.0.0/16 ). It must…",
+    "properties": {
+     "cidrs": {
+      "type": "array",
+      "description": "A network CIDR that can contain hybrid nodes. These CIDR blocks define the expected IP address range of the hybrid nodes that join the cluster. These blocks are typically determined by your network administrator. Enter one or more IPv4 CIDR blocks in decimal dotted-quad notation (for example, 10.2.0.0/16 ). It must…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "RemotePodNetwork": {
+    "type": "object",
+    "description": "A network CIDR that can contain pods that run Kubernetes webhooks on hybrid nodes. These CIDR blocks are determined by configuring your Container Network Interface (CNI) plugin. We recommend the Calico CNI or Cilium CNI. Note that the Amazon VPC CNI plugin for Kubernetes isn't available for on-premises and edge…",
+    "properties": {
+     "cidrs": {
+      "type": "array",
+      "description": "A network CIDR that can contain pods that run Kubernetes webhooks on hybrid nodes. These CIDR blocks are determined by configuring your Container Network Interface (CNI) plugin. We recommend the Calico CNI or Cilium CNI. Note that the Amazon VPC CNI plugin for Kubernetes isn't available for on-premises and edge…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "ResourceWeight": {
+    "type": "object",
+    "description": "A resource weight entry for the scheduler scoring strategy.",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The name of the resource (for example, cpu or memory )."
+     },
+     "weight": {
+      "type": "integer",
+      "description": "The weight assigned to the resource for scoring. Must be between 1 and 100."
+     }
+    }
+   },
+   "ScoringStrategy": {
+    "type": "object",
+    "description": "The scoring strategy configuration for the NodeResourcesFit scheduler plugin.",
+    "properties": {
+     "resources": {
+      "type": "array",
+      "description": "The resource weights used for scoring nodes.",
+      "items": {
+       "$ref": "ResourceWeight"
+      }
+     },
+     "type": {
+      "type": "string",
+      "description": "The scoring strategy type. Valid values are LeastAllocated or MostAllocated.",
+      "enum": [
+       "LeastAllocated",
+       "MostAllocated"
+      ]
+     }
+    }
+   },
+   "ServiceNodePortRange": {
+    "type": "object",
+    "description": "The port range for Kubernetes NodePort services.",
+    "properties": {
+     "maxPort": {
+      "type": "integer",
+      "description": "The maximum port number in the range."
+     },
+     "minPort": {
+      "type": "integer",
+      "description": "The minimum port number in the range."
+     }
+    }
+   },
+   "StorageConfigRequest": {
+    "type": "object",
+    "description": "Request to update the configuration of the storage capability of your EKS Auto Mode cluster. For example, enable the capability. For more information, see EKS Auto Mode block storage capability in the Amazon EKS User Guide.",
+    "properties": {
+     "blockStorage": {
+      "description": "Request to configure EBS Block Storage settings for your EKS Auto Mode cluster.",
+      "$ref": "BlockStorage"
+     }
+    }
+   },
+   "StorageConfigResponse": {
+    "type": "object",
+    "description": "Indicates the status of the request to update the block storage capability of your EKS Auto Mode cluster.",
+    "properties": {
+     "blockStorage": {
+      "description": "Indicates the current configuration of the block storage capability on your EKS Auto Mode cluster. For example, if the capability is enabled or disabled.",
+      "$ref": "BlockStorage"
+     }
+    }
+   },
+   "Taint": {
+    "type": "object",
+    "description": "A property that allows a node to repel a Pod. For more information, see Node taints on managed node groups in the Amazon EKS User Guide.",
+    "properties": {
+     "effect": {
+      "type": "string",
+      "description": "The effect of the taint.",
+      "enum": [
+       "NO_EXECUTE",
+       "NO_SCHEDULE",
+       "PREFER_NO_SCHEDULE"
+      ]
+     },
+     "key": {
+      "type": "string",
+      "description": "The key of the taint."
+     },
+     "value": {
+      "type": "string",
+      "description": "The value of the taint."
+     }
+    }
+   },
+   "UpdateAccessConfigRequest": {
+    "type": "object",
+    "description": "The access configuration information for the cluster.",
+    "properties": {
+     "authenticationMode": {
+      "type": "string",
+      "description": "The desired authentication mode for the cluster.",
+      "enum": [
+       "API",
+       "API_AND_CONFIG_MAP",
+       "CONFIG_MAP"
+      ]
+     }
+    }
+   },
+   "UpdateClusterConfigRequest": {
+    "type": "object",
+    "properties": {
+     "accessConfig": {
+      "description": "The access configuration for the cluster.",
+      "$ref": "UpdateAccessConfigRequest"
+     },
+     "clientRequestToken": {
+      "type": "string",
+      "description": "A unique, case-sensitive identifier that you provide to ensure the idempotency of the request."
+     },
+     "computeConfig": {
+      "description": "Update the configuration of the compute capability of your EKS Auto Mode cluster. For example, enable the capability.",
+      "$ref": "ComputeConfigRequest"
+     },
+     "controlPlaneScalingConfig": {
+      "description": "The control plane scaling tier configuration. For more information, see EKS Provisioned Control Plane in the Amazon EKS User Guide.",
+      "$ref": "ControlPlaneScalingConfig"
+     },
+     "deletionProtection": {
+      "type": "boolean",
+      "description": "Specifies whether to enable or disable deletion protection for the cluster. When enabled ( true ), the cluster cannot be deleted until deletion protection is explicitly disabled. When disabled ( false ), the cluster can be deleted normally."
+     },
+     "kubeApiServerConfig": {
+      "description": "The Kubernetes API server configuration for the updated cluster.",
+      "$ref": "KubeApiServerConfigRequest"
+     },
+     "kubeControllerManagerConfig": {
+      "description": "The Kubernetes controller manager configuration for the updated cluster.",
+      "$ref": "KubeControllerManagerConfigRequest"
+     },
+     "kubeSchedulerConfig": {
+      "description": "The Kubernetes scheduler configuration for the updated cluster.",
+      "$ref": "KubeSchedulerConfigRequest"
+     },
+     "kubernetesNetworkConfig": {
+      "$ref": "KubernetesNetworkConfigRequest"
+     },
+     "logging": {
+      "description": "Enable or disable exporting the Kubernetes control plane logs for your cluster to CloudWatch Logs. By default, cluster control plane logs aren't exported to CloudWatch Logs. For more information, see Amazon EKS cluster control plane logs in the Amazon EKS User Guide. CloudWatch Logs ingestion, archive storage, and…",
+      "$ref": "Logging"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the Amazon EKS cluster to update."
+     },
+     "remoteNetworkConfig": {
+      "$ref": "RemoteNetworkConfigRequest"
+     },
+     "resourcesVpcConfig": {
+      "description": "An object representing the VPC configuration to use for the cluster update. You can use this parameter to update the control plane egress mode, the subnets used by the cluster, the security groups, and the endpoint access settings.",
+      "$ref": "VpcConfigRequest"
+     },
+     "storageConfig": {
+      "description": "Update the configuration of the block storage capability of your EKS Auto Mode cluster. For example, enable the capability.",
+      "$ref": "StorageConfigRequest"
+     },
+     "upgradePolicy": {
+      "description": "You can enable or disable extended support for clusters currently on standard support. You cannot disable extended support once it starts. You must enable extended support before your cluster exits standard support.",
+      "$ref": "UpgradePolicyRequest"
+     },
+     "zonalShiftConfig": {
+      "description": "Enable or disable ARC zonal shift for the cluster. If zonal shift is enabled, Amazon Web Services configures zonal autoshift for the cluster. Zonal shift is a feature of Amazon Application Recovery Controller (ARC). ARC zonal shift is designed to be a temporary measure that allows you to move traffic for a resource…",
+      "$ref": "ZonalShiftConfigRequest"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "UpdateLabelsPayload": {
+    "type": "object",
+    "description": "An object representing a Kubernetes label change for a managed node group.",
+    "properties": {
+     "addOrUpdateLabels": {
+      "type": "object",
+      "description": "The Kubernetes labels to add or update.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "removeLabels": {
+      "type": "array",
+      "description": "The Kubernetes labels to remove.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "UpdateNodegroupConfigRequest": {
+    "type": "object",
+    "properties": {
+     "clientRequestToken": {
+      "type": "string",
+      "description": "A unique, case-sensitive identifier that you provide to ensure the idempotency of the request."
+     },
+     "clusterName": {
+      "type": "string",
+      "description": "The name of your cluster."
+     },
+     "labels": {
+      "description": "The Kubernetes labels to apply to the nodes in the node group after the update.",
+      "$ref": "UpdateLabelsPayload"
+     },
+     "nodeRepairConfig": {
+      "description": "The node auto repair configuration for the node group.",
+      "$ref": "NodeRepairConfig"
+     },
+     "nodegroupName": {
+      "type": "string",
+      "description": "The name of the managed node group to update."
+     },
+     "scalingConfig": {
+      "description": "The scaling configuration details for the Auto Scaling group after the update.",
+      "$ref": "NodegroupScalingConfig"
+     },
+     "taints": {
+      "description": "The Kubernetes taints to be applied to the nodes in the node group after the update. For more information, see Node taints on managed node groups.",
+      "$ref": "UpdateTaintsPayload"
+     },
+     "updateConfig": {
+      "description": "The node group update configuration.",
+      "$ref": "NodegroupUpdateConfig"
+     },
+     "warmPoolConfig": {
+      "description": "The warm pool configuration to apply to the node group. You can use this to add a warm pool to an existing node group or modify the settings of an existing warm pool.",
+      "$ref": "WarmPoolConfig"
+     }
+    },
+    "required": [
+     "clusterName",
+     "nodegroupName"
+    ]
+   },
+   "UpdateTaintsPayload": {
+    "type": "object",
+    "description": "An object representing the details of an update to a taints payload. For more information, see Node taints on managed node groups in the Amazon EKS User Guide.",
+    "properties": {
+     "addOrUpdateTaints": {
+      "type": "array",
+      "description": "Kubernetes taints to be added or updated.",
+      "items": {
+       "$ref": "Taint"
+      }
+     },
+     "removeTaints": {
+      "type": "array",
+      "description": "Kubernetes taints to remove.",
+      "items": {
+       "$ref": "Taint"
+      }
+     }
+    }
+   },
+   "UpgradePolicyRequest": {
+    "type": "object",
+    "description": "The support policy to use for the cluster. Extended support allows you to remain on specific Kubernetes versions for longer. Clusters in extended support have higher costs. The default value is EXTENDED. Use STANDARD to disable extended support. Learn more about EKS Extended Support in the Amazon EKS User Guide.",
+    "properties": {
+     "supportType": {
+      "type": "string",
+      "description": "If the cluster is set to EXTENDED, it will enter extended support at the end of standard support. If the cluster is set to STANDARD, it will be automatically upgraded at the end of standard support. Learn more about EKS Extended Support in the Amazon EKS User Guide.",
+      "enum": [
+       "EXTENDED",
+       "STANDARD"
+      ]
+     }
+    }
+   },
+   "UpgradePolicyResponse": {
+    "type": "object",
+    "description": "This value indicates if extended support is enabled or disabled for the cluster. Learn more about EKS Extended Support in the Amazon EKS User Guide.",
+    "properties": {
+     "supportType": {
+      "type": "string",
+      "description": "If the cluster is set to EXTENDED, it will enter extended support at the end of standard support. If the cluster is set to STANDARD, it will be automatically upgraded at the end of standard support. Learn more about EKS Extended Support in the Amazon EKS User Guide.",
+      "enum": [
+       "EXTENDED",
+       "STANDARD"
+      ]
+     }
+    }
+   },
+   "VpcConfigRequest": {
+    "type": "object",
+    "description": "An object representing the VPC configuration to use for an Amazon EKS cluster.",
+    "properties": {
+     "controlPlaneEgressMode": {
+      "type": "string",
+      "description": "Specifies the control plane egress routing mode for the cluster. If the cluster is set to AWS_MANAGED, Amazon EKS manages the egress path from the control plane and you don't need to configure NAT gateways or other routing infrastructure for control plane traffic. If the cluster is set to CUSTOMER_ROUTED, you manage…",
+      "enum": [
+       "AWS_MANAGED",
+       "CUSTOMER_ISOLATED",
+       "CUSTOMER_ROUTED"
+      ]
+     },
+     "endpointPrivateAccess": {
+      "type": "boolean",
+      "description": "Set this value to true to enable private access for your cluster's Kubernetes API server endpoint. If you enable private access, Kubernetes API requests from within your cluster's VPC use the private VPC endpoint. The default value for this parameter is false, which disables private access for your Kubernetes API…"
+     },
+     "endpointPublicAccess": {
+      "type": "boolean",
+      "description": "Set this value to false to disable public access to your cluster's Kubernetes API server endpoint. If you disable public access, your cluster's Kubernetes API server can only receive requests from within the cluster VPC. The default value for this parameter is true, which enables public access for your Kubernetes API…"
+     },
+     "publicAccessCidrs": {
+      "type": "array",
+      "description": "The CIDR blocks that are allowed access to your cluster's public Kubernetes API server endpoint. Communication to the endpoint from addresses outside of the CIDR blocks that you specify is denied. The default value is 0.0.0.0/0 and additionally ::/0 for dual-stack `IPv6` clusters. If you've disabled private endpoint…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "securityGroupIds": {
+      "type": "array",
+      "description": "Specify one or more security groups for the cross-account elastic network interfaces that Amazon EKS creates to use that allow communication between your nodes and the Kubernetes control plane. If you don't specify any security groups, then familiarize yourself with the difference between Amazon EKS defaults for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "subnetIds": {
+      "type": "array",
+      "description": "Specify subnets for your Amazon EKS nodes. Amazon EKS creates cross-account elastic network interfaces in these subnets to allow communication between your nodes and the Kubernetes control plane.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "VpcConfigResponse": {
+    "type": "object",
+    "description": "An object representing an Amazon EKS cluster VPC configuration response.",
+    "properties": {
+     "clusterSecurityGroupId": {
+      "type": "string",
+      "description": "The cluster security group that was created by Amazon EKS for the cluster. Managed node groups use this security group for control-plane-to-data-plane communication."
+     },
+     "controlPlaneEgressMode": {
+      "type": "string",
+      "description": "The current control plane egress routing mode for the cluster. If the cluster is set to AWS_MANAGED, Amazon EKS manages the egress path from the control plane. If the cluster is set to CUSTOMER_ROUTED, you manage the egress path from the control plane in your VPC subnets. Learn more about control plane egress routing…",
+      "enum": [
+       "AWS_MANAGED",
+       "CUSTOMER_ISOLATED",
+       "CUSTOMER_ROUTED"
+      ]
+     },
+     "endpointPrivateAccess": {
+      "type": "boolean",
+      "description": "This parameter indicates whether the Amazon EKS private API server endpoint is enabled. If the Amazon EKS private API server endpoint is enabled, Kubernetes API requests that originate from within your cluster's VPC use the private VPC endpoint instead of traversing the internet. If this value is disabled and you have…"
+     },
+     "endpointPublicAccess": {
+      "type": "boolean",
+      "description": "Whether the public API server endpoint is enabled."
+     },
+     "publicAccessCidrs": {
+      "type": "array",
+      "description": "The CIDR blocks that are allowed access to your cluster's public Kubernetes API server endpoint. Communication to the endpoint from addresses outside of the CIDR blocks that you specify is denied. The default value is 0.0.0.0/0 and additionally ::/0 for dual-stack `IPv6` clusters. If you've disabled private endpoint…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "securityGroupIds": {
+      "type": "array",
+      "description": "The security groups associated with the cross-account elastic network interfaces that are used to allow communication between your nodes and the Kubernetes control plane.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "subnetIds": {
+      "type": "array",
+      "description": "The subnets associated with your cluster.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "vpcId": {
+      "type": "string",
+      "description": "The VPC associated with your cluster."
+     }
+    }
+   },
+   "WarmPoolConfig": {
+    "type": "object",
+    "description": "The configuration for an Amazon EC2 Auto Scaling warm pool attached to an Amazon EKS managed node group. Warm pools maintain pre-initialized EC2 instances alongside your Auto Scaling group that have already completed the bootup initialization process and can be kept in a Stopped, Running, or Hibernated state.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether to attach warm pools on the managed node group. Set to true to enable the warm pool, or false to disable and remove it. If not specified during an update, the current value is preserved."
+     },
+     "maxGroupPreparedCapacity": {
+      "type": "integer",
+      "description": "The maximum total number of instances across the warm pool and Auto Scaling group combined. This value controls the total prepared capacity available for your node group."
+     },
+     "minSize": {
+      "type": "integer",
+      "description": "The minimum number of instances to maintain in the warm pool. Default: 0. Size your warm pool based on scaling patterns to balance cost and availability. Start with 10-20% of expected peak capacity."
+     },
+     "poolState": {
+      "type": "string",
+      "description": "The desired state for warm pool instances. Default: Stopped. Valid values are Stopped (most cost-effective with EBS storage costs only), Running (fastest transition time with full EC2 costs), and Hibernated (balance between cost and speed, only supported on specific instance types). Warm pool instances in the…",
+      "enum": [
+       "HIBERNATED",
+       "RUNNING",
+       "STOPPED"
+      ]
+     },
+     "reuseOnScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether instances should return to the warm pool during scale-in events instead of being terminated. Default: false. Enable this to reduce costs by reusing instances. This feature is not supported for Bottlerocket AMIs."
+     }
+    }
+   },
+   "ZonalShiftConfigRequest": {
+    "type": "object",
+    "description": "The configuration for zonal shift for the cluster.",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "If zonal shift is enabled, Amazon Web Services configures zonal autoshift for the cluster."
+     }
+    }
+   },
+   "ZonalShiftConfigResponse": {
+    "type": "object",
+    "description": "The status of zonal shift configuration for the cluster",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "description": "Whether the zonal shift is enabled."
+     }
+    }
    }
   },
   "elasticache": {
