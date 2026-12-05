@@ -372,20 +372,51 @@ Google Cloud.
 
 ## Cloud Run services
 
-Deploying a service pulls its image into Docker; an image you built locally is used as it is, so it
-doesn't have to be pushed anywhere. The service's first request starts a container, with the port,
-command, arguments and environment variables from its template. Secret variables are read from
-Secret Manager when the container starts. A change to the template makes a new revision, and the
-next request starts a container for it.
+Deploying a service pulls its images into Docker or uses images already present locally. Changing
+its template creates a revision. Each instance runs the ingress container and its sidecars in a
+shared network namespace. The containers can reach one another over `localhost`. Startup runs in
+`depends_on` order and waits for configured HTTP, TCP, or gRPC startup probes before routing requests.
+A failed startup probe fails the deploy. Repeated liveness probe failures replace the instance.
 
-Each service has two URLs, both in its `urls`:
+Each service has two URLs in `urls`:
 
-- `http://localhost:9006/PROJECT/REGION/SERVICE/…`, its `uri`. The app sees the path after the
-  service name.
-- `http://SERVICE.REGION.PROJECT.localhost:9006/…`, for apps that need to own the whole path, such
-  as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
+- `http://localhost:9006/PROJECT/REGION/SERVICE/…` strips the service prefix before proxying.
+- `http://SERVICE.REGION.PROJECT.localhost:9006/…` sends the entire path to the container.
 
-Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+Cloud Run distributes untagged requests by the configured revision percentages. A tag reaches its
+revision even at 0%. Use `TAG---SERVICE` in either URL form. A domain mapping serves requests whose
+`Host` is the mapped domain or `DOMAIN.localhost`. The v1 API returns the DNS records in the mapping's
+status. Domain verification and certificate provisioning are outside the emulator.
+
+Set revision concurrency, minimum instances, and maximum instances in `template`. Minimum instances
+start during deployment. Spare instances stop after 15 minutes idle. At capacity, requests queue for
+at least 10 seconds or 3.5 times the average startup time, whichever is longer. A saturated revision
+returns 429 when its queue times out. A request that times out waiting for an instance to start can
+return 500.
+
+Volume support includes per-instance in-memory `emptyDir` with an optional size limit, Secret
+Manager files with version paths and modes, and Cloud SQL sockets. Cloud Storage mounts expose the
+bucket's local generation files and respect read-only mode. Writes go straight to the emulator's files
+and bypass Storage API metadata and notifications. gcp-local stores the NFS configuration and fails
+the deploy with a mount error. VPC access and Direct VPC egress are stored without a network data plane.
+
+When IAM enforcement is enabled, a local identity token must have the service URL or a configured
+custom audience and identify a principal with `run.routes.invoke`. Public `allUsers` bindings and
+`invoker_iam_disabled` allow unauthenticated calls. Internal ingress accepts requests from the local
+delivery services. Managed containers can use `GCP_LOCAL_RUN_INTERNAL_URL/PROJECT/REGION/SERVICE/…`
+as their internal address. The internal-and-load-balancing setting also accepts gcp-local's load
+balancers.
+
+With the gcloud endpoints set by `eval "$(gcp-local env)"`, run
+`gcloud run deploy SERVICE --source . --region REGION` from a directory containing a Dockerfile.
+gcloud uploads the source to local Cloud Storage, submits the build, and polls its Cloud Build
+operation. The emulator builds with Docker and pushes the image to local Artifact Registry.
+The v2 service API also accepts `buildConfig.sourceLocation` for a staged ZIP or tar.gz containing
+a Dockerfile. Buildpack builds depend on the local Docker buildpack runtime and builder image.
+
+The [Terraform example](examples/gcp/terraform/run) creates a service and a domain mapping. After
+the initial apply, run `gcp-local terraform apply -var=revision=web-next -var=previous_revision=web-initial`
+to deploy a second revision and split traffic evenly. Pass the same variables to the next plan.
 
 ## Firestore
 
