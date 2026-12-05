@@ -2,8 +2,7 @@ package compute
 
 // A generic store for Compute resources: every load balancer resource has a
 // name, selfLink, id, creationTimestamp and kind, and lives in a scope
-// (global, or regions/{region}). Changes return Compute operations, which
-// finish at once.
+// (global, regional, or zonal). Changes return Compute operations.
 
 import (
 	"database/sql"
@@ -38,10 +37,13 @@ type collection[T proto.Message] struct {
 	prepare func(project, scope string, res T) error
 }
 
-// scopeOf is "global" or "regions/{region}".
+// scopeOf accepts an empty global scope, a region name, or a zonal scope.
 func scopeOf(region string) string {
 	if region == "" {
 		return "global"
+	}
+	if strings.HasPrefix(region, "zones/") {
+		return region
 	}
 	return "regions/" + region
 }
@@ -176,9 +178,22 @@ func (s *Service) newID() uint64 {
 	return h.Sum64() >> 1
 }
 
+func setResourceScope(project, scope string, res proto.Message) {
+	link := linkPrefix + "projects/" + project + "/" + scope
+	if strings.HasPrefix(scope, "zones/") {
+		setStr(res, "zone", link)
+	} else if strings.HasPrefix(scope, "regions/") {
+		setStr(res, "region", link)
+	}
+}
+
+type resourceWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
 // ---- Storage ----
 
-func (c collection[T]) load(db *sql.DB, scope, name string) (T, bool, error) {
+func (c collection[T]) load(db resourceReader, scope, name string) (T, bool, error) {
 	var spec string
 	err := db.QueryRow(`SELECT spec FROM compute_resources WHERE collection = ? AND scope = ? AND name = ?`, c.name, scope, name).Scan(&spec)
 	res := c.newT()
@@ -191,7 +206,7 @@ func (c collection[T]) load(db *sql.DB, scope, name string) (T, bool, error) {
 	return res, true, protojson.Unmarshal([]byte(spec), res)
 }
 
-func (c collection[T]) save(db *sql.DB, scope string, res T) error {
+func (c collection[T]) save(db resourceWriter, scope string, res T) error {
 	data, err := protojson.Marshal(res)
 	if err != nil {
 		return err
@@ -243,7 +258,7 @@ func (c collection[T]) listAll(project string) ([]T, error) {
 }
 
 // An empty scope lists all scopes.
-func (c collection[T]) listLocked(db *sql.DB, scope string) ([]T, error) {
+func (c collection[T]) listLocked(db resourceReader, scope string) ([]T, error) {
 	query := `SELECT spec FROM compute_resources WHERE collection = ?`
 	args := []any{c.name}
 	if scope != "" {
@@ -279,10 +294,6 @@ func (c collection[T]) insert(project, region string, in T) (*computepb.Operatio
 		return nil, status.Errorf(codes.InvalidArgument, "The request needs a %s.", c.singular)
 	}
 	res := proto.Clone(in).(T)
-	name := strField(res, "name")
-	if !namePattern.MatchString(name) {
-		return nil, status.Errorf(codes.InvalidArgument, "Invalid value for field 'resource.name': %q. Use 1 to 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.", name)
-	}
 	scope := scopeOf(region)
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
@@ -290,20 +301,10 @@ func (c collection[T]) insert(project, region string, in T) (*computepb.Operatio
 	if err != nil {
 		return nil, err
 	}
-	if _, found, err := c.load(db, scope, name); err != nil {
+	if err := c.initResource(db, project, scope, res); err != nil {
 		return nil, err
-	} else if found {
-		return nil, status.Errorf(codes.AlreadyExists, "The resource 'projects/%s/%s/%s/%s' already exists", project, scope, c.name, name)
 	}
-	link := selfLink(project, scope, c.name, name)
-	setStr(res, "kind", c.kind)
-	setStr(res, "self_link", link)
-	setUint(res, "id", c.s.newID())
-	setStr(res, "creation_timestamp", c.s.opts.Now().Format(timeFormat))
-	if region != "" {
-		setStr(res, "region", linkPrefix+"projects/"+project+"/regions/"+region)
-	}
-	canonicalize(project, res)
+	link := strField(res, "self_link")
 	if c.prepare != nil {
 		if err := c.prepare(project, scope, res); err != nil {
 			return nil, err
@@ -446,7 +447,7 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 var refFields = map[string]bool{
 	"target": true, "default_service": true, "service": true, "backend_service": true, "group": true,
 	"url_map": true, "ssl_certificates": true, "ssl_policy": true, "health_checks": true,
-	"network": true, "subnetwork": true,
+	"network": true, "subnetwork": true, "instance_template": true,
 }
 
 // canonicalize turns every reference in a resource into a self link.
@@ -504,6 +505,12 @@ func (s *Service) checkRefsLocked(project string, m proto.Message) error {
 		var n int
 		db.QueryRow(`SELECT COUNT(*) FROM compute_resources WHERE collection = ? AND scope = ? AND name = ?`, r.Collection, r.Scope, r.Name).Scan(&n)
 		if n == 0 {
+			// Templates can refer to a project's implicit default VPC or
+			// the default VPC's per-region subnet.
+			if _, template := m.(*computepb.InstanceTemplate); template && r.Project == project && r.Name == "default" &&
+				(r.Collection == "networks" || r.Collection == "subnetworks") {
+				return
+			}
 			missing = relative(get())
 		}
 	})
@@ -546,6 +553,12 @@ func newOf(coll string) (proto.Message, bool) {
 	switch coll {
 	case "addresses":
 		return &computepb.Address{}, true
+	case "instances":
+		return &computepb.Instance{}, true
+	case "instanceGroupManagers":
+		return &computepb.InstanceGroupManager{}, true
+	case "instanceTemplates":
+		return &computepb.InstanceTemplate{}, true
 	case "forwardingRules":
 		return &computepb.ForwardingRule{}, true
 	case "targetHttpProxies":
@@ -586,7 +599,7 @@ func newOf(coll string) (proto.Message, bool) {
 const timeFormat = "2006-01-02T15:04:05.000-07:00"
 
 // opLocked records a finished operation on a resource.
-func (s *Service) opLocked(db *sql.DB, project, region, opType, target string, targetID uint64) (*computepb.Operation, error) {
+func (s *Service) opLocked(db resourceWriter, project, region, opType, target string, targetID uint64) (*computepb.Operation, error) {
 	now := s.opts.Now().Format(timeFormat)
 	scope := scopeOf(region)
 	name := fmt.Sprintf("operation-%d-%x", s.opts.Now().UnixMilli(), s.newID()&0xffffffff)
@@ -597,9 +610,7 @@ func (s *Service) opLocked(db *sql.DB, project, region, opType, target string, t
 		InsertTime: proto.String(now), StartTime: proto.String(now), EndTime: proto.String(now),
 		SelfLink: proto.String(selfLink(project, scope, "operations", name)),
 	}
-	if region != "" {
-		op.Region = proto.String(linkPrefix + "projects/" + project + "/regions/" + region)
-	}
+	setResourceScope(project, scope, op)
 	data, err := protojson.Marshal(op)
 	if err != nil {
 		return nil, err
@@ -622,10 +633,14 @@ func (s *Service) getOp(project, region, name string) (*computepb.Operation, err
 	if err != nil {
 		return nil, err
 	}
+	return readOperation(db, project, scopeOf(region), name)
+}
+
+func readOperation(db resourceReader, project, scope, name string) (*computepb.Operation, error) {
 	var spec string
-	err = db.QueryRow(`SELECT spec FROM compute_operations WHERE scope = ? AND name = ?`, scopeOf(region), name).Scan(&spec)
+	err := db.QueryRow(`SELECT spec FROM compute_operations WHERE scope = ? AND name = ?`, scope, name).Scan(&spec)
 	if err == sql.ErrNoRows {
-		return nil, notFound(project, scopeOf(region), "operations", name)
+		return nil, notFound(project, scope, "operations", name)
 	}
 	if err != nil {
 		return nil, err

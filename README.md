@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Memorystore for Redis, Cloud
+Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Dataproc, Memorystore for Redis, Cloud
 Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
 Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
 state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
@@ -18,7 +18,7 @@ Both serve the same console, with a picker to switch between them.
 ## Install
 
 You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
-Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB and Memorystore for Redis also need Docker.
+Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -60,6 +60,8 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   workflows      http://localhost:9023
   alloydb        http://localhost:9024
   vertexai       http://localhost:9025
+  gke            http://localhost:9026
+  dataproc       http://localhost:9027
 
 Console: http://localhost:9000/_gcp-local/
 
@@ -76,7 +78,7 @@ State: /Users/you/.gcp-local
 | 9005 | Secret Manager (gRPC and REST) | endpoint option |
 | 9006 | Cloud Run services (Cloud Run Admin API v2, and the services themselves) | endpoint option |
 | 9007 | Firestore (Google's emulator, and the Firestore Admin API) | `FIRESTORE_EMULATOR_HOST` |
-| 9008 | Compute API: load balancers and VPC networking | endpoint option |
+| 9008 | Compute API: VMs, disks, images, instance groups, load balancers and VPC networking | endpoint option |
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
@@ -94,6 +96,8 @@ State: /Users/you/.gcp-local
 | 9023 | Cloud Workflows: the Workflows API and the Workflow Executions API (gRPC and REST) | endpoint option |
 | 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
 | 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
+| 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
+| 9027 | Dataproc v1 REST and gRPC | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
 
 ### The console
@@ -225,7 +229,8 @@ a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/g
 [Pub/Sub BigQuery and Cloud Storage subscriptions](examples/gcp/terraform/pubsub-export),
 [Cloud Storage data protection](examples/gcp/terraform/storage-protect),
 [workflows, one waiting on a callback](examples/gcp/terraform/workflows) and
-[an AlloyDB cluster](examples/gcp/terraform/alloydb).
+[an AlloyDB cluster](examples/gcp/terraform/alloydb), and
+[Dataproc clusters, jobs and batches](examples/gcp/terraform/dataproc).
 
 ## Firebase
 
@@ -812,6 +817,41 @@ applies them: `settingsVersion` goes up with each change, and an update that nam
 Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
 directory (under `~/.gcp-local/projects/PROJECT/sql/`) that only root can remove.
 
+## Dataproc
+
+Port 9027 serves the Dataproc v1 REST and gRPC APIs. The Terraform wrapper sets
+`dataproc_custom_endpoint`. The
+[Terraform example](examples/gcp/terraform/dataproc) creates a single-node cluster,
+runs a PySpark word count against Cloud Storage, and runs a serverless Spark SQL batch.
+The acceptance test imports the autoscaling policy. Cluster import is unavailable in the
+[Google Terraform provider](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/dataproc_cluster#import).
+
+Clusters run a Spark standalone master and one container per worker. Set
+`dataproc.max_workers` in `config.json` to change the default limit of two workers.
+Set `dataproc:dataproc.allow.zero.workers=true` to run a worker in the master container.
+Spark properties with the `spark:` prefix go into `spark-defaults.conf`, and nodes
+run initialization scripts staged from local Cloud Storage when created.
+
+PySpark, Spark JAR and Spark SQL jobs run against the cluster. Serverless batches
+run those workloads in separate local-mode containers. The Docker image is
+`apache/spark:4.0.2-scala2.13-java17-python3-ubuntu`. gcp-local downloads the shaded
+Hadoop 3 Cloud Storage connector `3.1.10` into the user cache on first use and
+mounts it into Spark containers. The connector reads and writes `gs://` paths
+through gcp-local's Storage endpoint at `host.docker.internal`. On Docker hosts
+where the bridge cannot reach loopback listeners, set `services.storage.listen`
+to an address reachable from Docker.
+
+Job output is readable while Spark runs at the job's `driverOutputResourceUri`
+with `.000000000` appended. A batch's `runtimeInfo.outputUri` is the full object
+URI. Cancel a batch through its long-running operation. Diagnose Cluster writes
+a short cluster report to the staging bucket.
+
+Machine types, disk settings, requested image and runtime versions, GCE configuration,
+non-Spark software properties, graceful decommission timeouts, retry scheduling,
+autoscaling policies, and workflow templates are stored. Workflow instantiation
+returns “not emulated.” Hadoop MapReduce, Hive jobs, Pig, Presto, Trino and Flink
+are outside the emulator's scope.
+
 ## AlloyDB
 
 The AlloyDB Admin API (v1, gRPC and REST) runs on its own port. Each cluster's primary instance is a
@@ -934,6 +974,60 @@ without enforcement, and inference requests are transient. Token utilities use
 one token per four Unicode characters, rounded up per content, for every
 backend. Generation usage comes from the upstream model when available.
 
+## Kubernetes Engine (GKE)
+
+GKE runs each cluster in Docker using pinned k3s images. A Standard cluster has one server
+and one agent container per local pool node. Autopilot runs workloads on the server node.
+Clusters are ready when the Kubernetes API and nodes are ready. The server data lives in a
+named Docker volume and retains its Kubernetes API port across `gcp-local stop` and `start`.
+Deleting the cluster or running `gcp-local reset` removes its containers and volume. Snapshot
+files do not include the volume.
+
+Start gcp-local, then point gcloud at the local GKE endpoint and use a separate kubeconfig:
+
+```sh
+eval "$(gcp-local env)"
+export KUBECONFIG="$PWD/kubeconfig.local"
+gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
+gcloud container clusters get-credentials demo --location=europe-west1-b
+kubectl get nodes
+```
+
+`get-credentials` reads the cluster's endpoint and CA and writes a kubeconfig that invokes
+`gke-gcloud-auth-plugin`. With IAM enforcement off, Kubernetes accepts any nonempty bearer token.
+For an entirely local workflow without the plugin or Google credentials, disable gcloud
+credentials for the API calls and write the kubeconfig with a local token:
+
+```sh
+CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
+(umask 077; gcp-local gke kubeconfig demo --location=europe-west1-b > "$KUBECONFIG")
+kubectl get nodes
+```
+
+With `GCP_LOCAL_IAM_ENFORCE=1`, the Kubernetes webhook accepts gcp-local tokens whose principal
+has `container.clusters.get` on the cluster project. Accepted tokens are assigned to
+`system:masters`. The kubeconfig command defaults to the local admin token and can use a token
+from `GCP_LOCAL_GKE_TOKEN`.
+
+The [Terraform GKE example](examples/gcp/terraform/gke) creates a cluster, a labeled and tainted
+node pool, and a namespace and ConfigMap in Kubernetes. Run `gcp-local terraform init` and
+`gcp-local terraform apply` from the example directory. The wrapper sets
+`container_custom_endpoint` for both the Google and Google Beta providers. Configure the
+`kubernetes` or `helm` provider with `https://` plus the cluster endpoint, its decoded
+`master_auth[0].cluster_ca_certificate`, and `data.google_client_config.current.access_token`.
+
+Set `"gke": {"max_nodes_per_pool": 3}` in `config.json` to change the local node cap. Pools keep their
+requested size and report any cap in `statusMessage`. The Kubernetes nodes carry their GKE pool
+and machine-type labels, configured labels, and taints. k3s ServiceLB exposes LoadBalancer Services.
+Read the published loopback addresses by service port and protocol with
+`kubectl get service NAME -o jsonpath='{.metadata.annotations.gcp-local\.dev/host-ports}'`.
+
+Cluster settings such as authorized networks, private networking, IP allocation, GKE add-ons,
+logging, monitoring, maintenance, release channels, and Workload Identity are stored and returned.
+Node pool autoscaling policies and machine types do not change runtime capacity. GCE ingress,
+Workload Identity token exchange, node auto-provisioning, and GKE Enterprise and fleet features
+are outside the emulator.
+
 ## Artifact Registry
 
 Docker repositories have a registry that `docker push` and `docker pull` work with, at
@@ -965,6 +1059,46 @@ Ciphertexts and signatures don't work with Google's keys, and Google's don't wor
 Cloud KMS, key rings and keys can't be deleted: destroying a version schedules it, and its material
 is erased when the key's `destroy_scheduled_duration` (30 days unless set) has passed. Keys with a
 `rotation_period` rotate on schedule.
+
+## Compute Engine VMs
+
+The Compute API on port 9008 serves instances, zonal and regional persistent disks, images,
+snapshots, machine types, global and regional instance templates, and managed and unmanaged
+instance groups. The machine-type catalog covers E2, N2, N2D, C3, T2D, F1 and G1 and accepts
+`custom-N-M` names. The public image catalog includes Debian 11 and 12, Ubuntu 22.04 and 24.04,
+Rocky Linux 9 and COS stable. The example in `examples/gcp/terraform/compute-vms` creates a VM
+with a startup script, service account and second disk, a two-instance managed group and a
+snapshot.
+
+In the default `auto` mode, Compute starts a container for each running VM when Docker is
+reachable at stack startup. Set `compute.vm_containers` to `off` in `config.json` to run the
+same API and state transitions without containers. Compute also runs in this mode when
+Docker is unavailable.
+
+The container uses the public image's mapped distribution image. COS stable uses Debian 12
+as a container substitute. The boot disk is a named Docker volume at `/mnt/disks/boot` and
+keeps its contents across stops and resets of the instance. Data disks and snapshots record
+their Compute properties and relationships. Snapshot and custom-image creation preserve the
+source's image mapping where available. Copying disk contents, mounting data disks and enforcing
+disk capacity inside the container are outside the emulation.
+
+Compute runs `startup-script` and a `startup-script-url` pointing to a local Cloud Storage
+`gs://` object as root at boot. Output goes to serial port 1 and to Cloud Logging under
+`gce_instance` when Logging is enabled. The container gets `GCE_METADATA_HOST` for its metadata
+server. Requests with `Metadata-Flavor: Google` can read instance and project information,
+metadata attributes, network interfaces and the attached service account's email, scopes and
+local access token. Set instance metadata `enable-guest-attributes=TRUE` to write guest attributes
+from inside the container and read them through Compute's API.
+
+To open a shell, find the running container with
+`docker ps --filter label=gcp-local.kind=compute-vm` and run `docker exec -it CONTAINER /bin/sh`.
+SSH, OS Login, GPUs, live migration, sole tenancy and spot preemption are outside the emulation.
+Interfaces get an IP from their subnetwork. External access configs report `127.0.0.1`.
+Docker publishes no VM workload ports. Machine types and disk sizes describe the API resource.
+Scheduling, shielded-instance settings, managed group update policies, and autoscalers are
+stored for readback. Group resize creates or removes instances. Template changes affect future
+instances, and autoscalers and rolling update policies have no runtime controller.
+Load balancers cannot send traffic to instance groups.
 
 ## Load balancers
 
@@ -999,8 +1133,8 @@ Some things work differently on your machine:
   without editing `/etc/hosts`.
 - HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
   there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
-- Only serverless network endpoint groups and buckets are backends: there are no VMs or instance
-  groups. Cloud CDN, Cloud Armor and IAP settings are stored but do nothing, health checks aren't
+- Only serverless network endpoint groups and buckets can receive backend traffic. Cloud CDN,
+  Cloud Armor and IAP settings are stored but do nothing, health checks aren't
   run, and SSL policies don't change anything, since there's no TLS.
 - Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
 

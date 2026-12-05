@@ -418,17 +418,35 @@ var httpStatus = map[codes.Code]int{
 	codes.Unauthenticated:    http.StatusUnauthorized,
 }
 
+// HTTPError carries a REST-specific status and reason alongside a gRPC status.
+type HTTPError struct {
+	Status *status.Status
+	Code   int
+	Reason string
+}
+
+func (e *HTTPError) Error() string { return e.Status.Message() }
+
+func (e *HTTPError) GRPCStatus() *status.Status { return e.Status }
+
 func writeError(w http.ResponseWriter, err error) {
 	st, _ := status.FromError(err)
 	code := httpStatus[st.Code()]
 	if code == 0 {
 		code = http.StatusInternalServerError
 	}
+	body := map[string]any{
+		"message": st.Message(),
+		"status":  rpccode.Code(st.Code()).String(),
+	}
+	if override, ok := err.(*HTTPError); ok {
+		code = override.Code
+		body["errors"] = []map[string]string{{
+			"domain": "global", "reason": override.Reason, "message": st.Message(),
+		}}
+	}
+	body["code"] = code
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
-		"code":    code,
-		"message": st.Message(),
-		"status":  rpccode.Code(st.Code()).String(), // NOT_FOUND, as Google's REST APIs write it
-	}})
+	json.NewEncoder(w).Encode(map[string]any{"error": body})
 }

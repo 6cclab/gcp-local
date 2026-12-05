@@ -43,7 +43,12 @@ const maxLine = 256 << 10
 // into entries in the run.googleapis.com/STREAM log, one per line. Close
 // writes a last line that has no newline.
 func OutputWriter(w Writer, now func() time.Time, src Source, stream string) io.WriteCloser {
-	return &lineWriter{w: w, now: now, src: src, log: "run.googleapis.com/" + stream}
+	return LogOutputWriter(w, now, src, "run.googleapis.com/"+stream)
+}
+
+// LogOutputWriter writes container output line by line to the named log.
+func LogOutputWriter(w Writer, now func() time.Time, src Source, logID string) io.WriteCloser {
+	return &lineWriter{w: w, now: now, src: src, log: logID}
 }
 
 type lineWriter struct {

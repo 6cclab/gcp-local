@@ -1,9 +1,6 @@
-// Package compute emulates Google Cloud's external Application Load
-// Balancer: the Compute API resources that make one (addresses, forwarding
-// rules, target proxies, URL maps, backend services and buckets, serverless
-// network endpoint groups, SSL certificates), and the load balancer itself.
-// Each forwarding rule gets a local port, where requests are routed by its
-// URL map to Cloud Run services, functions and Cloud Storage buckets.
+// Package compute emulates Compute Engine VMs, VPC networking, and HTTP
+// load balancers. Forwarding rules route requests on local ports to Cloud
+// Run services, functions and Cloud Storage buckets.
 package compute
 
 import (
@@ -55,7 +52,7 @@ CREATE TABLE compute_ports (
 	forwarding_rule TEXT PRIMARY KEY,
 	port            INTEGER NOT NULL
 );
-`}
+`, vmSchema}
 
 // Backends are the gcp-local services a load balancer sends requests to.
 // Each serves its resources at /{project}/{region}/{name}/..., and Cloud
@@ -68,6 +65,7 @@ type Backends struct {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	VM       VMOptions
 	Backends Backends
 	// ListenHost is the interface load balancer ports listen on.
 	ListenHost string
@@ -77,10 +75,11 @@ type Options struct {
 	Now func() time.Time
 }
 
-// Service is the Compute API (load balancing) and the load balancers.
+// Service serves the Compute API and manages VM containers and load balancers.
 type Service struct {
 	opts     Options
 	stateDir string
+	vm       vmState
 	seq      atomic.Uint64
 
 	mu  sync.Mutex
@@ -138,11 +137,13 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s.routes = collection[*computepb.Route]{s, "routes", "compute#route", "route", func() *computepb.Route { return &computepb.Route{} }, prepareRoute}
 	s.regionAddrs = collection[*computepb.Address]{s, "addresses", "compute#address", "address", func() *computepb.Address { return &computepb.Address{} }, s.prepareRegionalAddress}
 
+	s.initVMs()
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range projects {
+		s.vm.projects[p] = true
 		rules, err := s.rules.listAll(p)
 		if err != nil {
 			s.Close()
@@ -160,6 +161,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 
 // Close stops the load balancers and closes the databases.
 func (s *Service) Close() error {
+	s.closeVMs()
 	s.lbMu.Lock()
 	for _, l := range s.listeners {
 		l.srv.Close()
@@ -193,8 +195,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Handler serves the Compute API's load balancing resources over REST, as
-// Terraform calls them. Everything else in Compute answers 501.
+// Handler serves the Compute REST API.
 func (s *Service) Handler() (http.Handler, error) {
 	r := &rest.Handler{}
 	sds := computepb.File_google_cloud_compute_v1_compute_proto.Services()
@@ -224,6 +225,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		if err := r.Register(sd, impl); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.registerVMs(r); err != nil {
+		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/_gcp-local/load-balancers" {

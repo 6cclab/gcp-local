@@ -26,6 +26,7 @@ import (
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/compute"
 	gcpconsole "gcp-local/pkg/gcp/console"
+	"gcp-local/pkg/gcp/dataproc"
 	"gcp-local/pkg/gcp/datastore"
 	"gcp-local/pkg/gcp/dns"
 	"gcp-local/pkg/gcp/eventarc"
@@ -34,6 +35,7 @@ import (
 	"gcp-local/pkg/gcp/functions"
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/gke"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/kms"
@@ -302,7 +304,23 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var computeHandler http.Handler
 	var lbs *compute.Service
 	if cfg.Services["compute"].Enabled {
-		lbs, err = compute.Open(cfg.StateDir, compute.Options{Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase})
+		vm := compute.VMOptions{Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
+		if vm.Tokens == nil {
+			vm.Tokens = iamcheck.NewTokens(nil, nil)
+		}
+		if cfg.Services["storage"].Enabled {
+			vm.ReadObject = store.ReadObject
+		}
+		if cfg.Compute.VMContainers != "off" {
+			probe, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if docker.Available(probe) == nil {
+				vm.Runtime = docker
+			}
+			cancel()
+		}
+		lbs, err = compute.Open(cfg.StateDir, compute.Options{
+			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm,
+		})
 		if err != nil {
 			return fmt.Errorf("open load balancer state: %w", err)
 		}
@@ -384,6 +402,28 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
+	var gkeSvc *gke.Service
+	var gkeHandler http.Handler
+	if cfg.Services["gke"].Enabled {
+		gkeSvc, err = gke.Open(cfg.StateDir, gke.NewDocker(docker, cfg.StateDir, gke.TokenAuthorizer{Tokens: enforce.tokens, Guard: enforce.guard}), cfg.GKE.MaxNodesPerPool, nil)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := gkeSvc.Close(ctx); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Stop GKE:", err)
+			}
+		}()
+		if computeHandler != nil {
+			computeHandler = gkeSvc.ComputeHandler(computeHandler)
+		}
+		gkeHandler, err = gkeSvc.Handler()
+		if err != nil {
+			return err
+		}
+	}
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
 	if cfg.Services["redis"].Enabled {
@@ -544,7 +584,18 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
 	ui := &gcpconsole.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
+	var dataprocHandler http.Handler
+	if cfg.Services["dataproc"].Enabled {
+		runtime := dataproc.NewDockerRuntime(docker, store, cfg.StateDir, "http://host.docker.internal:"+strconv.Itoa(cfg.Services["storage"].Port))
+		svc := dataproc.Open(cfg.StateDir, dataproc.Options{Runtime: runtime, Storage: store, MaxWorkers: cfg.Dataproc.MaxWorkers})
+		defer svc.Close()
+		dataprocHandler, err = svc.Handler()
+		if err != nil {
+			return fmt.Errorf("serve Dataproc: %w", err)
+		}
+	}
 	handlers := map[string]http.Handler{
+		"dataproc":         dataprocHandler,
 		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          enforce.storage(store.Handler()),
 		"pubsub":           enforce.wrap(psHandler),
@@ -564,6 +615,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"monitoring":       monitoringHandler,
 		"dns":              zones.Handler(),
 		"secretmanager":    enforce.wrap(secretsHandler),
+		"gke":              gkeHandler,
 		"redis":            redisHandler,
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
@@ -682,6 +734,42 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if gkeSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				if err := gkeSvc.Tick(worker); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Advance GKE operations:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+	if lbs != nil {
+		vmTick := time.NewTicker(100 * time.Millisecond)
+		defer vmTick.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-vmTick.C:
+					if err := lbs.Tick(); err != nil {
+						fmt.Fprintf(os.Stderr, "advance Compute instances: %v\n", err)
+					}
+				}
+			}
+		}()
+	}
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}
