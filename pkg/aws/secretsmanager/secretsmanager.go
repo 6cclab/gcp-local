@@ -4,8 +4,8 @@
 // disabled or deleted key stops the secret from being read, as in AWS.
 //
 // Secrets are regional: each is one row per region holding a JSON record of
-// the secret and its versions. Rotation is stored, not run: aws-local
-// doesn't invoke the rotation Lambda.
+// the secret and its versions. RotateSecret and the rotation schedule run the
+// rotation function's four steps (rotation.go).
 package secretsmanager
 
 import (
@@ -66,11 +66,13 @@ type Service struct {
 	kms      KMS
 	now      func() time.Time
 	table    *protocol.Table
+	targets  *awslocal.Targets
+	rotating rotations
 }
 
 // Open opens Secrets Manager's state. kms resolves KmsKeyId references; nil
 // accepts any key id and keeps values under the seal key alone.
-func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (*Service, error) {
+func Open(stateDir string, targets *awslocal.Targets, now func() time.Time, kms KMS) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -78,7 +80,7 @@ func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (
 	if err != nil {
 		return nil, fmt.Errorf("open the seal key: %w", err)
 	}
-	s := &Service{dbs: awslocal.NewDBs(stateDir, "secretsmanager", steps), stateDir: stateDir, sealer: sealer, kms: kms, now: now,
+	s := &Service{dbs: awslocal.NewDBs(stateDir, "secretsmanager", steps), stateDir: stateDir, sealer: sealer, kms: kms, now: now, targets: targets,
 		table: protocol.NewTable("secretsmanager")}
 	s.registerSecrets()
 	s.registerValues()
@@ -158,6 +160,8 @@ type secretRec struct {
 	RotationRules   *RotationRules         `json:"rotation_rules,omitempty"`
 	LastRotated     *Time                  `json:"last_rotated,omitempty"`
 	NextRotation    *Time                  `json:"next_rotation,omitempty"`
+	RotationError   string                 `json:"rotation_error,omitempty"`
+	RetryAfter      *Time                  `json:"retry_after,omitempty"`
 	Replicas        []ReplicaRegion        `json:"replicas,omitempty"`
 }
 
@@ -778,7 +782,8 @@ func (s *Service) registerSecrets() {
 	})
 }
 
-// Tick removes secrets whose recovery window has passed.
+// Tick removes secrets whose recovery window has passed and rotates the ones
+// whose schedule is due.
 func (s *Service) Tick(ctx context.Context) {
 	accounts, err := awslocal.ListAccounts(s.stateDir)
 	if err != nil {
@@ -808,6 +813,7 @@ func (s *Service) Tick(ctx context.Context) {
 		for _, d := range dues {
 			db.ExecContext(ctx, `DELETE FROM sm_secrets WHERE region = ? AND name = ?`, d.region, d.name)
 		}
+		s.rotateDue(ctx, db, now)
 	}
 }
 

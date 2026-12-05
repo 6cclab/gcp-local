@@ -21,6 +21,7 @@ import (
 
 type awsExample struct {
 	dir       string
+	env       func(*testing.T) []string
 	resources int
 	imports   []importCheck
 	check     func(*testing.T, *instance, func(...string) string)
@@ -124,7 +125,11 @@ func copyDir(t *testing.T, src, dst string) {
 }
 
 func acceptance(t *testing.T, tool string, ex awsExample) {
-	inst := startInstance(t)
+	var env []string
+	if ex.env != nil {
+		env = ex.env(t)
+	}
+	inst := startInstance(t, env...)
 	inst.env = append(inst.env, tfEnv(t, tool)...)
 	dir := t.TempDir()
 	copyDir(t, filepath.Join("..", "..", "examples", "aws", "terraform", ex.dir), dir)

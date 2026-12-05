@@ -17,6 +17,12 @@ resource "aws_cognito_user_pool" "main" {
   mfa_configuration        = "OPTIONAL"
   deletion_protection      = "INACTIVE"
 
+  user_pool_tier = "PLUS"
+
+  user_pool_add_ons {
+    advanced_security_mode = "ENFORCED"
+  }
+
   password_policy {
     minimum_length                   = 10
     require_lowercase                = true
@@ -138,5 +144,51 @@ resource "aws_cognito_identity_pool_roles_attachment" "main" {
     identity_provider         = "${aws_cognito_user_pool.main.endpoint}:${aws_cognito_user_pool_client.app.id}"
     ambiguous_role_resolution = "AuthenticatedRole"
     type                      = "Token"
+  }
+}
+
+resource "aws_cognito_identity_provider" "oidc" {
+  user_pool_id  = aws_cognito_user_pool.main.id
+  provider_name = "ExampleOIDC"
+  provider_type = "OIDC"
+
+  provider_details = {
+    oidc_issuer      = "https://idp.example.test"
+    client_id        = "local-client"
+    client_secret    = "local-secret"
+    authorize_scopes = "openid email"
+  }
+
+  attribute_mapping = {
+    email = "email"
+  }
+}
+
+resource "aws_cognito_user_pool_client" "web" {
+  name                                 = "web"
+  user_pool_id                         = aws_cognito_user_pool.main.id
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email"]
+  callback_urls                        = ["http://localhost:8080/callback"]
+  supported_identity_providers         = ["COGNITO", aws_cognito_identity_provider.oidc.provider_name]
+}
+
+resource "aws_cognito_user_pool_ui_customization" "web" {
+  client_id    = aws_cognito_user_pool_client.web.id
+  user_pool_id = aws_cognito_user_pool_domain.main.user_pool_id
+  css          = ".label-customizable { color: #243047; }"
+}
+
+resource "aws_cognito_risk_configuration" "main" {
+  user_pool_id = aws_cognito_user_pool.main.id
+
+  account_takeover_risk_configuration {
+    actions {
+      high_action {
+        event_action = "BLOCK"
+        notify       = false
+      }
+    }
   }
 }

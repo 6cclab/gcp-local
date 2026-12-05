@@ -3,7 +3,6 @@ package s3
 import (
 	"context"
 	"encoding/xml"
-	"net/url"
 	"strings"
 
 	"gcp-local/pkg/aws/awslocal"
@@ -11,6 +10,10 @@ import (
 )
 
 func (s *Service) ResourcePolicy(ctx context.Context, arn string) (awslocal.ResourcePolicy, error) {
+	if !strings.HasPrefix(arn, "arn:aws:s3:::") {
+		// Control-plane access uses the access point ARN and identity policy.
+		return awslocal.ResourcePolicy{}, nil
+	}
 	name := strings.TrimPrefix(arn, "arn:aws:s3:::")
 	name, key, _ := strings.Cut(name, "/")
 	bucket, err := s.st.bucket(ctx, s.st.db, name)
@@ -64,20 +67,16 @@ func authorizeRequest(op string, rq *req) error {
 	if !protocol.HasAuthorizer(rq.ctx) || op == "DeleteObjects" || op == "PutBucketTagging" || op == "PutObjectTagging" {
 		return nil
 	}
-	in := map[string]any{"Bucket": rq.bucket, "Key": rq.key, "VersionId": rq.q.Get("versionId")}
+	in := rq.authorizationFields(rq.key, rq.q.Get("versionId"))
 	if err := protocol.Authorize(rq.ctx, op, in); err != nil {
 		return err
 	}
-	if op == "CopyObject" || op == "UploadPartCopy" {
-		raw, query, _ := strings.Cut(rq.r.Header.Get("X-Amz-Copy-Source"), "?")
-		decoded, err := url.PathUnescape(strings.TrimPrefix(raw, "/"))
-		if err != nil {
-			return invalidArgument("Invalid copy source")
+	if (op == "PutObject" || op == "CopyObject" || op == "CreateMultipartUpload") && hasACL(rq.r) {
+		if err := protocol.Authorize(rq.ctx, "PutObjectAcl", in); err != nil {
+			return err
 		}
-		bucket, key, _ := strings.Cut(decoded, "/")
-		params, _ := url.ParseQuery(query)
-		return protocol.Authorize(rq.ctx, "GetObject", map[string]any{"Bucket": bucket, "Key": key, "VersionId": params.Get("versionId")})
 	}
+
 	return nil
 }
 
@@ -89,7 +88,15 @@ func authorizeTags(rq *req, operation string, tags []tag) error {
 	for _, tag := range tags {
 		fields[tag.Key] = tag.Value
 	}
-	return protocol.Authorize(rq.ctx, operation, map[string]any{
-		"Bucket": rq.bucket, "Key": rq.key, "VersionId": rq.q.Get("versionId"), "Tags": fields,
-	})
+	input := rq.authorizationFields(rq.key, rq.q.Get("versionId"))
+	input["Tags"] = fields
+	return protocol.Authorize(rq.ctx, operation, input)
+}
+
+func (rq *req) authorizationFields(key, version string) map[string]any {
+	fields := map[string]any{"Bucket": rq.bucket, "Key": key, "VersionId": version}
+	if rq.accessPoint != nil {
+		fields["AccessPointArn"] = rq.accessPoint.arn()
+	}
+	return fields
 }

@@ -9,7 +9,7 @@ import (
 
 func init() {
 	awsExamples = append(awsExamples, awsExample{
-		dir: "secrets", resources: 8,
+		dir: "secrets", resources: 13,
 		imports: []importCheck{
 			// The real key id and the secret's full ARN are random, so
 			// the table can't name them: TestSecretsImportByRandomIDs
@@ -53,7 +53,13 @@ func TestSecretsImportByRandomIDs(t *testing.T) {
 			if got := strings.TrimSpace(tf("output", "-raw", "api_key_matches")); got != "true" {
 				t.Errorf("SecureString read back through the data source: api_key_matches = %q", got)
 			}
-			for addr, id := range map[string]string{"aws_kms_key.app": keyID, "aws_secretsmanager_secret.db": secretARN} {
+			grantID := strings.TrimSpace(tf("output", "-raw", "grant_import_id"))
+			for addr, id := range map[string]string{
+				"aws_kms_key.app":                       keyID,
+				"aws_secretsmanager_secret.db":          secretARN,
+				"aws_secretsmanager_secret_rotation.db": secretARN,
+				"aws_kms_grant.rotator":                 grantID,
+			} {
 				tf("state", "rm", addr)
 				tf("import", "-no-color", "-input=false", addr, id)
 			}
