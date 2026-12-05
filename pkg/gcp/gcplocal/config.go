@@ -20,10 +20,11 @@ var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", 
 
 // Environment variables that override the config file.
 const (
-	EnvHome           = "GCP_LOCAL_HOME"
-	EnvPortBase       = "GCP_LOCAL_PORT_BASE"
-	EnvDefaultProject = "GCP_LOCAL_DEFAULT_PROJECT"
-	EnvIAMEnforce     = "GCP_LOCAL_IAM_ENFORCE"
+	EnvHome             = "GCP_LOCAL_HOME"
+	EnvPortBase         = "GCP_LOCAL_PORT_BASE"
+	EnvDefaultProject   = "GCP_LOCAL_DEFAULT_PROJECT"
+	EnvIAMEnforce       = "GCP_LOCAL_IAM_ENFORCE"
+	EnvSQLConnectorPort = "GCP_LOCAL_SQL_CONNECTOR_PORT"
 )
 
 // IAMConfig holds the IAM settings.
@@ -31,6 +32,12 @@ type IAMConfig struct {
 	// Enforce makes the services that support it check callers against the
 	// IAM policies they store (see pkg/gcp/iamcheck). Off by default.
 	Enforce bool `json:"enforce"`
+}
+
+// CloudSQLConfig configures the Cloud SQL connector listener.
+type CloudSQLConfig struct {
+	ConnectorPort    int    `json:"connector_port"`
+	ConnectorAddress string `json:"connector_address,omitempty"`
 }
 
 // ComputeConfig holds settings for Compute Engine.
@@ -68,6 +75,7 @@ type Config struct {
 	Services       map[string]ServiceConfig `json:"services"`
 	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	GKE            GKEConfig                `json:"gke"`
+	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
 	Dataproc       DataprocConfig           `json:"dataproc"`
@@ -110,6 +118,7 @@ func DefaultConfigPath() string {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
+		CloudSQL:       CloudSQLConfig{ConnectorPort: 3307},
 		Compute:        ComputeConfig{VMContainers: "auto"},
 		Dataproc:       DataprocConfig{MaxWorkers: 2},
 		PortBase:       9000,
@@ -136,6 +145,10 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	CloudSQL *struct {
+		ConnectorPort    *int   `json:"connector_port"`
+		ConnectorAddress string `json:"connector_address"`
+	} `json:"cloud_sql"`
 	Compute  *ComputeConfig `json:"compute"`
 	Dataproc *struct {
 		MaxWorkers *int `json:"max_workers"`
@@ -190,6 +203,12 @@ func LoadFile(path string) (*Config, error) {
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
 	}
+	if fc.CloudSQL != nil {
+		if fc.CloudSQL.ConnectorPort != nil {
+			cfg.CloudSQL.ConnectorPort = *fc.CloudSQL.ConnectorPort
+		}
+		cfg.CloudSQL.ConnectorAddress = fc.CloudSQL.ConnectorAddress
+	}
 	if fc.Compute != nil && fc.Compute.VMContainers != "" {
 		cfg.Compute = *fc.Compute
 	}
@@ -237,6 +256,14 @@ func LoadConfig(path string) (*Config, error) {
 		cfg.DefaultProject = dp
 	}
 
+	if v := os.Getenv(EnvSQLConnectorPort); v != "" {
+		port, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q: want a port number", EnvSQLConnectorPort, v)
+		}
+		cfg.CloudSQL.ConnectorPort = port
+	}
+
 	if v := os.Getenv(EnvIAMEnforce); v != "" {
 		on, err := strconv.ParseBool(v)
 		if err != nil {
@@ -250,6 +277,9 @@ func LoadConfig(path string) (*Config, error) {
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	if c.CloudSQL.ConnectorPort < 0 || c.CloudSQL.ConnectorPort > 65535 {
+		return errors.New("cloud_sql.connector_port must be between 0 and 65535")
+	}
 	if c.Compute.VMContainers != "" && c.Compute.VMContainers != "auto" && c.Compute.VMContainers != "off" {
 		return fmt.Errorf("compute.vm_containers must be auto or off")
 	}

@@ -3,7 +3,7 @@ package main
 func init() {
 	const topic = "arn:aws:sns:us-east-1:000000000000:email-events"
 	awsExamples = append(awsExamples, awsExample{
-		dir: "ses", resources: 9,
+		dir: "ses", resources: 16,
 		// aws_sns_topic_subscription.sms isn't imported: confirmation_timeout_in_minutes
 		// and endpoint_auto_confirms live only in Terraform state, so an import
 		// can't read them back, against real AWS too.

@@ -11,7 +11,6 @@ import (
 
 	"cloud.google.com/go/run/apiv2/runpb"
 
-	"gcp-local/pkg/gcp/delivery"
 	"gcp-local/pkg/gcp/iamcheck"
 )
 
@@ -88,9 +87,15 @@ func (s *Service) verifyInvoker(r *http.Request, n serviceName, svc *runpb.Servi
 		token = strings.TrimSpace(strings.TrimPrefix(forwarded, "Bearer "))
 	}
 	audiences := append(slices.Clone(svc.CustomAudiences), svc.Uri, hostURL(s.opts.BaseURL, n))
+	if s.opts.IDTokens == nil {
+		return false
+	}
 	for _, aud := range audiences {
-		if email, err := delivery.VerifyOIDC(token, aud, s.opts.Now()); err == nil {
-			return guard.Check(iamcheck.Principal{Member: "serviceAccount:" + email}, "run.routes.invoke", n.String(), []string{"services"}) == nil
+		if aud == "" {
+			continue
+		}
+		if claims, err := s.opts.IDTokens.VerifyOIDC(token, aud); err == nil && claims.Email != "" {
+			return guard.Check(iamcheck.Principal{Member: "serviceAccount:" + claims.Email}, "run.routes.invoke", n.String(), []string{"services"}) == nil
 		}
 	}
 	return false

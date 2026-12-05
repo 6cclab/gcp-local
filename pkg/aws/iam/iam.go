@@ -51,10 +51,11 @@ var steps = []string{
 
 // Service is IAM.
 type Service struct {
-	dbs   *awslocal.DBs
-	creds *awslocal.Credentials
-	now   func() time.Time
-	table *protocol.Table
+	localOIDCIssuer func(string) bool
+	dbs             *awslocal.DBs
+	creds           *awslocal.Credentials
+	now             func() time.Time
+	table           *protocol.Table
 }
 
 // Open opens IAM's state. creds records the access keys IAM issues, so

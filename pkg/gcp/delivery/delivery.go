@@ -4,31 +4,23 @@
 package delivery
 
 import (
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 )
 
-// The local issuer shares a signing key among services in this process.
-var signingKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
-	return rsa.GenerateKey(rand.Reader, 2048)
-})
-
-// IDToken issues a local ID token with Google's service account claims.
+// IDToken is an OIDC ID token for a service account, for audience, with
+// Google's claims. It isn't signed by Google, so an app that verifies tokens
+// has to skip that check against gcp-local.
 func IDToken(email, audience string, now time.Time) string {
 	enc := base64.RawURLEncoding
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "gcp-local"})
@@ -37,48 +29,7 @@ func IDToken(email, audience string, now time.Time) string {
 		"iss": "https://accounts.google.com", "aud": audience, "azp": email, "email": email, "email_verified": true,
 		"sub": fmt.Sprintf("1%020d", binary.BigEndian.Uint64(sum[:8])), "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 	})
-	key, err := signingKey()
-	if err != nil {
-		return ""
-	}
-	unsigned := enc.EncodeToString(header) + "." + enc.EncodeToString(claims)
-	hash := sha256.Sum256([]byte(unsigned))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, hash[:])
-	if err != nil {
-		return ""
-	}
-	return unsigned + "." + enc.EncodeToString(sig)
-}
-
-// VerifyOIDC verifies the local issuer's signature, audience, and expiration.
-func VerifyOIDC(token, audience string, now time.Time) (string, error) {
-	bad := errors.New("invalid identity token")
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 || audience == "" {
-		return "", bad
-	}
-	key, err := signingKey()
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, hash[:], sig) != nil {
-		return "", bad
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	var claims struct {
-		Iss   string `json:"iss"`
-		Email string `json:"email"`
-		Aud   string `json:"aud"`
-		Exp   int64  `json:"exp"`
-		Iat   int64  `json:"iat"`
-	}
-	if err != nil || json.Unmarshal(payload, &claims) != nil || claims.Iss != "https://accounts.google.com" ||
-		claims.Aud != audience || claims.Email == "" || now.Unix() >= claims.Exp || now.Unix() < claims.Iat {
-		return "", bad
-	}
-	return claims.Email, nil
+	return enc.EncodeToString(header) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("gcp-local"))
 }
 
 // AccessToken is the OAuth access token a request made as a service account
@@ -137,4 +88,19 @@ func HTTPStatus(httpCode int) *statuspb.Status {
 // NoAnswer is the status of a request that got no answer.
 func NoAnswer() *statuspb.Status {
 	return &statuspb.Status{Code: int32(code.Code_UNAVAILABLE), Message: "The request didn't get a response before its deadline, or couldn't connect."}
+}
+
+// IDTokenSource makes the OIDC ID tokens a delivery attaches. gcp-local's
+// signer (pkg/gcp/oidc) is one; without a source, IDToken's unsigned tokens
+// are sent.
+type IDTokenSource interface {
+	IDToken(email, audience string, now time.Time) string
+}
+
+// MakeIDToken returns src's token, or the unsigned IDToken when src is nil.
+func MakeIDToken(src IDTokenSource, email, audience string, now time.Time) string {
+	if src == nil {
+		return IDToken(email, audience, now)
+	}
+	return src.IDToken(email, audience, now)
 }

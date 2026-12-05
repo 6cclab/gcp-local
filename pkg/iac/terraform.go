@@ -68,6 +68,16 @@ var emulated = map[string]struct{ service, path string }{
 	"network_connectivityv1_custom_endpoint": {"gateway", "/network_connectivityv1/v1/"},
 }
 
+// SQLAdminAPIEndpoint is the base endpoint used by connectors and Auth Proxy.
+// Their generated clients include sql/v1beta4 in the request path.
+func SQLAdminAPIEndpoint(services map[string]string) string {
+	base := services[emulated["sql_custom_endpoint"].service]
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/"
+}
+
 // GoogleProviders reads the Google providers (hashicorp/google and
 // hashicorp/google-beta, from any registry) out of a provider schema document.
 func GoogleProviders(schemaJSON []byte) ([]Provider, error) {

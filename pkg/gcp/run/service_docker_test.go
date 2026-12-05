@@ -22,8 +22,8 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcp/artifactregistry"
-	"gcp-local/pkg/gcp/delivery"
 	"gcp-local/pkg/gcp/iamcheck"
+	"gcp-local/pkg/gcp/oidc"
 	"gcp-local/pkg/gcp/secretmanager"
 	"gcp-local/pkg/gcp/storage"
 )
@@ -53,10 +53,14 @@ func TestDockerSidecarSecretTrafficAndInvoker(t *testing.T) {
 	guard := iamcheck.New(iamcheck.Options{StateDir: dir})
 	defer guard.Close()
 	var draw atomic.Int32
+	signer, err := oidc.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewUnstartedServer(nil)
 	s, err := Open(dir, Options{
 		BaseURL: "http://" + server.Listener.Addr().String(), Runtime: &containers.Docker{}, Secrets: secrets,
-		Invoker: guard, Random: func() int { return int(draw.Load()) },
+		Invoker: guard, IDTokens: signer, Random: func() int { return int(draw.Load()) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +123,7 @@ http.createServer(async (_, res) => {
 	}
 
 	const email = "caller@my-project.iam.gserviceaccount.com"
-	token := delivery.IDToken(email, got.Uri, s.opts.Now())
+	token := signer.IDToken(email, got.Uri, s.opts.Now())
 	request := func(token string, code int, want string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, got.Uri, nil)

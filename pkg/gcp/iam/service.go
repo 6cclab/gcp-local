@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"gcp-local/pkg/gcp/delivery"
 	"math/big"
 	"net/http"
 	"sync"
@@ -53,7 +54,8 @@ type Service struct {
 
 	stateDir string
 	now      func() time.Time
-	tokenURL string // key files' token_uri; empty is Google's
+	tokenURL string                 // key files' token_uri; empty is Google's
+	idTokens delivery.IDTokenSource // signs generateIdToken tokens; nil sends unsigned ones
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -450,3 +452,7 @@ func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermis
 	}
 	return iampolicy.Test(ctx, r.GetResource(), r.GetPermissions()), nil
 }
+
+// SetIDTokens makes generateIdToken sign its tokens with src (gcp-local's
+// OIDC signer), so services that verify them accept them.
+func (s *Service) SetIDTokens(src delivery.IDTokenSource) { s.idTokens = src }

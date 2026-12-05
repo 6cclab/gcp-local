@@ -30,6 +30,10 @@ resource "google_sql_database_instance" "orders" {
 
   settings {
     tier = "db-f1-micro"
+    database_flags {
+      name  = "cloudsql.iam_authentication"
+      value = "on"
+    }
   }
 }
 
@@ -110,4 +114,15 @@ output "orders_connection_name" {
 
 output "orders_address" {
   value = google_sql_database_instance.orders.public_ip_address
+}
+
+resource "google_sql_ssl_cert" "orders_client" {
+  common_name = "orders-client"
+  instance    = google_sql_database_instance.orders.name
+}
+
+resource "google_sql_user" "orders_iam" {
+  name     = "orders-dev@example.com"
+  instance = google_sql_database_instance.orders.name
+  type     = "CLOUD_IAM_USER"
 }

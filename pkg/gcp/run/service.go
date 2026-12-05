@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"gcp-local/pkg/gcp/oidc"
 	"io"
 	"math/rand/v2"
 	"net/http"
@@ -90,7 +91,12 @@ type Options struct {
 	ReadSource        func(string, string, int64) (io.ReadCloser, int64, error)
 	PrepareBuildImage func(context.Context, string) (string, error)
 
-	Invoker         *iamcheck.Guard
+	Invoker *iamcheck.Guard
+	// IDTokens verifies the identity tokens invoker checks accept: gcp-local's
+	// OIDC signer, which also signs the tokens Tasks, Scheduler and IAM issue.
+	IDTokens interface {
+		VerifyOIDC(token, audience string) (*oidc.Claims, error)
+	}
 	Random          func() int
 	BucketDirectory func(string) (string, error)
 

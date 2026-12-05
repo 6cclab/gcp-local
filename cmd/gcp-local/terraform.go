@@ -139,6 +139,9 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 				p.LocalName, iac.EmulatedCount(p, services), len(p.EndpointSettings))
 		}
 		env = append(env, rs.emulatorEnv()...)
+		if endpoint := iac.SQLAdminAPIEndpoint(services); endpoint != "" {
+			env = append(env, "CSQL_PROXY_SQLADMIN_API_ENDPOINT="+endpoint)
+		}
 		env = append(env, proxyEnv(rs)...)
 	}
 

@@ -204,7 +204,7 @@ func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Gu
 				writeJSON(w, http.StatusBadRequest, errBody(400, "INVALID_ARGUMENT", "Audience is required."))
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]string{"token": delivery.IDToken(email, body.Audience, s.now())})
+			writeJSON(w, http.StatusOK, map[string]string{"token": delivery.MakeIDToken(s.idTokens, email, body.Audience, s.now())})
 			return
 		}
 		lifetime := iamcheck.TokenLifetime
