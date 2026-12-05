@@ -42,6 +42,7 @@ type hostRoute struct {
 
 type pathRoute struct {
 	prefix  string
+	match   func(path string) bool
 	handler http.Handler
 }
 
@@ -53,7 +54,14 @@ func (e *Edge) HandleHost(match func(host string) bool, h http.Handler) {
 
 // HandlePathPrefix routes a local path prefix before the console.
 func (e *Edge) HandlePathPrefix(prefix string, h http.Handler) {
-	e.paths = append(e.paths, pathRoute{prefix, h})
+	e.paths = append(e.paths, pathRoute{prefix: prefix, handler: h})
+}
+
+// HandlePathMatch routes requests whose path match accepts, before the
+// console and service routing: for a path that starts like an AWS API's
+// (API Gateway's /restapis/ID/STAGE/_user_request_/...).
+func (e *Edge) HandlePathMatch(match func(path string) bool, h http.Handler) {
+	e.paths = append(e.paths, pathRoute{match: match, handler: h})
 }
 
 // New returns an edge that resolves callers through creds (may be nil in
@@ -170,7 +178,7 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, route := range e.paths {
-		if strings.HasPrefix(r.URL.Path, route.prefix) {
+		if route.match != nil && route.match(r.URL.Path) || route.match == nil && strings.HasPrefix(r.URL.Path, route.prefix) {
 			route.handler.ServeHTTP(w, r)
 			return
 		}
