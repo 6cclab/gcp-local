@@ -17,6 +17,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	awsconsole "gcp-local/pkg/aws/console"
+	"gcp-local/pkg/aws/kinesis"
 	"gcp-local/pkg/aws/stack"
 	"gcp-local/pkg/console"
 	"gcp-local/pkg/containers"
@@ -85,13 +86,16 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	defer st.Close()
 
 	ui := &awsconsole.Console{
-		Tables: st.Tables, Services: enabledServices(cfg), URL: st.Endpoint,
+		Tables: st.Tables, Outboxes: st.Outboxes(), Services: enabledServices(cfg), URL: st.Endpoint,
 		StateDir: cfg.StateDir, Home: awslocal.Home(), DefaultRegion: cfg.DefaultRegion,
 	}
 	st.Edge.Console(ui.Handler())
 
 	sm := local.NewServerManager(awslocal.HealthPath)
 	sm.Register(edgeName, cfg.Addr(), st.Edge)
+	if streams := stack.Get[*kinesis.Service](st, "kinesis"); streams != nil {
+		sm.OnShutdown(edgeName, streams.EndRequests)
+	}
 	if err := sm.Listen(); err != nil {
 		return fmt.Errorf("%w\nAnother program is using port %d. Stop it, or set \"port\" in %s or %s", err, cfg.Port, configPath, awslocal.EnvPort)
 	}
