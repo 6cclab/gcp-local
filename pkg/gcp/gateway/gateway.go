@@ -54,10 +54,20 @@ func (g *Gateway) Mount(api string, h http.Handler) {
 
 // MountBilling serves the provider's endpoints and the unprefixed REST API.
 func (g *Gateway) MountBilling(h http.Handler, unlink func(string) error) {
-	g.billing = gcplocal.OneVersion(h)
+	// google_billing_project_info sends PUT .../billingInfo/ with a trailing
+	// slash, which the proto routes don't match.
+	g.billing = gcplocal.OneVersion(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) > 1 && strings.HasSuffix(r.URL.Path, "/") {
+			r.URL.Path = strings.TrimSuffix(r.URL.Path, "/")
+			r.URL.RawPath = ""
+		}
+		h.ServeHTTP(w, r)
+	}))
 	g.unlinkProject = unlink
 	g.Mount("cloud_billing", g.billing)
 	g.Mount("billing_budgets", g.billing)
+	// google_billing_project_info reaches billingInfo through its own setting.
+	g.Mount("core_billing", g.billing)
 }
 
 // New returns the gateway. stateDir is where project state lives; project

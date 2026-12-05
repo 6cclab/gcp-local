@@ -56,6 +56,7 @@ var emulated = map[string]struct{ service, path string }{
 	"service_usage_custom_endpoint":          {"gateway", "/service_usage/v1/"}, // mounted on the gateway
 	"cloud_billing_custom_endpoint":          {"gateway", "/cloud_billing/v1/"},
 	"billing_budgets_custom_endpoint":        {"gateway", "/billing_budgets/v1/"},
+	"core_billing_custom_endpoint":           {"gateway", "/core_billing/v1/"},
 	"certificate_manager_custom_endpoint":    {"gateway", "/certificate_manager/v1/"},
 	"vpc_access_custom_endpoint":             {"gateway", "/vpc_access/v1/"},
 	"network_connectivity_custom_endpoint":   {"gateway", "/network_connectivity/v1/"},

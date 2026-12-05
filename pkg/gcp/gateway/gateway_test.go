@@ -181,3 +181,24 @@ func TestProjectTestIamPermissionsEnforced(t *testing.T) {
 		t.Errorf("an unknown token: %d", code)
 	}
 }
+
+// google_billing_project_info reaches billing through core_billing and sends
+// a trailing slash; both have to land on the billing handler's route.
+func TestBillingMountTakesEverySettingAndTrailingSlash(t *testing.T) {
+	g := New(t.TempDir())
+	var got []string
+	g.MountBilling(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+	}), func(string) error { return nil })
+	for _, path := range []string{
+		"/core_billing/v1/projects/p/billingInfo/",
+		"/cloud_billing/v1/billingAccounts",
+		"/billing_budgets/v1/billingAccounts/A/budgets",
+	} {
+		g.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, path, nil))
+	}
+	want := []string{"PUT /v1/projects/p/billingInfo", "PUT /v1/billingAccounts", "PUT /v1/billingAccounts/A/budgets"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("billing handler saw %q, want %q", got, want)
+	}
+}

@@ -67,7 +67,7 @@ State: /Users/you/.gcp-local
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: Resource Manager projects and project IAM, Service Usage, Certificate Manager, Serverless VPC Access, Network Connectivity, Cloud Billing and Billing Budgets, and the console | Terraform override |
+| 9000 | Gateway: Resource Manager projects and project IAM, Service Usage, Certificate Manager, Serverless VPC Access, Network Connectivity, Cloud Billing and Billing Budgets, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -184,8 +184,8 @@ IDs must have three groups of six uppercase hexadecimal digits separated by hyph
 resource name returns `400 INVALID_ARGUMENT`. An unlinked project reports billing disabled.
 
 Billing account policies and budget notification settings are stored and returned. Local spend is
-zero. The emulator does not evaluate budgets or deliver notifications. The catalog lists a fixed
-set of Compute Engine and Cloud Storage SKUs. Billing export and cost data are outside its scope.
+zero, so gcp-local doesn't evaluate budgets or send their notifications. The catalog lists a fixed
+set of Compute Engine and Cloud Storage SKUs. Billing export and cost data aren't emulated.
 
 ## Terraform and OpenTofu
 

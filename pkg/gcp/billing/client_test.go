@@ -162,7 +162,7 @@ func checkIAM(t *testing.T, ctx context.Context, client *billingapi.CloudBilling
 
 func TestBudgetsREST(t *testing.T) {
 	ctx := t.Context()
-	client, err := budgetsapi.NewRESTClient(ctx, billingClientOptions(t, "/billing_budgets")...)
+	client, err := budgetsapi.NewBudgetRESTClient(ctx, billingClientOptions(t, "/billing_budgets")...)
 	if err != nil {
 		t.Fatal(err)
 	}
