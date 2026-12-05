@@ -75,7 +75,8 @@ func applyOne(d doc, op patchOp, spec patchSpec) error {
 	if parts[0] == "" || len(spec.Fields) > 0 && !spec.Fields[parts[0]] {
 		return badRequest("Invalid patch path '%s' specified for op '%s'. Please choose supported operations", op.Path, op.Op)
 	}
-	if op.Op != "remove" && op.Value == nil {
+	listItem := len(parts) >= 2 && listFields[parts[len(parts)-2]]
+	if op.Op != "remove" && op.Value == nil && !listItem {
 		return badRequest("Invalid patch value: the %s operation on '%s' needs a value.", op.Op, op.Path)
 	}
 	// Walk to the container of the last segment, making maps as needed.
