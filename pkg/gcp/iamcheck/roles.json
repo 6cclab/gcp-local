@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql}",
  "fetched": "2026-12-05",
  "roles": {
   "roles/cloudkms.admin": [
@@ -342,6 +342,51 @@
    "cloudkms.cryptoKeyVersions.useToDecrypt",
    "cloudkms.cryptoKeyVersions.useToEncrypt",
    "cloudkms.cryptoKeys.get"
+  ],
+  "roles/cloudsql.admin": [
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "cloudsql.instances.connect",
+   "cloudsql.instances.get",
+   "cloudsql.instances.getAgentSession",
+   "cloudsql.instances.getDiskShrinkConfig",
+   "cloudsql.instances.login",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/cloudsql.client": [
+   "cloudsql.instances.connect",
+   "cloudsql.instances.get"
+  ],
+  "roles/cloudsql.editor": [
+   "cloudsql.instances.connect",
+   "cloudsql.instances.get",
+   "cloudsql.instances.getAgentSession",
+   "cloudsql.instances.getDiskShrinkConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/cloudsql.instanceUser": [
+   "cloudsql.instances.get",
+   "cloudsql.instances.login"
+  ],
+  "roles/cloudsql.serviceAgent": [
+   "cloudsql.instances.get"
+  ],
+  "roles/cloudsql.studioUser": [
+   "cloudsql.instances.get",
+   "cloudsql.instances.login"
+  ],
+  "roles/cloudsql.viewer": [
+   "cloudsql.instances.get",
+   "cloudsql.instances.getAgentSession",
+   "cloudsql.instances.getDiskShrinkConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
   ],
   "roles/cloudtasks.admin": [
    "cloudtasks.*",

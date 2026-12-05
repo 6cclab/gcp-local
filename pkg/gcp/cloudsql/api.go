@@ -65,6 +65,26 @@ func (s *Service) Handler() (http.Handler, error) {
 		return s.operation(op, r), err
 	})
 
+	for _, prefix := range []string{inst, "/v1/projects/{project}/instances"} {
+		route("GET "+prefix+"/{instance}/connectSettings", func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.connectSettings(r) })
+		route("POST "+prefix+"/{action}", func(_ http.ResponseWriter, r *http.Request) (any, error) {
+			name, ok := strings.CutSuffix(r.PathValue("action"), ":generateEphemeralCert")
+			if !ok || name == "" {
+				return nil, &userError{501, "unimplemented", "gcp-local does not emulate this Cloud SQL Admin API method."}
+			}
+			r.SetPathValue("instance", name)
+			return s.ephemeral(r)
+		})
+	}
+	certs := inst + "/{instance}/sslCerts"
+	for _, pattern := range []string{"GET " + certs, "POST " + certs, "GET " + certs + "/{fingerprint}", "DELETE " + certs + "/{fingerprint}"} {
+		route(pattern, s.clientCerts)
+	}
+	for _, pattern := range []string{"GET /listServerCas", "GET /serverCaCerts", "POST /rotateServerCa", "POST /addServerCa"} {
+		method, path, _ := strings.Cut(pattern, " ")
+		route(method+" "+inst+"/{instance}"+path, s.serverCAs)
+	}
+
 	// Databases.
 	dbs := inst + "/{instance}/databases"
 	route("POST "+dbs, func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -141,7 +161,7 @@ func (s *Service) Handler() (http.Handler, error) {
 			return nil, err
 		}
 		op, err := s.withServer(r.Context(), r.PathValue("project"), r.PathValue("instance"), "CREATE_USER", func(sv Server) error {
-			err := sv.CreateUser(r.Context(), u, str(req, "password"))
+			err := s.createUser(r, sv, u, orDefault(str(req, "type"), builtin), str(req, "password"))
 			if errors.Is(err, ErrExists) {
 				return &userError{409, "conflict", "The user " + u.Name + " already exists."}
 			}
@@ -150,11 +170,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		return s.operation(op, r), err
 	})
 	route("GET "+users, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		sv, _, err := s.server(r.Context(), r.PathValue("project"), r.PathValue("instance"))
-		if err != nil {
-			return nil, err
-		}
-		list, err := sv.Users(r.Context())
+		list, err := s.users(r)
 		items := []any{}
 		for _, u := range list {
 			items = append(items, s.user(r, u))
@@ -162,17 +178,15 @@ func (s *Service) Handler() (http.Handler, error) {
 		return spec{"kind": "sql#usersList", "items": items}, err
 	})
 	route("GET "+users+"/{user}", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		sv, _, err := s.server(r.Context(), r.PathValue("project"), r.PathValue("instance"))
-		if err != nil {
-			return nil, err
-		}
-		list, err := sv.Users(r.Context())
+		list, err := s.users(r)
 		if err != nil {
 			return nil, err
 		}
 		for _, u := range list {
-			if u.Name == r.PathValue("user") && (r.URL.Query().Get("host") == "" || u.Host == r.URL.Query().Get("host")) {
-				return s.user(r, u), nil
+			info := s.user(r, u)
+			name, host := r.PathValue("user"), r.URL.Query().Get("host")
+			if (u.Name == name || str(info, "iamEmail") == name) && (host == "" || host == u.Host) {
+				return info, nil
 			}
 		}
 		return nil, &userError{404, "notFound", "The user does not exist."}
@@ -189,6 +203,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		}
 		op, err := s.withServer(r.Context(), r.PathValue("project"), r.PathValue("instance"), "UPDATE_USER", func(sv Server) error {
 			if p, ok := req["password"].(string); ok {
+				if s.userType(r.PathValue("project"), r.PathValue("instance"), u) != builtin {
+					return invalid("Invalid request: IAM database users cannot have a password.")
+				}
 				if err := sv.SetPassword(r.Context(), u, p); errors.Is(err, ErrNotFound) {
 					return &userError{404, "notFound", "The user does not exist."}
 				} else if err != nil {
@@ -206,7 +223,7 @@ func (s *Service) Handler() (http.Handler, error) {
 			return nil, err
 		}
 		op, err := s.withServer(r.Context(), r.PathValue("project"), r.PathValue("instance"), "DELETE_USER", func(sv Server) error {
-			err := sv.DeleteUser(r.Context(), u)
+			err := s.deleteUser(r, sv, u)
 			if errors.Is(err, ErrNotFound) {
 				return &userError{404, "notFound", "The user does not exist."}
 			}
@@ -237,7 +254,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, &userError{501, "unimplemented", "gcp-local doesn't emulate this Cloud SQL Admin API method (" + r.Method + " " + r.URL.Path + "). Cloud SQL connectors and the Auth Proxy aren't emulated: connect to the instance's address and port directly."})
+		writeError(w, &userError{501, "unimplemented", "gcp-local doesn't emulate this Cloud SQL Admin API method (" + r.Method + " " + r.URL.Path + ")."})
 	})
 	return mux, nil
 }
@@ -264,12 +281,15 @@ func (s *Service) userFrom(r *http.Request, req spec, host, name string) (User, 
 	if name == "" {
 		return User{}, invalid("Invalid request: Missing parameter: user name.")
 	}
-	if t := str(req, "type"); t != "" && t != "BUILT_IN" {
-		return User{}, &userError{501, "unimplemented", "gcp-local supports built-in users only. The user type " + t + " isn't emulated."}
+	switch t := str(req, "type"); t {
+	case "", builtin, iamUser, iamServiceAccount, iamGroup:
+	default:
+		return User{}, invalid("Invalid request: unsupported user type %q.", t)
 	}
+	project, instance := r.PathValue("project"), r.PathValue("instance")
 	s.mu.Lock()
-	row, err := s.getLocked(r.PathValue("project"), r.PathValue("instance"))
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	row, err := s.getLocked(project, instance)
 	if err != nil {
 		return User{}, err
 	}
@@ -277,8 +297,22 @@ func (s *Service) userFrom(r *http.Request, req spec, host, name string) (User, 
 		if host == "" {
 			host = "%"
 		}
+		if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+			db, _ := s.db(project)
+			var stored string
+			if strings.Contains(name, "@") {
+				lookup := name
+				if strings.HasSuffix(lookup, ".iam") {
+					lookup += ".gserviceaccount.com"
+				}
+				if db.QueryRow("SELECT name FROM sql_iam_users WHERE instance=? AND host=? AND iam_email=?", instance, host, lookup).Scan(&stored) == nil {
+					name = stored
+				}
+			}
+		}
 		return User{Name: name, Host: host}, nil
 	}
+
 	return User{Name: name}, nil
 }
 
@@ -292,7 +326,12 @@ func (s *Service) database(r *http.Request, d Database) spec {
 }
 
 func (s *Service) user(r *http.Request, u User) spec {
-	out := spec{"kind": "sql#user", "name": u.Name, "type": "BUILT_IN", "instance": r.PathValue("instance"), "project": r.PathValue("project")}
+	project, instance := r.PathValue("project"), r.PathValue("instance")
+	typ, email := s.userIAM(project, instance, u)
+	out := spec{"kind": "sql#user", "name": u.Name, "type": typ, "instance": instance, "project": project}
+	if email != "" {
+		out["iamEmail"] = email
+	}
 	if u.Host != "" {
 		out["host"] = u.Host
 	}
@@ -316,7 +355,7 @@ func writeError(w http.ResponseWriter, err error) {
 	errors.As(err, &ue)
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
 	w.WriteHeader(ue.Code)
-	status := map[int]string{400: "INVALID_ARGUMENT", 404: "NOT_FOUND", 409: "ABORTED", 412: "FAILED_PRECONDITION", 501: "UNIMPLEMENTED", 503: "UNAVAILABLE"}[ue.Code]
+	status := map[int]string{400: "INVALID_ARGUMENT", 403: "PERMISSION_DENIED", 404: "NOT_FOUND", 409: "ABORTED", 412: "FAILED_PRECONDITION", 501: "UNIMPLEMENTED", 503: "UNAVAILABLE"}[ue.Code]
 	json.NewEncoder(w).Encode(spec{"error": spec{
 		"code": ue.Code, "message": ue.Message, "status": status,
 		"errors": []any{spec{"message": ue.Message, "domain": "global", "reason": ue.Reason}},
@@ -358,6 +397,12 @@ func flags(version string) []any {
 		add("max_connections", "INTEGER", spec{"minValue": "1", "maxValue": "100000"})
 		add("slow_query_log", "BOOLEAN", nil)
 		add("character_set_server", "STRING", spec{"allowedStringValues": []any{"utf8", "utf8mb4", "latin1"}, "requiresRestart": true})
+	}
+	if strings.HasPrefix(version, "POSTGRES") {
+		add("cloudsql.iam_authentication", "BOOLEAN", nil)
+	}
+	if strings.HasPrefix(version, "MYSQL") {
+		add("cloudsql_iam_authentication", "BOOLEAN", nil)
 	}
 	sort.Slice(out, func(i, j int) bool { return str(out[i].(spec), "name") < str(out[j].(spec), "name") })
 	return out

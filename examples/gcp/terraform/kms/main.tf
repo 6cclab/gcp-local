@@ -61,6 +61,56 @@ resource "google_kms_crypto_key_iam_member" "app_uses_data_key" {
   member        = "serviceAccount:${google_service_account.app.email}"
 }
 
+# A raw AES key: RawEncrypt and RawDecrypt give the bare AES-GCM output.
+resource "google_kms_crypto_key" "raw" {
+  name     = "raw-gcm"
+  key_ring = google_kms_key_ring.app.id
+  purpose  = "RAW_ENCRYPT_DECRYPT"
+
+  version_template {
+    algorithm = "AES_256_GCM"
+  }
+}
+
+# Key material you made yourself goes in through an import job: wrap it with
+# the job's public key, then import it as a version of an import-only key.
+resource "google_kms_key_ring_import_job" "migration" {
+  key_ring         = google_kms_key_ring.app.id
+  import_job_id    = "migration"
+  import_method    = "RSA_OAEP_3072_SHA256_AES_256"
+  protection_level = "SOFTWARE"
+}
+
+resource "google_kms_crypto_key" "imported" {
+  name                          = "imported"
+  key_ring                      = google_kms_key_ring.app.id
+  import_only                   = true
+  skip_initial_version_creation = true
+}
+
+# Autokey: a project in a folder asks for a key by resource type, and the
+# folder's config names the project that holds the keys.
+resource "google_project" "autokey_app" {
+  project_id      = "autokey-app"
+  name            = "Autokey app"
+  folder_id       = "123456789"
+  deletion_policy = "DELETE"
+}
+
+resource "google_kms_autokey_config" "folder" {
+  folder      = "123456789"
+  key_project = "projects/${var.project}"
+}
+
+resource "google_kms_key_handle" "bucket" {
+  name                   = "bucket-key"
+  project                = google_project.autokey_app.project_id
+  location               = "europe-west1"
+  resource_type_selector = "storage.googleapis.com/Bucket"
+
+  depends_on = [google_kms_autokey_config.folder]
+}
+
 # Encrypted at apply time with the data key; only the ciphertext is stored.
 resource "google_kms_secret_ciphertext" "db_password" {
   crypto_key = google_kms_crypto_key.data.id
@@ -69,6 +119,10 @@ resource "google_kms_secret_ciphertext" "db_password" {
 
 data "google_kms_crypto_key_version" "release_signing" {
   crypto_key = google_kms_crypto_key.release_signing.id
+}
+
+output "bucket_key" {
+  value = google_kms_key_handle.bucket.kms_key
 }
 
 output "db_password_ciphertext" {

@@ -13,7 +13,7 @@ package main
 // unset on import, so the plan after it always has a change, with AWS too.
 func init() {
 	awsExamples = append(awsExamples, awsExample{
-		dir: "messaging", resources: 8,
+		dir: "messaging", resources: 9,
 		imports: []importCheck{
 			{"aws_sqs_queue.jobs", "https://sqs.eu-west-1.amazonaws.com/000000000000/jobs.fifo", []string{"fifo_queue", "content_based_deduplication"}},
 			{"aws_sns_topic.events", "arn:aws:sns:eu-west-1:000000000000:order-events", []string{`"Order events"`}},

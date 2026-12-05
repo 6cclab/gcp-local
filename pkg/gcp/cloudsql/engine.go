@@ -103,9 +103,6 @@ var (
 	orDefault      = dbserver.OrDefault
 )
 
-func dial(ctx context.Context, engine, addr, password string) (Server, error) {
-	return dbserver.DialAdmin(ctx, engine, addr, adminUser, password, superRole)
-}
 func DialPostgres(ctx context.Context, addr, password string) (*sql.DB, error) {
 	return dbserver.DialPostgres(ctx, addr, adminUser, password)
 }

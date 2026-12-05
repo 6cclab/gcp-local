@@ -10,6 +10,7 @@ package cloudsql
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -26,6 +28,7 @@ import (
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/containers/dbserver"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/local"
 )
 
@@ -44,14 +47,21 @@ CREATE TABLE sql_operations (
 	spec    TEXT NOT NULL,
 	created INTEGER NOT NULL
 );
-`}
+`, certificateSchema, userSchema, rotationSchema, iamEmailSchema}
 
 // KindSQL labels the containers of Cloud SQL instances.
 const KindSQL = "sql"
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	Runtime containers.Runtime
+	// ConnectorAddress overrides the address in connector metadata. It defaults
+	// to loopback, including for connections using the PRIVATE address type.
+	ConnectorAddress string
+
+	Runtime      containers.Runtime
+	Tokens       *iamcheck.Tokens
+	Allowed      func(member, permission, resource string) bool
+	PrivateRange func(project, network, allocatedRange string) (netip.Prefix, error)
 	// Dial connects to a server; nil opens a real connection.
 	Dial Dial
 	// Now is the clock; nil means time.Now.
@@ -67,9 +77,13 @@ type Service struct {
 	stateDir string
 	stateKey string
 
-	mu   sync.Mutex
-	dbs  map[string]*sql.DB
-	runs map[string]*run // by "project/instance"
+	mu            sync.Mutex
+	dbs           map[string]*sql.DB
+	fallbackCA    *dbserver.CA
+	fallbackPair  tls.Certificate
+	fallbackNames string
+	restarting    map[string]bool
+	runs          map[string]*run // by "project/instance"
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -81,10 +95,15 @@ type run struct {
 	cancel context.CancelFunc
 	// ready closes once the server accepts logins or has failed to start;
 	// addr and server, or err, are set before.
-	ready  chan struct{}
-	addr   string
-	server Server
-	err    error
+	ready                                      chan struct{}
+	addr                                       string
+	server                                     Server
+	err                                        error
+	ca                                         *dbserver.CA
+	certificate                                tls.Certificate
+	backendTLS                                 *tls.Config
+	dns, connectionName, engine, adminPassword string
+	dial, localDial                            func(context.Context) (net.Conn, error)
 }
 
 // failed is why the server didn't start, once it's known.
@@ -108,19 +127,20 @@ func (r *run) isReady() bool {
 
 // Open opens the service and starts the servers of the instances it knows.
 func Open(stateDir string, opts Options) (*Service, error) {
+	if opts.Tokens == nil {
+		opts.Tokens = iamcheck.NewTokens(opts.Now, nil)
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	if opts.Dial == nil {
-		opts.Dial = dial
-	}
+
 	if opts.StartTimeout == 0 {
 		opts.StartTimeout = 3 * time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel,
+		dbs: map[string]*sql.DB{}, restarting: map[string]bool{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel,
 	}
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
@@ -146,6 +166,14 @@ func Open(stateDir string, opts Options) (*Service, error) {
 			return nil, err
 		}
 		for _, r := range rows {
+			if path(r.spec, "settings", "ipConfiguration", "privateNetwork") != nil && str(r.spec, "gcpLocalPrivateIP") == "" && opts.PrivateRange != nil {
+				if err := s.assignPrivateIP(p, r.spec, nil); err != nil {
+					log.Printf("sql: %s: allocate private IP: %v", key(p, r.name), err)
+				} else if err := s.saveLocked(db, r); err != nil {
+					log.Printf("sql: %s: save private IP: %v", key(p, r.name), err)
+				}
+			}
+
 			switch str(r.spec, "state") {
 			case stateRunnable:
 				s.launch(p, r, "", nil)
@@ -189,7 +217,9 @@ func (s *Service) closeDBs() {
 
 // Close stops the servers.
 func (s *Service) Close() error {
+	s.mu.Lock()
 	s.cancel()
+	s.mu.Unlock()
 	s.wg.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -297,7 +327,7 @@ func (s *Service) launch(project string, r *row, rootPassword string, done func(
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
-		addr, server, err := s.up(ctx, project, name, str(spec, "region"), str(spec, "databaseVersion"), port, admin, rootPassword)
+		addr, server, err := s.up(ctx, project, name, spec, run, port, admin, rootPassword)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("sql: %s: %v", key(project, name), err)
 		}
@@ -336,12 +366,13 @@ func standardPort(e engine) int {
 }
 
 // up pulls the image, starts the server and waits until it accepts logins.
-func (s *Service) up(ctx context.Context, project, name, region, version string, port int, adminPassword, rootPassword string) (string, Server, error) {
+func (s *Service) up(ctx context.Context, project, name string, sp spec, rn *run, port int, adminPassword, rootPassword string) (string, Server, error) {
 	rt := s.opts.Runtime
 	if rt == nil {
 		return "", nil, errors.New("no container runtime is set up")
 	}
-	v := versions[version]
+	v := versions[str(sp, "databaseVersion")]
+	region := str(sp, "region")
 	dir := s.dataDir(project, name)
 	c := dbserver.Container(v.engine.name, v.image, containerName(s.stateKey, project, name), dir, s.labels(), adminUser, adminPassword, "postgres")
 	if v.engine.name == "mysql" {
@@ -361,9 +392,51 @@ func (s *Service) up(ctx context.Context, project, name, region, version string,
 		port = standardPort(v.engine)
 	}
 	c.HostPort = strconv.Itoa(port)
-	return dbserver.Start(ctx, rt, c, dir, initSQL(v.engine, adminPassword, rootPassword), s.opts.StartTimeout, func(ctx context.Context, addr string) (Server, error) {
-		return s.opts.Dial(ctx, v.engine.name, addr, adminPassword)
+	c.Unpublished = privateOnly(sp)
+	if c.Unpublished {
+		c.HostPort = ""
+		c.Network = "none"
+	}
+	s.mu.Lock()
+	ca, err := s.caLocked(project, name)
+	var crl []byte
+	if err == nil {
+		crl, err = s.certificateRevocationsLocked(project, name, ca)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return "", nil, err
+	}
+	if err := configureTLS(&c, dir, sp, rn, ca, crl); err != nil {
+		return "", nil, err
+	}
+	rn.adminPassword = adminPassword
+	rn.localDial = s.containerDial(c)
+	var backendDial func(context.Context) (net.Conn, error)
+	addr, server, err := dbserver.Start(ctx, rt, c, dir, initSQL(v.engine, adminPassword, rootPassword), s.opts.StartTimeout, func(ctx context.Context, addr string) (Server, error) {
+		backendDial = s.backendDial(c, addr)
+		if s.opts.Dial != nil {
+			return s.opts.Dial(ctx, v.engine.name, addr, adminPassword)
+		}
+		server, err := dbserver.DialAdminWithTransport(ctx, v.engine.name, addr, adminUser, adminPassword, superRole, backendDial, rn.backendTLS)
+		if err != nil {
+			return nil, err
+		}
+		if mysql, ok := server.(interface {
+			SetMySQLCertificatePolicy(context.Context, bool) error
+		}); ok {
+			if err := applyMySQLCertificatePolicy(ctx, mysql, dir, sslMode(sp) == "TRUSTED_CLIENT_CERTIFICATE_REQUIRED"); err != nil {
+				server.Close()
+				return nil, err
+			}
+		}
+		return server, nil
 	})
+	rn.dial = backendDial
+	if err == nil && c.Unpublished {
+		s.setPort(project, name, 0)
+	}
+	return addr, server, err
 }
 
 // server returns an instance's server, waiting for it to start.
@@ -503,6 +576,9 @@ func (s *Service) createInstance(project string, req spec) (spec, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.assignPrivateIP(project, sp, nil); err != nil {
+		return nil, err
+	}
 	pw := make([]byte, 12)
 	rand.Read(pw)
 	r := &row{name: name, spec: sp, adminPassword: hex.EncodeToString(pw)}
@@ -538,17 +614,24 @@ func (s *Service) updateInstance(project, name string, req spec, replace bool) (
 	if err != nil {
 		return nil, err
 	}
-	if st := str(r.spec, "state"); st != stateRunnable {
+	if st := str(r.spec, "state"); st != stateRunnable || s.restarting[key(project, name)] {
 		return nil, &userError{409, "operationInProgress", "The instance can't be changed now (its state is " + st + ")."}
 	}
 	next, err := update(r.spec, req, replace)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.assignPrivateIP(project, next, r.spec); err != nil {
+		return nil, err
+	}
+	changed := sslMode(r.spec) != sslMode(next) || privateOnly(r.spec) != privateOnly(next)
 	r.spec = next
 	db, _ := s.db(project)
 	if err := s.saveLocked(db, r); err != nil {
 		return nil, err
+	}
+	if changed {
+		return s.restartLocked(project, name, "UPDATE")
 	}
 	return s.newOpLocked(project, "UPDATE", name, "DONE")
 }
@@ -561,15 +644,25 @@ func (s *Service) restartInstance(project, name string) (spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st := str(r.spec, "state"); st != stateRunnable {
+	if st := str(r.spec, "state"); st != stateRunnable || s.restarting[key(project, name)] {
 		return nil, &userError{409, "operationInProgress", "The instance can't be restarted now (its state is " + st + ")."}
 	}
-	op, err := s.newOpLocked(project, "RESTART", name, "RUNNING")
+	return s.restartLocked(project, name, "RESTART")
+}
+
+func (s *Service) restartLocked(project, name, kind string) (spec, error) {
+	k := key(project, name)
+	if s.ctx.Err() != nil || s.restarting[k] {
+		return nil, &userError{409, "operationInProgress", "The instance is already restarting."}
+	}
+	op, err := s.newOpLocked(project, kind, name, "RUNNING")
 	if err != nil {
 		return nil, err
 	}
 	opCopy := clone(op)
-	old := s.runs[key(project, name)]
+	old := s.runs[k]
+	delete(s.runs, k)
+	s.restarting[k] = true
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -580,7 +673,9 @@ func (s *Service) restartInstance(project, name string) (spec, error) {
 			if old.server != nil {
 				old.server.Close()
 			}
-			s.opts.Runtime.Stop(s.ctx, containerName(s.stateKey, project, name))
+			if s.opts.Runtime != nil {
+				s.opts.Runtime.Stop(s.ctx, containerName(s.stateKey, project, name))
+			}
 		}
 		s.mu.Lock()
 		cur, err := s.getLocked(project, name)
@@ -589,7 +684,12 @@ func (s *Service) restartInstance(project, name string) (spec, error) {
 			s.finishOp(project, op, err)
 			return
 		}
-		s.launch(project, cur, "", func(err error) { s.finishOp(project, op, err) })
+		s.launch(project, cur, "", func(err error) {
+			s.mu.Lock()
+			delete(s.restarting, k)
+			s.mu.Unlock()
+			s.finishOp(project, op, err)
+		})
 		s.mu.Unlock()
 	}()
 	return opCopy, nil
@@ -602,6 +702,10 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err
+	}
+	if s.restarting[key(project, name)] {
+		s.mu.Unlock()
+		return nil, &userError{409, "operationInProgress", "The instance is restarting."}
 	}
 	if protected, _ := path(r.spec, "settings", "deletionProtectionEnabled").(bool); protected {
 		s.mu.Unlock()
@@ -634,7 +738,17 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(`DELETE FROM sql_instances WHERE name = ?`, name); err != nil {
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for _, query := range []string{"DELETE FROM sql_client_certs WHERE instance=?", "DELETE FROM sql_pending_cas WHERE instance=?", "DELETE FROM sql_revoked_certs WHERE instance=?", "DELETE FROM sql_cas WHERE instance=?", "DELETE FROM sql_iam_users WHERE instance=?", "DELETE FROM sql_instances WHERE name=?"} {
+		if _, err := tx.Exec(query, name); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.newOpLocked(project, "DELETE", name, "DONE")
