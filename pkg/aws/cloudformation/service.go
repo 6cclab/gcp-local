@@ -72,6 +72,8 @@ func Open(stateDir string, now func() time.Time, opts Options) *Service {
 		table: protocol.NewTable("cloudformation"),
 		dbs: awslocal.NewDBs(stateDir, "cloudformation", []string{
 			`CREATE TABLE cfn_stacks (region TEXT NOT NULL, id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
+			`CREATE TABLE cfn_stacksets (region TEXT NOT NULL, id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
+			`CREATE TABLE cfn_registry (region TEXT PRIMARY KEY, data BLOB NOT NULL)`,
 		}),
 		now: now, random: opts.Random, endpoint: opts.Endpoint, containerCallbacks: opts.ContainerCallbacks, client: opts.Tables, ctx: ctx, cancel: cancel,
 		authorization: opts.Authorization, done: make(chan struct{}), running: map[string]*runningOperation{}, tick: make(chan struct{}),
@@ -204,12 +206,22 @@ type resource struct {
 }
 
 type revision struct {
-	Body          string
+	Body string
+	// Processed is the template after its transforms ran. It is empty for a
+	// template with none; source returns whichever one the engine plans from.
+	Processed     string `json:",omitempty"`
 	Values        map[string]string
 	Tags          []tag
 	Capabilities  []string
 	Notifications []string
 	Imports       map[string]string
+}
+
+func (r revision) source() string {
+	if r.Processed != "" {
+		return r.Processed
+	}
+	return r.Body
 }
 
 type record struct {
@@ -308,27 +320,41 @@ func (s *Service) status(r *record, status, reason, token string) {
 }
 
 func (s *Service) enqueue(ctx context.Context, r *record, j job, status, role string) error {
-	c := protocol.CallerFrom(ctx)
-	if s.closed {
-		return errors.New("CloudFormation is closing")
-	}
-	identity, err := s.operationIdentity(ctx, r, role)
+	j, err := s.begin(ctx, r, j, status, role, nil)
 	if err != nil {
 		return err
+	}
+	s.queueJob(protocol.CallerFrom(ctx), r, j)
+	return nil
+}
+
+// begin records that an operation started: it captures who runs it, sets the
+// status and saves the stack. as overrides the captured identity.
+func (s *Service) begin(ctx context.Context, r *record, j job, status, role string, as *OperationIdentity) (job, error) {
+	c := protocol.CallerFrom(ctx)
+	if s.closed {
+		return j, errors.New("CloudFormation is closing")
+	}
+	if j.action == "UPDATE" && j.policy == nil {
+		current := r.Policy
+		j.policy = &current
+	}
+	identity := as
+	if identity == nil {
+		var err error
+		if identity, err = s.operationIdentity(ctx, r, role); err != nil {
+			return j, err
+		}
 	}
 	if identity != nil {
 		if identity.RoleARN != "" {
 			r.View.RoleARN = identity.RoleARN
 		}
 		r.Pending = &pendingOperation{Identity: *identity, Action: j.action, Next: j.next, Retain: j.retain,
-			Imports: j.imports, Token: j.token, OnFailure: j.onFailure, ChangeSetID: j.changeSetID, Previous: maps.Clone(r.Resources)}
+			Imports: j.imports, Token: j.token, OnFailure: j.onFailure, ChangeSetID: j.changeSetID, Previous: maps.Clone(r.Resources), Policy: j.policy}
 	}
 	s.status(r, status, "User Initiated", j.token)
-	if err := s.save(c, r); err != nil {
-		return err
-	}
-	s.queueJob(c, r, j)
-	return nil
+	return j, s.save(c, r)
 }
 
 func (s *Service) queueJob(c protocol.Caller, r *record, j job) {
