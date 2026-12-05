@@ -127,6 +127,10 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 			if !strings.HasPrefix(template, "arn:") {
 				continue
 			}
+			// Route 53's tag operations name one resource type in the request.
+			if kind, ok := fields["ResourceType"].(string); service == "route53" && ok && !strings.Contains(template, ":::"+kind+"/") {
+				continue
+			}
 			params := placeholder.FindAllStringSubmatch(template, -1)
 			// A supplied ARN carries owner, region and resource type.
 			for _, value := range append(append(append(stringsFrom(fields["ResourceArn"]), stringsFrom(fields["resourceArn"])...), stringsFrom(fields["ARN"])...), stringsFrom(fields["Arn"])...) {
