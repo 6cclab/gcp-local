@@ -46,7 +46,13 @@ var services = []struct{ name, title, dir, version string }{
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},
 }
+
+// jsonNamed lists the models whose members are sent under another name
+// (@jsonName): API Gateway's list outputs are "item", not "items". For these,
+// members take their JSON names, which is what the service's table speaks.
+var jsonNamed = map[string]bool{"api-gateway": true}
 
 // Catalog is what catalog.json holds, and what the console app reads
 // (web/src/lib/catalog.ts).
@@ -133,6 +139,17 @@ func load(dir, version string) *model {
 		log.Fatalf("%s: %v", path, err)
 	}
 	m := &model{shapes: raw.Shapes}
+	if jsonNamed[dir] {
+		for _, s := range raw.Shapes {
+			for name, mem := range s.Members {
+				var alias string
+				if json.Unmarshal(mem.Traits["smithy.api#jsonName"], &alias) == nil && alias != "" && alias != name {
+					delete(s.Members, name)
+					s.Members[alias] = mem
+				}
+			}
+		}
+	}
 	for id, s := range raw.Shapes {
 		if s.Type == "service" {
 			m.ns, _, _ = strings.Cut(id, "#")

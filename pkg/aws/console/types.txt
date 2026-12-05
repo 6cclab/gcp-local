@@ -62,3 +62,8 @@ ses configurationSets list=ListConfigurationSets items=ConfigurationSets id=Conf
 states stateMachines list=ListStateMachines items=stateMachines id=stateMachineArn get=DescribeStateMachine create=CreateStateMachine update=UpdateStateMachine delete=DeleteStateMachine
 states activities list=ListActivities items=activities id=activityArn get=DescribeActivity create=CreateActivity delete=DeleteActivity
 states executions parent=stateMachines list=ListExecutions items=executions id=executionArn get=DescribeExecution
+
+apigateway restApis list=GetRestApis items=item id=restApiId:id get=GetRestApi create=CreateRestApi update=UpdateRestApi delete=DeleteRestApi
+apigateway resources parent=restApis list=GetResources items=item id=resourceId:id get=GetResource create=CreateResource update=UpdateResource delete=DeleteResource
+apigateway stages parent=restApis list=GetStages items=item id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
+apigateway apiKeys list=GetApiKeys items=item id=apiKey:id get=GetApiKey create=CreateApiKey update=UpdateApiKey delete=DeleteApiKey

@@ -180,7 +180,7 @@ func importOpenAPI(api, spec doc, merge bool, newID func() (string, error)) (tit
 				}
 			}
 			if body := obj(op, "requestBody"); body != nil {
-				for mt, c := range obj(resolveRef(spec, body).(map[string]any), "content") {
+				for mt, c := range obj(asDoc(resolveRef(spec, body)), "content") {
 					if ref := schemaName(obj(c.(map[string]any), "schema")); ref != "" {
 						models[mt] = ref
 					}
@@ -692,3 +692,5 @@ func exportIntegration(i doc) doc {
 	}
 	return out
 }
+
+func asDoc(v any) doc { d, _ := v.(map[string]any); return d }

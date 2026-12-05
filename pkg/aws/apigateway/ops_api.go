@@ -96,7 +96,7 @@ func createRestApi(s *Service, c protocol.Caller, st store, in doc) (doc, error)
 		return nil, err
 	}
 	api := doc{"id": id, "name": name, "createdDate": epoch(s.now()), "apiKeySource": "HEADER",
-		"endpointConfiguration": doc{"types": []any{"EDGE"}}, "disableExecuteApiEndpoint": false}
+		"endpointConfiguration": doc{"types": []any{"EDGE"}}, "disableExecuteApiEndpoint": false, "apiStatus": "AVAILABLE"}
 	for _, k := range []string{"description", "version", "policy", "tags", "minimumCompressionSize", "disableExecuteApiEndpoint"} {
 		if v, ok := in[k]; ok {
 			api[k] = v

@@ -104,6 +104,10 @@ func applyMethodSetting(settings doc, op patchOp) error {
 	}
 	invalid := badRequest("Invalid patch path '%s' specified for op '%s'. Please choose supported operations", op.Path, op.Op)
 	if len(parts) < 3 {
+		if op.Op == "remove" { // "/*/*" drops every setting of a method
+			delete(settings, strings.TrimPrefix(strings.Join(parts, "/"), "/"))
+			return nil
+		}
 		return invalid
 	}
 	field, ok := methodSettingFields[strings.Join(parts[len(parts)-2:], "/")]
