@@ -209,8 +209,21 @@ CloudFormation supports these resource types. Each row gives the namespace and t
 | `AWS::ECR` | Repository |
 | `AWS::CloudWatch` | Alarm, CompositeAlarm, Dashboard |
 | `AWS::SES` | EmailIdentity, ConfigurationSet, Template |
+| `AWS::Cognito` | UserPool, UserPoolClient, UserPoolDomain, UserPoolGroup, UserPoolResourceServer, IdentityPool, IdentityPoolRoleAttachment |
+| `AWS::ApiGateway` | RestApi, Resource, Method, Deployment, Stage, Authorizer, ApiKey, UsagePlan, UsagePlanKey, Model, RequestValidator, GatewayResponse |
 | `AWS::CloudFormation` | Stack, WaitConditionHandle, WaitCondition, CustomResource |
 | `Custom` | User-defined types, such as `Custom::Initialize` |
+
+A REST API can import OpenAPI from inline `Body` or from a local S3 object in
+`BodyS3Location`, including an object version and ETag. Define API Gateway method
+and integration responses inside the method. Set `Deployment.StageName` to create
+a stage with the deployment, or define a separate stage that references the
+deployment. Stage cache and canary settings are stored without runtime enforcement.
+
+Cognito user pool aliases, schema, username attributes and username configuration
+can be set at creation. Configure a new pool to change those settings. CloudFormation
+uses the Cognito provider hostname for `ProviderName` and `ProviderURL`. The local
+token issuer and JWKS endpoint use the edge URL described above.
 
 The [Terraform CloudFormation example](../examples/aws/terraform/cloudformation/) creates two
 stacks and passes a queue URL between them using an export.

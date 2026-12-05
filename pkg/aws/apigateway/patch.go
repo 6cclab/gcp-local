@@ -30,7 +30,7 @@ type patchSpec struct {
 // listFields are the members whose values are lists of strings.
 var listFields = map[string]bool{
 	"binaryMediaTypes": true, "types": true, "vpcEndpointIds": true, "providerARNs": true,
-	"authorizationScopes": true, "cacheKeyParameters": true, "targetArns": true, "securityPolicies": true,
+	"stageKeys": true, "authorizationScopes": true, "cacheKeyParameters": true, "targetArns": true, "securityPolicies": true,
 }
 
 // applyPatch applies patch operations to d in order. Paths are JSON-pointer

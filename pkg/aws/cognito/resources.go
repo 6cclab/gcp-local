@@ -190,6 +190,28 @@ func (s *Service) createUserPoolDomain(ctx context.Context, in *createDomainInpu
 	return out, putObj(ctx, sc.db, p.Pool.Id, "pool", p.Pool.Id, p)
 }
 
+func (s *Service) updateUserPoolDomain(ctx context.Context, in *createDomainInput) (*createDomainOutput, error) {
+	sc, p, err := s.pool(ctx, in.UserPoolId)
+	if err != nil {
+		return nil, err
+	}
+	d, err := getObj[domainDescription](ctx, sc.db, p.Pool.Id, "domain", in.Domain)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, notFound("Domain %s doesn't exist for user pool %s.", in.Domain, in.UserPoolId)
+	}
+	if in.ManagedLoginVersion != 0 {
+		d.ManagedLoginVersion = in.ManagedLoginVersion
+	}
+	if len(in.CustomDomainConfig) > 0 {
+		d.CustomDomainConfig = in.CustomDomainConfig
+	}
+	return &createDomainOutput{ManagedLoginVersion: d.ManagedLoginVersion, CloudFrontDomain: d.CloudFrontDistribution},
+		putObj(ctx, sc.db, p.Pool.Id, "domain", in.Domain, d)
+}
+
 type domainInput struct {
 	Domain     string `json:"Domain"`
 	UserPoolId string `json:"UserPoolId"`
@@ -524,6 +546,7 @@ func (s *Service) registerResources() {
 	protocol.Register(s.table, "ListResourceServers", s.listResourceServers)
 	protocol.Register(s.table, "CreateUserPoolDomain", s.createUserPoolDomain)
 	protocol.Register(s.table, "DescribeUserPoolDomain", s.describeUserPoolDomain)
+	protocol.Register(s.table, "UpdateUserPoolDomain", s.updateUserPoolDomain)
 	protocol.Register(s.table, "DeleteUserPoolDomain", s.deleteUserPoolDomain)
 	protocol.Register(s.table, "CreateIdentityProvider", s.createIdentityProvider)
 	protocol.Register(s.table, "DescribeIdentityProvider", s.describeIdentityProvider)
