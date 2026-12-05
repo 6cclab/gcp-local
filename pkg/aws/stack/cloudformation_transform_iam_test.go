@@ -39,7 +39,8 @@ func TestCloudFormationAuthorizesExpandedTransformResources(t *testing.T) {
 	ctx := t.Context()
 	arn, config := e.user(t, `{"Statement":`+stackPermissions+`}`)
 	client := cfnClient(e, config)
-	out := mustOK[*cfn.CreateStackOutput](t)(client.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String("sam-denied"), TemplateBody: aws.String(samTable)}))
+	out := mustOK[*cfn.CreateStackOutput](t)(client.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String("sam-denied"), TemplateBody: aws.String(samTable),
+		Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityAutoExpand}}))
 	stack.Get[*cloudformation.Service](e.stack, "cloudformation").Drain()
 	got := mustOK[*cfn.DescribeStacksOutput](t)(client.DescribeStacks(ctx, &cfn.DescribeStacksInput{StackName: out.StackId})).Stacks[0]
 	if got.StackStatus != cfntypes.StackStatusRollbackComplete {
@@ -60,7 +61,7 @@ func TestCloudFormationAuthorizesExpandedTransformResources(t *testing.T) {
 	// The account root can create everything the SAM function expands to.
 	root := cfnClient(e, e.edge.Config())
 	out = mustOK[*cfn.CreateStackOutput](t)(root.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String("sam-root"), TemplateBody: aws.String(samFunction),
-		Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityIam}}))
+		Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityIam, cfntypes.CapabilityCapabilityAutoExpand}}))
 	checkStack(t, e.stack, root, *out.StackId, "CREATE_COMPLETE", "")
 	resources := mustOK[*cfn.ListStackResourcesOutput](t)(root.ListStackResources(ctx, &cfn.ListStackResourcesInput{StackName: out.StackId}))
 	if len(resources.StackResourceSummaries) != 6 {

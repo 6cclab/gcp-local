@@ -167,7 +167,7 @@ Properties: {VisibilityTimeout: 33}
 Resources:
   Included:
     Fn::Transform: {Name: AWS::Include, Parameters: {Location: s3://snippets/queue.yaml}}
-`)
+`, cfntypes.CapabilityCapabilityAutoExpand)
 	f.describe(t, id, "CREATE_COMPLETE")
 	attributes := checked[*sqs.GetQueueAttributesOutput](t)(sqs.NewFromConfig(f.cfg).GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
 		QueueUrl: aws.String(f.resources(t, id)["Included"]), AttributeNames: []sqstypes.QueueAttributeName{"VisibilityTimeout"}}))
@@ -191,7 +191,7 @@ Resources:
         Properties: {QueueName: !Sub "loop-${Name}"}
 Outputs:
   Count: {Value: !Length {Ref: Names}}
-`)
+`, cfntypes.CapabilityCapabilityAutoExpand)
 	stack := f.describe(t, id, "CREATE_COMPLETE")
 	resources := f.resources(t, id)
 	if len(resources) != 3 || resources["Queuealpha"] == "" || resources["Queuebeta"] == "" || resources["Queuegamma"] == "" {
@@ -203,4 +203,26 @@ Outputs:
 	if outputValue(t, stack, "Count") != "3" {
 		t.Errorf("Count = %s", outputValue(t, stack, "Count"))
 	}
+}
+
+func TestTransformedStacksNeedAutoExpand(t *testing.T) {
+	f := setup(t, nil)
+	ctx := t.Context()
+	for name, body := range map[string]string{"sam": samStack, "foreach": "Transform: AWS::LanguageExtensions\nResources: {Fn::ForEach::Q: [N, [a], {'Q${N}': {Type: 'AWS::SQS::Queue'}}]}"} {
+		_, err := f.client.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String(name), TemplateBody: aws.String(body), Capabilities: []cfntypes.Capability{cfntypes.CapabilityCapabilityIam}})
+		if err == nil || !strings.Contains(err.Error(), "InsufficientCapabilitiesException") || !strings.Contains(err.Error(), "Requires capabilities : [CAPABILITY_AUTO_EXPAND]") {
+			t.Errorf("%s: CreateStack without the capability error = %v", name, err)
+		}
+	}
+	f.create(t, "plain", "Resources: {Q: {Type: 'AWS::SQS::Queue'}}")
+	f.describe(t, "plain", "CREATE_COMPLETE")
+	_, err := f.client.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: aws.String("plain"), TemplateBody: aws.String("Transform: AWS::LanguageExtensions\nResources: {Q: {Type: 'AWS::SQS::Queue', Properties: {VisibilityTimeout: 5}}}")})
+	if err == nil || !strings.Contains(err.Error(), "CAPABILITY_AUTO_EXPAND") {
+		t.Errorf("UpdateStack without the capability error = %v", err)
+	}
+	// A change set doesn't need it, and neither does executing it.
+	change := checked[*cfn.CreateChangeSetOutput](t)(f.client.CreateChangeSet(ctx, &cfn.CreateChangeSetInput{StackName: aws.String("viaset"), ChangeSetName: aws.String("create"),
+		ChangeSetType: cfntypes.ChangeSetTypeCreate, TemplateBody: aws.String("Transform: AWS::LanguageExtensions\nResources: {Q: {Type: 'AWS::SQS::Queue'}}")}))
+	checked[*cfn.ExecuteChangeSetOutput](t)(f.client.ExecuteChangeSet(ctx, &cfn.ExecuteChangeSetInput{ChangeSetName: change.Id}))
+	f.describe(t, "viaset", "CREATE_COMPLETE")
 }

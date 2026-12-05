@@ -148,6 +148,15 @@ func (s *Service) prepare(ctx context.Context, in *stackInput, old revision) (re
 	return revision{Body: parsed.Body, Processed: parsed.Processed, Values: values, Tags: tags, Capabilities: caps, Notifications: notifications}, t, nil
 }
 
+// checkAutoExpand requires CAPABILITY_AUTO_EXPAND for a template whose
+// transforms ran, when CreateStack or UpdateStack runs it directly.
+func checkAutoExpand(next revision) error {
+	if next.Processed == "" || slices.Contains(next.Capabilities, "CAPABILITY_AUTO_EXPAND") {
+		return nil
+	}
+	return protocol.Errorf(http.StatusBadRequest, "InsufficientCapabilitiesException", "Requires capabilities : [CAPABILITY_AUTO_EXPAND]")
+}
+
 func checkCapabilities(t *template.Template, caps []string) error {
 	for _, cap := range t.Capabilities() {
 		if slices.Contains(caps, cap) || cap == "CAPABILITY_IAM" && slices.Contains(caps, "CAPABILITY_NAMED_IAM") {
@@ -173,6 +182,9 @@ func (s *Service) create(ctx context.Context, in *stackInput) (*stackID, error) 
 		return nil, invalid("Cannot specify both DisableRollback and OnFailure")
 	}
 	next, t, err := s.prepare(ctx, in, revision{})
+	if err == nil {
+		err = checkAutoExpand(next)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +229,9 @@ func (s *Service) update(ctx context.Context, in *stackInput) (*stackID, error) 
 		return nil, invalid("Stack [%s] is in %s state and can not be updated.", r.View.StackId, r.View.StackStatus)
 	}
 	next, _, err := s.prepare(ctx, in, r.Revision)
+	if err == nil {
+		err = checkAutoExpand(next)
+	}
 	if err != nil {
 		return nil, err
 	}
