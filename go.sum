@@ -138,6 +138,8 @@ github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1 h1:Zg4cG/lznkw+sBL9UBVW4PnEVsUW
 github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1/go.mod h1:aZirEDilPQxdRTENsxePi9ZV2H6KcyZJg8aJhQNP7H8=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3 h1:R59Acpk4hghRLi6eOx1IYiNYBM+JcwFZ6zFG+x2HqbE=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3/go.mod h1:KITKukkDG+rBj9Y+c4YXkvwUBiNM6wjYBJzCXNm+1Og=
+github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3 h1:dw4LQ4F4G3oNXyRBUyFV37hkO0XyrDuDT/B7uYw/67w=
+github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3/go.mod h1:/Fmyd/1QHvWr72aOQdy67kdRUllxQo7n7dwE4SXkF7M=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14 h1:bcDpBJmyhx1ifXrokQfGtG55BFC9NYxi9v0hykkvjek=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14/go.mod h1:OgZ93INyCy6piIxwwrKYujE/qSe075VvzDlESDNxvwE=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15 h1:m3CJs0lHZZU4jSc5rQs3oSW7EVvfhbwEBJFinkOi0Us=

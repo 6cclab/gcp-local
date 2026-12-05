@@ -233,6 +233,16 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("ParameterGroupName", "DBParameterGroupName")
 		alias("ClusterParameterGroupName", "DBClusterParameterGroupName")
 		alias("SubnetGroupName", "DBSubnetGroupName")
+	case "elasticache":
+		alias("ResourceArn", "ResourceName")
+		alias("CacheClusterId", "PrimaryClusterId", "CacheClusterIds")
+		alias("ReplicationGroupId", "ReplicationGroupIds")
+		alias("CacheSecurityGroupName", "CacheSecurityGroupNames")
+		alias("UserGroupId", "UserGroupIds", "UserGroupIdsToAdd", "UserGroupIdsToRemove")
+		alias("UserId", "UserIds", "UserIdsToAdd", "UserIdsToRemove")
+		if operation == "CopySnapshot" {
+			fields["SnapshotName"] = append(stringsFrom(fields["SourceSnapshotName"]), stringsFrom(fields["TargetSnapshotName"])...)
+		}
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")

@@ -110,6 +110,7 @@ require (
 
 require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/blues/jsonata-go v1.5.4
 )
 
