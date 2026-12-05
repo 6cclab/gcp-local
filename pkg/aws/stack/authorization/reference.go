@@ -40,6 +40,10 @@ func Action(service, operation string) (string, bool) {
 	if route, ok := apiGatewayRoutes[service][operation]; ok {
 		return "apigateway:" + route.Method, true
 	}
+	// Registered EC2 operations use their API names as IAM actions.
+	if service == "ec2" {
+		return "ec2:" + operation, true
+	}
 	if _, ok := reference[service][operation]; ok {
 		return service + ":" + operation, true
 	}

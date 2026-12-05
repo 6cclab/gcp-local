@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and EC2, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
@@ -27,7 +27,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, ec2
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -168,6 +168,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 |---|---|---|
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
+| VPC | Default VPC and three default subnets per account and region, CIDRs, DNS attributes, private IPv4 allocation, ENIs, Elastic IPs, route tables, gateways, security groups and rules, ACLs, endpoints, peering, DHCP options, prefix lists, and flow log configuration | Routing, filtering, and flow log delivery are stored configuration only. Docker guests use Docker networking. |
+| EC2 | Instance lifecycle, Docker boot scripts and console output, IMDSv2 with instance-profile STS credentials, public and registered AMIs, key pairs, EBS metadata and launch templates | Docker mounts the boot volume at `/mnt/disks/boot`. Additional EBS volumes, attachments, snapshots, and custom AMIs track metadata without copying disk contents. User data runs as a root shell script on first boot. |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
@@ -370,3 +372,15 @@ accepts Basic authentication or anonymous access.
 The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
 `v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
 route. Sign the S3 request to route it to S3.
+
+
+### Local EC2 instances
+
+Docker guests reach IMDSv2 through `AWS_EC2_METADATA_SERVICE_ENDPOINT` and the local AWS edge
+through `AWS_ENDPOINT_URL`. Set `"ec2": {"instance_containers": "off"}` in config.json or set
+`AWS_LOCAL_EC2_INSTANCE_CONTAINERS=off` before starting aws-local to run the EC2 API without guests.
+The API also runs when Docker is unavailable.
+
+The [VPC Terraform example](../examples/aws/terraform/vpc) uses containers-off mode. The
+[EC2 Terraform example](../examples/aws/terraform/ec2) boots Debian in Docker and checks its console
+for user data and the role credentials it fetched through IMDSv2.

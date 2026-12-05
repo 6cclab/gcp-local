@@ -47,6 +47,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"ec2", "EC2 and VPC", "ec2", "2016-11-15"},
 	{"ecr", "ECR", "ecr", "2015-09-21"},
 	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
 	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
@@ -164,6 +165,11 @@ func load(dir, version string) *model {
 		if s.Type == "service" {
 			m.ns, _, _ = strings.Cut(id, "#")
 		}
+	}
+	if dir == "ec2" {
+		// The EC2 console projection flattens reservations into instances.
+		result := raw.Shapes[m.ns+"#DescribeInstancesResult"]
+		result.Members["Instances"] = member{Target: m.ns + "#InstanceList"}
 	}
 	return m
 }

@@ -85,3 +85,10 @@ cloudformation exports list=ListExports items=Exports id=Name
 apigatewayv2 apis list=GetApis items=items id=apiId get=GetApi create=CreateApi update=UpdateApi delete=DeleteApi
 apigatewayv2 routes parent=apis list=GetRoutes items=items id=routeId get=GetRoute create=CreateRoute update=UpdateRoute delete=DeleteRoute
 apigatewayv2 stages parent=apis list=GetStages items=items id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
+
+ec2 vpcs list=DescribeVpcs items=Vpcs id=VpcId create=CreateVpc update=ModifyVpcAttribute delete=DeleteVpc
+ec2 subnets list=DescribeSubnets items=Subnets id=SubnetId create=CreateSubnet update=ModifySubnetAttribute delete=DeleteSubnet
+ec2 securityGroups list=DescribeSecurityGroups items=SecurityGroups id=GroupId create=CreateSecurityGroup delete=DeleteSecurityGroup
+ec2 instances list=DescribeInstances items=Instances id=InstanceId create=RunInstances update=ModifyInstanceAttribute
+ec2 volumes list=DescribeVolumes items=Volumes id=VolumeId create=CreateVolume update=ModifyVolume delete=DeleteVolume
+ec2 images list=DescribeImages items=Images id=ImageId create=RegisterImage delete=DeregisterImage

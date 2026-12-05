@@ -55,12 +55,13 @@ type instance struct {
 
 // startInstance starts aws-local and waits until its run state names a
 // healthy edge. It stops at the end of the test.
-func startInstance(t *testing.T) *instance {
+func startInstance(t *testing.T, overrides ...string) *instance {
 	t.Helper()
 	bin := binary(t)
 	home := t.TempDir()
 	env := append(os.Environ(), "AWS_LOCAL_HOME="+home, "AWS_LOCAL_PORT=0")
 	cmd := exec.Command(bin, "start")
+	env = append(env, overrides...)
 	cmd.Env = env
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
