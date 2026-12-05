@@ -89,3 +89,18 @@ func HTTPStatus(httpCode int) *statuspb.Status {
 func NoAnswer() *statuspb.Status {
 	return &statuspb.Status{Code: int32(code.Code_UNAVAILABLE), Message: "The request didn't get a response before its deadline, or couldn't connect."}
 }
+
+// IDTokenSource makes the OIDC ID tokens a delivery attaches. gcp-local's
+// signer (pkg/gcp/oidc) is one; without a source, IDToken's unsigned tokens
+// are sent.
+type IDTokenSource interface {
+	IDToken(email, audience string, now time.Time) string
+}
+
+// MakeIDToken returns src's token, or the unsigned IDToken when src is nil.
+func MakeIDToken(src IDTokenSource, email, audience string, now time.Time) string {
+	if src == nil {
+		return IDToken(email, audience, now)
+	}
+	return src.IDToken(email, audience, now)
+}

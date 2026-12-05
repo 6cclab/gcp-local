@@ -51,6 +51,7 @@ var routes = append([]route{
 	{"PUT", "/2015-03-31/event-source-mappings/{UUID}", "UpdateEventSourceMapping", 202},
 	{"DELETE", "/2015-03-31/event-source-mappings/{UUID}", "DeleteEventSourceMapping", 202},
 	{"POST", "/2015-03-31/functions/{FunctionName}/invocations", "Invoke", 200},
+	{"POST", "/2021-11-15/functions/{FunctionName}/response-streaming-invocations", "InvokeWithResponseStream", 200},
 }, extraRoutes...)
 
 func (s *Service) Handler() http.Handler {
@@ -90,7 +91,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, route route) {
 	op, _ := s.table.Op(route.operation)
 	in := op.NewInput().(*input)
 	in.fields = doc{}
-	if route.operation == "Invoke" {
+	if route.operation == "Invoke" || route.operation == "InvokeWithResponseStream" {
 		in.fields["Payload"] = json.RawMessage(body)
 		for name, header := range map[string]string{"InvocationType": "Invocation-Type", "LogType": "Log-Type", "ClientContext": "Client-Context"} {
 			in.fields[name] = r.Header.Get("X-Amz-" + header)
@@ -143,6 +144,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, route route) {
 	out := result.(*doc)
 	w.Header().Set("X-Amzn-RequestId", protocol.RequestID())
 	w.Header().Set("Content-Type", "application/json")
+	if route.operation == "InvokeWithResponseStream" {
+		writeInvokeStream(w, *out)
+		return
+	}
 	if route.operation == "Invoke" {
 		for key, header := range map[string]string{"ExecutedVersion": "Executed-Version", "FunctionError": "Function-Error", "LogResult": "Log-Result"} {
 			if value := out.str(key); value != "" {

@@ -55,7 +55,7 @@ var methods = func() map[string]Method {
 		"CreateKeyRing": "cloudkms.keyRings.create", "GetKeyRing": "cloudkms.keyRings.get", "ListKeyRings": "cloudkms.keyRings.list",
 		"CreateCryptoKey": "cloudkms.cryptoKeys.create", "GetCryptoKey": "cloudkms.cryptoKeys.get", "ListCryptoKeys": "cloudkms.cryptoKeys.list",
 		"UpdateCryptoKey": "cloudkms.cryptoKeys.update", "UpdateCryptoKeyPrimaryVersion": "cloudkms.cryptoKeys.update",
-		"CreateCryptoKeyVersion": "cloudkms.cryptoKeyVersions.create", "GetCryptoKeyVersion": "cloudkms.cryptoKeyVersions.get",
+		"CreateCryptoKeyVersion": "cloudkms.cryptoKeyVersions.create", "ImportCryptoKeyVersion": "cloudkms.cryptoKeyVersions.create", "GetCryptoKeyVersion": "cloudkms.cryptoKeyVersions.get",
 		"ListCryptoKeyVersions": "cloudkms.cryptoKeyVersions.list", "UpdateCryptoKeyVersion": "cloudkms.cryptoKeyVersions.update",
 		"DestroyCryptoKeyVersion": "cloudkms.cryptoKeyVersions.destroy", "RestoreCryptoKeyVersion": "cloudkms.cryptoKeyVersions.restore",
 		"GetPublicKey": "cloudkms.cryptoKeyVersions.viewPublicKey",

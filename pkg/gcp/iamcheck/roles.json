@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql}",
  "fetched": "2026-12-05",
  "roles": {
   "roles/cloudkms.admin": [
@@ -342,6 +342,19 @@
    "cloudkms.cryptoKeyVersions.useToDecrypt",
    "cloudkms.cryptoKeyVersions.useToEncrypt",
    "cloudkms.cryptoKeys.get"
+  ],
+  "roles/cloudsql.admin": [
+   "cloudsql.instances.connect",
+   "cloudsql.instances.get",
+   "cloudsql.instances.login"
+  ],
+  "roles/cloudsql.client": [
+   "cloudsql.instances.connect",
+   "cloudsql.instances.get"
+  ],
+  "roles/cloudsql.instanceUser": [
+   "cloudsql.instances.get",
+   "cloudsql.instances.login"
   ],
   "roles/cloudtasks.admin": [
    "cloudtasks.*",

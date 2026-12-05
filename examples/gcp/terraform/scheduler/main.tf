@@ -1,7 +1,9 @@
 # An ordinary GCP config for Cloud Scheduler: a nightly job that publishes
 # to Pub/Sub, an hourly job that calls an HTTP endpoint with an OIDC token
-# and retries, and a paused job. Nothing in it knows about gcp-local,
-# which runs each job on its schedule, in its time zone.
+# and retries, a paused job, and a job on the App Engine cron.yaml schedule
+# syntax. Nothing in it knows about gcp-local, which runs each job on its
+# schedule, in its time zone, and signs the OIDC tokens: the gateway serves
+# the public key that verifies them at /oauth2/v3/certs.
 
 terraform {
   required_providers {
@@ -88,6 +90,25 @@ resource "google_cloud_scheduler_job" "hourly_report" {
 
     oidc_token {
       service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Cloud Scheduler also reads the App Engine cron.yaml syntax: the Nth weekday
+# of a month, a window inside a day, and so on.
+resource "google_cloud_scheduler_job" "second_monday" {
+  name      = "second-monday-review"
+  schedule  = "2nd monday of month 09:00"
+  time_zone = "Europe/Lisbon"
+  region    = "europe-west1"
+
+  http_target {
+    http_method = "POST"
+    uri         = var.report_url
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = "https://reports.example.com"
     }
   }
 }
