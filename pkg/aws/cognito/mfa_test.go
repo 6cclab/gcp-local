@@ -18,6 +18,17 @@ func (e *env) mfaPool(t *testing.T, mode types.UserPoolMfaType) (poolID string, 
 	return poolID, e.client(t, poolID, nil)
 }
 
+// A pool created without MFA settings reports none, as Cognito does:
+// an empty SoftwareTokenMfaConfiguration made every Terraform plan drift.
+func TestMFAConfigOfAPlainPool(t *testing.T) {
+	e := start(t)
+	pool := must[*cidp.CreateUserPoolOutput](t)(e.idp.CreateUserPool(e.ctx, &cidp.CreateUserPoolInput{PoolName: aws.String("plain")}))
+	cfg := must[*cidp.GetUserPoolMfaConfigOutput](t)(e.idp.GetUserPoolMfaConfig(e.ctx, &cidp.GetUserPoolMfaConfigInput{UserPoolId: pool.UserPool.Id}))
+	if cfg.MfaConfiguration != types.UserPoolMfaTypeOff || cfg.SoftwareTokenMfaConfiguration != nil || cfg.SmsMfaConfiguration != nil {
+		t.Errorf("MFA config of a plain pool = %+v", cfg)
+	}
+}
+
 func TestTOTPMFA(t *testing.T) {
 	e := start(t)
 	poolID, c := e.mfaPool(t, types.UserPoolMfaTypeOptional)

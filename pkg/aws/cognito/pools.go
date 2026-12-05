@@ -708,9 +708,6 @@ func (s *Service) getUserPoolMfaConfig(ctx context.Context, in *userPoolIDInput)
 	if out.SmsMfaConfiguration == nil && (p.Pool.SmsAuthenticationMessage != "" || len(p.Pool.SmsConfiguration) > 0) {
 		out.SmsMfaConfiguration = &smsMfaConfig{p.Pool.SmsAuthenticationMessage, p.Pool.SmsConfiguration}
 	}
-	if out.SoftwareTokenMfaConfiguration == nil {
-		out.SoftwareTokenMfaConfiguration = &softwareTokenMfaConfig{}
-	}
 	out.UserPoolId = ""
 	return out, nil
 }
