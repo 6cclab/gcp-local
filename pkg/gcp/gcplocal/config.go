@@ -33,6 +33,11 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
+// ComputeConfig holds settings for Compute Engine.
+type ComputeConfig struct {
+	VMContainers string `json:"vm_containers"`
+}
+
 // ServiceConfig holds per-service settings.
 type ServiceConfig struct {
 	Port    int    `json:"port"`
@@ -63,6 +68,7 @@ type Config struct {
 	Services       map[string]ServiceConfig `json:"services"`
 	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	GKE            GKEConfig                `json:"gke"`
+	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
 	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
@@ -104,6 +110,7 @@ func DefaultConfigPath() string {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
+		Compute:        ComputeConfig{VMContainers: "auto"},
 		Dataproc:       DataprocConfig{MaxWorkers: 2},
 		PortBase:       9000,
 		StateDir:       Home(),
@@ -129,6 +136,7 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	Compute  *ComputeConfig `json:"compute"`
 	Dataproc *struct {
 		MaxWorkers *int `json:"max_workers"`
 	} `json:"dataproc"`
@@ -181,6 +189,9 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
+	}
+	if fc.Compute != nil && fc.Compute.VMContainers != "" {
+		cfg.Compute = *fc.Compute
 	}
 	if fc.Dataproc != nil && fc.Dataproc.MaxWorkers != nil {
 		cfg.Dataproc.MaxWorkers = *fc.Dataproc.MaxWorkers
@@ -239,6 +250,9 @@ func LoadConfig(path string) (*Config, error) {
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	if c.Compute.VMContainers != "" && c.Compute.VMContainers != "auto" && c.Compute.VMContainers != "off" {
+		return fmt.Errorf("compute.vm_containers must be auto or off")
+	}
 	if err := ValidateProjectID(c.DefaultProject); err != nil {
 		return err
 	}

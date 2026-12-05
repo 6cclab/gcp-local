@@ -77,6 +77,8 @@ type example struct {
 	// GCP_LOCAL_DOCKER_TESTS=1 (they need Docker and take minutes), and
 	// only with Terraform (OpenTofu adds nothing to what they test).
 	docker bool
+	// disableVMContainers runs Compute VM resources without starting Docker workloads.
+	disableVMContainers bool
 	// afterApply checks what the example built, once apply has finished.
 	afterApply func(t *testing.T, base int, output func(name string) string)
 	// afterRestart, when set, runs after the stack is stopped and started
@@ -1398,6 +1400,11 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 			// removes containers and function images even when the test fails
 			// before destroy.
 			t.Cleanup(func() { s.runErr("reset", "--yes") })
+		}
+	}
+	if slices.ContainsFunc(active, func(ex example) bool { return ex.disableVMContainers }) {
+		if err := os.WriteFile(filepath.Join(s.home, "config.json"), []byte(`{"compute":{"vm_containers":"off"}}`), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
 	s.start()
