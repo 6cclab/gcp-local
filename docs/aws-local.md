@@ -27,7 +27,8 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2
+  DNS       udp://localhost:4566
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, route53
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -55,6 +56,7 @@ export AWS_SECRET_ACCESS_KEY='test'
 export AWS_REGION='us-east-1'
 export AWS_DEFAULT_REGION='us-east-1'
 export AWS_EC2_METADATA_DISABLED='true'
+export AWS_LOCAL_DNS_PORT='4566'
 ```
 
 It unsets `AWS_PROFILE` and sets placeholder keys, so even in a shell set up for real AWS, a call
@@ -167,11 +169,13 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Service | What works | What doesn't |
 |---|---|---|
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
-| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
+| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves and access point VPC settings are stored without being applied. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
+| VPC | Default VPC and three default subnets per account and region, CIDRs, DNS attributes, private IPv4 allocation, ENIs, Elastic IPs, route tables, gateways, security groups and rules, ACLs, endpoints, peering, DHCP options, prefix lists, and flow log configuration | Routing, filtering, and flow log delivery are stored configuration only. Docker guests use Docker networking. |
+| EC2 | Instance lifecycle, Docker boot scripts and console output, IMDSv2 with instance-profile STS credentials, public and registered AMIs, key pairs, EBS metadata and launch templates | Docker mounts the boot volume at `/mnt/disks/boot`. Additional EBS volumes, attachments, snapshots, and custom AMIs track metadata without copying disk contents. User data runs as a root shell script on first boot. |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
-| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
+| Cognito | User pools support sign-up, confirmation, password and SRP sign-in, custom challenges, refresh and revoke, password resets, SMS and TOTP MFA, remembered devices, WebAuthn passkeys in `USER_AUTH`, groups, clients, resource servers, domains, user filters, and Lambda triggers. The hosted UI serves sign-in, sign-up, confirmation, password recovery and logout under `<endpoint>/<poolId>`. It supports authorization code with S256 or plain PKCE, implicit sign-in, OIDC, OIDC-compatible social providers and signed SAML responses. The issuer serves OpenID discovery, JWKS, token, revocation and userInfo endpoints. User pools enforce password history and pending email or phone verification, accept CSV import jobs, and support audit and enforced threat protection. Identity pools exchange user pool ID tokens for STS credentials using the configured role mapping. | Hosted pages use local issuer paths. Classic CSS and image branding and a subset of managed login styling are applied. WebAuthn uses the configured relying party and the edge or an app callback origin. SAML supports service-provider-initiated sign-in, and social providers need an OIDC issuer that returns a verifiable ID token. Import jobs complete on a stack tick and create users in `RESET_REQUIRED`. Credential-hash imports are outside the emulation. Threat protection uses a local rule and a small password list. Notification templates are stored. External identity pool logins and Cognito Sync are outside the emulation. Email and SMS use the outbox. |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
@@ -186,7 +190,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows in JSONPath or JSONata (`QueryLanguage` for the machine or per state: `Arguments`, `Output`, `Assign`, Choice `Condition`, `$states`, and `$partition`, `$range`, `$hash`, `$random`, `$uuid`, `$parse`), variables, inline and distributed Map, Parallel, retries, callbacks and activities. A distributed Map reads items from state data or from S3 (`s3:listObjectsV2`, with `LOAD_AND_FLATTEN`, or `s3:getObject` for CSV, JSON, JSONL and S3 Inventory manifests, with `MaxItems`, `ItemsPointer`, `CSVDelimiter` and gzip), applies `ItemSelector` and `ItemBatcher`, runs each item or batch as a child execution (`STANDARD` or `EXPRESS`) with `MaxConcurrency`, `ToleratedFailureCount` or `Percentage` and `Label`, and writes `manifest.json`, `SUCCEEDED_0.json` and `FAILED_0.json` with `ResultWriter`. `DescribeMapRun`, `ListMapRuns`, `UpdateMapRun` and `ListExecutions` by `mapRunArn` work. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState (JSONata too) and CloudWatch Logs delivery. | JSONata runs on the Go library `blues/jsonata-go`, which follows JSONata 1.x: the `?:` and `??` operators from JSONata 2.0 don't parse, and `$eval` is not available (as in AWS; use `$parse`). A JSONata state without `Arguments` sends its input to the task. A distributed Map doesn't read Parquet files or Athena manifests, and doesn't redrive a Map Run; `PENDING_0.json` lists the batches that never started. A child that fails in a Map without a ResultWriter shows as its execution entry in the result. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
-| CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
+| CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Transforms run before the engine plans anything, so `GetTemplate --template-stage Processed` returns the expanded template and change sets list the expanded resources: `AWS::Serverless-2016-10-31` (SAM), `AWS::Include` and `AWS::LanguageExtensions`. As in AWS, `CreateStack` and `UpdateStack` need `CAPABILITY_AUTO_EXPAND` for a template that uses a transform; change sets do not. Stack policies are enforced on updates. StackSets deploy stack instances to the accounts and regions you name. The type registry answers ListTypes and DescribeType for the supported types. Supported types are listed below. | Snapshot policies retain the resource. Drift checks compare properties returned by the local service. SAM: functions (with Globals, policy templates and the Api, HttpApi, SQS, SNS, S3, Schedule, ScheduleV2, EventBridgeRule, CloudWatchLogs, DynamoDB and Kinesis events), APIs, HTTP APIs, simple tables, layers, state machines and connectors. SAM rejects what it cannot expand, with the translator's error format: `CodeUri` and `ContentUri` must be `s3://` URIs or `{Bucket, Key}` (package the template first), `DeploymentPreference`, `EventInvokeConfig`, `AWS::Serverless::Application`, API `Auth`, `Cors`, `Domain`, `Models` and `UsagePlan`, and event sources other than the ones listed. ScheduleV2 expands to `AWS::Scheduler::Schedule`, which has no provider, so the stack fails on that resource. `Fn::Transform` runs `AWS::Include` only. Lambda-backed macros (`AWS::CloudFormation::Macro`) and `AWS::CodeDeployBlueGreen` are not emulated. LanguageExtensions: `Fn::ForEach` (in Resources, Conditions, Outputs and nested properties), `Fn::Length`, `Fn::ToJsonString`, `Fn::FindInMap` with `DefaultValue`, and intrinsic functions in `DeletionPolicy` and `UpdateReplacePolicy`. Stack policies: `StackPolicyBody`, `SetStackPolicy` and `StackPolicyDuringUpdateBody` (it replaces the policy for that update). Statements match `Update:Modify`, `Update:Replace` and `Update:Delete` on `LogicalResourceId/` patterns and the `ResourceType` condition. StackSets: self-managed and service-managed models are stored, and every instance deploys as the root of its target account whatever the permission model. Operations run on the worker one target at a time, so failure tolerance and `StopStackSetOperation` apply to the targets still waiting. Organizational units, `AccountsUrl`, auto-deployment, drift detection and importing stacks are not emulated. Registry: `RegisterType`, `ActivateType`, `SetTypeConfiguration` and the calls around them store what you send. Handler packages are not read or run, hooks are stored and never invoked (`ListHookResults` is always empty), and `DescribeType` for an AWS type returns a placeholder schema. |
+| Route 53 | Global API signed in `us-east-1`. Public and private hosted zones, VPC associations, delegation sets, tags, atomic record changes, and change waiters. Authoritative UDP DNS serves public zones across accounts. Supports simple, weighted, failover, latency, default geolocation, and multivalue routing. HTTP, HTTPS, TCP, and calculated health checks publish `AWS/Route53 HealthCheckStatus` in `us-east-1` when CloudWatch is enabled. | Private zones are managed through the API. Latency routing uses `default_region`. Probes connect only to loopback and private addresses. Same-zone aliases and known API Gateway and S3 website targets resolve locally. Unknown aliases are stored and return no data. Query logging, DNSSEC and key-signing configuration, traffic policies and instances, CIDR and geoproximity record settings, and health-check alarm and routing-control settings are stored without applying them. DNS answers are unsigned. |
 
 CloudFormation supports these resource types. Each row gives the namespace and the type names within it.
 
@@ -238,6 +243,13 @@ token issuer and JWKS endpoint use the edge URL described above.
 The [Terraform CloudFormation example](../examples/aws/terraform/cloudformation/) creates two
 stacks and passes a queue URL between them using an export.
 
+The [Terraform CloudFormation SAM example](../examples/aws/terraform/cloudformation-sam/) deploys
+a SAM template with `aws_cloudformation_stack`. A SAM function becomes `AWS::Lambda::Function` and
+`<Function>Role`; an Api event adds `ServerlessRestApi`, `ServerlessRestApiDeployment<hash>` and
+`ServerlessRestApiProdStage` plus a `<Function><Event>PermissionProd` permission; an SQS event adds an
+event source mapping. The deployment hash is SHA-1 of the API body as compact JSON with sorted keys, so it
+differs from the translator's, which hashes a Python `str()` of the body.
+
 
 CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
 Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
@@ -280,6 +292,26 @@ An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records u
 its `S3Configuration`. For the other stored destinations, S3 is used only for
 Lambda processing failures when a backup configuration is available.
 
+### Cognito hosted sign-in and threat protection
+
+Open `<endpoint>/<poolId>/oauth2/authorize` with the app client's ID, a registered callback URL,
+a response type of `code` or `token`, and the requested scopes. Authorization codes expire after
+five minutes and can be exchanged once. Logout clears the hosted session and can redirect to a
+registered sign-out URL. The provider callbacks are `<issuer>/oauth2/idpresponse` for OIDC and
+`<issuer>/saml2/idpresponse` for SAML. Provider endpoints use HTTPS or plain HTTP on loopback and
+private addresses. For browser passkeys on the loopback edge, use `localhost` as the relying party
+and browser origin. SAML signature and assertion validation use the BSD-2-Clause
+[crewjam/saml library](https://github.com/crewjam/saml).
+
+A sign-in is high risk when its IP has no prior successful sign-in for the user and the sign-in
+doesn't prove possession of a registered device. Threat protection uses the IP in Cognito's
+request context data when supplied and the connection IP otherwise. Audit mode records the result.
+Enforced mode applies the configured high-risk action and IP exceptions. The local
+compromised-password list is checked for password sign-in, sign-up and password changes. Risk
+notifications, verification codes, temporary passwords and MFA codes are recorded in the Cognito
+outbox. Verification messages carry the code in `Attributes.Code`. Risk notifications carry
+`Attributes.EventId` and `Attributes.FeedbackToken`.
+
 ## Configuration
 
 `~/.aws-local/config.json` (or `$AWS_LOCAL_HOME/config.json`):
@@ -288,11 +320,27 @@ Lambda processing failures when a backup configuration is available.
 |---|---|---|
 | `listen` | `localhost` | |
 | `port` | `4566` | `AWS_LOCAL_PORT` |
+| `dns_port` | `4566` (UDP) | `AWS_LOCAL_DNS_PORT` |
 | `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
 | `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
 | `disabled_services` | none | |
 | `iam_enforcement` | `off` | `AWS_LOCAL_IAM_ENFORCEMENT` |
 | `verify_signatures` | `false` | `AWS_LOCAL_VERIFY_SIGNATURES` |
+
+## Query Route 53 over DNS
+
+Point `dig` at the host configured in `listen` and the UDP port shown by
+`aws-local status`: by default the edge's port number, 4566, over UDP. The [Terraform example](../examples/aws/terraform/route53/)
+creates the public zone and records used here.
+
+```sh
+dig @127.0.0.1 -p 4566 www.route53.example A
+dig @127.0.0.1 -p 4566 route53.example MX
+```
+
+The listener refuses queries outside its public zones. Use `dns_port` or
+`AWS_LOCAL_DNS_PORT` to choose a different UDP port. `aws-local env` exports
+the listener's port when aws-local is running.
 
 ## IAM and signatures
 
@@ -322,8 +370,13 @@ using IAM identity permissions. IAM users and role sessions can use inline and l
 policies, permissions boundaries and STS session policies. IAM exposes `SimulatePrincipalPolicy`
 and `SimulateCustomPolicy`.
 
+S3 evaluates both the access point policy and the backing bucket policy, including bucket
+delegation to access points. Bucket and object ACL grants contribute resource permissions for
+canonical accounts and public groups when object ownership permits ACLs. Explicit policy denies
+take precedence. `BucketOwnerEnforced` disables ACL grants.
+
 The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
-SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
+and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens
@@ -371,3 +424,15 @@ accepts Basic authentication or anonymous access.
 The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
 `v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
 route. Sign the S3 request to route it to S3.
+
+
+### Local EC2 instances
+
+Docker guests reach IMDSv2 through `AWS_EC2_METADATA_SERVICE_ENDPOINT` and the local AWS edge
+through `AWS_ENDPOINT_URL`. Set `"ec2": {"instance_containers": "off"}` in config.json or set
+`AWS_LOCAL_EC2_INSTANCE_CONTAINERS=off` before starting aws-local to run the EC2 API without guests.
+The API also runs when Docker is unavailable.
+
+The [VPC Terraform example](../examples/aws/terraform/vpc) uses containers-off mode. The
+[EC2 Terraform example](../examples/aws/terraform/ec2) boots Debian in Docker and checks its console
+for user data and the role credentials it fetched through IMDSv2.

@@ -96,6 +96,12 @@ func Open(stateDir string, opts Options) *Service {
 	s.registerGroups()
 	s.registerAuth()
 	s.registerMFA()
+	s.registerBranding()
+	s.registerImports()
+	s.registerDevices()
+	s.registerRisk()
+	s.registerPasskeys()
+	s.registerFederation()
 	return s
 }
 
@@ -107,13 +113,16 @@ func (s *Service) Table() *protocol.Table { return s.table }
 
 // Handler serves the user pool API over awsJson 1.1.
 func (s *Service) Handler() http.Handler {
-	return protocol.JSONHandler(s.table, TargetPrefix, "1.1")
+	handler := protocol.JSONHandler(s.table, TargetPrefix, "1.1")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), remoteAddrKey{}, r.RemoteAddr)))
+	})
 }
 
 // UnsignedTargets are the operations Cognito accepts without credentials, as
 // the SDKs send them.
 var UnsignedTargets = []string{"SignUp", "ConfirmSignUp", "ResendConfirmationCode", "ForgotPassword",
-	"ConfirmForgotPassword", "InitiateAuth", "RespondToAuthChallenge", "GetId"}
+	"ConfirmForgotPassword", "InitiateAuth", "RespondToAuthChallenge", "UpdateAuthEventFeedback", "GetId"}
 
 // scope is the account a request works in, and its database.
 type scope struct {

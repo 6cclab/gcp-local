@@ -47,6 +47,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"ec2", "EC2 and VPC", "ec2", "2016-11-15"},
 	{"ecr", "ECR", "ecr", "2015-09-21"},
 	{"rds", "RDS", "rds", "2014-10-31"},
 	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
@@ -54,6 +55,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},
 	{"cloudformation", "CloudFormation", "cloudformation", "2010-05-15"},
 	{"apigatewayv2", "API Gateway HTTP APIs", "apigatewayv2", "2018-11-29"},
+	{"route53", "Route 53", "route-53", "2013-04-01"},
 }
 
 // jsonNamed lists the models whose members are sent under another name
@@ -165,6 +167,11 @@ func load(dir, version string) *model {
 		if s.Type == "service" {
 			m.ns, _, _ = strings.Cut(id, "#")
 		}
+	}
+	if dir == "ec2" {
+		// The EC2 console projection flattens reservations into instances.
+		result := raw.Shapes[m.ns+"#DescribeInstancesResult"]
+		result.Members["Instances"] = member{Target: m.ns + "#InstanceList"}
 	}
 	return m
 }
@@ -460,6 +467,10 @@ func buildType(m *model, sc *schemaCollector, tl typeLine) Type {
 				log.Fatalf("%s %s: %s's output has no member %s", tl.service, tl.key, name, t.Items)
 			}
 			meth.TokenIn, meth.TokenOut = pageMembers(m, op, out, tl.kv["page"])
+			if tl.service == "route53" && name == "ListResourceRecordSets" {
+				// The JSON console binds the compound start key to a single token.
+				meth.TokenIn, meth.TokenOut = "NextToken", "NextToken"
+			}
 		case "get":
 			if out == nil {
 				log.Fatalf("%s %s: %s has no output", tl.service, tl.key, name)

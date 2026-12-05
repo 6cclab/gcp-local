@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ import (
 
 // edgeName is the run state's one service: every AWS service is on the edge.
 const edgeName = "edge"
+const dnsName = "route53-dns"
 
 func readRunState() (*local.RunState, error) {
 	return local.ReadRunState(awslocal.RunStatePath())
@@ -85,6 +87,11 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	defer st.Close()
 
+	dnsPort, err := st.ListenDNS(cmd.Context())
+	if err != nil {
+		return fmt.Errorf("listen for Route 53 DNS on UDP port %d: %w (set dns_port or %s to use another port)", cfg.DNSPort, err, awslocal.EnvDNSPort)
+	}
+
 	ui := &awsconsole.Console{
 		Tables: st.Tables, Outboxes: st.Outboxes(), Services: enabledServices(cfg), URL: st.Endpoint,
 		StateDir: cfg.StateDir, Home: awslocal.Home(), DefaultRegion: cfg.DefaultRegion,
@@ -103,6 +110,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	url := "http://" + net.JoinHostPort(cfg.Listen, port)
 	st.SetEndpoint(url)
 	rs := local.RunState{PID: os.Getpid(), Services: []local.RunningService{{Name: edgeName, URL: url}}}
+	if dnsPort != "" {
+		rs.Services = append(rs.Services, local.RunningService{Name: dnsName, URL: "udp://" + net.JoinHostPort(cfg.Listen, dnsPort)})
+	}
 	if err := local.WriteRunState(awslocal.RunStatePath(), rs); err != nil {
 		return fmt.Errorf("write %s: %w", awslocal.RunStatePath(), err)
 	}
@@ -111,14 +121,24 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	fmt.Fprintf(out, "aws-local is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	fmt.Fprintf(out, "  Endpoint  %s    export AWS_ENDPOINT_URL=%s\n", url, url)
 	fmt.Fprintf(out, "  Console   %s%s\n", url, awsconsole.Prefix)
+	if dnsPort != "" {
+		fmt.Fprintf(out, "  DNS       %s\n", rs.URL(dnsName))
+	}
 	fmt.Fprintf(out, "  Services  %s\n", strings.Join(enabledServices(cfg), ", "))
 	fmt.Fprintf(out, "  Account   %s (or the 12-digit access key you sign with)\n", awslocal.DefaultAccount)
 	fmt.Fprintf(out, "  Region    %s (or the one you sign for)\n", cfg.DefaultRegion)
 	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go st.Run(ctx)
+	ticksDone := make(chan struct{})
+	go func() {
+		defer close(ticksDone)
+		st.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-ticksDone
+	}()
 	// The overview's containers and state size, sampled every 15 seconds.
 	docker := &containers.Docker{}
 	labels := map[string]string{containers.LabelState: local.StateKey(cfg.StateDir)}
@@ -224,6 +244,9 @@ when it isn't running, so scripts can wait for it:
 				fmt.Fprint(out, "aws-local isn't running. Start it with `aws-local start`.\n\n")
 			}
 			fmt.Fprintf(out, "Services:       %s\n", strings.Join(enabledServices(cfg), ", "))
+			if cfg.Enabled("route53") {
+				fmt.Fprintf(out, "DNS port:      %s (UDP)\n", dnsPortFor(cfg, rs, up))
+			}
 			fmt.Fprintf(out, "Default region: %s\n", cfg.DefaultRegion)
 			fmt.Fprintf(out, "State:          %s\n", cfg.StateDir)
 			fmt.Fprintf(out, "Config:         %s\n", *configPath)
@@ -233,4 +256,13 @@ when it isn't running, so scripts can wait for it:
 			return nil
 		},
 	}
+}
+
+func dnsPortFor(cfg *awslocal.Config, rs *local.RunState, up bool) string {
+	if up {
+		if _, port, err := net.SplitHostPort(strings.TrimPrefix(rs.URL(dnsName), "udp://")); err == nil {
+			return port
+		}
+	}
+	return strconv.Itoa(cfg.DNSPort)
 }

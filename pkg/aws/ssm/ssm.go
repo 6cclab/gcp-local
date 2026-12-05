@@ -61,11 +61,12 @@ var steps = []string{
 
 // Service is Parameter Store.
 type Service struct {
-	dbs    *awslocal.DBs
-	sealer *seal.Sealer
-	kms    KMS
-	now    func() time.Time
-	table  *protocol.Table
+	dbs             *awslocal.DBs
+	sealer          *seal.Sealer
+	kms             KMS
+	now             func() time.Time
+	table           *protocol.Table
+	publicParameter func(string) (string, bool)
 }
 
 // Open opens Parameter Store's state. kms resolves custom KeyIds; nil
@@ -83,6 +84,22 @@ func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (
 	s.registerRead()
 	s.registerLabelsAndTags()
 	return s, nil
+}
+
+// SetPublicParameterResolver adds read-only public parameters to GetParameter.
+func (s *Service) SetPublicParameterResolver(resolve func(string) (string, bool)) {
+	s.publicParameter = resolve
+}
+
+func (s *Service) public(name, region string) *Parameter {
+	if s.publicParameter == nil {
+		return nil
+	}
+	value, ok := s.publicParameter(name)
+	if !ok {
+		return nil
+	}
+	return &Parameter{Name: name, Value: value, Type: "String", Version: 1, DataType: "aws:ec2:image", ARN: "arn:aws:ssm:" + region + "::parameter" + name}
 }
 
 // Close closes the databases.
@@ -735,6 +752,11 @@ func (s *Service) registerRead() {
 		if err != nil {
 			return nil, err
 		}
+		if p := s.public(in.Name, c.Region); p != nil {
+			return &struct {
+				Parameter *Parameter `json:"Parameter"`
+			}{p}, nil
+		}
 		name, sel := splitSelector(in.Name)
 		r, err := findParam(ctx, db, c.Region, name)
 		if err != nil {
@@ -765,6 +787,10 @@ func (s *Service) registerRead() {
 			InvalidParameters []string     `json:"InvalidParameters"`
 		}{Parameters: []*Parameter{}, InvalidParameters: []string{}}
 		for _, ref := range in.Names {
+			if p := s.public(ref, c.Region); p != nil {
+				out.Parameters = append(out.Parameters, p)
+				continue
+			}
 			name, sel := splitSelector(ref)
 			r, err := findParam(ctx, db, c.Region, name)
 			if err != nil {

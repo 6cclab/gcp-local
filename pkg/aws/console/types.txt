@@ -92,3 +92,11 @@ rds snapshots list=DescribeDBSnapshots items=DBSnapshots id=DBSnapshotIdentifier
 rds cluster-snapshots list=DescribeDBClusterSnapshots items=DBClusterSnapshots id=DBClusterSnapshotIdentifier create=CreateDBClusterSnapshot delete=DeleteDBClusterSnapshot
 rds parameter-groups list=DescribeDBParameterGroups items=DBParameterGroups id=DBParameterGroupName create=CreateDBParameterGroup update=ModifyDBParameterGroup delete=DeleteDBParameterGroup
 rds cluster-parameter-groups list=DescribeDBClusterParameterGroups items=DBClusterParameterGroups id=DBClusterParameterGroupName create=CreateDBClusterParameterGroup update=ModifyDBClusterParameterGroup delete=DeleteDBClusterParameterGroup
+route53 hostedZones list=ListHostedZones items=HostedZones id=Id get=GetHostedZone unwrap=HostedZone create=CreateHostedZone update=UpdateHostedZoneComment delete=DeleteHostedZone
+route53 recordSets parent=hostedZones list=ListResourceRecordSets items=ResourceRecordSets id=RecordId
+ec2 vpcs list=DescribeVpcs items=Vpcs id=VpcId create=CreateVpc update=ModifyVpcAttribute delete=DeleteVpc
+ec2 subnets list=DescribeSubnets items=Subnets id=SubnetId create=CreateSubnet update=ModifySubnetAttribute delete=DeleteSubnet
+ec2 securityGroups list=DescribeSecurityGroups items=SecurityGroups id=GroupId create=CreateSecurityGroup delete=DeleteSecurityGroup
+ec2 instances list=DescribeInstances items=Instances id=InstanceId create=RunInstances update=ModifyInstanceAttribute
+ec2 volumes list=DescribeVolumes items=Volumes id=VolumeId create=CreateVolume update=ModifyVolume delete=DeleteVolume
+ec2 images list=DescribeImages items=Images id=ImageId create=RegisterImage delete=DeregisterImage
