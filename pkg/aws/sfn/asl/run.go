@@ -711,6 +711,9 @@ func (r *Run) advance(next string, input any) {
 	r.retryCount = 0
 }
 
+// FailureFor is the failure an interpreter error becomes.
+func FailureFor(err error) *Failure { return runtimeFailure(err) }
+
 func runtimeFailure(err error) *Failure {
 	var query *queryError
 	if errors.As(err, &query) {
