@@ -39,6 +39,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.34
+	github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3
+	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.1
 	github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.92.5
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.42.15

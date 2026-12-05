@@ -105,6 +105,7 @@ var steps = []string{
 
 // Service is SQS.
 type Service struct {
+	endpoint func() string
 	metrics  queueMetrics
 	stateDir string
 	dbs      *awslocal.DBs
@@ -207,8 +208,14 @@ func refFromURL(ctx context.Context, raw string) (queueRef, error) {
 	return queueRef{account: parts[0], region: protocol.CallerFrom(ctx).Region, name: parts[1]}, nil
 }
 
-func queueURL(ctx context.Context, ref queueRef) string {
+// SetEndpoint supplies the edge URL for operations called through the table.
+func (s *Service) SetEndpoint(endpoint func() string) { s.endpoint = endpoint }
+
+func (s *Service) queueURL(ctx context.Context, ref queueRef) string {
 	base, _ := ctx.Value(baseKey{}).(string)
+	if base == "" && s.endpoint != nil {
+		base = s.endpoint()
+	}
 	if base == "" {
 		base = "http://localhost:4566"
 	}

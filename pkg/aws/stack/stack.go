@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -51,6 +52,8 @@ type Options struct {
 	Now func() time.Time
 	// Runtime runs the containers DynamoDB and Lambda need; nil is Docker.
 	Runtime containers.Runtime
+	// CloudFormationRandom supplies CloudFormation resource and request IDs.
+	CloudFormationRandom io.Reader
 }
 
 type opener struct {
@@ -161,6 +164,15 @@ func Get[T any](s *Stack, name string) T {
 		panic(fmt.Sprintf("stack: %s isn't open yet, or isn't a %T", name, svc))
 	}
 	return svc
+}
+
+// Lookup returns a service some opener provided, and whether it is there
+// and is a T. Call it when a request arrives, not when a service opens:
+// openers run in a fixed order, so a service opening earlier may not see
+// one that opens later.
+func Lookup[T any](s *Stack, name string) (T, bool) {
+	svc, ok := s.services[name].(T)
+	return svc, ok
 }
 
 // OnClose closes something when the stack closes, last added first.

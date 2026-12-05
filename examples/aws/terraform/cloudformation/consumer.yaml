@@ -1,0 +1,11 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  ImportedQueue:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /cloudformation-example/imported-queue
+      Type: String
+      Value: !ImportValue cloudformation-example-queue-url
+Outputs:
+  QueueURL:
+    Value: !ImportValue cloudformation-example-queue-url

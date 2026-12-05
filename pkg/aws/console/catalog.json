@@ -1281,9 +1281,2462 @@
      }
     }
    ]
+  },
+  {
+   "name": "apigateway",
+   "title": "API Gateway",
+   "types": [
+    {
+     "key": "restApis",
+     "name": "restApis",
+     "parent": "",
+     "schema": "RestApi",
+     "items": "item",
+     "id": "restApiId",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateRestApi",
+       "body": "CreateRestApiRequest",
+       "output": "RestApi"
+      },
+      "delete": {
+       "op": "DeleteRestApi",
+       "body": "DeleteRestApiRequest"
+      },
+      "get": {
+       "op": "GetRestApi",
+       "body": "GetRestApiRequest",
+       "output": "RestApi"
+      },
+      "list": {
+       "op": "GetRestApis",
+       "body": "GetRestApisRequest",
+       "output": "RestApis"
+      },
+      "update": {
+       "op": "UpdateRestApi",
+       "body": "UpdateRestApiRequest",
+       "output": "RestApi"
+      }
+     }
+    },
+    {
+     "key": "resources",
+     "name": "resources",
+     "parent": "restApis",
+     "schema": "Resource",
+     "items": "item",
+     "id": "resourceId",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateResource",
+       "body": "CreateResourceRequest",
+       "output": "Resource"
+      },
+      "delete": {
+       "op": "DeleteResource",
+       "body": "DeleteResourceRequest"
+      },
+      "get": {
+       "op": "GetResource",
+       "body": "GetResourceRequest",
+       "output": "Resource"
+      },
+      "list": {
+       "op": "GetResources",
+       "body": "GetResourcesRequest",
+       "output": "Resources"
+      },
+      "update": {
+       "op": "UpdateResource",
+       "body": "UpdateResourceRequest",
+       "output": "Resource"
+      }
+     }
+    },
+    {
+     "key": "stages",
+     "name": "stages",
+     "parent": "restApis",
+     "schema": "Stage",
+     "items": "item",
+     "id": "stageName",
+     "methods": {
+      "create": {
+       "op": "CreateStage",
+       "body": "CreateStageRequest",
+       "output": "Stage"
+      },
+      "delete": {
+       "op": "DeleteStage",
+       "body": "DeleteStageRequest"
+      },
+      "get": {
+       "op": "GetStage",
+       "body": "GetStageRequest",
+       "output": "Stage"
+      },
+      "list": {
+       "op": "GetStages",
+       "body": "GetStagesRequest",
+       "output": "Stages"
+      },
+      "update": {
+       "op": "UpdateStage",
+       "body": "UpdateStageRequest",
+       "output": "Stage"
+      }
+     }
+    },
+    {
+     "key": "apiKeys",
+     "name": "apiKeys",
+     "parent": "",
+     "schema": "ApiKey",
+     "items": "item",
+     "id": "apiKey",
+     "itemId": "id",
+     "methods": {
+      "create": {
+       "op": "CreateApiKey",
+       "body": "CreateApiKeyRequest",
+       "output": "ApiKey"
+      },
+      "delete": {
+       "op": "DeleteApiKey",
+       "body": "DeleteApiKeyRequest"
+      },
+      "get": {
+       "op": "GetApiKey",
+       "body": "GetApiKeyRequest",
+       "output": "ApiKey"
+      },
+      "list": {
+       "op": "GetApiKeys",
+       "body": "GetApiKeysRequest",
+       "output": "ApiKeys"
+      },
+      "update": {
+       "op": "UpdateApiKey",
+       "body": "UpdateApiKeyRequest",
+       "output": "ApiKey"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cloudformation",
+   "title": "CloudFormation",
+   "types": [
+    {
+     "key": "stacks",
+     "name": "stacks",
+     "parent": "",
+     "schema": "Stack",
+     "items": "Stacks",
+     "id": "StackName",
+     "methods": {
+      "create": {
+       "op": "CreateStack",
+       "body": "CreateStackInput",
+       "output": "CreateStackOutput"
+      },
+      "delete": {
+       "op": "DeleteStack",
+       "body": "DeleteStackInput"
+      },
+      "list": {
+       "op": "DescribeStacks",
+       "body": "DescribeStacksInput",
+       "output": "DescribeStacksOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateStack",
+       "body": "UpdateStackInput",
+       "output": "UpdateStackOutput"
+      }
+     }
+    },
+    {
+     "key": "resources",
+     "name": "resources",
+     "parent": "stacks",
+     "schema": "StackResourceDetail",
+     "items": "StackResourceSummaries",
+     "id": "LogicalResourceId",
+     "unwrap": "StackResourceDetail",
+     "methods": {
+      "get": {
+       "op": "DescribeStackResource",
+       "body": "DescribeStackResourceInput",
+       "output": "DescribeStackResourceOutput"
+      },
+      "list": {
+       "op": "ListStackResources",
+       "body": "ListStackResourcesInput",
+       "output": "ListStackResourcesOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "events",
+     "name": "events",
+     "parent": "stacks",
+     "schema": "StackEvent",
+     "items": "StackEvents",
+     "id": "EventId",
+     "methods": {
+      "list": {
+       "op": "DescribeStackEvents",
+       "body": "DescribeStackEventsInput",
+       "output": "DescribeStackEventsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "exports",
+     "name": "exports",
+     "parent": "",
+     "schema": "Export",
+     "items": "Exports",
+     "id": "Name",
+     "methods": {
+      "list": {
+       "op": "ListExports",
+       "body": "ListExportsInput",
+       "output": "ListExportsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
+  "apigateway": {
+   "AccessLogSettings": {
+    "type": "object",
+    "description": "Access log settings, including the access log format and access log destination ARN.",
+    "properties": {
+     "destinationArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the CloudWatch Logs log group or Kinesis Data Firehose delivery stream to receive access logs. If you specify a Kinesis Data Firehose delivery stream, the stream name must begin with amazon-apigateway-."
+     },
+     "format": {
+      "type": "string",
+      "description": "A single line format of the access logs of data, as specified by selected $context variables. The format must include at least $context.requestId."
+     }
+    }
+   },
+   "ApiKey": {
+    "type": "object",
+    "description": "A resource that can be distributed to callers for executing Method resources that require an API key. API keys can be mapped to any Stage on any RestApi, which indicates that the callers with the API key can make requests to that stage.",
+    "properties": {
+     "createdDate": {
+      "description": "The timestamp when the API Key was created.",
+      "format": "timestamp"
+     },
+     "customerId": {
+      "type": "string",
+      "description": "An Amazon Web Services Marketplace customer identifier, when integrating with the Amazon Web Services SaaS Marketplace."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the API Key."
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether the API Key can be used by callers."
+     },
+     "id": {
+      "type": "string",
+      "description": "The identifier of the API Key."
+     },
+     "lastUpdatedDate": {
+      "description": "The timestamp when the API Key was last updated.",
+      "format": "timestamp"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the API Key."
+     },
+     "stageKeys": {
+      "type": "array",
+      "description": "A list of Stage resources that are associated with the ApiKey resource.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "value": {
+      "type": "string",
+      "description": "The value of the API Key."
+     }
+    }
+   },
+   "CanarySettings": {
+    "type": "object",
+    "description": "Configuration settings of a canary deployment.",
+    "properties": {
+     "deploymentId": {
+      "type": "string",
+      "description": "The ID of the canary deployment."
+     },
+     "percentTraffic": {
+      "type": "number",
+      "description": "The percent (0-100) of traffic diverted to a canary deployment."
+     },
+     "stageVariableOverrides": {
+      "type": "object",
+      "description": "Stage variables overridden for a canary release deployment, including new stage variables introduced in the canary. These stage variables are represented as a string-to-string map between stage variable names and their values.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "useStageCache": {
+      "type": "boolean",
+      "description": "A Boolean flag to indicate whether the canary deployment uses the stage cache or not."
+     }
+    }
+   },
+   "CreateApiKeyRequest": {
+    "type": "object",
+    "description": "Request to create an ApiKey resource.",
+    "properties": {
+     "customerId": {
+      "type": "string",
+      "description": "An Amazon Web Services Marketplace customer identifier, when integrating with the Amazon Web Services SaaS Marketplace."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the ApiKey."
+     },
+     "enabled": {
+      "type": "boolean",
+      "description": "Specifies whether the ApiKey can be used by callers."
+     },
+     "generateDistinctId": {
+      "type": "boolean",
+      "description": "Specifies whether ( true ) or not ( false ) the key identifier is distinct from the created API key value. This parameter is deprecated and should not be used."
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the ApiKey."
+     },
+     "stageKeys": {
+      "type": "array",
+      "description": "DEPRECATED FOR USAGE PLANS - Specifies stages associated with the API key.",
+      "items": {
+       "$ref": "StageKey"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "value": {
+      "type": "string",
+      "description": "Specifies a value of the API key."
+     }
+    }
+   },
+   "CreateResourceRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to create a Resource resource.",
+    "properties": {
+     "parentId": {
+      "type": "string",
+      "description": "The parent resource's identifier."
+     },
+     "pathPart": {
+      "type": "string",
+      "description": "The last path segment for this resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "parentId",
+     "pathPart",
+     "restApiId"
+    ]
+   },
+   "CreateRestApiRequest": {
+    "type": "object",
+    "description": "The POST Request to add a new RestApi resource to your collection.",
+    "properties": {
+     "apiKeySource": {
+      "type": "string",
+      "description": "The source of the API key for metering requests according to a usage plan. Valid values are: HEADER to read the API key from the X-API-Key header of a request. AUTHORIZER to read the API key from the UsageIdentifierKey from a custom authorizer.",
+      "enum": [
+       "AUTHORIZER",
+       "HEADER"
+      ]
+     },
+     "binaryMediaTypes": {
+      "type": "array",
+      "description": "The list of binary media types supported by the RestApi. By default, the RestApi supports only UTF-8-encoded text payloads.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cloneFrom": {
+      "type": "string",
+      "description": "The ID of the RestApi that you want to clone from."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the RestApi."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint"
+     },
+     "endpointAccessMode": {
+      "type": "string",
+      "description": "The endpoint access mode of the RestApi. Only available for RestApis that use security policies that start with SecurityPolicy_.",
+      "enum": [
+       "BASIC",
+       "STRICT"
+      ]
+     },
+     "endpointConfiguration": {
+      "description": "The endpoint configuration of this RestApi showing the endpoint types and IP address types of the API.",
+      "$ref": "EndpointConfiguration"
+     },
+     "minimumCompressionSize": {
+      "type": "integer",
+      "description": "A nullable integer that is used to enable compression (with non-negative between 0 and 10485760 (10M) bytes, inclusive) or disable compression (with a null value) on an API. When compression is enabled, compression or decompression is not applied on the payload if the payload size is smaller than this value. Setting…"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the RestApi."
+     },
+     "policy": {
+      "type": "string",
+      "description": "A stringified JSON policy document that applies to this RestApi regardless of the caller and Method configuration."
+     },
+     "securityPolicy": {
+      "type": "string",
+      "description": "The Transport Layer Security (TLS) version + cipher suite for this RestApi.",
+      "enum": [
+       "SecurityPolicy_TLS12_2018_EDGE",
+       "SecurityPolicy_TLS12_PFS_2025_EDGE",
+       "SecurityPolicy_TLS13_1_2_2021_06",
+       "SecurityPolicy_TLS13_1_2_Ext2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_Ext2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_3_2025_09",
+       "SecurityPolicy_TLS13_1_3_FIPS_2025_09",
+       "SecurityPolicy_TLS13_2025_EDGE",
+       "TLS_1_0",
+       "TLS_1_2"
+      ]
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "CreateStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to create a Stage resource.",
+    "properties": {
+     "cacheClusterEnabled": {
+      "type": "boolean",
+      "description": "Whether cache clustering is enabled for the stage."
+     },
+     "cacheClusterSize": {
+      "type": "string",
+      "description": "The stage's cache capacity in GB. For more information about choosing a cache size, see Enabling API caching to enhance responsiveness.",
+      "enum": [
+       "0.5",
+       "1.6",
+       "118",
+       "13.5",
+       "237",
+       "28.4",
+       "58.2",
+       "6.1"
+      ]
+     },
+     "canarySettings": {
+      "description": "The canary deployment settings of this stage.",
+      "$ref": "CanarySettings"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The identifier of the Deployment resource for the Stage resource."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the Stage resource."
+     },
+     "documentationVersion": {
+      "type": "string",
+      "description": "The version of the associated API documentation."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name for the Stage resource. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     },
+     "tags": {
+      "type": "object",
+      "description": "The key-value map of strings. The valid character set is [a-zA-Z+-=._:/]. The tag key can be up to 128 characters and must not start with aws:. The tag value can be up to 256 characters.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tracingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether active tracing with X-ray is enabled for the Stage."
+     },
+     "variables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for the new Stage resource. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "deploymentId",
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "DeleteApiKeyRequest": {
+    "type": "object",
+    "description": "A request to delete the ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource to be deleted."
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "DeleteResourceRequest": {
+    "type": "object",
+    "description": "Request to delete a Resource.",
+    "properties": {
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier of the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "DeleteRestApiRequest": {
+    "type": "object",
+    "description": "Request to delete the specified API from your collection.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "DeleteStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to delete a Stage resource.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to delete."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "EndpointConfiguration": {
+    "type": "object",
+    "description": "The endpoint configuration to indicate the types of endpoints an API (RestApi) or its custom domain name (DomainName) has and the IP address types that can invoke it.",
+    "properties": {
+     "ipAddressType": {
+      "type": "string",
+      "description": "The IP address types that can invoke an API (RestApi) or a DomainName. Use ipv4 to allow only IPv4 addresses to invoke an API or DomainName, or use dualstack to allow both IPv4 and IPv6 addresses to invoke an API or a DomainName. For the PRIVATE endpoint type, only dualstack is supported.",
+      "enum": [
+       "dualstack",
+       "ipv4"
+      ]
+     },
+     "types": {
+      "type": "array",
+      "description": "A list of endpoint types of an API (RestApi) or its custom domain name (DomainName). For an edge-optimized API and its custom domain name, the endpoint type is \"EDGE\". For a regional API and its custom domain name, the endpoint type is REGIONAL. For a private API, the endpoint type is PRIVATE.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "EDGE",
+        "PRIVATE",
+        "REGIONAL"
+       ]
+      }
+     },
+     "vpcEndpointIds": {
+      "type": "array",
+      "description": "A list of VpcEndpointIds of an API (RestApi) against which to create Route53 ALIASes. It is only supported for PRIVATE endpoint type.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "GetApiKeyRequest": {
+    "type": "object",
+    "description": "A request to get information about the current ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource."
+     },
+     "includeValue": {
+      "type": "boolean",
+      "description": "A boolean flag to specify whether ( true ) or not ( false ) the result contains the key value."
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "GetApiKeysRequest": {
+    "type": "object",
+    "description": "A request to get information about the current ApiKeys resource.",
+    "properties": {
+     "customerId": {
+      "type": "string",
+      "description": "The identifier of a customer in Amazon Web Services Marketplace or an external system, such as a developer portal."
+     },
+     "includeValues": {
+      "type": "boolean",
+      "description": "A boolean flag to specify whether ( true ) or not ( false ) the result contains key values."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "nameQuery": {
+      "type": "string",
+      "description": "The name of queried API keys."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     }
+    }
+   },
+   "GetResourceRequest": {
+    "type": "object",
+    "description": "Request to list information about a resource.",
+    "properties": {
+     "embed": {
+      "type": "array",
+      "description": "A query parameter to retrieve the specified resources embedded in the returned Resource representation in the response. This embed parameter value is a list of comma-separated strings. Currently, the request supports only retrieval of the embedded Method resources this way. The query parameter value must be a…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier for the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "GetResourcesRequest": {
+    "type": "object",
+    "description": "Request to list information about a collection of resources.",
+    "properties": {
+     "embed": {
+      "type": "array",
+      "description": "A query parameter used to retrieve the specified resources embedded in the returned Resources resource in the response. This embed parameter value is a list of comma-separated strings. Currently, the request supports only retrieval of the embedded Method resources this way. The query parameter value must be a…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "GetRestApiRequest": {
+    "type": "object",
+    "description": "The GET request to list an existing RestApi defined for your collection.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "GetRestApisRequest": {
+    "type": "object",
+    "description": "The GET request to list existing RestApis defined for your collection.",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "description": "The maximum number of returned results per page. The default value is 25 and the maximum value is 500."
+     },
+     "position": {
+      "type": "string",
+      "description": "The current pagination position in the paged result set."
+     }
+    }
+   },
+   "GetStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to get information about a Stage resource.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to get information about."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   },
+   "GetStagesRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to get information about one or more Stage resources.",
+    "properties": {
+     "deploymentId": {
+      "type": "string",
+      "description": "The stages' deployment identifiers."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "Integration": {
+    "type": "object",
+    "description": "Represents an HTTP, HTTP_PROXY, AWS, AWS_PROXY, or Mock integration.",
+    "properties": {
+     "cacheKeyParameters": {
+      "type": "array",
+      "description": "A list of request parameters whose values API Gateway caches. To be valid values for cacheKeyParameters, these parameters must also be specified for Method requestParameters.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cacheNamespace": {
+      "type": "string",
+      "description": "Specifies a group of related cached parameters. By default, API Gateway uses the resource ID as the cacheNamespace. You can specify the same cacheNamespace across resources to return the same cached data for requests to different resources."
+     },
+     "connectionId": {
+      "type": "string",
+      "description": "The ID of the VpcLink used for the integration when connectionType=VPC_LINK and undefined, otherwise."
+     },
+     "connectionType": {
+      "type": "string",
+      "description": "The type of the network connection to the integration endpoint. The valid value is INTERNET for connections through the public routable internet or VPC_LINK for private connections between API Gateway and a network load balancer in a VPC. The default value is INTERNET.",
+      "enum": [
+       "INTERNET",
+       "VPC_LINK"
+      ]
+     },
+     "contentHandling": {
+      "type": "string",
+      "description": "Specifies how to handle request payload content type conversions. Supported values are CONVERT_TO_BINARY and CONVERT_TO_TEXT, with the following behaviors: If this property is not defined, the request payload will be passed through from the method request to integration request without modification, provided that the…",
+      "enum": [
+       "CONVERT_TO_BINARY",
+       "CONVERT_TO_TEXT"
+      ]
+     },
+     "credentials": {
+      "type": "string",
+      "description": "Specifies the credentials required for the integration, if any. For Amazon Web Services integrations, three options are available. To specify an IAM Role for API Gateway to assume, use the role's Amazon Resource Name (ARN). To require that the caller's identity be passed through from the request, specify the string…"
+     },
+     "httpMethod": {
+      "type": "string",
+      "description": "Specifies the integration's HTTP method type. For the Type property, if you specify MOCK, this property is optional. For Lambda integrations, you must set the integration method to POST. For all other types, you must specify this property."
+     },
+     "integrationResponses": {
+      "type": "object",
+      "description": "Specifies the integration's responses.",
+      "additionalProperties": {
+       "$ref": "IntegrationResponse"
+      }
+     },
+     "integrationTarget": {
+      "type": "string",
+      "description": "The ALB or NLB ARN to send the request to."
+     },
+     "passthroughBehavior": {
+      "type": "string",
+      "description": "Specifies how the method request body of an unmapped content type will be passed through the integration request to the back end without transformation. A content type is unmapped if no mapping template is defined in the integration or the content type does not match any of the mapped content types, as specified in…"
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "A key-value map specifying request parameters that are passed from the method request to the back end. The key is an integration request parameter name and the associated value is a method request parameter value or static value that must be enclosed within single quotes and pre-encoded as required by the back end.…",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestTemplates": {
+      "type": "object",
+      "description": "Represents a map of Velocity templates that are applied on the request payload based on the value of the Content-Type header sent by the client. The content type value is the key in this map, and the template (as a String) is the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseTransferMode": {
+      "type": "string",
+      "description": "The response transfer mode of the integration.",
+      "enum": [
+       "BUFFERED",
+       "STREAM"
+      ]
+     },
+     "timeoutInMillis": {
+      "type": "integer",
+      "description": "Custom timeout between 50 and 29,000 milliseconds. The default value is 29,000 milliseconds or 29 seconds. You can increase the default value to longer than 29 seconds for Regional or private APIs only."
+     },
+     "tlsConfig": {
+      "description": "Specifies the TLS configuration for an integration.",
+      "$ref": "TlsConfig"
+     },
+     "type": {
+      "type": "string",
+      "description": "Specifies an API method integration type. The valid value is one of the following: For the HTTP and HTTP proxy integrations, each integration can specify a protocol ( http/https ), port and path. Standard 80 and 443 ports are supported as well as custom ports above 1024. An HTTP or HTTP proxy integration with a…",
+      "enum": [
+       "AWS",
+       "AWS_PROXY",
+       "HTTP",
+       "HTTP_PROXY",
+       "MOCK"
+      ]
+     },
+     "uri": {
+      "type": "string",
+      "description": "Specifies Uniform Resource Identifier (URI) of the integration endpoint. For HTTP or HTTP_PROXY integrations, the URI must be a fully formed, encoded HTTP(S) URL according to the RFC-3986 specification for standard integrations. If connectionType is VPC_LINK specify the Network Load Balancer DNS name. For AWS or…"
+     }
+    }
+   },
+   "IntegrationResponse": {
+    "type": "object",
+    "description": "Represents an integration response. The status code must map to an existing MethodResponse, and parameters and templates can be used to transform the back-end response.",
+    "properties": {
+     "contentHandling": {
+      "type": "string",
+      "description": "Specifies how to handle response payload content type conversions. Supported values are CONVERT_TO_BINARY and CONVERT_TO_TEXT, with the following behaviors: If this property is not defined, the response payload will be passed through from the integration response to the method response without modification.",
+      "enum": [
+       "CONVERT_TO_BINARY",
+       "CONVERT_TO_TEXT"
+      ]
+     },
+     "responseParameters": {
+      "type": "object",
+      "description": "A key-value map specifying response parameters that are passed to the method response from the back end. The key is a method response header parameter name and the mapped value is an integration response header value, a static value enclosed within a pair of single quotes, or a JSON expression from the integration…",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseTemplates": {
+      "type": "object",
+      "description": "Specifies the templates used to transform the integration response body. Response templates are represented as a key/value map, with a content-type as the key and a template as the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "selectionPattern": {
+      "type": "string",
+      "description": "Specifies the regular expression (regex) pattern used to choose an integration response based on the response from the back end. For example, if the success response returns nothing and the error response returns some string, you could use the.+ regex to match error response. However, make sure that the error response…"
+     },
+     "statusCode": {
+      "type": "string",
+      "description": "Specifies the status code that is used to map the integration response to an existing MethodResponse."
+     }
+    }
+   },
+   "Method": {
+    "type": "object",
+    "description": "Represents a client-facing interface by which the client calls the API to access back-end resources. A Method resource is integrated with an Integration resource. Both consist of a request and one or more responses. The method request takes the client input that is passed to the back end through the integration…",
+    "properties": {
+     "apiKeyRequired": {
+      "type": "boolean",
+      "description": "A boolean flag specifying whether a valid ApiKey is required to invoke this method."
+     },
+     "authorizationScopes": {
+      "type": "array",
+      "description": "A list of authorization scopes configured on the method. The scopes are used with a COGNITO_USER_POOLS authorizer to authorize the method invocation. The authorization works by matching the method scopes against the scopes parsed from the access token in the incoming request. The method invocation is authorized if any…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "authorizationType": {
+      "type": "string",
+      "description": "The method's authorization type. Valid values are NONE for open access, AWS_IAM for using Amazon Web Services IAM permissions, CUSTOM for using a custom authorizer, COGNITO_USER_POOLS for using a Cognito user pool, or JWT for using a JWT authorizer."
+     },
+     "authorizerId": {
+      "type": "string",
+      "description": "The identifier of an Authorizer to use on this method. The authorizationType must be CUSTOM."
+     },
+     "httpMethod": {
+      "type": "string",
+      "description": "The method's HTTP verb."
+     },
+     "methodIntegration": {
+      "description": "Gets the method's integration responsible for passing the client-submitted request to the back end and performing necessary transformations to make the request compliant with the back end.",
+      "$ref": "Integration"
+     },
+     "methodResponses": {
+      "type": "object",
+      "description": "Gets a method response associated with a given HTTP status code.",
+      "additionalProperties": {
+       "$ref": "MethodResponse"
+      }
+     },
+     "operationName": {
+      "type": "string",
+      "description": "A human-friendly operation identifier for the method. For example, you can assign the operationName of ListPets for the GET /pets method in the PetStore example."
+     },
+     "requestModels": {
+      "type": "object",
+      "description": "A key-value map specifying data schemas, represented by Model resources, (as the mapped value) of the request payloads of given content types (as the mapping key).",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "A key-value map defining required or optional method request parameters that can be accepted by API Gateway. A key is a method request parameter name matching the pattern of method.request.{location}.{name}, where location is querystring, path, or header and name is a valid and unique parameter name. The value…",
+      "additionalProperties": {
+       "type": "boolean"
+      }
+     },
+     "requestValidatorId": {
+      "type": "string",
+      "description": "The identifier of a RequestValidator for request validation."
+     }
+    }
+   },
+   "MethodResponse": {
+    "type": "object",
+    "description": "Represents a method response of a given HTTP status code returned to the client. The method response is passed from the back end through the associated integration response that can be transformed using a mapping template.",
+    "properties": {
+     "responseModels": {
+      "type": "object",
+      "description": "Specifies the Model resources used for the response's content-type. Response models are represented as a key/value map, with a content-type as the key and a Model name as the value.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "responseParameters": {
+      "type": "object",
+      "description": "A key-value map specifying required or optional response parameters that API Gateway can send back to the caller. A key defines a method response header and the value specifies whether the associated method response header is required or not. The expression of the key must match the pattern…",
+      "additionalProperties": {
+       "type": "boolean"
+      }
+     },
+     "statusCode": {
+      "type": "string",
+      "description": "The method response's status code."
+     }
+    }
+   },
+   "MethodSetting": {
+    "type": "object",
+    "description": "Specifies the method setting properties.",
+    "properties": {
+     "cacheDataEncrypted": {
+      "type": "boolean",
+      "description": "Specifies whether the cached responses are encrypted."
+     },
+     "cacheTtlInSeconds": {
+      "type": "integer",
+      "description": "Specifies the time to live (TTL), in seconds, for cached responses. The higher the TTL, the longer the response will be cached."
+     },
+     "cachingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether responses should be cached and returned for requests. A cache cluster must be enabled on the stage for responses to be cached."
+     },
+     "dataTraceEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether data trace logging is enabled for this method, which affects the log entries pushed to Amazon CloudWatch Logs. This can be useful to troubleshoot APIs, but can result in logging sensitive data. We recommend that you don't enable this option for production APIs."
+     },
+     "loggingLevel": {
+      "type": "string",
+      "description": "Specifies the logging level for this method, which affects the log entries pushed to Amazon CloudWatch Logs. Valid values are OFF, ERROR, and INFO. Choose ERROR to write only error-level entries to CloudWatch Logs, or choose INFO to include all ERROR events as well as extra informational events."
+     },
+     "metricsEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether Amazon CloudWatch metrics are enabled for this method."
+     },
+     "requireAuthorizationForCacheControl": {
+      "type": "boolean",
+      "description": "Specifies whether authorization is required for a cache invalidation request."
+     },
+     "throttlingBurstLimit": {
+      "type": "integer",
+      "description": "Specifies the throttling burst limit."
+     },
+     "throttlingRateLimit": {
+      "type": "number",
+      "description": "Specifies the throttling rate limit."
+     },
+     "unauthorizedCacheControlHeaderStrategy": {
+      "type": "string",
+      "description": "Specifies how to handle unauthorized requests for cache invalidation.",
+      "enum": [
+       "FAIL_WITH_403",
+       "SUCCEED_WITHOUT_RESPONSE_HEADER",
+       "SUCCEED_WITH_RESPONSE_HEADER"
+      ]
+     }
+    }
+   },
+   "PatchOperation": {
+    "type": "object",
+    "description": "For more information about supported patch operations, see Patch Operations.",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "The copy update operation's source as identified by a JSON-Pointer value referencing the location within the targeted resource to copy the value from. For example, to promote a canary deployment, you copy the canary deployment ID to the affiliated deployment ID by calling a PATCH request on a Stage resource with…"
+     },
+     "op": {
+      "type": "string",
+      "description": "An update operation to be performed with this PATCH request. The valid value can be add, remove, replace or copy. Not all valid operations are supported for a given resource. Support of the operations depends on specific operational contexts. Attempts to apply an unsupported operation on a resource will return an…",
+      "enum": [
+       "add",
+       "copy",
+       "move",
+       "remove",
+       "replace",
+       "test"
+      ]
+     },
+     "path": {
+      "type": "string",
+      "description": "The op operation's target, as identified by a JSON Pointer value that references a location within the targeted resource. For example, if the target resource has an updateable property of {\"name\":\"value\"}, the path for this property is /name. If the name property value is a JSON object (e.g., {\"name\": {\"child/name\":…"
+     },
+     "value": {
+      "type": "string",
+      "description": "The new target value of the update operation. It is applicable for the add or replace operation. When using CLI to update a property of a JSON value, enclose the JSON object with a pair of single quotes in a Linux shell, e.g., '{\"a\":...}'."
+     }
+    }
+   },
+   "Resource": {
+    "type": "object",
+    "description": "Represents an API resource.",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The resource's identifier."
+     },
+     "parentId": {
+      "type": "string",
+      "description": "The parent resource's identifier."
+     },
+     "path": {
+      "type": "string",
+      "description": "The full path for this resource."
+     },
+     "pathPart": {
+      "type": "string",
+      "description": "The last path segment for this resource."
+     },
+     "resourceMethods": {
+      "type": "object",
+      "description": "Gets an API resource's method of a given HTTP verb.",
+      "additionalProperties": {
+       "$ref": "Method"
+      }
+     }
+    }
+   },
+   "RestApi": {
+    "type": "object",
+    "description": "Represents a REST API.",
+    "properties": {
+     "apiKeySource": {
+      "type": "string",
+      "description": "The source of the API key for metering requests according to a usage plan. Valid values are: > HEADER to read the API key from the X-API-Key header of a request. AUTHORIZER to read the API key from the UsageIdentifierKey from a custom authorizer.",
+      "enum": [
+       "AUTHORIZER",
+       "HEADER"
+      ]
+     },
+     "apiStatus": {
+      "type": "string",
+      "description": "The ApiStatus of the RestApi.",
+      "enum": [
+       "AVAILABLE",
+       "FAILED",
+       "PENDING",
+       "UPDATING"
+      ]
+     },
+     "apiStatusMessage": {
+      "type": "string",
+      "description": "The status message of the RestApi. When the status message is UPDATING you can still invoke it."
+     },
+     "binaryMediaTypes": {
+      "type": "array",
+      "description": "The list of binary media types supported by the RestApi. By default, the RestApi supports only UTF-8-encoded text payloads.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "createdDate": {
+      "description": "The timestamp when the API was created.",
+      "format": "timestamp"
+     },
+     "description": {
+      "type": "string",
+      "description": "The API's description."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint."
+     },
+     "endpointAccessMode": {
+      "type": "string",
+      "description": "The endpoint access mode of the RestApi.",
+      "enum": [
+       "BASIC",
+       "STRICT"
+      ]
+     },
+     "endpointConfiguration": {
+      "description": "The endpoint configuration of this RestApi showing the endpoint types and IP address types of the API.",
+      "$ref": "EndpointConfiguration"
+     },
+     "id": {
+      "type": "string",
+      "description": "The API's identifier. This identifier is unique across all of your APIs in API Gateway."
+     },
+     "minimumCompressionSize": {
+      "type": "integer",
+      "description": "A nullable integer that is used to enable compression (with non-negative between 0 and 10485760 (10M) bytes, inclusive) or disable compression (with a null value) on an API. When compression is enabled, compression or decompression is not applied on the payload if the payload size is smaller than this value. Setting…"
+     },
+     "name": {
+      "type": "string",
+      "description": "The API's name."
+     },
+     "policy": {
+      "type": "string",
+      "description": "A stringified JSON policy document that applies to this RestApi regardless of the caller and Method configuration."
+     },
+     "rootResourceId": {
+      "type": "string",
+      "description": "The API's root resource ID."
+     },
+     "securityPolicy": {
+      "type": "string",
+      "description": "The Transport Layer Security (TLS) version + cipher suite for this RestApi.",
+      "enum": [
+       "SecurityPolicy_TLS12_2018_EDGE",
+       "SecurityPolicy_TLS12_PFS_2025_EDGE",
+       "SecurityPolicy_TLS13_1_2_2021_06",
+       "SecurityPolicy_TLS13_1_2_Ext2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_Ext2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_FIPS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_2_PQ_2025_09",
+       "SecurityPolicy_TLS13_1_3_2025_09",
+       "SecurityPolicy_TLS13_1_3_FIPS_2025_09",
+       "SecurityPolicy_TLS13_2025_EDGE",
+       "TLS_1_0",
+       "TLS_1_2"
+      ]
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     },
+     "warnings": {
+      "type": "array",
+      "description": "The warning messages reported when failonwarnings is turned on during API import.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Stage": {
+    "type": "object",
+    "description": "Represents a unique identifier for a version of a deployed RestApi that is callable by users.",
+    "properties": {
+     "accessLogSettings": {
+      "description": "Settings for logging access in this stage.",
+      "$ref": "AccessLogSettings"
+     },
+     "cacheClusterEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether a cache cluster is enabled for the stage. To activate a method-level cache, set CachingEnabled to true for a method."
+     },
+     "cacheClusterSize": {
+      "type": "string",
+      "description": "The stage's cache capacity in GB. For more information about choosing a cache size, see Enabling API caching to enhance responsiveness.",
+      "enum": [
+       "0.5",
+       "1.6",
+       "118",
+       "13.5",
+       "237",
+       "28.4",
+       "58.2",
+       "6.1"
+      ]
+     },
+     "cacheClusterStatus": {
+      "type": "string",
+      "description": "The status of the cache cluster for the stage, if enabled.",
+      "enum": [
+       "AVAILABLE",
+       "CREATE_IN_PROGRESS",
+       "DELETE_IN_PROGRESS",
+       "FLUSH_IN_PROGRESS",
+       "NOT_AVAILABLE"
+      ]
+     },
+     "canarySettings": {
+      "description": "Settings for the canary deployment in this stage.",
+      "$ref": "CanarySettings"
+     },
+     "clientCertificateId": {
+      "type": "string",
+      "description": "The identifier of a client certificate for an API stage."
+     },
+     "createdDate": {
+      "description": "The timestamp when the stage was created.",
+      "format": "timestamp"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The identifier of the Deployment that the stage points to."
+     },
+     "description": {
+      "type": "string",
+      "description": "The stage's description."
+     },
+     "documentationVersion": {
+      "type": "string",
+      "description": "The version of the associated API documentation."
+     },
+     "lastUpdatedDate": {
+      "description": "The timestamp when the stage last updated.",
+      "format": "timestamp"
+     },
+     "methodSettings": {
+      "type": "object",
+      "description": "A map that defines the method settings for a Stage resource. Keys (designated as /{method_setting_key below) are method paths defined as {resource_path}/{http_method} for an individual method override, or /\\*/\\* for overriding all methods in the stage.",
+      "additionalProperties": {
+       "$ref": "MethodSetting"
+      }
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the stage is the first path segment in the Uniform Resource Identifier (URI) of a call to API Gateway. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tracingEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether active tracing with X-ray is enabled for the Stage."
+     },
+     "variables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for a Stage resource. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "webAclArn": {
+      "type": "string",
+      "description": "The ARN of the WebAcl associated with the Stage."
+     }
+    }
+   },
+   "StageKey": {
+    "type": "object",
+    "description": "A reference to a unique stage identified in the format {restApiId}/{stage}.",
+    "properties": {
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The stage name associated with the stage key."
+     }
+    }
+   },
+   "TlsConfig": {
+    "type": "object",
+    "description": "Specifies the TLS configuration for an integration.",
+    "properties": {
+     "insecureSkipVerification": {
+      "type": "boolean",
+      "description": "Specifies whether or not API Gateway skips verification that the certificate for an integration endpoint is issued by a supported certificate authority. This isn’t recommended, but it enables you to use certificates that are signed by private certificate authorities, or certificates that are self-signed. If enabled,…"
+     }
+    }
+   },
+   "UpdateApiKeyRequest": {
+    "type": "object",
+    "description": "A request to change information about an ApiKey resource.",
+    "properties": {
+     "apiKey": {
+      "type": "string",
+      "description": "The identifier of the ApiKey resource to be updated."
+     },
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     }
+    },
+    "required": [
+     "apiKey"
+    ]
+   },
+   "UpdateResourceRequest": {
+    "type": "object",
+    "description": "Request to change information about a Resource resource.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "resourceId": {
+      "type": "string",
+      "description": "The identifier of the Resource resource."
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "resourceId",
+     "restApiId"
+    ]
+   },
+   "UpdateRestApiRequest": {
+    "type": "object",
+    "description": "Request to update an existing RestApi resource in your collection.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     }
+    },
+    "required": [
+     "restApiId"
+    ]
+   },
+   "UpdateStageRequest": {
+    "type": "object",
+    "description": "Requests API Gateway to change information about a Stage resource.",
+    "properties": {
+     "patchOperations": {
+      "type": "array",
+      "description": "For more information about supported patch operations, see Patch Operations.",
+      "items": {
+       "$ref": "PatchOperation"
+      }
+     },
+     "restApiId": {
+      "type": "string",
+      "description": "The string identifier of the associated RestApi."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the Stage resource to change information about."
+     }
+    },
+    "required": [
+     "restApiId",
+     "stageName"
+    ]
+   }
+  },
+  "cloudformation": {
+   "CreateStackInput": {
+    "type": "object",
+    "description": "The input for CreateStack action.",
+    "properties": {
+     "Capabilities": {
+      "type": "array",
+      "description": "In some cases, you must explicitly acknowledge that your stack template contains certain capabilities in order for CloudFormation to create the stack. CAPABILITY_IAM and CAPABILITY_NAMED_IAM Some stack templates might include resources that can affect permissions in your Amazon Web Services account; for example, by…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this CreateStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to create a stack with the same name. You might retry CreateStack requests to ensure that CloudFormation successfully received them. All events initiated by a given…"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Set to true to disable rollback of the stack if stack creation failed. You can specify either DisableRollback or OnFailure, but not both. Default: false"
+     },
+     "DisableValidation": {
+      "type": "boolean",
+      "description": "Set to true to disable pre-deployment validations in changeset or stack operations. Default: false"
+     },
+     "EnableTerminationProtection": {
+      "type": "boolean",
+      "description": "Whether to enable termination protection on the specified stack. If a user attempts to delete a stack with termination protection enabled, the operation fails and the stack remains unchanged. For more information, see Protect CloudFormation stacks from being deleted in the CloudFormation User Guide. Termination…"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "The Amazon SNS topic ARNs to publish stack related events. You can find your Amazon SNS topic ARNs using the Amazon SNS console or your Command Line Interface (CLI).",
+      "items": {
+       "type": "string"
+      }
+     },
+     "OnFailure": {
+      "type": "string",
+      "description": "Determines what action will be taken if stack creation fails. This must be one of: DO_NOTHING, ROLLBACK, or DELETE. You can specify either OnFailure or DisableRollback, but not both. Although the default setting is ROLLBACK, there is one exception. This exception occurs when a StackSet attempts to deploy a stack…",
+      "enum": [
+       "DELETE",
+       "DO_NOTHING",
+       "ROLLBACK"
+      ]
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures that specify input parameters for the stack. For more information, see the Parameter data type.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ResourceTypes": {
+      "type": "array",
+      "description": "Specifies which resource types you can work with, such as AWS::EC2::Instance or Custom::MyCustomInstance. If the list of resource types doesn't include a resource that you're creating, the stack creation fails. By default, CloudFormation grants permissions to all resource types. IAM uses this parameter for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to create the stack. CloudFormation uses the role's credentials to make calls on your behalf. CloudFormation always uses this role for all future operations on the stack. Provided that users have permission to operate on the stack,…"
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name that's associated with the stack. The name must be unique in the Region in which you are creating the stack. A stack name can contain only alphanumeric characters (case sensitive) and hyphens. It must start with an alphabetical character and can't be longer than 128 characters."
+     },
+     "StackPolicyBody": {
+      "type": "string",
+      "description": "Structure that contains the stack policy body. For more information, see Prevent updates to stack resources in the CloudFormation User Guide. You can specify either the StackPolicyBody or the StackPolicyURL parameter, but not both."
+     },
+     "StackPolicyURL": {
+      "type": "string",
+      "description": "Location of a file that contains the stack policy. The URL must point to a policy (maximum size: 16 KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the StackPolicyBody or…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Key-value pairs to associate with this stack. CloudFormation also propagates these tags to the resources created in the stack. A maximum number of 50 tags can be specified.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateBody": {
+      "type": "string",
+      "description": "Structure that contains the template body with a minimum length of 1 byte and a maximum length of 51,200 bytes. Conditional: You must specify either TemplateBody or TemplateURL, but not both."
+     },
+     "TemplateURL": {
+      "type": "string",
+      "description": "The URL of a file that contains the template body. The URL must point to a template (max size: 1 MB) that's located in an Amazon S3 bucket or a Systems Manager document. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. Conditional: You must specify either…"
+     },
+     "TimeoutInMinutes": {
+      "type": "integer",
+      "description": "The amount of time that can pass before the stack status becomes CREATE_FAILED ; if DisableRollback is not set or is set to false, the stack will be rolled back."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DeleteStackInput": {
+    "type": "object",
+    "description": "The input for DeleteStack action.",
+    "properties": {
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this DeleteStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to delete a stack with the same name. You might retry DeleteStack requests to ensure that CloudFormation successfully received them. All events initiated by a given…"
+     },
+     "DeletionMode": {
+      "type": "string",
+      "description": "Specifies the deletion mode for the stack. Possible values are: STANDARD - Use the standard behavior. Specifying this value is the same as not specifying this parameter. FORCE_DELETE_STACK - Delete the stack if it's stuck in a DELETE_FAILED state due to resource deletion failure.",
+      "enum": [
+       "FORCE_DELETE_STACK",
+       "STANDARD"
+      ]
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "RetainResources": {
+      "type": "array",
+      "description": "For stacks in the DELETE_FAILED state, a list of resource logical IDs that are associated with the resources you want to retain. During deletion, CloudFormation deletes the stack but doesn't delete the retained resources. Retaining resources is useful when you can't delete a resource, such as a non-empty S3 bucket,…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to delete the stack. CloudFormation uses the role's credentials to make calls on your behalf. If you don't specify a value, CloudFormation uses the role that was previously associated with the stack. If no role is available, CloudFormation uses…"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DeploymentConfig": {
+    "type": "object",
+    "description": "The deployment configuration for a stack operation, including the deployment mode.",
+    "properties": {
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Specifies whether to disable rollback of the stack if the stack operation fails. Default: false"
+     },
+     "Mode": {
+      "type": "string",
+      "description": "Specifies the deployment mode for the stack operation. Possible values are: STANDARD - Use the standard deployment behavior, ensuring resources are ready to serve traffic before completing the operation. This is the default. You do not need to specify this value explicitly. EXPRESS - Complete the stack operation when…",
+      "enum": [
+       "EXPRESS",
+       "STANDARD"
+      ]
+     }
+    }
+   },
+   "DescribeStackEventsInput": {
+    "type": "object",
+    "description": "The input for DescribeStackEvents action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DescribeStackResourceInput": {
+    "type": "object",
+    "description": "The input for DescribeStackResource action.",
+    "properties": {
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource as specified in the template."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "LogicalResourceId",
+     "StackName"
+    ]
+   },
+   "DescribeStackResourceOutput": {
+    "type": "object",
+    "description": "The output for a DescribeStackResource action.",
+    "properties": {
+     "StackResourceDetail": {
+      "description": "A StackResourceDetail structure that contains the description of the specified resource in the specified stack.",
+      "$ref": "StackResourceDetail"
+     }
+    }
+   },
+   "DescribeStacksInput": {
+    "type": "object",
+    "description": "The input for DescribeStacks action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "If you don't pass a parameter to StackName, the API returns a response that describes all resources in the account, which can impact performance. This requires ListStacks and DescribeStacks permissions. Consider using the ListStacks API if you're not passing a parameter to StackName. The IAM policy below can be added…"
+     }
+    }
+   },
+   "Export": {
+    "type": "object",
+    "description": "The Export structure describes the exported output values for a stack. For more information, see Get exported outputs from a deployed CloudFormation stack.",
+    "properties": {
+     "ExportingStackId": {
+      "type": "string",
+      "description": "The stack that contains the exported output name and value."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of exported output value. Use this name and the Fn::ImportValue function to import the associated value into other stacks. The name is defined in the Export field in the associated stack's Outputs section."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the exported output, such as a resource physical ID. This value is defined in the Export field in the associated stack's Outputs section."
+     }
+    }
+   },
+   "ListExportsInput": {
+    "type": "object",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "ListStackResourcesInput": {
+    "type": "object",
+    "description": "The input for the ListStackResource action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that is associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "ModuleInfo": {
+    "type": "object",
+    "description": "Contains information about the module from which the resource was created, if the resource was created from a module included in the stack template. For more information about modules, see Create reusable resource configurations that can be included across templates with CloudFormation modules in the CloudFormation…",
+    "properties": {
+     "LogicalIdHierarchy": {
+      "type": "string",
+      "description": "A concatenated list of the logical IDs of the module or modules that contains the resource. Modules are listed starting with the inner-most nested module, and separated by /. In the following example, the resource was created from a module, moduleA, that's nested inside a parent module, moduleB. moduleA/moduleB For…"
+     },
+     "TypeHierarchy": {
+      "type": "string",
+      "description": "A concatenated list of the module type or types that contains the resource. Module types are listed starting with the inner-most nested module, and separated by /. In the following example, the resource was created from a module of type AWS::First::Example::MODULE, that's nested inside a parent module of type…"
+     }
+    }
+   },
+   "OperationEntry": {
+    "type": "object",
+    "description": "Contains information about a CloudFormation operation.",
+    "properties": {
+     "OperationId": {
+      "type": "string",
+      "description": "The unique identifier for the operation."
+     },
+     "OperationType": {
+      "type": "string",
+      "description": "The type of operation.",
+      "enum": [
+       "CONTINUE_ROLLBACK",
+       "CREATE_CHANGESET",
+       "CREATE_STACK",
+       "DELETE_STACK",
+       "ROLLBACK",
+       "UPDATE_STACK"
+      ]
+     }
+    }
+   },
+   "Output": {
+    "type": "object",
+    "description": "The Output data type.",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "User defined description associated with the output."
+     },
+     "ExportName": {
+      "type": "string",
+      "description": "The name of the export associated with the output."
+     },
+     "OutputKey": {
+      "type": "string",
+      "description": "The key associated with the output."
+     },
+     "OutputValue": {
+      "type": "string",
+      "description": "The value associated with the output."
+     }
+    }
+   },
+   "Parameter": {
+    "type": "object",
+    "description": "The Parameter data type.",
+    "properties": {
+     "ParameterKey": {
+      "type": "string",
+      "description": "The key associated with the parameter. If you don't specify a key and value for a particular parameter, CloudFormation uses the default value that's specified in your template."
+     },
+     "ParameterValue": {
+      "type": "string",
+      "description": "The input value associated with the parameter."
+     },
+     "ResolvedValue": {
+      "type": "string",
+      "description": "Read-only. The value that corresponds to a Systems Manager parameter key. This field is returned only for Systems Manager parameter types in the template. For more information, see Specify existing resources at runtime with CloudFormation-supplied parameter types in the CloudFormation User Guide."
+     },
+     "UsePreviousValue": {
+      "type": "boolean",
+      "description": "During a stack update, use the existing parameter value that the stack is using for a given parameter key. If you specify true, do not specify a parameter value."
+     }
+    }
+   },
+   "RollbackConfiguration": {
+    "type": "object",
+    "description": "Structure that contains the rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards. Rollback triggers enable you to have CloudFormation monitor the state of your application during stack creation and updating, and to roll back…",
+    "properties": {
+     "MonitoringTimeInMinutes": {
+      "type": "integer",
+      "description": "The amount of time, in minutes, during which CloudFormation should monitor all the rollback triggers after the stack creation or update operation deploys all necessary resources. The default is 0 minutes. If you specify a monitoring period but don't specify any rollback triggers, CloudFormation still waits the…"
+     },
+     "RollbackTriggers": {
+      "type": "array",
+      "description": "The triggers to monitor during stack creation or update actions. By default, CloudFormation saves the rollback triggers specified for a stack and applies them to any subsequent update operations for the stack, unless you specify otherwise. If you do specify rollback triggers for this parameter, those triggers replace…",
+      "items": {
+       "$ref": "RollbackTrigger"
+      }
+     }
+    }
+   },
+   "RollbackTrigger": {
+    "type": "object",
+    "description": "A rollback trigger CloudFormation monitors during creation and updating of stacks. If any of the alarms you specify goes to ALARM state during the stack operation or within the specified monitoring period afterwards, CloudFormation rolls back the entire stack operation.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the rollback trigger. If a specified trigger is missing, the entire stack operation fails and is rolled back."
+     },
+     "Type": {
+      "type": "string",
+      "description": "The resource type of the rollback trigger. Specify either AWS::CloudWatch::Alarm or AWS::CloudWatch::CompositeAlarm resource types."
+     }
+    },
+    "required": [
+     "Arn",
+     "Type"
+    ]
+   },
+   "Stack": {
+    "type": "object",
+    "description": "The Stack data type.",
+    "properties": {
+     "AliasName": {
+      "type": "string",
+      "description": "The alias assigned to the stack, if one has been set. An alias is an alternative name that can be used in place of the stack name in any CloudFormation API call that accepts the StackName parameter."
+     },
+     "Capabilities": {
+      "type": "array",
+      "description": "The capabilities allowed in the stack.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ChangeSetId": {
+      "type": "string",
+      "description": "The unique ID of the change set."
+     },
+     "CreationTime": {
+      "description": "The time at which the stack was created.",
+      "format": "timestamp"
+     },
+     "DeletionMode": {
+      "type": "string",
+      "description": "Specifies the deletion mode for the stack. Possible values are: STANDARD - Use the standard behavior. Specifying this value is the same as not specifying this parameter. FORCE_DELETE_STACK - Delete the stack if it's stuck in a DELETE_FAILED state due to resource deletion failure.",
+      "enum": [
+       "FORCE_DELETE_STACK",
+       "STANDARD"
+      ]
+     },
+     "DeletionTime": {
+      "description": "The time the stack was deleted.",
+      "format": "timestamp"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for the stack, including the deployment mode used for stack operations.",
+      "$ref": "DeploymentConfig"
+     },
+     "Description": {
+      "type": "string",
+      "description": "A user-defined description associated with the stack."
+     },
+     "DetailedStatus": {
+      "type": "string",
+      "description": "The detailed status of the resource or stack. If CONFIGURATION_COMPLETE is present, the resource or resource configuration phase has completed and the stabilization of the resources is in progress. The StackSets CONFIGURATION_COMPLETE when all of the resources in the stack have reached that event. For more…",
+      "enum": [
+       "CONFIGURATION_COMPLETE",
+       "VALIDATION_FAILED"
+      ]
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Boolean to enable or disable rollback on stack creation failures: true : disable rollback. false : enable rollback."
+     },
+     "DriftInformation": {
+      "description": "Information about whether a stack's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. For more information, see Detect unmanaged configuration changes to stacks and resources with drift detection.",
+      "$ref": "StackDriftInformation"
+     },
+     "EnableTerminationProtection": {
+      "type": "boolean",
+      "description": "Whether termination protection is enabled for the stack. For nested stacks, termination protection is set on the root stack and can't be changed directly on the nested stack. For more information, see Protect a CloudFormation stack from being deleted in the CloudFormation User Guide."
+     },
+     "LastOperations": {
+      "type": "array",
+      "description": "Information about the most recent operations performed on this stack.",
+      "items": {
+       "$ref": "OperationEntry"
+      }
+     },
+     "LastUpdatedTime": {
+      "description": "The time the stack was last updated. This field will only be returned if the stack has been updated at least once.",
+      "format": "timestamp"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "Amazon SNS topic Amazon Resource Names (ARNs) to which stack related events are published.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Outputs": {
+      "type": "array",
+      "description": "A list of output structures.",
+      "items": {
+       "$ref": "Output"
+      }
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ParentId": {
+      "type": "string",
+      "description": "For nested stacks, the stack ID of the direct parent of this stack. For the first level of nested stacks, the root stack is also the parent stack. For more information, see Nested stacks in the CloudFormation User Guide."
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that's associated with the stack. During a stack operation, CloudFormation uses this role's credentials to make calls on your behalf."
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "RootId": {
+      "type": "string",
+      "description": "For nested stacks, the stack ID of the top-level stack to which the nested stack ultimately belongs. For more information, see Nested stacks in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "Unique identifier of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with the stack."
+     },
+     "StackStatus": {
+      "type": "string",
+      "description": "Current status of the stack.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "REVIEW_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "StackStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the stack status."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of Tag s that specify information about the stack.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TimeoutInMinutes": {
+      "type": "integer",
+      "description": "The amount of time within which stack creation should complete."
+     }
+    },
+    "required": [
+     "CreationTime",
+     "StackName",
+     "StackStatus"
+    ]
+   },
+   "StackDriftInformation": {
+    "type": "object",
+    "description": "Contains information about whether the stack's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. A stack is considered to have drifted if one or more of its resources have drifted.",
+    "properties": {
+     "LastCheckTimestamp": {
+      "description": "Most recent time when a drift detection operation was initiated on the stack, or any of its individual resources that support drift detection.",
+      "format": "timestamp"
+     },
+     "StackDriftStatus": {
+      "type": "string",
+      "description": "Status of the stack's actual configuration compared to its expected template configuration. DRIFTED : The stack differs from its expected template configuration. A stack is considered to have drifted if one or more of its resources have drifted. NOT_CHECKED : CloudFormation hasn't checked if the stack differs from its…",
+      "enum": [
+       "DRIFTED",
+       "IN_SYNC",
+       "NOT_CHECKED",
+       "UNKNOWN"
+      ]
+     }
+    },
+    "required": [
+     "StackDriftStatus"
+    ]
+   },
+   "StackEvent": {
+    "type": "object",
+    "description": "The StackEvent data type.",
+    "properties": {
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "The token passed to the operation that generated this event. All events triggered by a given stack operation are assigned the same client request token, which you can use to track operations. For example, if you execute a CreateStack operation with the token token1, then all the StackEvents generated by that operation…"
+     },
+     "DetailedStatus": {
+      "type": "string",
+      "description": "An optional field that contains information about the detailed status of the stack event. CONFIGURATION_COMPLETE - all of the resources in the stack have reached that event. For more information, see Understand CloudFormation stack creation events in the CloudFormation User Guide. VALIDATION_FAILED - template…",
+      "enum": [
+       "CONFIGURATION_COMPLETE",
+       "VALIDATION_FAILED"
+      ]
+     },
+     "EventId": {
+      "type": "string",
+      "description": "The unique identifier of this event."
+     },
+     "HookFailureMode": {
+      "type": "string",
+      "description": "Specify the Hook failure mode for non-compliant resources in the followings ways. FAIL Stops provisioning resources. WARN Allows provisioning to continue with a warning message.",
+      "enum": [
+       "FAIL",
+       "WARN"
+      ]
+     },
+     "HookInvocationId": {
+      "type": "string",
+      "description": "The unique identifier of the Hook invocation."
+     },
+     "HookInvocationPoint": {
+      "type": "string",
+      "description": "The specific point in the provisioning process where the Hook is invoked.",
+      "enum": [
+       "PRE_PROVISION"
+      ]
+     },
+     "HookStatus": {
+      "type": "string",
+      "description": "Provides the status of the change set Hook.",
+      "enum": [
+       "HOOK_COMPLETE_FAILED",
+       "HOOK_COMPLETE_SUCCEEDED",
+       "HOOK_FAILED",
+       "HOOK_IN_PROGRESS"
+      ]
+     },
+     "HookStatusReason": {
+      "type": "string",
+      "description": "Provides the reason for the Hook status."
+     },
+     "HookType": {
+      "type": "string",
+      "description": "The name of the Hook."
+     },
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource specified in the template."
+     },
+     "OperationId": {
+      "type": "string",
+      "description": "The unique identifier of the operation that generated this stack event."
+     },
+     "PhysicalResourceId": {
+      "type": "string",
+      "description": "The name or unique identifier associated with the physical instance of the resource."
+     },
+     "ResourceProperties": {
+      "type": "string",
+      "description": "BLOB of the properties used to create the resource."
+     },
+     "ResourceStatus": {
+      "type": "string",
+      "description": "Current status of the resource.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "DELETE_SKIPPED",
+       "EXPORT_COMPLETE",
+       "EXPORT_FAILED",
+       "EXPORT_IN_PROGRESS",
+       "EXPORT_ROLLBACK_COMPLETE",
+       "EXPORT_ROLLBACK_FAILED",
+       "EXPORT_ROLLBACK_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_FAILED",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "ResourceStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the resource."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "Type of resource. For more information, see Amazon Web Services resource and property types reference in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "The unique ID name of the instance of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with a stack."
+     },
+     "Timestamp": {
+      "description": "Time the status was updated.",
+      "format": "timestamp"
+     }
+    },
+    "required": [
+     "EventId",
+     "StackId",
+     "StackName",
+     "Timestamp"
+    ]
+   },
+   "StackResourceDetail": {
+    "type": "object",
+    "description": "Contains detailed information about the specified stack resource.",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "User defined description associated with the resource."
+     },
+     "DriftInformation": {
+      "description": "Information about whether the resource's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. For more information, see Detect unmanaged configuration changes to stacks and resources with drift detection.",
+      "$ref": "StackResourceDriftInformation"
+     },
+     "LastUpdatedTimestamp": {
+      "description": "Time the status was updated.",
+      "format": "timestamp"
+     },
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource specified in the template."
+     },
+     "Metadata": {
+      "type": "string",
+      "description": "The content of the Metadata attribute declared for the resource. For more information, see Metadata attribute in the CloudFormation User Guide."
+     },
+     "ModuleInfo": {
+      "description": "Contains information about the module from which the resource was created, if the resource was created from a module included in the stack template.",
+      "$ref": "ModuleInfo"
+     },
+     "PhysicalResourceId": {
+      "type": "string",
+      "description": "The name or unique identifier that corresponds to a physical instance ID of a resource supported by CloudFormation."
+     },
+     "ResourceStatus": {
+      "type": "string",
+      "description": "Current status of the resource.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "DELETE_SKIPPED",
+       "EXPORT_COMPLETE",
+       "EXPORT_FAILED",
+       "EXPORT_IN_PROGRESS",
+       "EXPORT_ROLLBACK_COMPLETE",
+       "EXPORT_ROLLBACK_FAILED",
+       "EXPORT_ROLLBACK_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_FAILED",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "ResourceStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the resource."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "Type of resource. For more information, see Amazon Web Services resource and property types reference in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "Unique identifier of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with the stack."
+     }
+    },
+    "required": [
+     "LastUpdatedTimestamp",
+     "LogicalResourceId",
+     "ResourceStatus",
+     "ResourceType"
+    ]
+   },
+   "StackResourceDriftInformation": {
+    "type": "object",
+    "description": "Contains information about whether the resource's actual configuration differs, or has drifted, from its expected configuration.",
+    "properties": {
+     "LastCheckTimestamp": {
+      "description": "When CloudFormation last checked if the resource had drifted from its expected configuration.",
+      "format": "timestamp"
+     },
+     "StackResourceDriftStatus": {
+      "type": "string",
+      "description": "Status of the resource's actual configuration compared to its expected configuration DELETED : The resource differs from its expected configuration in that it has been deleted. MODIFIED : The resource differs from its expected configuration. NOT_CHECKED : CloudFormation has not checked if the resource differs from its…",
+      "enum": [
+       "DELETED",
+       "IN_SYNC",
+       "MODIFIED",
+       "NOT_CHECKED",
+       "UNKNOWN",
+       "UNSUPPORTED"
+      ]
+     }
+    },
+    "required": [
+     "StackResourceDriftStatus"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "description": "The Tag type enables you to specify a key-value pair that can be used to store information about an CloudFormation stack.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "A string used to identify this tag. You can specify a maximum of 128 characters for a tag key. Tags owned by Amazon Web Services have the reserved prefix: aws:."
+     },
+     "Value": {
+      "type": "string",
+      "description": "A string that contains the value for this tag. You can specify a maximum of 256 characters for a tag value."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "UpdateStackInput": {
+    "type": "object",
+    "description": "The input for an UpdateStack action.",
+    "properties": {
+     "Capabilities": {
+      "type": "array",
+      "description": "In some cases, you must explicitly acknowledge that your stack template contains certain capabilities in order for CloudFormation to update the stack. CAPABILITY_IAM and CAPABILITY_NAMED_IAM Some stack templates might include resources that can affect permissions in your Amazon Web Services account, for example, by…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this UpdateStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to update a stack with the same name. You might retry UpdateStack requests to ensure that CloudFormation successfully received them. All events triggered by a given…"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Preserve the state of previously provisioned resources when an operation fails. Default: False"
+     },
+     "DisableValidation": {
+      "type": "boolean",
+      "description": "Set to true to disable pre-deployment validations in changeset or stack operations. Default: false"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "Amazon Simple Notification Service topic Amazon Resource Names (ARNs) that CloudFormation associates with the stack. Specify an empty list to remove all notification topics.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures that specify input parameters for the stack. For more information, see the Parameter data type.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ResourceTypes": {
+      "type": "array",
+      "description": "Specifies which resource types you can work with, such as AWS::EC2::Instance or Custom::MyCustomInstance. If the list of resource types doesn't include a resource that you're updating, the stack update fails. By default, CloudFormation grants permissions to all resource types. IAM uses this parameter for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to update the stack. CloudFormation uses the role's credentials to make calls on your behalf. CloudFormation always uses this role for all future operations on the stack. Provided that users have permission to operate on the stack,…"
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or unique stack ID of the stack to update."
+     },
+     "StackPolicyBody": {
+      "type": "string",
+      "description": "Structure that contains a new stack policy body. You can specify either the StackPolicyBody or the StackPolicyURL parameter, but not both. You might update the stack policy, for example, in order to protect a new resource that you created during a stack update. If you don't specify a stack policy, the current policy…"
+     },
+     "StackPolicyDuringUpdateBody": {
+      "type": "string",
+      "description": "Structure that contains the temporary overriding stack policy body. You can specify either the StackPolicyDuringUpdateBody or the StackPolicyDuringUpdateURL parameter, but not both. If you want to update protected resources, specify a temporary overriding stack policy during this update. If you don't specify a stack…"
+     },
+     "StackPolicyDuringUpdateURL": {
+      "type": "string",
+      "description": "Location of a file that contains the temporary overriding stack policy. The URL must point to a policy (max size: 16KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the…"
+     },
+     "StackPolicyURL": {
+      "type": "string",
+      "description": "Location of a file that contains the updated stack policy. The URL must point to a policy (max size: 16KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the StackPolicyBody…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Key-value pairs to associate with this stack. CloudFormation also propagates these tags to supported resources in the stack. You can specify a maximum number of 50 tags. If you don't specify this parameter, CloudFormation doesn't modify the stack's tags. If you specify an empty value, CloudFormation removes all…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateBody": {
+      "type": "string",
+      "description": "Structure that contains the template body with a minimum length of 1 byte and a maximum length of 51,200 bytes. Conditional: You must specify only one of the following parameters: TemplateBody, TemplateURL, or set the UsePreviousTemplate to true."
+     },
+     "TemplateURL": {
+      "type": "string",
+      "description": "The URL of a file that contains the template body. The URL must point to a template that's located in an Amazon S3 bucket or a Systems Manager document. The location for an Amazon S3 bucket must start with https://. Conditional: You must specify only one of the following parameters: TemplateBody, TemplateURL, or set…"
+     },
+     "UsePreviousTemplate": {
+      "type": "boolean",
+      "description": "Reuse the existing template that is associated with the stack that you are updating. When using templates with the AWS::LanguageExtensions transform, provide the template instead of using UsePreviousTemplate to ensure new parameter values and Systems Manager parameter updates are applied correctly. For more…"
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   }
+  },
   "cloudwatch": {
    "ActionConfiguration": {
     "type": "object",

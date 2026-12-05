@@ -162,7 +162,7 @@ func (s *Service) createQueue(ctx context.Context, in *createQueueIn) (*queueURL
 	if err != nil {
 		return nil, err
 	}
-	return &queueURLOut{queueURL(ctx, ref)}, nil
+	return &queueURLOut{s.queueURL(ctx, ref)}, nil
 }
 
 func isNoQueue(err error) bool {
@@ -214,7 +214,7 @@ func (s *Service) getQueueURL(ctx context.Context, in *getQueueURLIn) (*queueURL
 	if err := s.inQueue(ctx, ref, func(*sql.Tx, *queue) error { return nil }); err != nil {
 		return nil, err
 	}
-	return &queueURLOut{queueURL(ctx, ref)}, nil
+	return &queueURLOut{s.queueURL(ctx, ref)}, nil
 }
 
 // page applies MaxResults and an offset NextToken to a sorted list.
@@ -280,7 +280,7 @@ func (s *Service) listQueues(ctx context.Context, in *listQueuesIn) (*listQueues
 	}
 	out := &listQueuesOut{NextToken: next}
 	for _, n := range names {
-		out.QueueUrls = append(out.QueueUrls, queueURL(ctx, queueRef{c.Account, c.Region, n}))
+		out.QueueUrls = append(out.QueueUrls, s.queueURL(ctx, queueRef{c.Account, c.Region, n}))
 	}
 	return out, nil
 }
@@ -445,7 +445,7 @@ func (s *Service) listDeadLetterSourceQueues(ctx context.Context, in *listDLQIn)
 	}
 	out := &listDLQOut{NextToken: next}
 	for _, n := range sources {
-		out.QueueUrls = append(out.QueueUrls, queueURL(ctx, queueRef{ref.account, ref.region, n}))
+		out.QueueUrls = append(out.QueueUrls, s.queueURL(ctx, queueRef{ref.account, ref.region, n}))
 	}
 	return out, nil
 }

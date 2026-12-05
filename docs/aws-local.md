@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda and Step Functions, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
@@ -27,7 +27,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -184,6 +184,49 @@ isn't running and how to start it. The account and region pickers set the scope.
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
+| API Gateway (REST) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory |
+| CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
+
+CloudFormation supports these resource types. Each row gives the namespace and the type names within it.
+
+| Namespace | Types |
+|---|---|
+| `AWS::IAM` | Role, Policy, ManagedPolicy, User, Group, InstanceProfile, AccessKey |
+| `AWS::S3` | Bucket, BucketPolicy |
+| `AWS::SQS` | Queue, QueuePolicy |
+| `AWS::SNS` | Topic, Subscription, TopicPolicy |
+| `AWS::DynamoDB` | Table |
+| `AWS::Lambda` | Function, Version, Alias, Permission, EventSourceMapping, LayerVersion, Url |
+| `AWS::Logs` | LogGroup, LogStream, SubscriptionFilter, MetricFilter |
+| `AWS::Events` | Rule, EventBus |
+| `AWS::KMS` | Key, Alias |
+| `AWS::SecretsManager` | Secret |
+| `AWS::SSM` | Parameter |
+| `AWS::Kinesis` | Stream |
+| `AWS::KinesisFirehose` | DeliveryStream |
+| `AWS::StepFunctions` | StateMachine, Activity |
+| `AWS::ECR` | Repository |
+| `AWS::CloudWatch` | Alarm, CompositeAlarm, Dashboard |
+| `AWS::SES` | EmailIdentity, ConfigurationSet, Template |
+| `AWS::Cognito` | UserPool, UserPoolClient, UserPoolDomain, UserPoolGroup, UserPoolResourceServer, IdentityPool, IdentityPoolRoleAttachment |
+| `AWS::ApiGateway` | RestApi, Resource, Method, Deployment, Stage, Authorizer, ApiKey, UsagePlan, UsagePlanKey, Model, RequestValidator, GatewayResponse |
+| `AWS::CloudFormation` | Stack, WaitConditionHandle, WaitCondition, CustomResource |
+| `Custom` | User-defined types, such as `Custom::Initialize` |
+
+A REST API can import OpenAPI from inline `Body` or from a local S3 object in
+`BodyS3Location`, including an object version and ETag. Define API Gateway method
+and integration responses inside the method. Set `Deployment.StageName` to create
+a stage with the deployment, or define a separate stage that references the
+deployment. Stage cache and canary settings are stored without runtime enforcement.
+
+Cognito user pool aliases, schema, username attributes and username configuration
+can be set at creation. Configure a new pool to change those settings. CloudFormation
+uses the Cognito provider hostname for `ProviderName` and `ProviderURL`. The local
+token issuer and JWKS endpoint use the edge URL described above.
+
+The [Terraform CloudFormation example](../examples/aws/terraform/cloudformation/) creates two
+stacks and passes a queue URL between them using an export.
+
 
 CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
 Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
@@ -197,6 +240,16 @@ If your client can't resolve subdomains of `localhost`, call
 invoke the same function or alias. URLs configured with `AWS_IAM` require a
 SigV4 Authorization header. aws-local accepts the credential scope without
 verifying the signature.
+
+API Gateway invoke URLs: a deployed stage is served at
+`http://<api-id>.execute-api.<region>.localhost:<edge-port>/<stage>/<path>`. If your client
+can't resolve subdomains of `localhost`, call
+`http://localhost:<edge-port>/_aws-local/execute-api/<api-id>/<stage>/<path>`, or LocalStack's
+`http://localhost:<edge-port>/restapis/<api-id>/<stage>/_user_request_/<path>`. A path that
+matches no resource, or a method the resource lacks, answers 403
+`{"message":"Missing Authentication Token"}`. Stages serve the deployment they point at, so
+changes to an API reach callers on the next deployment. Lambda permissions for
+`apigateway.amazonaws.com` are stored but not required.
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
