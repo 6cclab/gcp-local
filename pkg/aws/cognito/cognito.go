@@ -31,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 )
@@ -346,7 +348,7 @@ func (s *Service) verify(p *poolRecord, token string) (map[string]any, error) {
 	}
 	exp, ok := claimNumber(claims, "exp")
 	if !ok || s.now().Unix() >= exp {
-		return nil, errors.New("the token has expired")
+		return nil, jwt.ErrTokenExpired
 	}
 	return claims, nil
 }

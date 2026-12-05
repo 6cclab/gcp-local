@@ -324,13 +324,17 @@ and `SimulateCustomPolicy`.
 The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
 SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
-a token code on `GetSessionToken`. It accepts that code without validating it. Web identity trust
-conditions use the JWT's claims without verifying its issuer signature. Step Functions exposes execution-role policies through IAM.
+a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
+and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens
+in-process and caches other issuers' discovered signing keys for one hour. Step Functions exposes
+execution-role policies through IAM.
 
 API Gateway and CloudFormation API calls are checked like any other: API Gateway's actions are
 HTTP methods on the resource's path (`apigateway:GET` on `arn:aws:apigateway:REGION::/restapis/ID`),
-and a CloudFormation call that names a stack acts on `stack/NAME/*`. CloudFormation then creates
-the stack's resources without checking them against the caller's permissions or a stack role.
+and a CloudFormation call that names a stack acts on `stack/NAME/*`. In `log` and `enforce` modes,
+CloudFormation evaluates resource operations using the caller's permissions or the stack's service
+role. Setting a role checks `iam:PassRole` and trust for `cloudformation.amazonaws.com`. The operation
+uses the same identity during rollback and after a restart.
 
 ## Reset
 

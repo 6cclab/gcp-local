@@ -24,10 +24,11 @@ import (
 
 // Op is one registered operation.
 type Op struct {
-	Name   string
-	input  reflect.Type // the struct the handler takes a pointer to
-	output reflect.Type
-	call   func(context.Context, any) (any, error)
+	Name           string
+	keepAuthorizer bool
+	input          reflect.Type // the struct the handler takes a pointer to
+	output         reflect.Type
+	call           func(context.Context, any) (any, error)
 }
 
 // NewInput returns a pointer to a zero input for the operation.
@@ -42,7 +43,9 @@ type Table struct {
 	// even an empty one (SES's VerifyEmailIdentity). An anonymous struct{}
 	// output (no output shape) still gets none.
 	NamedEmptyResults bool
-	ops               map[string]*Op
+	// KeepAuthorizer exposes the request authorizer to registered handlers.
+	KeepAuthorizer bool
+	ops            map[string]*Op
 }
 
 // NewTable returns an empty table for a service.
@@ -58,7 +61,7 @@ func Register[I, O any](t *Table, name string, h func(context.Context, *I) (*O, 
 		panic(t.Service + ": operation registered twice: " + name)
 	}
 	t.ops[name] = &Op{
-		Name:   name,
+		Name: name, keepAuthorizer: t.KeepAuthorizer,
 		input:  reflect.TypeFor[I](),
 		output: reflect.TypeFor[O](),
 		call: func(ctx context.Context, in any) (any, error) {
@@ -101,7 +104,7 @@ func (o *Op) Call(ctx context.Context, in any) (out any, err error) {
 	if err := Authorize(ctx, o.Name, in); err != nil {
 		return nil, err
 	}
-	if HasAuthorizer(ctx) {
+	if !o.keepAuthorizer && HasAuthorizer(ctx) {
 		ctx = WithAuthorizer(ctx, nil)
 	}
 	return o.call(ctx, in)

@@ -115,6 +115,11 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 		}
 	}
 	s.enableIAM()
+	if svc, ok := Lookup[interface{ Resume(string) error }](s, "cloudformation"); ok {
+		if err := svc.Resume(s.StateDir()); err != nil {
+			return nil, fmt.Errorf("resume CloudFormation: %w", err)
+		}
+	}
 	return s, nil
 }
 

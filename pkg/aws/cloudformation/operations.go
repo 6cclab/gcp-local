@@ -13,23 +13,23 @@ import (
 )
 
 type stackInput struct {
-	StackName, TemplateBody, TemplateURL         string
-	UsePreviousTemplate                          bool
-	Parameters                                   []parameter
-	Tags                                         []tag
-	Capabilities, NotificationARNs               []string
-	DisableRollback, EnableTerminationProtection bool
-	OnFailure                                    string
-	TimeoutInMinutes                             int
-	ClientRequestToken                           string
-	StackPolicyBody                              string
+	StackName, TemplateBody, TemplateURL, RoleARN string
+	UsePreviousTemplate                           bool
+	Parameters                                    []parameter
+	Tags                                          []tag
+	Capabilities, NotificationARNs                []string
+	DisableRollback, EnableTerminationProtection  bool
+	OnFailure                                     string
+	TimeoutInMinutes                              int
+	ClientRequestToken                            string
+	StackPolicyBody                               string
 }
 
 type stackID struct{ StackId string }
 
 type deleteInput struct {
-	StackName, ClientRequestToken string
-	RetainResources               []string
+	StackName, ClientRequestToken, RoleARN string
+	RetainResources                        []string
 }
 
 type nameInput struct{ StackName string }
@@ -191,7 +191,7 @@ func (s *Service) create(ctx context.Context, in *stackInput) (*stackID, error) 
 	r.View.EnableTerminationProtection = in.EnableTerminationProtection
 	r.Policy = in.StackPolicyBody
 	s.setView(r, t)
-	err = s.enqueue(c, r, job{action: "CREATE", next: next, token: in.ClientRequestToken, onFailure: in.OnFailure}, "CREATE_IN_PROGRESS")
+	err = s.enqueue(ctx, r, job{action: "CREATE", next: next, token: in.ClientRequestToken, onFailure: in.OnFailure}, "CREATE_IN_PROGRESS", in.RoleARN)
 	return &stackID{r.View.StackId}, err
 }
 
@@ -213,14 +213,14 @@ func (s *Service) update(ctx context.Context, in *stackInput) (*stackID, error) 
 	if err != nil {
 		return nil, err
 	}
-	if equalRevision(r.Revision, next) {
+	if equalRevision(r.Revision, next) && (s.authorization == nil || in.RoleARN == "" || in.RoleARN == r.View.RoleARN) {
 		return nil, invalid("No updates are to be performed.")
 	}
 	r.View.DisableRollback = in.DisableRollback
 	if in.StackPolicyBody != "" {
 		r.Policy = in.StackPolicyBody
 	}
-	err = s.enqueue(c, r, job{action: "UPDATE", next: next, token: in.ClientRequestToken}, "UPDATE_IN_PROGRESS")
+	err = s.enqueue(ctx, r, job{action: "UPDATE", next: next, token: in.ClientRequestToken}, "UPDATE_IN_PROGRESS", in.RoleARN)
 	return &stackID{r.View.StackId}, err
 }
 
@@ -272,7 +272,7 @@ func (s *Service) delete(ctx context.Context, in *deleteInput) (*struct{}, error
 			return nil, invalid("Resource %s does not exist in stack %s", id, in.StackName)
 		}
 	}
-	return nil, s.enqueue(c, r, job{action: "DELETE", retain: in.RetainResources, token: in.ClientRequestToken}, "DELETE_IN_PROGRESS")
+	return nil, s.enqueue(ctx, r, job{action: "DELETE", retain: in.RetainResources, token: in.ClientRequestToken}, "DELETE_IN_PROGRESS", in.RoleARN)
 }
 
 func (s *Service) setView(r *record, t *template.Template) {
