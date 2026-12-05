@@ -52,15 +52,19 @@ type Runtime interface {
 // Container is a container to start.
 type Container struct {
 	Image, Name string
-	// Network joins a user-defined Docker network when set.
-	Network string
-	Env     map[string]string
-	Labels  map[string]string
+	Env         map[string]string
+	Labels      map[string]string
 	// Port is the container port the app listens on (PORT in its
 	// environment); DefaultPort if empty.
 	Port string
 	// HostPort is the host port to publish Port on; empty means any free one.
 	HostPort string
+	// Unpublished starts a container without publishing its primary port.
+	Unpublished bool
+	// Privileged runs the container privileged, as nested Kubernetes nodes need.
+	Privileged bool
+	// Network joins a user-defined Docker network when set.
+	Network string
 	// ExtraPorts are more container ports to publish, for a container that
 	// serves more than one (HostPort finds each).
 	ExtraPorts []string
@@ -185,8 +189,21 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	if err := d.Available(ctx); err != nil {
 		return err
 	}
-	if d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil {
+	if d.HasImage(ctx, image) {
 		return nil // a local image, or one pulled before
+	}
+	return d.run(ctx, log, "pull", image)
+}
+
+// HasImage reports whether Docker already has the named image.
+func (d *Docker) HasImage(ctx context.Context, image string) bool {
+	return d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil
+}
+
+// PullRegistry refreshes an image from its registry even when the tag is cached.
+func (d *Docker) PullRegistry(ctx context.Context, image string, log *bytes.Buffer) error {
+	if err := d.Available(ctx); err != nil {
+		return err
 	}
 	return d.run(ctx, log, "pull", image)
 }
@@ -197,16 +214,23 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := []string{"run", "-d", "--rm", "--name", c.Name, "-p", "127.0.0.1:" + c.HostPort + ":" + port}
+	args := []string{"run", "-d", "--rm", "--name", c.Name}
+	if !c.Unpublished {
+		args = append(args, "-p", "127.0.0.1:"+c.HostPort+":"+port)
+	}
 	for _, extra := range c.ExtraPorts {
 		args = append(args, "-p", "127.0.0.1::"+extra)
 	}
 	if err := d.run(ctx, nil, append(args, containerArgs(c)...)...); err != nil {
 		return "", err
 	}
-	addr, err := d.HostPort(ctx, c.Name, port)
-	if err != nil {
-		return "", err
+	var addr string
+	if !c.Unpublished {
+		var err error
+		addr, err = d.HostPort(ctx, c.Name, port)
+		if err != nil {
+			return "", err
+		}
 	}
 	if c.Stdout != nil || c.Stderr != nil {
 		// docker logs follows the container until it's removed, with its
@@ -232,7 +256,10 @@ const HostName = "gcp-local.localhost"
 // HostPort asks Docker where a container's published port is.
 func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error) {
 	var out bytes.Buffer
-	if err := d.run(ctx, &out, "port", name, port+"/tcp"); err != nil {
+	if !strings.Contains(port, "/") {
+		port += "/tcp"
+	}
+	if err := d.run(ctx, &out, "port", name, port); err != nil {
 		return "", err
 	}
 	// "127.0.0.1:32768", possibly followed by an IPv6 line.
@@ -249,6 +276,9 @@ func containerArgs(c Container) []string {
 	// Lets the container reach gcp-local on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
 	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
+	if c.Privileged {
+		args = append(args, "--privileged")
+	}
 	if c.Network != "" {
 		args = append(args, "--network", c.Network)
 	}

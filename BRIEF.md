@@ -1306,6 +1306,29 @@ The billing Terraform example covers project creation with a link, unlinking on 
 subaccounts, account IAM, separate billing associations and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
+### Phase 35: Vertex AI
+
+Built: Port 9025 serves publisher-model generation, streaming, token counting and
+computation, text embeddings and model discovery over v1 and v1beta1 REST.
+Prediction and token utility RPCs also support gRPC. The Vertex OpenAI-compatible
+chat route supports unary and streamed completions. A deterministic stub is the
+default. Configured Ollama and OpenAI-compatible backends receive translated
+messages, tools and JSON output settings. Safety settings are accepted without
+enforcement. Inference has no persistent state or Terraform-managed resources.
+
+### Phase 37: GKE
+
+Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
+a pinned k3s server and agent containers in Docker. Autopilot runs on the server. Cluster
+and pool operations are persisted, report progress from Kubernetes readiness checks, and
+survive emulator restarts. Docker volumes retain Kubernetes state until cluster deletion
+or reset. The Kubernetes bearer-token webhook checks project IAM when enforcement is enabled.
+The Terraform example creates and imports a cluster and a node pool, creates Kubernetes
+resources through the cluster endpoint, and destroys them again.
+
+GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
+settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+
 ### Phase 38: Dataproc
 
 Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
@@ -1334,11 +1357,9 @@ an autoscaling policy.
    Google Cloud, dependencies and all
 
 ## Future (Post-MVP)
-- **Vertex AI**: `generateContent` (and streaming), `countTokens` and embeddings, answered by a local
-  model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
-  (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
+- [x] **Vertex AI** (Phase 35).
 - Compute Engine (minimal VM/instance management)
-- **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
+- [x] **GKE**: k3s clusters and node pools in Docker, with kubeconfig support (Phase 37).
 - [x] **Dataproc**: Spark clusters, jobs and serverless batches (Phase 38).
 
 ## Notes

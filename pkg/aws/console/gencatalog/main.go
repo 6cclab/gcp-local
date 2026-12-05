@@ -34,16 +34,20 @@ var services = []struct{ name, title, dir, version string }{
 	{"s3", "S3", "s3", "2006-03-01"},
 	{"sqs", "SQS", "sqs", "2012-11-05"},
 	{"sns", "SNS", "sns", "2010-03-31"},
+	{"ses", "SES", "sesv2", "2019-09-27"},
 	{"secretsmanager", "Secrets Manager", "secrets-manager", "2017-10-17"},
 	{"ssm", "Parameter Store", "ssm", "2014-11-06"},
 	{"kms", "KMS", "kms", "2014-11-01"},
 	{"dynamodb", "DynamoDB", "dynamodb", "2012-08-10"},
 	{"iam", "IAM", "iam", "2010-05-08"},
 	{"logs", "CloudWatch Logs", "cloudwatch-logs", "2014-03-28"},
+	{"cloudwatch", "CloudWatch", "cloudwatch", "2010-08-01"},
 	{"events", "EventBridge", "eventbridge", "2015-10-07"},
 	{"firehose", "Firehose", "firehose", "2015-08-04"},
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
+	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"ecr", "ECR", "ecr", "2015-09-21"},
 }
 
 // Catalog is what catalog.json holds, and what the console app reads

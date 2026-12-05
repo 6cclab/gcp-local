@@ -35,6 +35,7 @@ import (
 	"gcp-local/pkg/gcp/functions"
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/gke"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/kms"
@@ -50,6 +51,7 @@ import (
 	"gcp-local/pkg/gcp/spanner"
 	"gcp-local/pkg/gcp/storage"
 	"gcp-local/pkg/gcp/tasks"
+	"gcp-local/pkg/gcp/vertexai"
 	"gcp-local/pkg/gcp/vpcaccess"
 	"gcp-local/pkg/gcp/workflows"
 	"gcp-local/pkg/local"
@@ -384,6 +386,28 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
+	var gkeSvc *gke.Service
+	var gkeHandler http.Handler
+	if cfg.Services["gke"].Enabled {
+		gkeSvc, err = gke.Open(cfg.StateDir, gke.NewDocker(docker, cfg.StateDir, gke.TokenAuthorizer{Tokens: enforce.tokens, Guard: enforce.guard}), cfg.GKE.MaxNodesPerPool, nil)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := gkeSvc.Close(ctx); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Stop GKE:", err)
+			}
+		}()
+		if computeHandler != nil {
+			computeHandler = gkeSvc.ComputeHandler(computeHandler)
+		}
+		gkeHandler, err = gkeSvc.Handler()
+		if err != nil {
+			return err
+		}
+	}
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
 	if cfg.Services["redis"].Enabled {
@@ -575,12 +599,14 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"monitoring":       monitoringHandler,
 		"dns":              zones.Handler(),
 		"secretmanager":    enforce.wrap(secretsHandler),
+		"gke":              gkeHandler,
 		"redis":            redisHandler,
 		"sql":              sqlHandler,
 		"spanner":          spannerHandler,
 		"bigquery":         bqHandler,
 		"workflows":        workflowsHandler,
 		"alloydb":          alloydbHandler,
+		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
 	var started, notBuilt []string
@@ -692,6 +718,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if gkeSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				if err := gkeSvc.Tick(worker); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Advance GKE operations:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
 	if err := sm.Serve(ctx); err != nil {
 		return err
 	}

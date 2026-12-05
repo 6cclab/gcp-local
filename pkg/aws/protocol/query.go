@@ -345,7 +345,7 @@ func ServeQuery(w http.ResponseWriter, r *http.Request, t *Table, xmlns string, 
 	var b bytes.Buffer
 	b.WriteString(xml.Header)
 	fmt.Fprintf(&b, `<%sResponse xmlns="%s">`, name, xmlns)
-	if hasMembers(op.output) {
+	if hasMembers(op.output) || t.NamedEmptyResults && op.output.Name() != "" {
 		fmt.Fprintf(&b, "<%sResult>", name)
 		EncodeQueryXML(&b, out)
 		fmt.Fprintf(&b, "</%sResult>", name)
@@ -367,7 +367,16 @@ func WriteQueryError(w http.ResponseWriter, xmlns string, e *Error) {
 	xml.EscapeText(&b, []byte(code))
 	b.WriteString("</Code><Message>")
 	xml.EscapeText(&b, []byte(e.Message))
-	fmt.Fprintf(&b, "</Message></Error><RequestId>%s</RequestId></ErrorResponse>", RequestID())
+	b.WriteString("</Message>")
+	keys := make([]string, 0, len(e.Details))
+	for key := range e.Details {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		encodeXMLField(&b, key, fieldInfo{member: "member", key: "key", value: "value"}, reflect.ValueOf(e.Details[key]))
+	}
+	fmt.Fprintf(&b, "</Error><RequestId>%s</RequestId></ErrorResponse>", RequestID())
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(e.Status)
 	w.Write(b.Bytes())

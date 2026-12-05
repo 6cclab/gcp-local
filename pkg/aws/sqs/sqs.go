@@ -105,6 +105,7 @@ var steps = []string{
 
 // Service is SQS.
 type Service struct {
+	metrics  queueMetrics
 	stateDir string
 	dbs      *awslocal.DBs
 	now      func() time.Time
@@ -297,6 +298,7 @@ func (s *Service) nowMs() int64 { return s.now().UnixMilli() }
 // Tick sweeps queues before advancing redrive tasks so expired messages
 // cannot be returned to a destination queue.
 func (s *Service) Tick(ctx context.Context) {
+	gaugeTime, emitGauges := s.gaugeTime()
 	accounts, err := awslocal.ListAccounts(s.stateDir)
 	if err != nil {
 		return
@@ -319,7 +321,10 @@ func (s *Service) Tick(ctx context.Context) {
 		}
 		rows.Close()
 		for _, ref := range refs {
-			s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.sweep(ctx, tx, q, s.nowMs()) })
+			err := s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.sweep(ctx, tx, q, s.nowMs()) })
+			if err == nil && emitGauges {
+				s.emitGauges(ctx, db, ref, gaugeTime)
+			}
 		}
 		s.tickMoveTasks(ctx, account, db)
 	}

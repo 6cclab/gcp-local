@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
-
-	"gcp-local/pkg/gcp/gcplocal"
 )
 
 func init() {
@@ -23,7 +21,7 @@ func init() {
 		},
 		afterApply: checkDataproc,
 		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/regions/europe-west1/clusters", base+gcplocal.DataprocPortOffset)
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/regions/europe-west1/clusters", base+portIndex("dataproc"))
 		},
 		listKey: "clusters",
 	})
