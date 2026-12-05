@@ -170,6 +170,8 @@ github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 h1:fOeEIKMlgwKbMFSNMM+pLo2NPRJ1
 github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1/go.mod h1:xHaAZkbYuIc9UtLZxdoeyhzmx06g1paDjPkHgljJU/I=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1 h1:g4xyuOlrVfYC5BcjMduJ6yjIASmpbbV4g+WCLGBaAYQ=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1/go.mod h1:RGBBqczMj8WjVxuqcmJjEhbMgFUN5m6bZxzmEoj7mGY=
+github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3 h1:OIPMkVa4JimbtMA3Kv0yBSy2TK5u8OJ76izQ3JWlBvY=
+github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3/go.mod h1:zQcg+pLXvDkTYUT9CwjuSM4kQtsKgIo+/rN9haN7hAk=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 h1:zJDr+godzS+nvDpFihlsNcHdQWxw5cxhixIM1ncRuy4=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3/go.mod h1:w55U116XSkpBrwQuwI+jyQMHOmRsubnL9M4QAoW7MJA=
 github.com/aws/aws-sdk-go-v2/service/ses v1.43.3 h1:y8BIqvqu+Q+7WFB0qRAe6JkWpAcZ+Tn24kka3fD1BCo=
