@@ -79,6 +79,7 @@ type retryPayload struct {
 	TopicARN  string
 	MessageID string
 	Body      string
+	Subject   string
 	Raw       bool
 	Attrs     map[string]string
 	Group     string
@@ -97,7 +98,37 @@ func (s *Service) publishOp(ctx context.Context, in *publishIn) (*publishOut, er
 		if err := validatePublish(in.Message, in.Subject, in.MessageStructure, in.MessageAttributes); err != nil {
 			return nil, err
 		}
-		return &publishOut{MessageId: newID()}, nil // SMS isn't delivered anywhere
+		if !phonePattern.MatchString(in.PhoneNumber) {
+			return nil, errInvalid("PhoneNumber")
+		}
+		c := protocol.CallerFrom(ctx)
+		id := newID()
+		body, err := messageForProtocol(in.Message, in.MessageStructure, "sms")
+		if err != nil {
+			return nil, err
+		}
+		err = s.recordDelivery(ctx, c.Account, c.Region, awslocal.OutboxMessage{
+			Kind: "sms", ID: id, Source: c.Arn, Destination: in.PhoneNumber, Body: body, Attributes: rawAttrs(in.MessageAttributes),
+		})
+		return &publishOut{MessageId: id}, err
+	}
+	if in.TopicArn == "" {
+		if a, err := mobileARN(arn, "endpoint"); err == nil {
+			c := protocol.CallerFrom(ctx)
+			if a.Account != c.Account || a.Region != c.Region {
+				return nil, errNotFound("Endpoint")
+			}
+			if err := validatePublish(in.Message, in.Subject, in.MessageStructure, in.MessageAttributes); err != nil {
+				return nil, err
+			}
+			id := newID()
+			body, err := messageForProtocol(in.Message, in.MessageStructure, endpointPlatform(a))
+			if err != nil {
+				return nil, err
+			}
+			err = s.push(ctx, arn, awslocal.OutboxMessage{ID: id, Source: c.Arn, Body: body, Attributes: rawAttrs(in.MessageAttributes)})
+			return &publishOut{MessageId: id}, err
+		}
 	}
 	ref, err := parseTopicARN(arn)
 	if err != nil {
@@ -248,9 +279,15 @@ var errDuplicate = errors.New("duplicate FIFO publish")
 func (s *Service) fanOut(ctx context.Context, r publishReq, id string, subs []*sub) {
 	topicARN := r.topic.arn()
 	at := s.now()
-	base := baseURL(ctx)
+	base := s.deliveryURL(ctx)
 	for _, u := range subs {
-		text, err := messageForProtocol(r.message, r.structure, u.protocol)
+		key := u.protocol
+		if key == "application" {
+			if a, err := mobileARN(u.endpoint, "endpoint"); err == nil {
+				key = endpointPlatform(a)
+			}
+		}
+		text, err := messageForProtocol(r.message, r.structure, key)
 		if err != nil {
 			continue
 		}
@@ -262,9 +299,15 @@ func (s *Service) fanOut(ctx context.Context, r publishReq, id string, subs []*s
 			continue
 		}
 		n := notification{MessageID: id, TopicARN: topicARN, Subject: r.subject, Message: text, Timestamp: at, Attrs: r.attrs}
-		p := retryPayload{Kind: "Notification", TopicARN: topicARN, MessageID: id, Group: r.group, Dedup: r.dedup}
+		p := retryPayload{Kind: "Notification", TopicARN: topicARN, MessageID: id, Subject: r.subject, Group: r.group, Dedup: r.dedup}
 		raw := u.attrs["RawMessageDelivery"] == "true"
 		switch {
+		case u.protocol == "email" || u.protocol == "sms" || u.protocol == "application":
+			p.Body = text
+			p.Attrs = rawAttrs(r.attrs)
+		case u.protocol == "email-json":
+			p.Body = string(notificationEnvelope(n, r.topic.region, u.arn, base))
+			p.Attrs = rawAttrs(r.attrs)
 		case u.protocol == "lambda":
 			p.Body = string(lambdaEvent(n, r.topic.region, u.arn, base))
 		case raw && (u.protocol == "sqs" || u.protocol == "http" || u.protocol == "https" || u.protocol == "firehose"):
@@ -295,8 +338,10 @@ func (s *Service) deliver(ctx context.Context, u *sub, p retryPayload) error {
 		return s.targets.Send(ctx, u.endpoint, m)
 	case "http", "https":
 		return s.deliverHTTP(ctx, u, p)
+	case "email", "email-json", "sms", "application":
+		return s.deliverOutbox(ctx, u, p)
 	}
-	return nil // email, SMS and mobile push aren't delivered anywhere
+	return nil
 }
 
 func (s *Service) deliverHTTP(ctx context.Context, u *sub, p retryPayload) error {

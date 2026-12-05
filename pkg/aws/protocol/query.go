@@ -345,7 +345,7 @@ func ServeQuery(w http.ResponseWriter, r *http.Request, t *Table, xmlns string, 
 	var b bytes.Buffer
 	b.WriteString(xml.Header)
 	fmt.Fprintf(&b, `<%sResponse xmlns="%s">`, name, xmlns)
-	if hasMembers(op.output) {
+	if hasMembers(op.output) || t.NamedEmptyResults && op.output.Name() != "" {
 		fmt.Fprintf(&b, "<%sResult>", name)
 		EncodeQueryXML(&b, out)
 		fmt.Fprintf(&b, "</%sResult>", name)

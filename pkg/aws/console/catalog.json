@@ -192,6 +192,114 @@
    ]
   },
   {
+   "name": "ses",
+   "title": "SES",
+   "types": [
+    {
+     "key": "identities",
+     "name": "identities",
+     "parent": "",
+     "schema": "GetEmailIdentityResponse",
+     "items": "EmailIdentities",
+     "id": "EmailIdentity",
+     "itemId": "IdentityName",
+     "methods": {
+      "create": {
+       "op": "CreateEmailIdentity",
+       "body": "CreateEmailIdentityRequest",
+       "output": "CreateEmailIdentityResponse"
+      },
+      "delete": {
+       "op": "DeleteEmailIdentity",
+       "body": "DeleteEmailIdentityRequest",
+       "output": "DeleteEmailIdentityResponse"
+      },
+      "get": {
+       "op": "GetEmailIdentity",
+       "body": "GetEmailIdentityRequest",
+       "output": "GetEmailIdentityResponse"
+      },
+      "list": {
+       "op": "ListEmailIdentities",
+       "body": "ListEmailIdentitiesRequest",
+       "output": "ListEmailIdentitiesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "templates",
+     "name": "templates",
+     "parent": "",
+     "schema": "GetEmailTemplateResponse",
+     "items": "TemplatesMetadata",
+     "id": "TemplateName",
+     "methods": {
+      "create": {
+       "op": "CreateEmailTemplate",
+       "body": "CreateEmailTemplateRequest",
+       "output": "CreateEmailTemplateResponse"
+      },
+      "delete": {
+       "op": "DeleteEmailTemplate",
+       "body": "DeleteEmailTemplateRequest",
+       "output": "DeleteEmailTemplateResponse"
+      },
+      "get": {
+       "op": "GetEmailTemplate",
+       "body": "GetEmailTemplateRequest",
+       "output": "GetEmailTemplateResponse"
+      },
+      "list": {
+       "op": "ListEmailTemplates",
+       "body": "ListEmailTemplatesRequest",
+       "output": "ListEmailTemplatesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateEmailTemplate",
+       "body": "UpdateEmailTemplateRequest",
+       "output": "UpdateEmailTemplateResponse"
+      }
+     }
+    },
+    {
+     "key": "configurationSets",
+     "name": "configurationSets",
+     "parent": "",
+     "schema": "GetConfigurationSetResponse",
+     "items": "ConfigurationSets",
+     "id": "ConfigurationSetName",
+     "methods": {
+      "create": {
+       "op": "CreateConfigurationSet",
+       "body": "CreateConfigurationSetRequest",
+       "output": "CreateConfigurationSetResponse"
+      },
+      "delete": {
+       "op": "DeleteConfigurationSet",
+       "body": "DeleteConfigurationSetRequest",
+       "output": "DeleteConfigurationSetResponse"
+      },
+      "get": {
+       "op": "GetConfigurationSet",
+       "body": "GetConfigurationSetRequest",
+       "output": "GetConfigurationSetResponse"
+      },
+      "list": {
+       "op": "ListConfigurationSets",
+       "body": "ListConfigurationSetsRequest",
+       "output": "ListConfigurationSetsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "secretsmanager",
    "title": "Secrets Manager",
    "types": [
@@ -10369,6 +10477,913 @@
     "required": [
      "SecretId"
     ]
+   }
+  },
+  "ses": {
+   "ArchivingOptions": {
+    "type": "object",
+    "description": "Used to associate a configuration set with a MailManager archive.",
+    "properties": {
+     "ArchiveArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the MailManager archive where the Amazon SES API v2 will archive sent emails."
+     }
+    }
+   },
+   "CreateConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to create a configuration set.",
+    "properties": {
+     "ArchivingOptions": {
+      "description": "An object that defines the MailManager archiving options for emails that you send using the configuration set.",
+      "$ref": "ArchivingOptions"
+     },
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set. The name can contain up to 64 alphanumeric characters, including letters, numbers, hyphens (-) and underscores (_) only."
+     },
+     "DeliveryOptions": {
+      "description": "An object that defines the dedicated IP pool that is used to send emails that you send using the configuration set.",
+      "$ref": "DeliveryOptions"
+     },
+     "MessageSecurityOptions": {
+      "description": "The message security options to apply to the configuration set, such as the signing scheme used for messages that you send with the configuration set.",
+      "$ref": "MessageSecurityOptions"
+     },
+     "ReputationOptions": {
+      "description": "An object that defines whether or not Amazon SES collects reputation metrics for the emails that you send that use the configuration set.",
+      "$ref": "ReputationOptions"
+     },
+     "SendingOptions": {
+      "description": "An object that defines whether or not Amazon SES can send email that you send using the configuration set.",
+      "$ref": "SendingOptions"
+     },
+     "SuppressionOptions": {
+      "description": "An object that contains information about the suppression list preferences for the configuration set. You can optionally include a SuppressionScope to override the tenant or account suppression scope for emails sent using this configuration set.",
+      "$ref": "SuppressionOptions"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the configuration set.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TrackingOptions": {
+      "description": "An object that defines the open and click tracking options for emails that you send using the configuration set.",
+      "$ref": "TrackingOptions"
+     },
+     "VdmOptions": {
+      "description": "An object that defines the VDM options for emails that you send using the configuration set.",
+      "$ref": "VdmOptions"
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "CreateEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to begin the verification process for an email identity (an email address or domain).",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The configuration set to use by default when sending from this identity. Note that any configuration set defined in the email sending request takes precedence."
+     },
+     "DkimSigningAttributes": {
+      "description": "If your request includes this object, Amazon SES configures the identity to use Bring Your Own DKIM (BYODKIM) for DKIM authentication purposes, or, configures the key length to be used for Easy DKIM. You can only specify this object if the email identity is a domain, as opposed to an address.",
+      "$ref": "DkimSigningAttributes"
+     },
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The email address or domain to verify."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the email identity.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "CreateEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to create an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) to associate with the email template.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "DashboardOptions": {
+    "type": "object",
+    "description": "An object containing additional settings for your VDM configuration as applicable to the Dashboard.",
+    "properties": {
+     "EngagementMetrics": {
+      "type": "string",
+      "description": "Specifies the status of your VDM engagement metrics collection. Can be one of the following: ENABLED – Amazon SES enables engagement metrics for the configuration set. DISABLED – Amazon SES disables engagement metrics for the configuration set.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     }
+    }
+   },
+   "DefaultSigningScheme": {
+    "type": "object",
+    "description": "Specifies the default signing scheme, in which Amazon SES API v2 doesn't apply S/MIME signing to messages sent with the configuration set."
+   },
+   "DeleteConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to delete a configuration set.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "DeleteEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to delete an existing email identity. When you delete an identity, you lose the ability to send email from that identity. You can restore your ability to send email by completing the verification process for the identity again.",
+    "properties": {
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The identity (that is, the email address or domain) to delete."
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "DeleteEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to delete an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template to be deleted."
+     }
+    },
+    "required": [
+     "TemplateName"
+    ]
+   },
+   "DeliveryOptions": {
+    "type": "object",
+    "description": "Used to associate a configuration set with a dedicated IP pool.",
+    "properties": {
+     "MaxDeliverySeconds": {
+      "type": "integer",
+      "description": "The maximum amount of time, in seconds, that Amazon SES API v2 will attempt delivery of email. If specified, the value must greater than or equal to 300 seconds (5 minutes) and less than or equal to 50400 seconds (840 minutes)."
+     },
+     "SendingPoolName": {
+      "type": "string",
+      "description": "The name of the dedicated IP pool to associate with the configuration set."
+     },
+     "TlsPolicy": {
+      "type": "string",
+      "description": "Specifies whether messages that use the configuration set are required to use Transport Layer Security (TLS). If the value is Require, messages are only delivered if a TLS connection can be established. If the value is Optional, messages can be delivered in plain text if a TLS connection can't be established.",
+      "enum": [
+       "OPTIONAL",
+       "REQUIRE"
+      ]
+     }
+    }
+   },
+   "DkimAttributes": {
+    "type": "object",
+    "description": "An object that contains information about the DKIM authentication status for an email identity. Amazon SES determines the authentication status by searching for specific records in the DNS configuration for the domain. If you used Easy DKIM to set up DKIM authentication, Amazon SES tries to find three unique CNAME…",
+    "properties": {
+     "CurrentSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the DKIM key pair in use.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     },
+     "LastKeyGenerationTimestamp": {
+      "description": "[Easy DKIM] The last time a key pair was generated for this identity.",
+      "format": "timestamp"
+     },
+     "NextSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the future DKIM key pair to be generated. This can be changed at most once per day.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     },
+     "SigningAttributesOrigin": {
+      "type": "string",
+      "description": "A string that indicates how DKIM was configured for the identity. These are the possible values: AWS_SES – Indicates that DKIM was configured for the identity by using Easy DKIM. EXTERNAL – Indicates that DKIM was configured for the identity by using Bring Your Own DKIM (BYODKIM). AWS_SES_ – Indicates that DKIM…",
+      "enum": [
+       "AWS_SES",
+       "AWS_SES_AF_SOUTH_1",
+       "AWS_SES_AP_NORTHEAST_1",
+       "AWS_SES_AP_NORTHEAST_2",
+       "AWS_SES_AP_NORTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_1",
+       "AWS_SES_AP_SOUTHEAST_2",
+       "AWS_SES_AP_SOUTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_5",
+       "AWS_SES_AP_SOUTH_1",
+       "AWS_SES_AP_SOUTH_2",
+       "AWS_SES_CA_CENTRAL_1",
+       "AWS_SES_CA_WEST_1",
+       "AWS_SES_EU_CENTRAL_1",
+       "AWS_SES_EU_CENTRAL_2",
+       "AWS_SES_EU_NORTH_1",
+       "AWS_SES_EU_SOUTH_1",
+       "AWS_SES_EU_WEST_1",
+       "AWS_SES_EU_WEST_2",
+       "AWS_SES_EU_WEST_3",
+       "AWS_SES_IL_CENTRAL_1",
+       "AWS_SES_ME_CENTRAL_1",
+       "AWS_SES_ME_SOUTH_1",
+       "AWS_SES_SA_EAST_1",
+       "AWS_SES_US_EAST_1",
+       "AWS_SES_US_EAST_2",
+       "AWS_SES_US_GOV_EAST_1",
+       "AWS_SES_US_GOV_WEST_1",
+       "AWS_SES_US_WEST_1",
+       "AWS_SES_US_WEST_2",
+       "EXTERNAL"
+      ]
+     },
+     "SigningEnabled": {
+      "type": "boolean",
+      "description": "If the value is true, then the messages that you send from the identity are signed using DKIM. If the value is false, then the messages that you send from the identity aren't DKIM-signed."
+     },
+     "SigningHostedZone": {
+      "type": "string",
+      "description": "The hosted zone where Amazon SES publishes the DKIM public key TXT records for this email identity. This value indicates the DNS zone that customers must reference when configuring their CNAME records for DKIM authentication. When configuring DKIM for your domain, create CNAME records in your DNS that point to the…"
+     },
+     "Status": {
+      "type": "string",
+      "description": "Describes whether or not Amazon SES has successfully located the DKIM records in the DNS records for the domain. The status can be one of the following: PENDING – The verification process was initiated, but Amazon SES hasn't yet detected the DKIM records in the DNS configuration for the domain. SUCCESS – The…",
+      "enum": [
+       "FAILED",
+       "NOT_STARTED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     },
+     "Tokens": {
+      "type": "array",
+      "description": "If you used Easy DKIM to configure DKIM authentication for the domain, then this object contains a set of unique strings that you use to create a set of CNAME records that you add to the DNS configuration for your domain. When Amazon SES detects these records in the DNS configuration for your domain, the DKIM…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "DkimSigningAttributes": {
+    "type": "object",
+    "description": "An object that contains configuration for Bring Your Own DKIM (BYODKIM), or, for Easy DKIM",
+    "properties": {
+     "DomainSigningAttributesOrigin": {
+      "type": "string",
+      "description": "The attribute to use for configuring DKIM for the identity depends on the operation: For PutEmailIdentityDkimSigningAttributes : None of the values are allowed - use the SigningAttributesOrigin parameter instead For CreateEmailIdentity when replicating a parent identity's DKIM configuration: Allowed values: All values…",
+      "enum": [
+       "AWS_SES",
+       "AWS_SES_AF_SOUTH_1",
+       "AWS_SES_AP_NORTHEAST_1",
+       "AWS_SES_AP_NORTHEAST_2",
+       "AWS_SES_AP_NORTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_1",
+       "AWS_SES_AP_SOUTHEAST_2",
+       "AWS_SES_AP_SOUTHEAST_3",
+       "AWS_SES_AP_SOUTHEAST_5",
+       "AWS_SES_AP_SOUTH_1",
+       "AWS_SES_AP_SOUTH_2",
+       "AWS_SES_CA_CENTRAL_1",
+       "AWS_SES_CA_WEST_1",
+       "AWS_SES_EU_CENTRAL_1",
+       "AWS_SES_EU_CENTRAL_2",
+       "AWS_SES_EU_NORTH_1",
+       "AWS_SES_EU_SOUTH_1",
+       "AWS_SES_EU_WEST_1",
+       "AWS_SES_EU_WEST_2",
+       "AWS_SES_EU_WEST_3",
+       "AWS_SES_IL_CENTRAL_1",
+       "AWS_SES_ME_CENTRAL_1",
+       "AWS_SES_ME_SOUTH_1",
+       "AWS_SES_SA_EAST_1",
+       "AWS_SES_US_EAST_1",
+       "AWS_SES_US_EAST_2",
+       "AWS_SES_US_GOV_EAST_1",
+       "AWS_SES_US_GOV_WEST_1",
+       "AWS_SES_US_WEST_1",
+       "AWS_SES_US_WEST_2",
+       "EXTERNAL"
+      ]
+     },
+     "DomainSigningPrivateKey": {
+      "type": "string",
+      "description": "[Bring Your Own DKIM] A private key that's used to generate a DKIM signature. The private key must use 1024 or 2048-bit RSA encryption, and must be encoded using base64 encoding."
+     },
+     "DomainSigningSelector": {
+      "type": "string",
+      "description": "[Bring Your Own DKIM] A string that's used to identify a public key in the DNS configuration for a domain."
+     },
+     "NextSigningKeyLength": {
+      "type": "string",
+      "description": "[Easy DKIM] The key length of the future DKIM key pair to be generated. This can be changed at most once per day.",
+      "enum": [
+       "RSA_1024_BIT",
+       "RSA_2048_BIT"
+      ]
+     }
+    }
+   },
+   "EmailTemplateContent": {
+    "type": "object",
+    "description": "The content of the email, composed of a subject line, an HTML part, and a text-only part.",
+    "properties": {
+     "Html": {
+      "type": "string",
+      "description": "The HTML body of the email."
+     },
+     "Subject": {
+      "type": "string",
+      "description": "The subject line of the email."
+     },
+     "Text": {
+      "type": "string",
+      "description": "The email body that will be visible to recipients whose email clients do not display HTML."
+     }
+    }
+   },
+   "GetConfigurationSetRequest": {
+    "type": "object",
+    "description": "A request to obtain information about a configuration set.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     }
+    },
+    "required": [
+     "ConfigurationSetName"
+    ]
+   },
+   "GetConfigurationSetResponse": {
+    "type": "object",
+    "description": "Information about a configuration set.",
+    "properties": {
+     "ArchivingOptions": {
+      "description": "An object that defines the MailManager archive where sent emails are archived that you send using the configuration set.",
+      "$ref": "ArchivingOptions"
+     },
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The name of the configuration set."
+     },
+     "DeliveryOptions": {
+      "description": "An object that defines the dedicated IP pool that is used to send emails that you send using the configuration set.",
+      "$ref": "DeliveryOptions"
+     },
+     "MessageSecurityOptions": {
+      "description": "The message security options that are applied to the configuration set, such as the signing scheme used for messages that you send with the configuration set.",
+      "$ref": "MessageSecurityOptions"
+     },
+     "ReputationOptions": {
+      "description": "An object that defines whether or not Amazon SES collects reputation metrics for the emails that you send that use the configuration set.",
+      "$ref": "ReputationOptions"
+     },
+     "SendingOptions": {
+      "description": "An object that defines whether or not Amazon SES can send email that you send using the configuration set.",
+      "$ref": "SendingOptions"
+     },
+     "SuppressionOptions": {
+      "description": "An object that contains information about the suppression list preferences for your account or for a specific tenant.",
+      "$ref": "SuppressionOptions"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the configuration set.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TrackingOptions": {
+      "description": "An object that defines the open and click tracking options for emails that you send using the configuration set.",
+      "$ref": "TrackingOptions"
+     },
+     "VdmOptions": {
+      "description": "An object that contains information about the VDM preferences for your configuration set.",
+      "$ref": "VdmOptions"
+     }
+    }
+   },
+   "GetEmailIdentityRequest": {
+    "type": "object",
+    "description": "A request to return details about an email identity.",
+    "properties": {
+     "EmailIdentity": {
+      "type": "string",
+      "description": "The email identity."
+     }
+    },
+    "required": [
+     "EmailIdentity"
+    ]
+   },
+   "GetEmailIdentityResponse": {
+    "type": "object",
+    "description": "Details about an email identity.",
+    "properties": {
+     "ConfigurationSetName": {
+      "type": "string",
+      "description": "The configuration set used by default when sending from this identity."
+     },
+     "DkimAttributes": {
+      "description": "An object that contains information about the DKIM attributes for the identity.",
+      "$ref": "DkimAttributes"
+     },
+     "FeedbackForwardingStatus": {
+      "type": "boolean",
+      "description": "The feedback forwarding configuration for the identity. If the value is true, you receive email notifications when bounce or complaint events occur. These notifications are sent to the address that you specified in the Return-Path header of the original email. You're required to have a method of tracking bounces and…"
+     },
+     "IdentityType": {
+      "type": "string",
+      "description": "The email identity type. Note: the MANAGED_DOMAIN identity type is not supported.",
+      "enum": [
+       "DOMAIN",
+       "EMAIL_ADDRESS",
+       "MANAGED_DOMAIN"
+      ]
+     },
+     "MailFromAttributes": {
+      "description": "An object that contains information about the Mail-From attributes for the email identity.",
+      "$ref": "MailFromAttributes"
+     },
+     "Policies": {
+      "type": "object",
+      "description": "A map of policy names to policies.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the email identity.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "VerificationInfo": {
+      "description": "An object that contains additional information about the verification status for the identity.",
+      "$ref": "VerificationInfo"
+     },
+     "VerificationStatus": {
+      "type": "string",
+      "description": "The verification status of the identity. The status can be one of the following: PENDING – The verification process was initiated, but Amazon SES hasn't yet been able to verify the identity. SUCCESS – The verification process completed successfully. FAILED – The verification process failed. TEMPORARY_FAILURE –…",
+      "enum": [
+       "FAILED",
+       "NOT_STARTED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     },
+     "VerifiedForSendingStatus": {
+      "type": "boolean",
+      "description": "Specifies whether or not the identity is verified. You can only send email from verified email addresses or domains. For more information about verifying identities, see the Amazon Pinpoint User Guide."
+     }
+    }
+   },
+   "GetEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to display the template object (which includes the subject line, HTML part and text part) for the template you specify.",
+    "properties": {
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateName"
+    ]
+   },
+   "GetEmailTemplateResponse": {
+    "type": "object",
+    "description": "The following element is returned by the service.",
+    "properties": {
+     "Tags": {
+      "type": "array",
+      "description": "An array of objects that define the tags (keys and values) that are associated with the email template.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "GuardianOptions": {
+    "type": "object",
+    "description": "An object containing additional settings for your VDM configuration as applicable to the Guardian.",
+    "properties": {
+     "OptimizedSharedDelivery": {
+      "type": "string",
+      "description": "Specifies the status of your VDM optimized shared delivery. Can be one of the following: ENABLED – Amazon SES enables optimized shared delivery for the configuration set. DISABLED – Amazon SES disables optimized shared delivery for the configuration set.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     }
+    }
+   },
+   "ListConfigurationSetsRequest": {
+    "type": "object",
+    "description": "A request to obtain a list of configuration sets for your Amazon SES account in the current Amazon Web Services Region.",
+    "properties": {
+     "Filter": {
+      "type": "object",
+      "description": "An object that contains filters to apply when listing configuration sets. You can filter by a substring of the configuration set name.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListConfigurationSets to indicate the position in the list of configuration sets."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListConfigurationSets. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results."
+     }
+    }
+   },
+   "ListEmailIdentitiesRequest": {
+    "type": "object",
+    "description": "A request to list all of the email identities associated with your Amazon Web Services account. This list includes identities that you've already verified, identities that are unverified, and identities that were verified in the past, but are no longer verified.",
+    "properties": {
+     "Filter": {
+      "type": "object",
+      "description": "An object that contains filters to apply when listing email identities. You can filter by a substring of the identity name, by identity type, or by verification status.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListEmailIdentities to indicate the position in the list of identities."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListEmailIdentities. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results. The value you specify has to be at least 0, and can be no more than…"
+     }
+    }
+   },
+   "ListEmailTemplatesRequest": {
+    "type": "object",
+    "description": "Represents a request to list the email templates present in your Amazon SES account in the current Amazon Web Services Region. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "A token returned from a previous call to ListEmailTemplates to indicate the position in the list of email templates."
+     },
+     "PageSize": {
+      "type": "integer",
+      "description": "The number of results to show in a single call to ListEmailTemplates. If the number of results is larger than the number you specified in this parameter, then the response includes a NextToken element, which you can use to obtain additional results. The value you specify has to be at least 1, and can be no more than…"
+     }
+    }
+   },
+   "MailFromAttributes": {
+    "type": "object",
+    "description": "A list of attributes that are associated with a MAIL FROM domain.",
+    "properties": {
+     "BehaviorOnMxFailure": {
+      "type": "string",
+      "description": "The action to take if the required MX record can't be found when you send an email. When you set this value to USE_DEFAULT_VALUE, the mail is sent using amazonses.com as the MAIL FROM domain. When you set this value to REJECT_MESSAGE, the Amazon SES API v2 returns a MailFromDomainNotVerified error, and doesn't attempt…",
+      "enum": [
+       "REJECT_MESSAGE",
+       "USE_DEFAULT_VALUE"
+      ]
+     },
+     "MailFromDomain": {
+      "type": "string",
+      "description": "The name of a domain that an email identity uses as a custom MAIL FROM domain."
+     },
+     "MailFromDomainStatus": {
+      "type": "string",
+      "description": "The status of the MAIL FROM domain. This status can have the following values: PENDING – Amazon SES hasn't started searching for the MX record yet. SUCCESS – Amazon SES detected the required MX record for the MAIL FROM domain. FAILED – Amazon SES can't find the required MX record, or the record no longer exists.…",
+      "enum": [
+       "FAILED",
+       "PENDING",
+       "SUCCESS",
+       "TEMPORARY_FAILURE"
+      ]
+     }
+    },
+    "required": [
+     "BehaviorOnMxFailure",
+     "MailFromDomain",
+     "MailFromDomainStatus"
+    ]
+   },
+   "MessageSecurityOptions": {
+    "type": "object",
+    "description": "An object that defines the message-level security options that apply to messages that you send using the configuration set. Currently, these options determine whether Amazon SES API v2 adds an S/MIME signature to your messages and, if so, the format of that signature.",
+    "properties": {
+     "SigningScheme": {
+      "description": "The signing scheme that Amazon SES API v2 applies to messages sent with the configuration set.",
+      "$ref": "SigningScheme"
+     }
+    }
+   },
+   "ReputationOptions": {
+    "type": "object",
+    "description": "Enable or disable collection of reputation metrics for emails that you send using this configuration set in the current Amazon Web Services Region.",
+    "properties": {
+     "LastFreshStart": {
+      "description": "The date and time (in Unix time) when the reputation metrics were last given a fresh start. When your account is given a fresh start, your reputation metrics are calculated starting from the date of the fresh start.",
+      "format": "timestamp"
+     },
+     "ReputationMetricsEnabled": {
+      "type": "boolean",
+      "description": "If true, tracking of reputation metrics is enabled for the configuration set. If false, tracking of reputation metrics is disabled for the configuration set."
+     }
+    }
+   },
+   "SOARecord": {
+    "type": "object",
+    "description": "An object that contains information about the start of authority (SOA) record associated with the identity.",
+    "properties": {
+     "AdminEmail": {
+      "type": "string",
+      "description": "Administrative contact email from the SOA record."
+     },
+     "PrimaryNameServer": {
+      "type": "string",
+      "description": "Primary name server specified in the SOA record."
+     },
+     "SerialNumber": {
+      "type": "integer",
+      "description": "Serial number from the SOA record."
+     }
+    }
+   },
+   "SendingOptions": {
+    "type": "object",
+    "description": "Used to enable or disable email sending for messages that use this configuration set in the current Amazon Web Services Region.",
+    "properties": {
+     "SendingEnabled": {
+      "type": "boolean",
+      "description": "If true, email sending is enabled for the configuration set. If false, email sending is disabled for the configuration set."
+     }
+    }
+   },
+   "SigningScheme": {
+    "type": "object",
+    "description": "Specifies the signing scheme to apply to messages sent with a configuration set. This is a union type, so you specify exactly one of its members.",
+    "properties": {
+     "DefaultScheme": {
+      "description": "Use the default signing behavior. When you select this option, Amazon SES API v2 doesn't add an S/MIME signature to messages sent with the configuration set.",
+      "$ref": "DefaultSigningScheme"
+     },
+     "SmimeScheme": {
+      "description": "Sign messages sent with the configuration set using S/MIME. For signing to apply, the email identity used to send a message must have an active S/MIME certificate association.",
+      "$ref": "SmimeSigningScheme"
+     }
+    }
+   },
+   "SmimeSigningScheme": {
+    "type": "object",
+    "description": "Specifies that Amazon SES API v2 signs messages sent with the configuration set using S/MIME.",
+    "properties": {
+     "SignatureFormat": {
+      "type": "string",
+      "description": "The format of the S/MIME signature that Amazon SES API v2 applies to messages.",
+      "enum": [
+       "DETACHED"
+      ]
+     }
+    }
+   },
+   "SuppressionConditionThreshold": {
+    "type": "object",
+    "description": "Contains Auto Validation settings, allowing you to suppress sending to specific destination(s) if they do not meet required threshold. For details on Auto Validation, see Auto Validation.",
+    "properties": {
+     "ConditionThresholdEnabled": {
+      "type": "string",
+      "description": "Indicates whether Auto Validation is enabled for suppression. Set to ENABLED to enable the Auto Validation feature, or set to DISABLED to disable it.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     },
+     "OverallConfidenceThreshold": {
+      "description": "The overall confidence threshold used to determine suppression decisions.",
+      "$ref": "SuppressionConfidenceThreshold"
+     }
+    },
+    "required": [
+     "ConditionThresholdEnabled"
+    ]
+   },
+   "SuppressionConfidenceThreshold": {
+    "type": "object",
+    "description": "Contains the confidence threshold settings for Auto Validation.",
+    "properties": {
+     "ConfidenceVerdictThreshold": {
+      "type": "string",
+      "description": "The confidence level threshold for suppression decisions.",
+      "enum": [
+       "HIGH",
+       "MANAGED",
+       "MEDIUM"
+      ]
+     }
+    },
+    "required": [
+     "ConfidenceVerdictThreshold"
+    ]
+   },
+   "SuppressionOptions": {
+    "type": "object",
+    "description": "An object that contains information about the suppression list preferences for your account or for a specific tenant.",
+    "properties": {
+     "SuppressedReasons": {
+      "type": "array",
+      "description": "A list that contains the reasons that email addresses are automatically added to the suppression list for your account or for a specific tenant. This list can contain any or all of the following: COMPLAINT – Amazon SES adds an email address to the suppression list for your account or for a specific tenant when a…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "BOUNCE",
+        "COMPLAINT"
+       ]
+      }
+     },
+     "SuppressionScope": {
+      "type": "string",
+      "description": "The suppression scope for the configuration set. This overrides the tenant or account suppression scope for emails sent using this configuration set. Can be one of the following: TENANT – Use the tenant's suppression list. ACCOUNT – Use the account-level suppression list.",
+      "enum": [
+       "ACCOUNT",
+       "TENANT"
+      ]
+     },
+     "ValidationOptions": {
+      "$ref": "SuppressionValidationOptions"
+     }
+    }
+   },
+   "SuppressionValidationOptions": {
+    "type": "object",
+    "description": "Contains validation options for email address suppression.",
+    "properties": {
+     "ConditionThreshold": {
+      "description": "Specifies the condition threshold settings for suppression validation.",
+      "$ref": "SuppressionConditionThreshold"
+     }
+    },
+    "required": [
+     "ConditionThreshold"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "description": "An object that defines the tags that are associated with a resource. A  tag  is a label that you optionally define and associate with a resource. Tags can help you categorize and manage resources in different ways, such as by purpose, owner, environment, or other criteria. A resource can have as many as 50 tags.…",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "One part of a key-value pair that defines a tag. The maximum length of a tag key is 128 characters. The minimum length is 1 character."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The optional part of a key-value pair that defines a tag. The maximum length of a tag value is 256 characters. The minimum length is 0 characters. If you don't want a resource to have a specific tag value, don't specify a value for this parameter. If you don't specify a value, Amazon SES sets the value to an empty…"
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "TrackingOptions": {
+    "type": "object",
+    "description": "An object that defines the tracking options for a configuration set. When you use the Amazon SES API v2 to send an email, it contains an invisible image that's used to track when recipients open your email. If your email contains links, those links are changed slightly in order to track when recipients click them.…",
+    "properties": {
+     "CustomRedirectDomain": {
+      "type": "string",
+      "description": "The domain to use for tracking open and click events."
+     },
+     "HttpsPolicy": {
+      "type": "string",
+      "description": "The https policy to use for tracking open and click events.",
+      "enum": [
+       "OPTIONAL",
+       "REQUIRE",
+       "REQUIRE_OPEN_ONLY"
+      ]
+     }
+    },
+    "required": [
+     "CustomRedirectDomain"
+    ]
+   },
+   "UpdateEmailTemplateRequest": {
+    "type": "object",
+    "description": "Represents a request to update an email template. For more information, see the Amazon SES Developer Guide.",
+    "properties": {
+     "TemplateContent": {
+      "description": "The content of the email template, composed of a subject line, an HTML part, and a text-only part.",
+      "$ref": "EmailTemplateContent"
+     },
+     "TemplateName": {
+      "type": "string",
+      "description": "The name of the template."
+     }
+    },
+    "required": [
+     "TemplateContent",
+     "TemplateName"
+    ]
+   },
+   "VdmOptions": {
+    "type": "object",
+    "description": "An object that defines the VDM settings that apply to emails that you send using the configuration set.",
+    "properties": {
+     "DashboardOptions": {
+      "description": "Specifies additional settings for your VDM configuration as applicable to the Dashboard.",
+      "$ref": "DashboardOptions"
+     },
+     "GuardianOptions": {
+      "description": "Specifies additional settings for your VDM configuration as applicable to the Guardian.",
+      "$ref": "GuardianOptions"
+     }
+    }
+   },
+   "VerificationInfo": {
+    "type": "object",
+    "description": "An object that contains additional information about the verification status for the identity.",
+    "properties": {
+     "ErrorType": {
+      "type": "string",
+      "description": "Provides the reason for the failure describing why Amazon SES was not able to successfully verify the identity. Below are the possible values: INVALID_VALUE – Amazon SES was able to find the record, but the value contained within the record was invalid. Ensure you have published the correct values for the record.…",
+      "enum": [
+       "DNS_SERVER_ERROR",
+       "HOST_NOT_FOUND",
+       "INVALID_VALUE",
+       "REPLICATION_ACCESS_DENIED",
+       "REPLICATION_PRIMARY_BYO_DKIM_NOT_SUPPORTED",
+       "REPLICATION_PRIMARY_INVALID_REGION",
+       "REPLICATION_PRIMARY_NOT_FOUND",
+       "REPLICATION_REPLICA_AS_PRIMARY_NOT_SUPPORTED",
+       "SERVICE_ERROR",
+       "TYPE_NOT_FOUND"
+      ]
+     },
+     "LastCheckedTimestamp": {
+      "description": "The last time a verification attempt was made for this identity.",
+      "format": "timestamp"
+     },
+     "LastSuccessTimestamp": {
+      "description": "The last time a successful verification was made for this identity.",
+      "format": "timestamp"
+     },
+     "SOARecord": {
+      "description": "An object that contains information about the start of authority (SOA) record associated with the identity.",
+      "$ref": "SOARecord"
+     }
+    }
    }
   },
   "sns": {
