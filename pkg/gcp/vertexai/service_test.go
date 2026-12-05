@@ -264,6 +264,10 @@ func TestRequestValidationAndREST(t *testing.T) {
 		],
 		"safetySettings":[{"category":"HARM_CATEGORY_HARASSMENT","threshold":"BLOCK_ONLY_HIGH"}]
 	}`, 200)
+	// A Vertex AI API outside inference says it isn't emulated, rather than "not found".
+	if got := post(t, server, "/v1/projects/p/locations/us-central1/datasets", `{}`, 501); !strings.Contains(got, "UNIMPLEMENTED") || !strings.Contains(got, "/datasets") {
+		t.Fatalf("dataset create: %s", got)
+	}
 	got := post(t, server, "/v1/"+modelResource+":computeTokens", textRequest, 200)
 	if !strings.Contains(got, base64.StdEncoding.EncodeToString([]byte("hell"))) {
 		t.Fatalf("compute: %s", got)

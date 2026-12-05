@@ -88,7 +88,7 @@ func writeJSON(w http.ResponseWriter, code int, value any) {
 }
 
 func errorBody(err *apiError) object {
-	status := map[int]string{400: "INVALID_ARGUMENT", 404: "NOT_FOUND", 503: "UNAVAILABLE"}[err.code]
+	status := map[int]string{400: "INVALID_ARGUMENT", 404: "NOT_FOUND", 501: "UNIMPLEMENTED", 503: "UNAVAILABLE"}[err.code]
 	return object{"error": object{"code": err.code, "status": status, "message": err.message}}
 }
 
@@ -117,7 +117,12 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request) *apiError {
 		}
 		return nil
 	}
-	if r.Method != http.MethodPost || (!chat && (match == nil || match[3] == "")) {
+	if match == nil && !chat {
+		// Datasets, endpoints, training and the rest of Vertex AI: Terraform's
+		// vertex_ai_custom_endpoint sends them here too.
+		return &apiError{501, fmt.Sprintf("gcp-local's Vertex AI serves model inference only. It doesn't emulate %s %s.", r.Method, r.URL.Path)}
+	}
+	if r.Method != http.MethodPost || (!chat && match[3] == "") {
 		return &apiError{404, "Requested entity was not found."}
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
