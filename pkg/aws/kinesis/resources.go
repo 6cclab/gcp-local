@@ -156,6 +156,9 @@ func (s *Service) consumerOp(remove bool) func(context.Context, *consumerInput) 
 			out["ConsumerDescription"] = info
 			return nil
 		})
+		if err == nil && remove {
+			s.wakeSubscriptions()
+		}
 		return &out, err
 	}
 }
