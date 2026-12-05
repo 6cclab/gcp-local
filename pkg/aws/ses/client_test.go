@@ -35,6 +35,10 @@ func (c edgeClient) Do(r *http.Request) (*http.Response, error) {
 		req.Host = req.URL.Host
 	}
 	req.URL.Scheme, req.URL.Host = "", ""
+	if req.Body == nil {
+		// A server always gives its handler a body.
+		req.Body = http.NoBody
+	}
 	w := httptest.NewRecorder()
 	c.handler.ServeHTTP(w, req)
 	return w.Result(), nil
