@@ -497,7 +497,8 @@ func (s *Service) describeUserPool(ctx context.Context, in *userPoolIDInput) (*u
 }
 
 type updateUserPoolInput struct {
-	UserPoolId string `json:"UserPoolId"`
+	PoolName   *string `json:"PoolName,omitempty"`
+	UserPoolId string  `json:"UserPoolId"`
 	poolConfig
 }
 
@@ -515,6 +516,12 @@ func (s *Service) updateUserPool(ctx context.Context, in *updateUserPoolInput) (
 		in.poolConfig.UserPoolTags = p.Pool.UserPoolTags
 	}
 	in.poolConfig.defaults()
+	if in.PoolName != nil {
+		if len(*in.PoolName) == 0 || len(*in.PoolName) > 128 {
+			return nil, invalidParam("1 validation error detected: Value '%s' at 'poolName' failed to satisfy constraint: Member must have length between 1 and 128", *in.PoolName)
+		}
+		p.Pool.Name = *in.PoolName
+	}
 	p.Pool.poolConfig = in.poolConfig
 	p.Pool.LastModifiedDate = protocol.At(s.now())
 	return &struct{}{}, putObj(ctx, sc.db, p.Pool.Id, "pool", p.Pool.Id, p)
