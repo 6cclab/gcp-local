@@ -1,8 +1,8 @@
 # aws-local
 
-AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
+AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, Lambda and Step Functions, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
@@ -28,7 +28,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -67,6 +67,20 @@ For S3, use path-style addressing (`s3_use_path_style = true` in Terraform, `add
 "path"` in boto3, `UsePathStyle` in Go). Virtual-hosted requests work too when the host is
 `<bucket>.s3.<anything>` or `<bucket>.localhost` and resolves to aws-local.
 
+Kinesis enhanced fan-out uses an HTTP event stream. To use HTTP/2 with the Go SDK,
+give the Kinesis client a transport that uses cleartext HTTP/2 with prior knowledge.
+Use this transport with the local `http://` endpoint.
+
+```go
+protocols := new(http.Protocols)
+protocols.SetUnencryptedHTTP2(true)
+client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+    o.HTTPClient = &http.Client{Transport: &http.Transport{Protocols: protocols}}
+})
+```
+
+`SubscribeToShard` also accepts HTTP/1.1 chunked connections.
+
 ## Accounts and regions
 
 There's no sign-up: the access key you sign with picks the account.
@@ -96,6 +110,23 @@ Every service shares one port, so the edge works out which service each request 
 
 A request for a service aws-local doesn't emulate gets an error in that protocol's shape, such as
 `aws-local doesn't emulate AWSGlue.`
+
+## Outbox
+
+SES email and SNS email, SMS and mobile push messages are recorded locally. The
+console API lists records newest first for one account and region. The optional
+`service`, `kind` and `to` parameters filter by exact value. Raw email bytes
+appear as base64 in `Raw`. A pending SNS email subscription records a
+confirmation message whose `Attributes.SubscribeURL` can be fetched locally.
+
+```sh
+outbox=http://localhost:4566/_aws-local/api/v1/accounts/000000000000/regions/us-east-1/messages
+curl "$outbox"
+curl "$outbox?service=ses&kind=email&to=recipient%40example.test"
+curl -X DELETE "$outbox"
+```
+
+DELETE clears all records in that account and region and returns HTTP 204.
 
 ## Terraform and OpenTofu
 
@@ -139,16 +170,26 @@ isn't running and how to start it. The account and region pickers set the scope.
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policies aren't enforced; any role can be assumed |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
-| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries | Email, SMS and mobile push subscriptions are stored, not delivered |
+| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
+| SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
-| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
-| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
+| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
+| Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
-| Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
+| Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
+| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
+| Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
+
+CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
+Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
+`FILL`, `METRICS()`, `RATE`, `IF`, and `SEARCH` by namespace, dimension and metric name.
+Entity metadata is stored with submitted metrics. Sub-minute statistics are
+available for high-resolution samples from the past three hours.
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
 If your client can't resolve subdomains of `localhost`, call
@@ -161,6 +202,13 @@ Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
 container, `AWS_ENDPOINT_URL` points back at aws-local through `host.docker.internal`, so a
 function's SDK calls stay local.
+
+Firehose writes exhausted HTTP and Splunk deliveries under `http-endpoint-failed/` and
+`splunk-failed/`, respectively. `AllData` for HTTP and `AllEvents` for Splunk also
+back up each batch. Lambda processing failures go under `processing-failed/`.
+An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records using
+its `S3Configuration`. For the other stored destinations, S3 is used only for
+Lambda processing failures when a backup configuration is available.
 
 ## Configuration
 
@@ -184,3 +232,26 @@ aws-local reset --yes                           # every account, and the keys ST
 
 Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
 run while aws-local is running. It can't be undone.
+
+## Push an image to ECR
+
+Run `eval "$(aws-local env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
+
+```sh
+uri=$(aws ecr create-repository --repository-name team/app --query repository.repositoryUri --output text)
+aws ecr get-login-password | docker login --username AWS --password-stdin localhost:4566
+docker tag my-image:latest "$uri:latest"
+docker push "$uri:latest"
+docker pull "$uri:latest"
+```
+
+The repository URI includes the account and region, for example
+`localhost:4566/000000000000/us-east-1/team/app`. You can use
+`localhost:4566/team/app` for the default account and region. Use the returned URI as Lambda's
+`ImageUri`, with a tag or digest. For a different edge port, use that port for `docker login` too.
+Docker trusts plain HTTP on localhost, so no daemon configuration is needed. The local registry
+accepts Basic authentication or anonymous access.
+
+The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
+`v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
+route. Sign the S3 request to route it to S3.

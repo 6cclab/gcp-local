@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -70,6 +71,28 @@ func (s *Service) invoke(ctx context.Context, c protocol.Caller, in doc) (doc, e
 	default:
 		return nil, invalid("Invalid InvocationType: %s", in.str("InvocationType"))
 	}
+}
+
+// InvokeTarget calls a function synchronously for another local service.
+func (s *Service) InvokeTarget(ctx context.Context, arn string, payload []byte) ([]byte, error) {
+	if !s.begin() {
+		return nil, fmt.Errorf("Lambda is closing")
+	}
+	defer s.active.Done()
+	a, err := awslocal.ParseARN(arn)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.invoke(ctx, protocol.Caller{Account: a.Account, Region: a.Region}, doc{
+		"FunctionName": arn, "Payload": json.RawMessage(payload),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if failure := out.str("FunctionError"); failure != "" {
+		return nil, fmt.Errorf("Lambda %s returned %s", arn, failure)
+	}
+	return payloadOf(out["Payload"]), nil
 }
 
 func (s *Service) Receive(ctx context.Context, arn string, msg awslocal.Message) error {
@@ -147,7 +170,20 @@ func (s *Service) retire(ctx context.Context, ref functionRef, cfg doc) {
 	}()
 }
 
-func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (doc, error) {
+func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (out doc, runErr error) {
+	start := s.opts.Now()
+	concurrent, finish, err := s.admit(ref)
+	if err != nil {
+		var api *protocol.Error
+		if errors.As(err, &api) && api.Code == "TooManyRequestsException" {
+			s.invocationMetrics(ctx, ref, start, 0, false, true)
+		}
+		return nil, err
+	}
+	defer func() {
+		finish()
+		s.invocationMetrics(ctx, ref, start, concurrent, runErr != nil || out.str("FunctionError") != "", false)
+	}()
 	version := cfg.str("Version")
 	key := ref.key(version)
 	entry, _ := s.runners.LoadOrStore(key, &runner{})
@@ -197,7 +233,7 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 		r.logs = nil
 		return nil, protocol.Errorf(502, "ServiceException", "%s", strings.TrimSpace(string(body)))
 	}
-	out := doc{"StatusCode": 200, "ExecutedVersion": version, "Payload": body}
+	out = doc{"StatusCode": 200, "ExecutedVersion": version, "Payload": body}
 	if functionError {
 		out["FunctionError"] = "Unhandled"
 	}
@@ -284,7 +320,7 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		Platform: "linux/" + runtime.GOARCH, Labels: s.labels(), Env: env, Stdout: &lineWriter{emit: emit}, Stderr: &lineWriter{emit: emit}}
 	if cfg.str("PackageType") == "Image" {
 		c.Image = cfg.str("_image")
-		if err := s.opts.Runtime.Pull(ctx, c.Image, nil); err != nil {
+		if err := s.pullFunctionImage(ctx, c.Image); err != nil {
 			return c, err
 		}
 		err := s.configureImage(ctx, &c, cfg.obj("ImageConfig"))
@@ -308,6 +344,19 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		}
 	}
 	return c, s.opts.Runtime.Pull(ctx, c.Image, nil)
+}
+
+func (s *Service) pullFunctionImage(ctx context.Context, image string) error {
+	if privateECR.MatchString(image) {
+		return s.checkImageSource(ctx, image)
+	}
+	host, _, _ := strings.Cut(image, "/")
+	name, _, err := net.SplitHostPort(host)
+	if docker, ok := s.opts.Runtime.(*containers.Docker); ok && err == nil &&
+		(name == "localhost" || name == "127.0.0.1" || name == "::1") {
+		return docker.PullRegistry(ctx, image, nil)
+	}
+	return s.opts.Runtime.Pull(ctx, image, nil)
 }
 
 func (s *Service) configureImage(ctx context.Context, c *containers.Container, image doc) error {

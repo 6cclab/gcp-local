@@ -242,6 +242,7 @@ type sendReq struct {
 
 type sendRes struct {
 	id, md5Body, md5Attrs, md5Sys, fifoSeq string
+	deduplicated                           bool
 }
 
 // sendTo puts a message in q, inside tx.
@@ -304,7 +305,7 @@ func (s *Service) sendTo(ctx context.Context, tx *sql.Tx, q *queue, r sendReq, n
 		err := tx.QueryRowContext(ctx, `SELECT message_id, fifo_seq FROM sqs_dedup WHERE region = ? AND queue = ? AND key = ? AND expires > ?`,
 			q.ref.region, q.ref.name, key, now).Scan(&prevID, &prevSeq)
 		if err == nil {
-			res.id, res.fifoSeq = prevID, prevSeq
+			res.id, res.fifoSeq, res.deduplicated = prevID, prevSeq, true
 			return res, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -349,6 +350,9 @@ func (s *Service) sendMessage(ctx context.Context, in *sendIn) (*sendOut, error)
 		return nil, err
 	}
 	s.wake.notify()
+	if !res.deduplicated {
+		s.emitCount(ctx, ref, "NumberOfMessagesSent", 1)
+	}
 	return &sendOut{MD5OfMessageBody: res.md5Body, MD5OfMessageAttributes: res.md5Attrs, MD5OfMessageSystemAttributes: res.md5Sys, MessageId: res.id, SequenceNumber: res.fifoSeq}, nil
 }
 
@@ -400,6 +404,7 @@ func (s *Service) sendMessageBatch(ctx context.Context, in *sendBatchIn) (*sendB
 		return nil, qerr("BatchRequestTooLong", "AWS.SimpleQueueService.BatchRequestTooLong", "Batch requests cannot be longer than 1048576 bytes. You have sent %d bytes.", total)
 	}
 	out := &sendBatchOut{}
+	sent := 0
 	sender := protocol.CallerFrom(ctx).UserID
 	err = s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error {
 		now := s.nowMs()
@@ -429,6 +434,9 @@ func (s *Service) sendMessageBatch(ctx context.Context, in *sendBatchIn) (*sendB
 			if _, err := tx.ExecContext(ctx, `RELEASE entry`); err != nil {
 				return err
 			}
+			if !res.deduplicated {
+				sent++
+			}
 			out.Successful = append(out.Successful, sendResultEntry{Id: e.Id, MessageId: res.id, MD5OfMessageBody: res.md5Body,
 				MD5OfMessageAttributes: res.md5Attrs, MD5OfMessageSystemAttributes: res.md5Sys, SequenceNumber: res.fifoSeq})
 		}
@@ -438,6 +446,7 @@ func (s *Service) sendMessageBatch(ctx context.Context, in *sendBatchIn) (*sendB
 		return nil, err
 	}
 	s.wake.notify()
+	s.emitCount(ctx, ref, "NumberOfMessagesSent", sent)
 	return out, nil
 }
 
@@ -638,6 +647,7 @@ func (s *Service) receiveMessage(ctx context.Context, in *receiveIn) (*receiveOu
 	if err != nil {
 		return nil, err
 	}
+	s.emitReceive(ctx, ref, len(rows))
 	sysNames := append(append([]string{}, in.AttributeNames...), in.MessageSystemAttributeNames...)
 	out := &receiveOut{}
 	for _, m := range rows {
@@ -667,7 +677,11 @@ func (s *Service) deleteMessage(ctx context.Context, in *deleteMessageIn) (*stru
 	if in.ReceiptHandle == "" {
 		return nil, errMissing("ReceiptHandle")
 	}
-	return nil, s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.deleteHandles(ctx, tx, ref, in.ReceiptHandle) })
+	err = s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.deleteHandles(ctx, tx, ref, in.ReceiptHandle) })
+	if err == nil {
+		s.emitCount(ctx, ref, "NumberOfMessagesDeleted", 1)
+	}
+	return nil, err
 }
 
 // batchResults runs one step per entry, collecting a protocol error as that
@@ -705,6 +719,9 @@ func (s *Service) deleteMessageBatch(ctx context.Context, in *deleteBatchIn) (*d
 		out.Successful, out.Failed, err = batchResults(ids, func(i int) error { return s.deleteHandles(ctx, tx, ref, in.Entries[i].ReceiptHandle) })
 		return err
 	})
+	if err == nil {
+		s.emitCount(ctx, ref, "NumberOfMessagesDeleted", len(out.Successful))
+	}
 	return out, err
 }
 
@@ -827,6 +844,7 @@ func (s *Service) ReceiveBatch(ctx context.Context, queueARN string, max int, vi
 	if err != nil {
 		return nil, err
 	}
+	s.emitReceive(ctx, ref, len(rows))
 	var out []QueueMessage
 	for _, m := range rows {
 		msg := toMessage(q, m, []string{"All"}, []string{"All"})
@@ -842,7 +860,11 @@ func (s *Service) DeleteBatch(ctx context.Context, queueARN string, receiptHandl
 	if err != nil {
 		return err
 	}
-	return s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.deleteHandles(ctx, tx, ref, receiptHandles...) })
+	err = s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error { return s.deleteHandles(ctx, tx, ref, receiptHandles...) })
+	if err == nil {
+		s.emitCount(ctx, ref, "NumberOfMessagesDeleted", len(receiptHandles))
+	}
+	return err
 }
 
 // Receive delivers a message from another service to the queue ARN names
@@ -864,6 +886,7 @@ func (s *Service) Receive(ctx context.Context, arn string, m awslocal.Message) e
 		}
 		req.attrs[k] = Attr{DataType: "String", StringValue: v}
 	}
+	var res sendRes
 	err = s.inQueue(ctx, ref, func(tx *sql.Tx, q *queue) error {
 		if q.fifo() {
 			req.group, req.dedup = m.GroupID, m.DeduplicationID
@@ -874,12 +897,16 @@ func (s *Service) Receive(ctx context.Context, arn string, m awslocal.Message) e
 				req.dedup = uuid.NewString()
 			}
 		}
-		_, err := s.sendTo(ctx, tx, q, req, s.nowMs())
+		var err error
+		res, err = s.sendTo(ctx, tx, q, req, s.nowMs())
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("deliver to %s: %w", arn, err)
 	}
 	s.wake.notify()
+	if !res.deduplicated {
+		s.emitCount(ctx, ref, "NumberOfMessagesSent", 1)
+	}
 	return nil
 }

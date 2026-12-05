@@ -164,9 +164,12 @@ func validateEndpoint(proto, endpoint string) error {
 			return errInvalid("Email address")
 		}
 	case "sms":
-		if !strings.HasPrefix(endpoint, "+") && strings.Trim(endpoint, "0123456789") != "" {
+		if !phonePattern.MatchString(endpoint) {
 			return errInvalid("Invalid SMS endpoint: %s", endpoint)
 		}
+	case "application":
+		_, err := mobileARN(endpoint, "endpoint")
+		return err
 	case "sqs", "lambda", "firehose":
 		want := map[string]string{"sqs": "sqs", "lambda": "lambda", "firehose": "firehose"}[proto]
 		if a, err := awslocal.ParseARN(endpoint); err != nil || a.Service != want {
@@ -252,6 +255,7 @@ func (s *Service) subscribe(ctx context.Context, in *subscribeIn) (*subscribeOut
 		return nil, err
 	}
 	owner := protocol.CallerFrom(ctx).Account
+	base := s.deliveryURL(ctx)
 	var u *sub
 	created := false
 	err = s.inTopic(ctx, ref, func(tx *sql.Tx, t *topic) error {
@@ -293,7 +297,13 @@ func (s *Service) subscribe(ctx context.Context, in *subscribeIn) (*subscribeOut
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO sns_subs (`+subCols+`, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			u.arn, u.region, u.topic, u.protocol, u.endpoint, u.owner, confirmed, u.token, string(raw), s.now().Unix())
-		return err
+		if err != nil {
+			return err
+		}
+		if u.protocol == "email" || u.protocol == "email-json" {
+			return s.recordConfirmation(ctx, tx, u, ref, base)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -301,7 +311,7 @@ func (s *Service) subscribe(ctx context.Context, in *subscribeIn) (*subscribeOut
 	if created && (u.protocol == "http" || u.protocol == "https") {
 		id := newID()
 		p := retryPayload{Kind: "SubscriptionConfirmation", TopicARN: ref.arn(), MessageID: id,
-			Body: string(confirmationEnvelope(id, u.token, ref.arn(), ref.region, baseURL(ctx), s.now()))}
+			Body: string(confirmationEnvelope(id, u.token, ref.arn(), ref.region, base, s.now()))}
 		if err := s.deliver(ctx, u, p); err != nil {
 			s.scheduleRetry(ctx, u, p)
 		}
