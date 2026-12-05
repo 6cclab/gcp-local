@@ -180,6 +180,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
+| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
 
@@ -224,3 +225,26 @@ aws-local reset --yes                           # every account, and the keys ST
 
 Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
 run while aws-local is running. It can't be undone.
+
+## Push an image to ECR
+
+Run `eval "$(aws-local env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
+
+```sh
+uri=$(aws ecr create-repository --repository-name team/app --query repository.repositoryUri --output text)
+aws ecr get-login-password | docker login --username AWS --password-stdin localhost:4566
+docker tag my-image:latest "$uri:latest"
+docker push "$uri:latest"
+docker pull "$uri:latest"
+```
+
+The repository URI includes the account and region, for example
+`localhost:4566/000000000000/us-east-1/team/app`. You can use
+`localhost:4566/team/app` for the default account and region. Use the returned URI as Lambda's
+`ImageUri`, with a tag or digest. For a different edge port, use that port for `docker login` too.
+Docker trusts plain HTTP on localhost, so no daemon configuration is needed. The local registry
+accepts Basic authentication or anonymous access.
+
+The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
+`v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
+route. Sign the S3 request to route it to S3.

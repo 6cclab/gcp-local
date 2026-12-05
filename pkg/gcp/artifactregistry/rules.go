@@ -4,7 +4,7 @@ package artifactregistry
 // references, manifests, and how GCP image URIs map to the local registry.
 
 import (
-	"encoding/json"
+	"gcp-local/pkg/registry"
 	"net/url"
 	"regexp"
 	"strings"
@@ -20,9 +20,9 @@ var (
 	repoIDPattern   = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// imagePattern is a Docker repository path inside an Artifact Registry
 	// repository: lowercase components separated by /.
-	imagePattern  = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$`)
-	tagPattern    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
-	digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	imagePattern  = registry.NamePattern
+	tagPattern    = registry.TagPattern
+	digestPattern = registry.DigestPattern
 	// arHost is an Artifact Registry Docker host: LOCATION-docker.pkg.dev.
 	arHost = regexp.MustCompile(`^([a-z]+(?:-[a-z]+)*[0-9]*)-docker\.pkg\.dev$`)
 )
@@ -103,123 +103,39 @@ type registryPath struct {
 	Ref                  string // tag or digest; upload ID
 }
 
-var registryRoutes = []struct {
-	re   *regexp.Regexp
-	kind string
-}{
-	{regexp.MustCompile(`^/v2/(.+)/manifests/([^/]+)$`), "manifests"},
-	{regexp.MustCompile(`^/v2/(.+)/blobs/uploads/?([^/]*)$`), "uploads"},
-	{regexp.MustCompile(`^/v2/(.+)/blobs/([^/]+)$`), "blobs"},
-	{regexp.MustCompile(`^/v2/(.+)/tags/list$`), "tags"},
-}
-
-// parseRegistryPath reads a Docker Registry API path. The name is
-// PROJECT/REPOSITORY/IMAGE, as after LOCATION-docker.pkg.dev/ in Google
-// Cloud.
 func parseRegistryPath(path string) (registryPath, bool) {
-	for _, rt := range registryRoutes {
-		m := rt.re.FindStringSubmatch(path)
-		if m == nil {
-			continue
-		}
-		parts := strings.SplitN(m[1], "/", 3)
-		if len(parts) != 3 || gcplocal.ValidateProjectID(parts[0]) != nil || !repoIDPattern.MatchString(parts[1]) || !imagePattern.MatchString(parts[2]) {
-			return registryPath{}, false
-		}
-		out := registryPath{Project: parts[0], Repo: parts[1], Image: parts[2], Kind: rt.kind}
-		if len(m) > 2 {
-			out.Ref = m[2]
-		}
-		return out, true
+	out, ok := registry.ParsePath(path)
+	if !ok {
+		return registryPath{}, false
 	}
-	return registryPath{}, false
+	return parseRegistryName(out)
 }
 
-// Media types of the manifests the registry stores.
+func parseRegistryName(out registry.Path) (registryPath, bool) {
+	parts := strings.SplitN(out.Name, "/", 3)
+	if len(parts) != 3 || gcplocal.ValidateProjectID(parts[0]) != nil || !repoIDPattern.MatchString(parts[1]) {
+		return registryPath{}, false
+	}
+	return registryPath{Project: parts[0], Repo: parts[1], Image: parts[2], Kind: out.Kind, Ref: out.Ref}, true
+}
+
 const (
-	dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
-	dockerList     = "application/vnd.docker.distribution.manifest.list.v2+json"
-	ociManifest    = "application/vnd.oci.image.manifest.v1+json"
-	ociIndex       = "application/vnd.oci.image.index.v1+json"
+	dockerManifest = registry.DockerManifest
+	dockerList     = registry.DockerList
+	ociManifest    = registry.OCIManifest
+	ociIndex       = registry.OCIIndex
 )
 
-type descriptor struct {
-	MediaType string `json:"mediaType"`
-	Digest    string `json:"digest"`
-	Size      int64  `json:"size"`
-}
+type manifest struct{ registry.Manifest }
 
-type manifest struct {
-	SchemaVersion int          `json:"schemaVersion"`
-	MediaType     string       `json:"mediaType"`
-	ArtifactType  string       `json:"artifactType"`
-	Config        *descriptor  `json:"config"`
-	Layers        []descriptor `json:"layers"`
-	Manifests     []descriptor `json:"manifests"`
-}
+func (m manifest) blobs() []registry.Descriptor { return m.Blobs() }
 
-// isIndex reports whether a media type lists other manifests.
-func isIndex(mediaType string) bool { return mediaType == dockerList || mediaType == ociIndex }
-
-// parseManifest reads a manifest and settles its media type: the
-// Content-Type it was pushed with, else the one it declares.
 func parseManifest(body []byte, contentType string) (manifest, string, error) {
-	var m manifest
-	if err := json.Unmarshal(body, &m); err != nil {
-		return manifest{}, "", err
-	}
-	mt := contentType
-	if i := strings.IndexByte(mt, ';'); i >= 0 {
-		mt = mt[:i]
-	}
-	mt = strings.TrimSpace(mt)
-	if mt == "" || mt == "application/json" || mt == "application/octet-stream" {
-		mt = m.MediaType
-	}
-	if mt == "" {
-		switch {
-		case m.Manifests != nil:
-			mt = ociIndex
-		default:
-			mt = ociManifest
-		}
-	}
-	switch mt {
-	case dockerManifest, ociManifest:
-		if m.Config == nil || !digestPattern.MatchString(m.Config.Digest) {
-			return manifest{}, "", errInvalidManifest("it has no config")
-		}
-		for _, l := range m.Layers {
-			if !digestPattern.MatchString(l.Digest) {
-				return manifest{}, "", errInvalidManifest("a layer has an invalid digest")
-			}
-		}
-	case dockerList, ociIndex:
-		for _, d := range m.Manifests {
-			if !digestPattern.MatchString(d.Digest) {
-				return manifest{}, "", errInvalidManifest("an entry has an invalid digest")
-			}
-		}
-	default:
-		return manifest{}, "", errInvalidManifest("gcp-local stores Docker and OCI image manifests and indexes, not " + mt)
-	}
-	return m, mt, nil
+	m, mt, err := registry.ParseManifest(body, contentType)
+	return manifest{m}, mt, err
 }
 
-type invalidManifest string
-
-func (e invalidManifest) Error() string { return string(e) }
-
-func errInvalidManifest(why string) error { return invalidManifest(why) }
-
-// blobs lists the blobs an image manifest refers to: its config and layers.
-func (m manifest) blobs() []descriptor {
-	var out []descriptor
-	if m.Config != nil {
-		out = append(out, *m.Config)
-	}
-	return append(out, m.Layers...)
-}
+func isIndex(mediaType string) bool { return registry.IsIndex(mediaType) }
 
 // parseImageRef splits an Artifact Registry image reference
 // (LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE[:TAG|@DIGEST]) into its

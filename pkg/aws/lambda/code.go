@@ -11,8 +11,23 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+var privateECR = regexp.MustCompile(`(?i)^[0-9]{12}\.dkr\.ecr(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?/`)
+
+func (s *Service) checkImageSource(ctx context.Context, image string) error {
+	if !privateECR.MatchString(image) {
+		return nil
+	}
+	if runtime, ok := s.opts.Runtime.(interface {
+		HasImage(context.Context, string) bool
+	}); ok && runtime.HasImage(ctx, image) {
+		return nil
+	}
+	return invalid("Push image %s to aws-local's ECR and use its local repository URI.", image)
+}
 
 var runtimeTags = map[string]string{
 	"nodejs18.x": "nodejs:18", "nodejs20.x": "nodejs:20", "nodejs22.x": "nodejs:22", "nodejs24.x": "nodejs:24", "nodejs26.x": "nodejs:26",
@@ -38,6 +53,9 @@ func (s *Service) setCode(ctx context.Context, ref functionRef, cfg, code doc) e
 		image := code.str("ImageUri")
 		if image == "" {
 			return invalid("ImageUri is required for an Image function.")
+		}
+		if err := s.checkImageSource(ctx, image); err != nil {
+			return err
 		}
 		cfg["_image"], cfg["CodeSize"] = image, 0
 		sum := sha256.Sum256([]byte(image))

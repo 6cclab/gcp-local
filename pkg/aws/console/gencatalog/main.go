@@ -46,6 +46,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"ecr", "ECR", "ecr", "2015-09-21"},
 }
 
 // Catalog is what catalog.json holds, and what the console app reads
