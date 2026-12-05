@@ -14,10 +14,13 @@ import (
 	"sync/atomic"
 )
 
-// ServiceNames lists every service in port order: service i listens on
-// PortBase+i unless the config file gives it an explicit port. The gateway, on
-// PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb"}
+// GKEPortOffset reserves port 9026 when the base is 9000.
+const GKEPortOffset = 26
+
+// ServiceNames lists the services in default port order, with GKE at its
+// reserved offset. The gateway, on PortBase, answers APIs gcp-local doesn't
+// emulate (see pkg/gcp/gateway).
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "gke"}
 
 // Environment variables that override the config file.
 const (
@@ -57,9 +60,15 @@ type Config struct {
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
+	GKE            GKEConfig                `json:"gke"`
 	IAM            IAMConfig                `json:"iam"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
+}
+
+// GKEConfig configures the local cluster runtime.
+type GKEConfig struct {
+	MaxNodesPerPool int32 `json:"max_nodes_per_pool"`
 }
 
 // ProjectConfig holds one project's settings.
@@ -94,6 +103,7 @@ func DefaultConfig() *Config {
 		DefaultProject: "my-project",
 		PortBase:       9000,
 		StateDir:       Home(),
+		GKE:            GKEConfig{MaxNodesPerPool: 3},
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
 	}
 	for _, name := range ServiceNames {
@@ -110,6 +120,7 @@ type fileConfig struct {
 	PortBase       *int                         `json:"port_base"`
 	StateDir       *string                      `json:"state_dir"`
 	Services       map[string]fileServiceConfig `json:"services"`
+	GKE            *GKEConfig                   `json:"gke"`
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
@@ -154,6 +165,9 @@ func LoadFile(path string) (*Config, error) {
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
+	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
+		cfg.GKE = *fc.GKE
+	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
 		sc, known := cfg.Services[name]
@@ -185,8 +199,9 @@ func LoadConfig(path string) (*Config, error) {
 
 	if p := os.Getenv(EnvPortBase); p != "" {
 		base, err := strconv.Atoi(p)
-		if err != nil || base < 0 || base > 65536-len(ServiceNames) {
-			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, 65536-len(ServiceNames))
+		maxBase := 65535 - max(len(ServiceNames)-1, GKEPortOffset)
+		if err != nil || base < 0 || base > maxBase {
+			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, maxBase)
 		}
 		cfg.PortBase = base
 		cfg.applyPortBase()
@@ -219,6 +234,9 @@ func (c *Config) Validate() error {
 		if sc.Port < 0 || sc.Port > 65535 {
 			return fmt.Errorf("service %s: port %d is out of range", name, sc.Port)
 		}
+	}
+	if c.GKE.MaxNodesPerPool < 0 {
+		return errors.New("gke.max_nodes_per_pool must be positive")
 	}
 	owner := map[string]string{} // number → project
 	for id, pc := range c.Projects {
@@ -259,9 +277,18 @@ func (c *Config) UseProjectNumbers() {
 
 // applyPortBase sets every service port from PortBase.
 func (c *Config) applyPortBase() {
-	for i, name := range ServiceNames {
+	offset := 0
+	for _, name := range ServiceNames {
 		sc := c.Services[name]
-		sc.Port = c.PortBase + i
+		if name == "gke" {
+			sc.Port = c.PortBase + GKEPortOffset
+		} else {
+			if offset == GKEPortOffset {
+				offset++
+			}
+			sc.Port = c.PortBase + offset
+			offset++
+		}
 		c.Services[name] = sc
 	}
 }

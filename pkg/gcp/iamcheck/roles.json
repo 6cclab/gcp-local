@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container}",
  "fetched": "2026-12-04",
  "roles": {
   "roles/cloudkms.admin": [
@@ -446,6 +446,27 @@
    "cloudtasks.tasks.list",
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
+  ],
+  "roles/container.admin": [
+   "container.clusters.get"
+  ],
+  "roles/container.clusterAdmin": [
+   "container.clusters.get"
+  ],
+  "roles/container.clusterViewer": [
+   "container.clusters.get"
+  ],
+  "roles/container.developer": [
+   "container.clusters.get"
+  ],
+  "roles/container.editor": [
+   "container.clusters.get"
+  ],
+  "roles/container.serviceAgent": [
+   "container.clusters.get"
+  ],
+  "roles/container.viewer": [
+   "container.clusters.get"
   ],
   "roles/iam.admin": [
    "iam.serviceAccountKeys.*",

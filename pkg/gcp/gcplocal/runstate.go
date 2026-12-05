@@ -68,6 +68,7 @@ var gcloudAPIs = []struct{ property, service, path string }{
 	{"redis", "redis", "/"},
 	{"sql", "sql", "/"},
 	{"alloydb", "alloydb", "/"},
+	{"container", "gke", "/"},
 	{"spanner", "spanner", "/"},
 	{"bigtableadmin", "bigtable", "/"},
 	{"cloudresourcemanager", "gateway", "/resource_manager/"},

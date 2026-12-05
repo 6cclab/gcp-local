@@ -28,7 +28,7 @@ var rolePermissions = func() map[string][]string {
 // viewerRoles make up roles/viewer: each service's own viewer role, which
 // shows metadata and never data (object contents, secret values, key use).
 var viewerRoles = []string{"roles/storage.bucketViewer", "roles/secretmanager.viewer", "roles/cloudkms.viewer",
-	"roles/cloudtasks.viewer", "roles/iam.serviceAccountViewer", "roles/pubsub.viewer"}
+	"roles/cloudtasks.viewer", "roles/iam.serviceAccountViewer", "roles/pubsub.viewer", "roles/container.clusterViewer"}
 
 // projectRead are the project permissions every basic role carries.
 var projectRead = []string{"resourcemanager.projects.get", "resourcemanager.projects.list", "resourcemanager.projects.getIamPolicy"}
