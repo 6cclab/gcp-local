@@ -113,7 +113,7 @@ A request for a service aws-local doesn't emulate gets an error in that protocol
 
 ## Outbox
 
-SES email and SNS email, SMS and mobile push messages are recorded locally. The
+SES email, SNS email, SMS and mobile push messages, and Cognito's verification codes, temporary passwords and MFA codes (`service=cognito`) are recorded locally. The
 console API lists records newest first for one account and region. The optional
 `service`, `kind` and `to` parameters filter by exact value. Raw email bytes
 appear as base64 in `Raw`. A pending SNS email subscription records a
@@ -172,17 +172,26 @@ isn't running and how to start it. The account and region pickers set the scope.
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
+| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
-| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose | Metric filters are stored, not run |
+| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
+| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory |
+
+CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
+Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
+`FILL`, `METRICS()`, `RATE`, `IF`, and `SEARCH` by namespace, dimension and metric name.
+Entity metadata is stored with submitted metrics. Sub-minute statistics are
+available for high-resolution samples from the past three hours.
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
 If your client can't resolve subdomains of `localhost`, call
@@ -235,3 +244,26 @@ aws-local reset --yes                           # every account, and the keys ST
 
 Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
 run while aws-local is running. It can't be undone.
+
+## Push an image to ECR
+
+Run `eval "$(aws-local env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
+
+```sh
+uri=$(aws ecr create-repository --repository-name team/app --query repository.repositoryUri --output text)
+aws ecr get-login-password | docker login --username AWS --password-stdin localhost:4566
+docker tag my-image:latest "$uri:latest"
+docker push "$uri:latest"
+docker pull "$uri:latest"
+```
+
+The repository URI includes the account and region, for example
+`localhost:4566/000000000000/us-east-1/team/app`. You can use
+`localhost:4566/team/app` for the default account and region. Use the returned URI as Lambda's
+`ImageUri`, with a tag or digest. For a different edge port, use that port for `docker login` too.
+Docker trusts plain HTTP on localhost, so no daemon configuration is needed. The local registry
+accepts Basic authentication or anonymous access.
+
+The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
+`v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
+route. Sign the S3 request to route it to S3.

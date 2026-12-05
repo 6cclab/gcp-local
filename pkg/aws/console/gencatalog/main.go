@@ -41,11 +41,15 @@ var services = []struct{ name, title, dir, version string }{
 	{"dynamodb", "DynamoDB", "dynamodb", "2012-08-10"},
 	{"iam", "IAM", "iam", "2010-05-08"},
 	{"logs", "CloudWatch Logs", "cloudwatch-logs", "2014-03-28"},
+	{"cloudwatch", "CloudWatch", "cloudwatch", "2010-08-01"},
 	{"events", "EventBridge", "eventbridge", "2015-10-07"},
 	{"firehose", "Firehose", "firehose", "2015-08-04"},
 	{"kinesis", "Kinesis", "kinesis", "2013-12-02"},
 	{"lambda", "Lambda", "lambda", "2015-03-31"},
 	{"states", "Step Functions", "sfn", "2016-11-23"},
+	{"ecr", "ECR", "ecr", "2015-09-21"},
+	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
+	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
 	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},
 }
 

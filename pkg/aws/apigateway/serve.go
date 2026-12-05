@@ -39,7 +39,7 @@ func (s *Service) RegisterHTTP(e *edge.Edge) {
 	h := http.HandlerFunc(s.serveStage)
 	e.HandleHost(invokeHost.MatchString, h)
 	e.HandlePathPrefix(invokePath, h)
-	e.HandlePathMatch(userPath.MatchString, h)
+	e.HandlePath(userPath.MatchString, h)
 }
 
 // InvokeURL is where a stage is served, in the host form.

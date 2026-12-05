@@ -17,7 +17,7 @@ func TestPathMatchRoutesOnlyWhatItAccepts(t *testing.T) {
 	reply := func(name string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, name) }
 	}
-	e.HandlePathMatch(func(path string) bool { return strings.Contains(path, "/_user_request_/") }, reply("matched"))
+	e.HandlePath(func(path string) bool { return strings.Contains(path, "/_user_request_/") }, reply("matched"))
 	e.Handle("s3", reply("service"))
 	for path, want := range map[string]string{
 		"/restapis/abc/prod/_user_request_/x": "matched",
