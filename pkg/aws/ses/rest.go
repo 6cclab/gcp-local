@@ -127,6 +127,7 @@ func (s *Service) registerREST() {
 	s.registerRESTTemplates()
 	s.registerRESTConfigurations()
 	s.registerRESTAccount()
+	s.registerRESTSuppression()
 	s.registerRESTTags()
 	protocol.Register(s.rest, "SendEmail", s.sendREST)
 	// Expose non-overlapping query operations through the console as well.

@@ -295,6 +295,10 @@ func (s *Service) serveFunctionURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload, _ := out["Payload"].(json.RawMessage)
+	if config.str("InvokeMode") == "RESPONSE_STREAM" {
+		writeURLStream(w, payload)
+		return
+	}
 	status, headers, body, err := MapHTTPResponse(payload)
 	if err != nil {
 		writeURLMessage(w, 502, "Internal Server Error")

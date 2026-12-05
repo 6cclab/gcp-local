@@ -70,7 +70,7 @@ func (s *Service) registerMobile() {
 			return s.mobile(ctx, op, in)
 		})
 	}
-	for _, op := range []string{"SetSMSAttributes", "CreateSMSSandboxPhoneNumber", "DeleteSMSSandboxPhoneNumber", "VerifySMSSandboxPhoneNumber", "OptInPhoneNumber", "CheckIfPhoneNumberIsOptedOut", "ListPhoneNumbersOptedOut"} {
+	for _, op := range []string{"SetSMSAttributes", "OptInPhoneNumber", "CheckIfPhoneNumberIsOptedOut", "ListPhoneNumbersOptedOut"} {
 		protocol.Register(s.table, op, func(ctx context.Context, in *smsIn) (*smsOut, error) {
 			return s.sms(ctx, op, in)
 		})
@@ -89,12 +89,7 @@ func (s *Service) registerMobile() {
 		out.Attributes = filtered
 		return out, nil
 	})
-	protocol.Register(s.table, "ListSMSSandboxPhoneNumbers", func(context.Context, *struct{}) (*struct{ PhoneNumbers []struct{} }, error) {
-		return &struct{ PhoneNumbers []struct{} }{PhoneNumbers: []struct{}{}}, nil
-	})
-	protocol.Register(s.table, "GetSMSSandboxAccountStatus", func(context.Context, *struct{}) (*sandboxStatus, error) {
-		return &sandboxStatus{}, nil
-	})
+	s.registerSandbox()
 }
 
 func mobileARN(arn, kind string) (awslocal.ARN, error) {
@@ -281,6 +276,9 @@ func (s *Service) sms(ctx context.Context, op string, in *smsIn) (*smsOut, error
 				return err
 			}
 			if op == "SetSMSAttributes" {
+				if err := validateSMSAttributes(in.Attributes); err != nil {
+					return err
+				}
 				for k, v := range in.Attributes {
 					attrs[k] = v
 				}

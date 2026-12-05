@@ -138,6 +138,9 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 	if str(settings, "tier") == "" {
 		return nil, "", invalid("Invalid request: Missing parameter: Tier.")
 	}
+	if err := validateSSLMode(settings); err != nil {
+		return nil, "", err
+	}
 	settings["settingsVersion"] = "1"
 	region := str(req, "region")
 	if region == "" {
@@ -202,10 +205,23 @@ func update(cur, req spec, replace bool) (spec, error) {
 	if settings == nil || str(settings, "tier") == "" {
 		return nil, invalid("Invalid request: Missing parameter: Tier.")
 	}
+	if err := validateSSLMode(settings); err != nil {
+		return nil, err
+	}
 	var n int
 	fmt.Sscan(version, &n)
 	settings["settingsVersion"] = fmt.Sprint(n + 1)
 	return out, nil
+}
+
+func validateSSLMode(settings spec) error {
+	mode, _ := path(settings, "ipConfiguration", "sslMode").(string)
+	switch mode {
+	case "", "SSL_MODE_UNSPECIFIED", "ALLOW_UNENCRYPTED_AND_ENCRYPTED", "ENCRYPTED_ONLY", "TRUSTED_CLIENT_CERTIFICATE_REQUIRED":
+		return nil
+	default:
+		return invalid("Invalid request: unsupported sslMode %q.", mode)
+	}
 }
 
 // render is an instance as the API shows it: the stored spec with its state,
@@ -213,15 +229,12 @@ func update(cur, req spec, replace bool) (spec, error) {
 func render(s spec, state, base string, port int) spec {
 	out := clone(s)
 	out["state"] = state
-	ip := "PRIMARY"
-	if v, ok := path(s, "settings", "ipConfiguration", "ipv4Enabled").(bool); ok && !v {
-		ip = "PRIVATE"
-	}
-	out["ipAddresses"] = []any{spec{"type": ip, "ipAddress": "127.0.0.1"}}
+	out["ipAddresses"] = instanceIPs(s, "")
+	delete(out, "gcpLocalPrivateIP")
 	out["selfLink"] = fmt.Sprintf("%s/sql/v1beta4/projects/%s/instances/%s", base, str(s, "project"), str(s, "name"))
 	sum := sha256.Sum256([]byte(fmt.Sprint(s)))
 	out["etag"] = hex.EncodeToString(sum[:16])
-	if port != 0 {
+	if port != 0 && !privateOnly(s) {
 		// Not part of Cloud SQL: where clients connect, with ipAddresses.
 		out["gcpLocalPort"] = port
 	}
