@@ -101,7 +101,7 @@ func TestLoadErrors(t *testing.T) {
 		name, file, portBase, want string
 	}{
 		{"bad json", `{`, "", "parse config"},
-		{"unknown service", `{"services": {"vertexai": {}}}`, "", "unknown service"},
+		{"unknown service", `{"services": {"unknown-service": {}}}`, "", "unknown service"},
 		{"bad project", `{"default_project": "Bad_Project"}`, "", "isn't a valid project ID"},
 		{"bad env port", `{}`, "ninety", EnvPortBase},
 		{"env port too high", `{}`, "65531", EnvPortBase},
@@ -213,4 +213,21 @@ func projectNumberOf(project string) string {
 	saved := projectNumbers.Swap(nil)
 	defer projectNumbers.Store(saved)
 	return ProjectNumber(project)
+}
+
+func TestVertexAIConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Services["vertexai"].Port != 9025 || cfg.VertexAI.Backend != "stub" {
+		t.Fatalf("unexpected defaults: %+v %+v", cfg.Services["vertexai"], cfg.VertexAI)
+	}
+	cfg, err := LoadFile(writeConfig(t, `{"vertex_ai":{"backend":"ollama","models":{"gemini-2.5-flash":"local-model"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.VertexAI.OllamaURL != "http://localhost:11434" || cfg.VertexAI.Models["gemini-2.5-flash"] != "local-model" {
+		t.Fatalf("unexpected configuration: %+v", cfg.VertexAI)
+	}
+	if _, err = LoadFile(writeConfig(t, `{"vertex_ai":{"backend":"openai"}}`)); err == nil {
+		t.Fatal("accepted openai configuration without an endpoint")
+	}
 }

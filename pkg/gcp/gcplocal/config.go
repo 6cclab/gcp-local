@@ -17,7 +17,7 @@ import (
 // ServiceNames lists every service in port order: service i listens on
 // PortBase+i unless the config file gives it an explicit port. The gateway, on
 // PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb"}
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai"}
 
 // Environment variables that override the config file.
 const (
@@ -57,6 +57,7 @@ type Config struct {
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
+	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	IAM            IAMConfig                `json:"iam"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
@@ -94,6 +95,7 @@ func DefaultConfig() *Config {
 		DefaultProject: "my-project",
 		PortBase:       9000,
 		StateDir:       Home(),
+		VertexAI:       VertexAIConfig{Backend: "stub", OllamaURL: "http://localhost:11434"},
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
 	}
 	for _, name := range ServiceNames {
@@ -114,6 +116,7 @@ type fileConfig struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
 	Projects map[string]ProjectConfig `json:"projects"`
+	VertexAI json.RawMessage          `json:"vertex_ai"`
 }
 
 type fileServiceConfig struct {
@@ -153,6 +156,11 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
+	}
+	if len(fc.VertexAI) != 0 {
+		if err := json.Unmarshal(fc.VertexAI, &cfg.VertexAI); err != nil {
+			return nil, fmt.Errorf("config %s: vertex_ai: %w", path, err)
+		}
 	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
@@ -219,6 +227,9 @@ func (c *Config) Validate() error {
 		if sc.Port < 0 || sc.Port > 65535 {
 			return fmt.Errorf("service %s: port %d is out of range", name, sc.Port)
 		}
+	}
+	if err := c.VertexAI.Validate(); err != nil {
+		return err
 	}
 	owner := map[string]string{} // number → project
 	for id, pc := range c.Projects {
