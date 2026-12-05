@@ -204,7 +204,7 @@ func (e *Edge) resolve(r *http.Request) (protocol.Caller, awslocal.Identity, boo
 }
 
 func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodConnect || r.URL.IsAbs() {
+	if r.Method == http.MethodConnect || (r.URL.IsAbs() && !localS3ControlProxy(r)) {
 		refuseProxy(w, r)
 		return
 	}

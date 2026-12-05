@@ -119,7 +119,7 @@ func (s *Service) createChange(ctx context.Context, in *changeInput) (*changeID,
 			return nil, protocol.Conflict("AlreadyExistsException", "ChangeSet [%s] already exists", in.ChangeSetName)
 		}
 	}
-	next, t, err := s.prepare(ctx, &stackInput{TemplateBody: in.TemplateBody, TemplateURL: in.TemplateURL, UsePreviousTemplate: in.UsePreviousTemplate, Parameters: in.Parameters, Tags: in.Tags, Capabilities: in.Capabilities, NotificationARNs: in.NotificationARNs}, r.Revision)
+	next, t, err := s.prepare(ctx, &stackInput{StackName: in.StackName, TemplateBody: in.TemplateBody, TemplateURL: in.TemplateURL, UsePreviousTemplate: in.UsePreviousTemplate, Parameters: in.Parameters, Tags: in.Tags, Capabilities: in.Capabilities, NotificationARNs: in.NotificationARNs}, r.Revision)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (s *Service) createChange(ctx context.Context, in *changeInput) (*changeID,
 }
 
 func (s *Service) diff(ctx context.Context, r *record, next revision, t *template.Template) []change {
-	old, _ := template.Parse(r.Revision.Body)
+	old, _ := template.Parse(r.Revision.source())
 	env, envErr := s.environment(ctx, r, &next, t)
 	var result []change
 	for _, id := range template.Keys(t.Resources) {

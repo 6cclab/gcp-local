@@ -18,23 +18,29 @@ var protectedClaims = []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "
 	"token_use", "client_id", "scope", "version"}
 
 type authResult struct {
-	AccessToken  string `json:"AccessToken,omitempty"`
-	ExpiresIn    int    `json:"ExpiresIn,omitempty"`
-	TokenType    string `json:"TokenType,omitempty"`
-	RefreshToken string `json:"RefreshToken,omitempty"`
-	IdToken      string `json:"IdToken,omitempty"`
+	oauthScopes       sql.NullString
+	NewDeviceMetadata *deviceMetadata `json:"NewDeviceMetadata,omitempty"`
+	AccessToken       string          `json:"AccessToken,omitempty"`
+	ExpiresIn         int             `json:"ExpiresIn,omitempty"`
+	TokenType         string          `json:"TokenType,omitempty"`
+	RefreshToken      string          `json:"RefreshToken,omitempty"`
+	IdToken           string          `json:"IdToken,omitempty"`
 }
 
 // signIn is one sign-in's identity: who, with which client, how and when.
 type signIn struct {
-	sc       scope
-	p        *poolRecord
-	c        *userPoolClient
-	u        *user
-	source   string // the PreTokenGeneration trigger source
-	authTime time.Time
-	origin   string // the refresh token family: origin_jti
-	meta     map[string]string
+	reuseBrowserSession bool
+	implicit            bool
+	oauth               bool
+	scopes, nonce       string
+	sc                  scope
+	p                   *poolRecord
+	c                   *userPoolClient
+	u                   *user
+	source              string // the PreTokenGeneration trigger source
+	authTime            time.Time
+	origin              string // the refresh token family: origin_jti
+	meta                map[string]string
 }
 
 // claimValue turns an attribute into the JSON type its schema gives it.
@@ -69,6 +75,9 @@ func (s *Service) issue(ctx context.Context, in *signIn) (idToken, accessToken s
 	id := common("id")
 	id["cognito:username"] = u.Username
 	id["aud"] = c.ClientId
+	if len(u.Identities) > 0 {
+		id["identities"] = u.Identities
+	}
 	id["exp"] = now.Add(c.idTTL()).Unix()
 	for name, value := range u.Attrs {
 		if name == "sub" || len(c.ReadAttributes) > 0 && !slices.Contains(c.ReadAttributes, name) {
@@ -80,6 +89,12 @@ func (s *Service) issue(ctx context.Context, in *signIn) (idToken, accessToken s
 	access["version"] = 2
 	access["client_id"] = c.ClientId
 	access["scope"] = adminScopeName
+	if in.oauth {
+		access["scope"] = in.scopes
+		if in.nonce != "" {
+			id["nonce"] = in.nonce
+		}
+	}
 	access["username"] = u.Username
 	access["exp"] = now.Add(c.accessTTL()).Unix()
 
@@ -231,16 +246,27 @@ func (s *Service) complete(ctx context.Context, in *signIn) (*authResult, error)
 		return nil, err
 	}
 	refresh := s.token(120)
-	_, err = in.sc.db.ExecContext(ctx, `INSERT INTO cognito_tokens (token, pool_id, client_id, username, origin_jti, auth_time, expires) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		refresh, in.p.Pool.Id, in.c.ClientId, in.u.Username, in.origin, in.authTime.Unix(), s.now().Add(in.c.refreshTTL()).Unix())
+	_, err = in.sc.db.ExecContext(ctx, `INSERT INTO cognito_tokens (token, pool_id, client_id, username, origin_jti, auth_time, expires, oauth_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		refresh, in.p.Pool.Id, in.c.ClientId, in.u.Username, in.origin, in.authTime.Unix(), s.now().Add(in.c.refreshTTL()).Unix(), oauthScope(in))
 	if err != nil {
 		return nil, err
+	}
+	if in.implicit {
+		refresh = ""
 	}
 	return &authResult{AccessToken: access, IdToken: id, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(in.c.accessTTL() / time.Second)}, nil
 }
 
 // refreshRow is a stored refresh token.
+func oauthScope(in *signIn) any {
+	if in.oauth {
+		return in.scopes
+	}
+	return nil
+}
+
 type refreshRow struct {
+	oauthScope                     sql.NullString
 	pool, client, username, origin string
 	authTime, expires              int64
 	revoked                        bool
@@ -248,8 +274,8 @@ type refreshRow struct {
 
 func (s *Service) loadRefresh(ctx context.Context, sc scope, token string) (*refreshRow, error) {
 	r := &refreshRow{}
-	err := sc.db.QueryRowContext(ctx, `SELECT pool_id, client_id, username, origin_jti, auth_time, expires, revoked FROM cognito_tokens WHERE token = ?`, token).
-		Scan(&r.pool, &r.client, &r.username, &r.origin, &r.authTime, &r.expires, &r.revoked)
+	err := sc.db.QueryRowContext(ctx, `SELECT pool_id, client_id, username, origin_jti, auth_time, expires, revoked, oauth_scope FROM cognito_tokens WHERE token = ?`, token).
+		Scan(&r.pool, &r.client, &r.username, &r.origin, &r.authTime, &r.expires, &r.revoked, &r.oauthScope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -282,12 +308,12 @@ func (s *Service) refresh(ctx context.Context, sc scope, p *poolRecord, c *userP
 	if u.Disabled {
 		return nil, notAuthorized("User is disabled.")
 	}
-	in := &signIn{sc: sc, p: p, c: c, u: u, source: "TokenGeneration_RefreshTokens", authTime: time.Unix(r.authTime, 0), origin: r.origin}
+	in := &signIn{sc: sc, p: p, c: c, u: u, source: "TokenGeneration_RefreshTokens", authTime: time.Unix(r.authTime, 0), origin: r.origin, oauth: r.oauthScope.Valid, scopes: r.oauthScope.String}
 	id, access, err := s.issue(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	return &authResult{AccessToken: access, IdToken: id, TokenType: "Bearer", ExpiresIn: int(c.accessTTL() / time.Second)}, nil
+	return &authResult{AccessToken: access, IdToken: id, TokenType: "Bearer", ExpiresIn: int(c.accessTTL() / time.Second), oauthScopes: r.oauthScope}, nil
 }
 
 // revokeUserTokens revokes every refresh token of a user, and with them the
@@ -352,7 +378,7 @@ func (s *Service) authToken(ctx context.Context, token string, adminScope bool) 
 	if err != nil {
 		return nil, err
 	}
-	if u == nil {
+	if u == nil || u.sub() != claims["sub"] {
 		return nil, notAuthorized("Access Token has been revoked")
 	}
 	if u.Disabled {

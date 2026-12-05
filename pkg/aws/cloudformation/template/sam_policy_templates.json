@@ -1,0 +1,2310 @@
+{
+ "AMIDescribePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ec2:DescribeImages"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "AWSSecretsManagerGetSecretValuePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "secretsmanager:GetSecretValue"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "${secretArn}",
+       {
+        "secretArn": {
+         "Ref": "SecretArn"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "SecretArn"
+  ]
+ },
+ "AWSSecretsManagerRotationPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:UpdateSecretVersionStage"
+     ],
+     "Condition": {
+      "StringEquals": {
+       "secretsmanager:resource/AllowRotationLambdaArn": {
+        "Fn::Sub": [
+         "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${functionName}",
+         {
+          "functionName": {
+           "Ref": "FunctionName"
+          }
+         }
+        ]
+       }
+      }
+     },
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:*"
+     }
+    },
+    {
+     "Action": [
+      "secretsmanager:GetRandomPassword"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": [
+   "FunctionName"
+  ]
+ },
+ "AcmGetCertificatePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "acm:GetCertificate"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "${certificateArn}",
+       {
+        "certificateArn": {
+         "Ref": "CertificateArn"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "CertificateArn"
+  ]
+ },
+ "AthenaQueryPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "athena:ListWorkGroups",
+      "athena:GetExecutionEngine",
+      "athena:GetExecutionEngines",
+      "athena:GetNamespace",
+      "athena:GetCatalogs",
+      "athena:GetNamespaces",
+      "athena:GetTables",
+      "athena:GetTable"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    },
+    {
+     "Action": [
+      "athena:StartQueryExecution",
+      "athena:GetQueryResults",
+      "athena:DeleteNamedQuery",
+      "athena:GetNamedQuery",
+      "athena:ListQueryExecutions",
+      "athena:StopQueryExecution",
+      "athena:GetQueryResultsStream",
+      "athena:ListNamedQueries",
+      "athena:CreateNamedQuery",
+      "athena:GetQueryExecution",
+      "athena:BatchGetNamedQuery",
+      "athena:BatchGetQueryExecution",
+      "athena:GetWorkGroup"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${workgroupName}",
+       {
+        "workgroupName": {
+         "Ref": "WorkGroupName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "WorkGroupName"
+  ]
+ },
+ "CloudFormationDescribeStacksPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "cloudformation:DescribeStacks"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/*"
+     }
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CloudWatchDashboardPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "cloudwatch:GetDashboard",
+      "cloudwatch:ListDashboards",
+      "cloudwatch:PutDashboard",
+      "cloudwatch:ListMetrics"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CloudWatchDescribeAlarmHistoryPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "cloudwatch:DescribeAlarmHistory"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CloudWatchPutMetricPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "cloudwatch:PutMetricData"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CodeCommitCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "codecommit:GitPull",
+      "codecommit:GitPush",
+      "codecommit:CreateBranch",
+      "codecommit:DeleteBranch",
+      "codecommit:GetBranch",
+      "codecommit:ListBranches",
+      "codecommit:MergeBranchesByFastForward",
+      "codecommit:MergeBranchesBySquash",
+      "codecommit:MergeBranchesByThreeWay",
+      "codecommit:UpdateDefaultBranch",
+      "codecommit:BatchDescribeMergeConflicts",
+      "codecommit:CreateUnreferencedMergeCommit",
+      "codecommit:DescribeMergeConflicts",
+      "codecommit:GetMergeCommit",
+      "codecommit:GetMergeOptions",
+      "codecommit:BatchGetPullRequests",
+      "codecommit:CreatePullRequest",
+      "codecommit:DescribePullRequestEvents",
+      "codecommit:GetCommentsForPullRequest",
+      "codecommit:GetCommitsFromMergeBase",
+      "codecommit:GetMergeConflicts",
+      "codecommit:GetPullRequest",
+      "codecommit:ListPullRequests",
+      "codecommit:MergePullRequestByFastForward",
+      "codecommit:MergePullRequestBySquash",
+      "codecommit:MergePullRequestByThreeWay",
+      "codecommit:PostCommentForPullRequest",
+      "codecommit:UpdatePullRequestDescription",
+      "codecommit:UpdatePullRequestStatus",
+      "codecommit:UpdatePullRequestTitle",
+      "codecommit:DeleteFile",
+      "codecommit:GetBlob",
+      "codecommit:GetFile",
+      "codecommit:GetFolder",
+      "codecommit:PutFile",
+      "codecommit:DeleteCommentContent",
+      "codecommit:GetComment",
+      "codecommit:GetCommentsForComparedCommit",
+      "codecommit:PostCommentForComparedCommit",
+      "codecommit:PostCommentReply",
+      "codecommit:UpdateComment",
+      "codecommit:BatchGetCommits",
+      "codecommit:CreateCommit",
+      "codecommit:GetCommit",
+      "codecommit:GetCommitHistory",
+      "codecommit:GetDifferences",
+      "codecommit:GetObjectIdentifier",
+      "codecommit:GetReferences",
+      "codecommit:GetTree",
+      "codecommit:GetRepository",
+      "codecommit:UpdateRepositoryDescription",
+      "codecommit:ListTagsForResource",
+      "codecommit:TagResource",
+      "codecommit:UntagResource",
+      "codecommit:GetRepositoryTriggers",
+      "codecommit:PutRepositoryTriggers",
+      "codecommit:TestRepositoryTriggers",
+      "codecommit:GetBranch",
+      "codecommit:GetCommit",
+      "codecommit:UploadArchive",
+      "codecommit:GetUploadArchiveStatus",
+      "codecommit:CancelUploadArchive"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:codecommit:${AWS::Region}:${AWS::AccountId}:${repositoryName}",
+       {
+        "repositoryName": {
+         "Ref": "RepositoryName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "RepositoryName"
+  ]
+ },
+ "CodeCommitReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "codecommit:GitPull",
+      "codecommit:GetBranch",
+      "codecommit:ListBranches",
+      "codecommit:BatchDescribeMergeConflicts",
+      "codecommit:DescribeMergeConflicts",
+      "codecommit:GetMergeCommit",
+      "codecommit:GetMergeOptions",
+      "codecommit:BatchGetPullRequests",
+      "codecommit:DescribePullRequestEvents",
+      "codecommit:GetCommentsForPullRequest",
+      "codecommit:GetCommitsFromMergeBase",
+      "codecommit:GetMergeConflicts",
+      "codecommit:GetPullRequest",
+      "codecommit:ListPullRequests",
+      "codecommit:GetBlob",
+      "codecommit:GetFile",
+      "codecommit:GetFolder",
+      "codecommit:GetComment",
+      "codecommit:GetCommentsForComparedCommit",
+      "codecommit:BatchGetCommits",
+      "codecommit:GetCommit",
+      "codecommit:GetCommitHistory",
+      "codecommit:GetDifferences",
+      "codecommit:GetObjectIdentifier",
+      "codecommit:GetReferences",
+      "codecommit:GetTree",
+      "codecommit:GetRepository",
+      "codecommit:ListTagsForResource",
+      "codecommit:GetRepositoryTriggers",
+      "codecommit:TestRepositoryTriggers",
+      "codecommit:GetBranch",
+      "codecommit:GetCommit",
+      "codecommit:GetUploadArchiveStatus"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:codecommit:${AWS::Region}:${AWS::AccountId}:${repositoryName}",
+       {
+        "repositoryName": {
+         "Ref": "RepositoryName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "RepositoryName"
+  ]
+ },
+ "CodePipelineLambdaExecutionPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "codepipeline:PutJobSuccessResult",
+      "codepipeline:PutJobFailureResult"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CodePipelineReadOnlyPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "codepipeline:ListPipelineExecutions"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${pipelinename}",
+       {
+        "pipelinename": {
+         "Ref": "PipelineName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "PipelineName"
+  ]
+ },
+ "ComprehendBasicAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "comprehend:BatchDetectKeyPhrases",
+      "comprehend:DetectDominantLanguage",
+      "comprehend:DetectEntities",
+      "comprehend:BatchDetectEntities",
+      "comprehend:DetectKeyPhrases",
+      "comprehend:DetectSentiment",
+      "comprehend:BatchDetectDominantLanguage",
+      "comprehend:BatchDetectSentiment"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "CostExplorerReadOnlyPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ce:GetCostAndUsage",
+      "ce:GetDimensionValues",
+      "ce:GetReservationCoverage",
+      "ce:GetReservationPurchaseRecommendation",
+      "ce:GetReservationUtilization",
+      "ce:GetTags"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "DynamoDBBackupFullAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:CreateBackup",
+      "dynamodb:DescribeContinuousBackups"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "Action": [
+      "dynamodb:DeleteBackup",
+      "dynamodb:DescribeBackup",
+      "dynamodb:ListBackups"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/backup/*",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "DynamoDBCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:GetItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:PutItem",
+      "dynamodb:Scan",
+      "dynamodb:Query",
+      "dynamodb:UpdateItem",
+      "dynamodb:BatchWriteItem",
+      "dynamodb:BatchGetItem",
+      "dynamodb:DescribeTable",
+      "dynamodb:ConditionCheckItem"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "DynamoDBReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:GetItem",
+      "dynamodb:Scan",
+      "dynamodb:Query",
+      "dynamodb:BatchGetItem",
+      "dynamodb:DescribeTable"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "DynamoDBReconfigurePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:UpdateTable"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "DynamoDBRestoreFromBackupPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:RestoreTableFromBackup"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/backup/*",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "Action": [
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:GetItem",
+      "dynamodb:Query",
+      "dynamodb:Scan",
+      "dynamodb:BatchWriteItem"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "DynamoDBStreamReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:DescribeStream",
+      "dynamodb:GetRecords",
+      "dynamodb:GetShardIterator"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/stream/${streamName}",
+       {
+        "streamName": {
+         "Ref": "StreamName"
+        },
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "Action": [
+      "dynamodb:ListStreams"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/stream/*",
+       {
+        "tableName": {
+         "Ref": "TableName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StreamName",
+   "TableName"
+  ]
+ },
+ "DynamoDBWritePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:BatchWriteItem"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${tableName}/index/*",
+        {
+         "tableName": {
+          "Ref": "TableName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "TableName"
+  ]
+ },
+ "EC2CopyImagePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ec2:CopyImage"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:image/${imageId}",
+       {
+        "imageId": {
+         "Ref": "ImageId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ImageId"
+  ]
+ },
+ "EC2DescribePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ec2:DescribeRegions",
+      "ec2:DescribeInstances"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "EFSWriteAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "elasticfilesystem:ClientMount",
+      "elasticfilesystem:ClientWrite"
+     ],
+     "Condition": {
+      "StringEquals": {
+       "elasticfilesystem:AccessPointArn": {
+        "Fn::Sub": [
+         "arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:access-point/${AccessPoint}",
+         {
+          "AccessPoint": {
+           "Ref": "AccessPoint"
+          }
+         }
+        ]
+       }
+      }
+     },
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticfilesystem:${AWS::Region}:${AWS::AccountId}:file-system/${FileSystem}",
+       {
+        "FileSystem": {
+         "Ref": "FileSystem"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "AccessPoint",
+   "FileSystem"
+  ]
+ },
+ "EKSDescribePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "eks:DescribeCluster",
+      "eks:ListClusters"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "EcsRunTaskPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ecs:RunTask"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${taskDefinition}",
+       {
+        "taskDefinition": {
+         "Ref": "TaskDefinition"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TaskDefinition"
+  ]
+ },
+ "ElasticMapReduceAddJobFlowStepsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "elasticmapreduce:AddJobFlowSteps",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticMapReduceCancelStepsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "elasticmapreduce:CancelSteps",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticMapReduceModifyInstanceFleetPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "elasticmapreduce:ModifyInstanceFleet",
+      "elasticmapreduce:ListInstanceFleets"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticMapReduceModifyInstanceGroupsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "elasticmapreduce:ModifyInstanceGroups",
+      "elasticmapreduce:ListInstanceGroups"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticMapReduceSetTerminationProtectionPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "elasticmapreduce:SetTerminationProtection",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticMapReduceTerminateJobFlowsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "elasticmapreduce:TerminateJobFlows",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:elasticmapreduce:${AWS::Region}:${AWS::AccountId}:cluster/${clusterId}",
+       {
+        "clusterId": {
+         "Ref": "ClusterId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ClusterId"
+  ]
+ },
+ "ElasticsearchHttpPostPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "es:ESHttpPost",
+      "es:ESHttpPut"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:es:${AWS::Region}:${AWS::AccountId}:domain/${domainName}/*",
+       {
+        "domainName": {
+         "Ref": "DomainName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "DomainName"
+  ]
+ },
+ "EventBridgePutEventsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "events:PutEvents",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/${eventBusName}",
+       {
+        "eventBusName": {
+         "Ref": "EventBusName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "EventBusName"
+  ]
+ },
+ "FilterLogEventsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "logs:FilterLogEvents"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${logGroupName}:log-stream:*",
+       {
+        "logGroupName": {
+         "Ref": "LogGroupName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "LogGroupName"
+  ]
+ },
+ "FirehoseCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "firehose:CreateDeliveryStream",
+      "firehose:DeleteDeliveryStream",
+      "firehose:DescribeDeliveryStream",
+      "firehose:PutRecord",
+      "firehose:PutRecordBatch",
+      "firehose:UpdateDestination"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:firehose:${AWS::Region}:${AWS::AccountId}:deliverystream/${deliveryStreamName}",
+       {
+        "deliveryStreamName": {
+         "Ref": "DeliveryStreamName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "DeliveryStreamName"
+  ]
+ },
+ "FirehoseWritePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "firehose:PutRecord",
+      "firehose:PutRecordBatch"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:firehose:${AWS::Region}:${AWS::AccountId}:deliverystream/${deliveryStreamName}",
+       {
+        "deliveryStreamName": {
+         "Ref": "DeliveryStreamName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "DeliveryStreamName"
+  ]
+ },
+ "KMSDecryptPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "kms:Decrypt",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${keyId}",
+       {
+        "keyId": {
+         "Ref": "KeyId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "KeyId"
+  ]
+ },
+ "KMSEncryptPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": "kms:Encrypt",
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${keyId}",
+       {
+        "keyId": {
+         "Ref": "KeyId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "KeyId"
+  ]
+ },
+ "KMSEncryptPolicy_v2": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "kms:Encrypt",
+      "kms:GenerateDataKey",
+      "kms:GenerateDataKeyWithoutPlaintext",
+      "kms:GenerateDataKeyPair",
+      "kms:GenerateDataKeyPairWithoutPlaintext"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/${keyId}",
+       {
+        "keyId": {
+         "Ref": "KeyId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "KeyId"
+  ]
+ },
+ "KinesisCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "kinesis:AddTagsToStream",
+      "kinesis:CreateStream",
+      "kinesis:DecreaseStreamRetentionPeriod",
+      "kinesis:DeleteStream",
+      "kinesis:DescribeStream",
+      "kinesis:DescribeStreamSummary",
+      "kinesis:GetShardIterator",
+      "kinesis:IncreaseStreamRetentionPeriod",
+      "kinesis:ListTagsForStream",
+      "kinesis:MergeShards",
+      "kinesis:PutRecord",
+      "kinesis:PutRecords",
+      "kinesis:SplitShard",
+      "kinesis:RemoveTagsFromStream"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:kinesis:${AWS::Region}:${AWS::AccountId}:stream/${streamName}",
+       {
+        "streamName": {
+         "Ref": "StreamName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StreamName"
+  ]
+ },
+ "KinesisStreamReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "kinesis:ListStreams",
+      "kinesis:DescribeLimits"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": "arn:${AWS::Partition}:kinesis:${AWS::Region}:${AWS::AccountId}:stream/*"
+     }
+    },
+    {
+     "Action": [
+      "kinesis:DescribeStream",
+      "kinesis:DescribeStreamSummary",
+      "kinesis:GetRecords",
+      "kinesis:GetShardIterator"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:kinesis:${AWS::Region}:${AWS::AccountId}:stream/${streamName}",
+       {
+        "streamName": {
+         "Ref": "StreamName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StreamName"
+  ]
+ },
+ "LambdaInvokePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "lambda:InvokeFunction"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${functionName}*",
+       {
+        "functionName": {
+         "Ref": "FunctionName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "FunctionName"
+  ]
+ },
+ "MobileAnalyticsWriteOnlyAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "mobileanalytics:PutEvents"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "OrganizationsListAccountsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "organizations:ListAccounts"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "PinpointEndpointAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "mobiletargeting:GetEndpoint",
+      "mobiletargeting:UpdateEndpoint",
+      "mobiletargeting:UpdateEndpointsBatch"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:mobiletargeting:${AWS::Region}:${AWS::AccountId}:apps/${pinpointApplicationId}/endpoints/*",
+       {
+        "pinpointApplicationId": {
+         "Ref": "PinpointApplicationId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "PinpointApplicationId"
+  ]
+ },
+ "PollyFullAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "polly:GetLexicon",
+      "polly:DeleteLexicon"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:polly:${AWS::Region}:${AWS::AccountId}:lexicon/${lexiconName}",
+        {
+         "lexiconName": {
+          "Ref": "LexiconName"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "Action": [
+      "polly:DescribeVoices",
+      "polly:ListLexicons",
+      "polly:PutLexicon",
+      "polly:SynthesizeSpeech"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": "arn:${AWS::Partition}:polly:${AWS::Region}:${AWS::AccountId}:lexicon/*"
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "LexiconName"
+  ]
+ },
+ "RekognitionDetectOnlyPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:DetectFaces",
+      "rekognition:DetectLabels",
+      "rekognition:DetectModerationLabels",
+      "rekognition:DetectText"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "RekognitionFacesManagementPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:IndexFaces",
+      "rekognition:DeleteFaces",
+      "rekognition:SearchFaces",
+      "rekognition:SearchFacesByImage",
+      "rekognition:ListFaces"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:rekognition:${AWS::Region}:${AWS::AccountId}:collection/${collectionId}",
+       {
+        "collectionId": {
+         "Ref": "CollectionId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "CollectionId"
+  ]
+ },
+ "RekognitionFacesPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:CompareFaces",
+      "rekognition:DetectFaces"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "RekognitionLabelsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:DetectLabels",
+      "rekognition:DetectModerationLabels"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "RekognitionNoDataAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:CompareFaces",
+      "rekognition:DetectFaces",
+      "rekognition:DetectLabels",
+      "rekognition:DetectModerationLabels"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:rekognition:${AWS::Region}:${AWS::AccountId}:collection/${collectionId}",
+       {
+        "collectionId": {
+         "Ref": "CollectionId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "CollectionId"
+  ]
+ },
+ "RekognitionReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:ListCollections",
+      "rekognition:ListFaces",
+      "rekognition:SearchFaces",
+      "rekognition:SearchFacesByImage"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:rekognition:${AWS::Region}:${AWS::AccountId}:collection/${collectionId}",
+       {
+        "collectionId": {
+         "Ref": "CollectionId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "CollectionId"
+  ]
+ },
+ "RekognitionWriteOnlyAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "rekognition:CreateCollection",
+      "rekognition:IndexFaces"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:rekognition:${AWS::Region}:${AWS::AccountId}:collection/${collectionId}",
+       {
+        "collectionId": {
+         "Ref": "CollectionId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "CollectionId"
+  ]
+ },
+ "Route53ChangeResourceRecordSetsPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "route53:ChangeResourceRecordSets"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}",
+       {
+        "HostedZoneId": {
+         "Ref": "HostedZoneId"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "HostedZoneId"
+  ]
+ },
+ "S3CrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "s3:GetObject",
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:GetObjectVersion",
+      "s3:PutObject",
+      "s3:PutObjectAcl",
+      "s3:GetLifecycleConfiguration",
+      "s3:PutLifecycleConfiguration",
+      "s3:DeleteObject"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}/*",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "BucketName"
+  ]
+ },
+ "S3FullAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "s3:GetObject",
+      "s3:GetObjectAcl",
+      "s3:GetObjectVersion",
+      "s3:PutObject",
+      "s3:PutObjectAcl",
+      "s3:DeleteObject",
+      "s3:DeleteObjectTagging",
+      "s3:DeleteObjectVersionTagging",
+      "s3:GetObjectTagging",
+      "s3:GetObjectVersionTagging",
+      "s3:PutObjectTagging",
+      "s3:PutObjectVersionTagging"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}/*",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "Action": [
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:GetLifecycleConfiguration",
+      "s3:PutLifecycleConfiguration"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "BucketName"
+  ]
+ },
+ "S3ReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "s3:GetObject",
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:GetObjectVersion",
+      "s3:GetLifecycleConfiguration"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}/*",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "BucketName"
+  ]
+ },
+ "S3WritePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "s3:PutObject",
+      "s3:PutObjectAcl",
+      "s3:PutLifecycleConfiguration"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:s3:::${bucketName}/*",
+        {
+         "bucketName": {
+          "Ref": "BucketName"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": [
+   "BucketName"
+  ]
+ },
+ "SESBulkTemplatedCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ses:GetIdentityVerificationAttributes",
+      "ses:SendEmail",
+      "ses:SendRawEmail",
+      "ses:SendTemplatedEmail",
+      "ses:SendBulkTemplatedEmail",
+      "ses:VerifyEmailIdentity"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${identityName}",
+       {
+        "identityName": {
+         "Ref": "IdentityName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "IdentityName"
+  ]
+ },
+ "SESBulkTemplatedCrudPolicy_v2": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ses:SendEmail",
+      "ses:SendRawEmail",
+      "ses:SendTemplatedEmail",
+      "ses:SendBulkTemplatedEmail"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${identityName}",
+        {
+         "identityName": {
+          "Ref": "IdentityName"
+         }
+        }
+       ]
+      },
+      {
+       "Fn::Sub": [
+        "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:template/${templateName}",
+        {
+         "templateName": {
+          "Ref": "TemplateName"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "Action": [
+      "ses:GetIdentityVerificationAttributes",
+      "ses:VerifyEmailIdentity"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": [
+   "IdentityName",
+   "TemplateName"
+  ]
+ },
+ "SESCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ses:GetIdentityVerificationAttributes",
+      "ses:SendEmail",
+      "ses:SendRawEmail",
+      "ses:VerifyEmailIdentity"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${identityName}",
+       {
+        "identityName": {
+         "Ref": "IdentityName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "IdentityName"
+  ]
+ },
+ "SESEmailTemplateCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ses:CreateTemplate",
+      "ses:GetTemplate",
+      "ses:ListTemplates",
+      "ses:UpdateTemplate",
+      "ses:DeleteTemplate",
+      "ses:TestRenderTemplate"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "SESSendBouncePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ses:SendBounce"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${identityName}",
+       {
+        "identityName": {
+         "Ref": "IdentityName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "IdentityName"
+  ]
+ },
+ "SNSCrudPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sns:ListSubscriptionsByTopic",
+      "sns:CreateTopic",
+      "sns:SetTopicAttributes",
+      "sns:Subscribe",
+      "sns:Publish"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${topicName}*",
+       {
+        "topicName": {
+         "Ref": "TopicName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TopicName"
+  ]
+ },
+ "SNSPublishMessagePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sns:Publish"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${topicName}",
+       {
+        "topicName": {
+         "Ref": "TopicName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "TopicName"
+  ]
+ },
+ "SQSPollerPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sqs:ChangeMessageVisibility",
+      "sqs:ChangeMessageVisibilityBatch",
+      "sqs:DeleteMessage",
+      "sqs:DeleteMessageBatch",
+      "sqs:GetQueueAttributes",
+      "sqs:ReceiveMessage"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${queueName}",
+       {
+        "queueName": {
+         "Ref": "QueueName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "QueueName"
+  ]
+ },
+ "SQSSendMessagePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sqs:SendMessage*"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${queueName}",
+       {
+        "queueName": {
+         "Ref": "QueueName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "QueueName"
+  ]
+ },
+ "SSMParameterReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ssm:DescribeParameters"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    },
+    {
+     "Action": [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+      "ssm:GetParametersByPath"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${parameterName}",
+       {
+        "parameterName": {
+         "Ref": "ParameterName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ParameterName"
+  ]
+ },
+ "SSMParameterWithSlashPrefixReadPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ssm:DescribeParameters"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    },
+    {
+     "Action": [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+      "ssm:GetParametersByPath"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${parameterName}",
+       {
+        "parameterName": {
+         "Ref": "ParameterName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "ParameterName"
+  ]
+ },
+ "SageMakerCreateEndpointConfigPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sagemaker:CreateEndpointConfig"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint-config/${endpointConfigName}",
+       {
+        "endpointConfigName": {
+         "Ref": "EndpointConfigName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "EndpointConfigName"
+  ]
+ },
+ "SageMakerCreateEndpointPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "sagemaker:CreateEndpoint"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/${endpointName}",
+       {
+        "endpointName": {
+         "Ref": "EndpointName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "EndpointName"
+  ]
+ },
+ "ServerlessRepoReadWriteAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "serverlessrepo:CreateApplication",
+      "serverlessrepo:CreateApplicationVersion",
+      "serverlessrepo:UpdateApplication",
+      "serverlessrepo:GetApplication",
+      "serverlessrepo:ListApplications",
+      "serverlessrepo:ListApplicationVersions",
+      "serverlessrepo:ListApplicationDependencies"
+     ],
+     "Effect": "Allow",
+     "Resource": [
+      {
+       "Fn::Sub": "arn:${AWS::Partition}:serverlessrepo:${AWS::Region}:${AWS::AccountId}:applications/*"
+      }
+     ]
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "StepFunctionsCallbackPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "states:SendTaskFailure",
+      "states:SendTaskHeartbeat",
+      "states:SendTaskSuccess"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${stateMachineName}",
+       {
+        "stateMachineName": {
+         "Ref": "StateMachineName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StateMachineName"
+  ]
+ },
+ "StepFunctionsExecutionPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "states:StartExecution"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${stateMachineName}",
+       {
+        "stateMachineName": {
+         "Ref": "StateMachineName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StateMachineName"
+  ]
+ },
+ "StepFunctionsExecutionPolicy_v2": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "states:StartExecution",
+      "states:StartSyncExecution"
+     ],
+     "Effect": "Allow",
+     "Resource": {
+      "Fn::Sub": [
+       "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${stateMachineName}",
+       {
+        "stateMachineName": {
+         "Ref": "StateMachineName"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "Parameters": [
+   "StateMachineName"
+  ]
+ },
+ "TextractDetectAnalyzePolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "textract:DetectDocumentText",
+      "textract:StartDocumentTextDetection",
+      "textract:StartDocumentAnalysis",
+      "textract:AnalyzeDocument"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "TextractGetResultPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "textract:GetDocumentTextDetection",
+      "textract:GetDocumentAnalysis"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "TextractPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "textract:*"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ },
+ "VPCAccessPolicy": {
+  "Definition": {
+   "Statement": [
+    {
+     "Action": [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DetachNetworkInterface"
+     ],
+     "Effect": "Allow",
+     "Resource": "*"
+    }
+   ]
+  },
+  "Parameters": []
+ }
+}
