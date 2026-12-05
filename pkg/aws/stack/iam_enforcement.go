@@ -138,6 +138,9 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				}
 			}
 		}
+		if service == "kinesis" {
+			a.kinesisStream(ctx, fields)
+		}
 		resources := authorization.Resources(action, caller, fields)
 		if service == "s3" {
 			if resource := s3AuthorizationResource(fields); resource != "" {

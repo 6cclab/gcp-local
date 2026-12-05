@@ -82,6 +82,9 @@ func (s *Service) putRecord(ctx context.Context, tx *sql.Tx, l location, st *str
 			return nil, err
 		}
 	}
+	if err := s.useKey(ctx, l, st, "kms:GenerateDataKey"); err != nil {
+		return nil, err
+	}
 	out, err := put(ctx, tx, l, st, in.recordInput, s.now().UnixMilli())
 	if err != nil {
 		return nil, err
@@ -93,6 +96,9 @@ func (s *Service) putRecord(ctx context.Context, tx *sql.Tx, l location, st *str
 func (s *Service) putRecords(ctx context.Context, tx *sql.Tx, l location, st *stream, in *putBatchInput) (*object, error) {
 	if len(in.Records) < 1 || len(in.Records) > 500 {
 		return nil, invalid("Records must contain between 1 and 500 entries.")
+	}
+	if err := s.useKey(ctx, l, st, "kms:GenerateDataKey"); err != nil {
+		return nil, err
 	}
 	total := 0
 	for _, rec := range in.Records {
@@ -178,6 +184,9 @@ func (s *Service) getRecords(ctx context.Context, in *recordsInput) (*object, er
 		}
 		if c.StreamID != st.ID {
 			return missing(c.Location)
+		}
+		if err := s.useKey(ctx, c.Location, st, "kms:Decrypt"); err != nil {
+			return err
 		}
 		idx := shardIndex(st.Shards, c.After)
 		records, more, lastArrival, err := readRecords(ctx, tx, &c, limit)
