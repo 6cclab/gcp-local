@@ -483,11 +483,13 @@ func TestDatabasesAndUsers(t *testing.T) {
 			} else if code, _ := apiError(t, err); code != 404 {
 				t.Errorf("missing user update: %d", code)
 			}
-			if _, err := e.api.Users.Insert(project, name, &sqladmin.User{Name: "iam", Type: "CLOUD_IAM_USER"}).Do(); err == nil {
-				t.Error("created an IAM user")
-			} else if code, _ := apiError(t, err); code != 501 {
-				t.Errorf("IAM user: %d", code)
+			e.done(e.api.Users.Insert(project, name, &sqladmin.User{Name: "iam@example.com", Type: iamUser}).Do())
+			iam, err := e.api.Users.Get(project, name, "iam@example.com").Do()
+			if err != nil || iam.Type != iamUser {
+				t.Fatalf("IAM user: %+v, %v", iam, err)
 			}
+			e.done(e.api.Users.Delete(project, name).Host(tc.host).Name("iam@example.com").Do())
+
 			e.done(e.api.Users.Delete(project, name).Host(tc.host).Name("app").Do())
 			if _, err := e.api.Users.Get(project, name, "app").Do(); err == nil {
 				t.Error("the deleted user is still there")
@@ -748,11 +750,13 @@ func TestTiersFlagsAndNotEmulated(t *testing.T) {
 		t.Errorf("flags: %+v %v", fl, err)
 	}
 	e.create("main", "POSTGRES_16")
-	_, err = e.api.Connect.Get(project, "main").Do()
-	if code, reason := apiError(t, err); code != 501 || reason != "unimplemented" {
-		t.Errorf("connect settings: %d %s (%v)", code, reason, err)
+	settings, err := e.api.Connect.Get(project, "main").Do()
+	if err != nil || settings.ServerCaCert == nil || settings.DnsName == "" {
+		t.Fatalf("connect settings: %+v, %v", settings, err)
 	}
-	if !strings.Contains(err.Error(), "Auth Proxy") {
-		t.Errorf("the message doesn't say what to do instead: %v", err)
+	if _, err := e.api.Instances.Clone(project, "main", &sqladmin.InstancesCloneRequest{}).Do(); err == nil {
+		t.Fatal("clone unexpectedly succeeded")
+	} else if code, reason := apiError(t, err); code != 501 || reason != "unimplemented" {
+		t.Errorf("clone: %d %s", code, reason)
 	}
 }

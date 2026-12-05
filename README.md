@@ -88,7 +88,8 @@ State: /Users/you/.gcp-local
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
 | 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
-| 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown in the console | endpoint option |
+| 9018 | Cloud SQL Admin API (v1beta4). Public instances publish their database ports, shown in the console | endpoint option |
+| 3307 | Cloud SQL connector TLS tunnel | Cloud SQL connectors and Auth Proxy v2 |
 | 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
 | 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
@@ -779,15 +780,62 @@ Databases and users are made inside the server, so they work as they would in Cl
 the user's name and password, create tables. `root_password` is the password of `postgres` (or MySQL's
 `root`). Data lives under the state directory and is there again when gcp-local restarts.
 
-Connect to the instance's address, `127.0.0.1`, and its port. A new server takes its engine's usual
+For a public instance, connect to `127.0.0.1` and the instance port. A new server takes its engine's usual
 port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
 in the console and in the instance's `gcpLocalPort` field (`GET
-/sql/v1beta4/projects/PROJECT/instances/NAME`). There is no TLS, and the Cloud SQL connectors and the
-Auth Proxy don't work: connect to the host and port directly.
+/sql/v1beta4/projects/PROJECT/instances/NAME`).
 
 ```
 psql "host=127.0.0.1 port=5432 user=app dbname=orders"
 ```
+
+Cloud SQL Auth Proxy v2 uses the Admin API and opens an authenticated TLS tunnel on port 3307.
+For a local stack using the default ports, run:
+
+```sh
+cloud-sql-proxy --sqladmin-api-endpoint http://localhost:9018/ \
+  --token gcp-local:admin --port 15432 my-project:europe-west1:orders-db
+psql "host=127.0.0.1 port=15432 user=orders-app dbname=orders"
+```
+
+For Go, pass `cloudsqlconn.WithAdminAPIEndpoint("http://localhost:9018/")` and a local OAuth
+token source via `cloudsqlconn.WithTokenSource`. Set `sqladmin_api_endpoint` in Python,
+`sqlAdminAPIEndpoint` in Node.js, or `cloudSqlAdminRootUrl` in Java to the Admin API root.
+The Terraform provider uses `sql_custom_endpoint` with the `/sql/v1beta4/` suffix. The Terraform
+wrapper also exports `CSQL_PROXY_SQLADMIN_API_ENDPOINT` for Auth Proxy subprocesses.
+Use local credentials and disable any connector telemetry exports to Google Cloud.
+
+Set `cloud_sql.connector_port` in `config.json` or `GCP_LOCAL_SQL_CONNECTOR_PORT` to change the
+tunnel port. Clients default to 3307.
+With a different port, use Go's `WithDialFunc` to redirect the connection or forward port 3307
+in the client's network namespace. For a proxy in Docker Desktop, set `cloud_sql.connector_address`
+to `host.docker.internal` and point its Admin API endpoint at that host. The SQL service's `listen`
+setting controls the bind address of both listeners.
+
+Set `settings.ipConfiguration.sslMode` to `ENCRYPTED_ONLY` to require native TLS on the database's
+published port, or `TRUSTED_CLIENT_CERTIFICATE_REQUIRED` to also require a certificate signed by the
+instance CA. Create a client certificate via `sslCerts.insert` or `google_sql_ssl_cert`. Save its key
+from the creation response. Fetch the current CA from `listServerCas`. Rotating the CA restarts the
+server and clients must fetch the new CA and obtain replacement client certificates.
+
+Enable `cloudsql.iam_authentication=on` (or `cloudsql_iam_authentication=on` for MySQL) and create a
+`CLOUD_IAM_USER` or `CLOUD_IAM_SERVICE_ACCOUNT` database user for IAM login through the TLS tunnel.
+PostgreSQL uses the
+full user email or the service account email without `.gserviceaccount.com`. For MySQL, create the
+account with its full email and connect with the part before `@`. Use `--auto-iam-authn` with `--token` and `--login-token` in the proxy, or use Go's
+`WithIAMAuthN` and `WithIAMAuthNTokenSources`. For example, use
+`gcp-local:user:orders-dev@example.com` as the login token for the example's IAM user.
+With IAM enforcement enabled, the caller needs `cloudsql.instances.connect` and the login identity
+needs both `cloudsql.instances.connect` and `cloudsql.instances.login`. IAM group users are stored
+without group membership or login support.
+
+When a private network is set, the instance gets a private IP from that network's global
+`VPC_PEERING` allocation. With `ipv4Enabled: false`, the database container has only loopback networking and Docker publishes
+no database port. The
+allocated IP appears in the instance API as metadata. The local host does not route packets to that
+VPC address. Select `--private-ip` in the proxy or `WithPrivateIP()` in Go. The connector API returns
+the local tunnel address as the `PRIVATE` endpoint. The Cloud Run socket remains available on
+private-only instances. Private Service Connect settings are stored.
 
 Cloud Run services and jobs connect as they do in Google Cloud: declare a `cloud_sql_instance`
 volume, mount it (usually at `/cloudsql`), and connect to the instance's socket under it,
@@ -811,7 +859,7 @@ containers {
 }
 ```
 
-Tiers, disk size, flags, backups, maintenance windows and the like are stored and returned, so a
+Tiers, disk size, flags other than IAM authentication, backups, maintenance windows and the like are stored and returned, so a
 re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
 applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
 Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data

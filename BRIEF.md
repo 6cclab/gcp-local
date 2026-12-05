@@ -792,13 +792,22 @@ Built:
   user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
   creates and reads a table, and runs the job.
 
-Not emulated: Cloud SQL connectors, the Auth Proxy and `connectSettings` / `generateEphemeralCert`
-(port 3307, TLS), SSL certificates, read replicas, failover, clone, backups and restores, import and
-export, SQL Server, other PostgreSQL and MySQL versions, changing `databaseVersion` of an instance,
-IAM and Cloud IAM group users, `PRIVATE` networking (a private-only instance still listens on
-127.0.0.1), tiers, disk size, flags, maintenance windows, insights and the other settings (stored and
-returned, not applied), changing a database's charset or collation, and CMEK. Instance names can be
-reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
+Not emulated: read replicas, failover, clone, backups and restores, import and export, SQL Server,
+other PostgreSQL and MySQL versions, and changing an instance's database version, charset or
+collation. Tiers, disk size, maintenance windows, insights, CMEK and other settings are stored.
+Instance names can be reused immediately after deletion.
+
+Built after Phase 20: the SQL Admin API serves connection metadata, ephemeral certificates, client
+certificate resources and server CA rotation. The shared TLS tunnel accepts Auth Proxy v2 and
+Cloud SQL connector traffic, routes by SNI or client CA, and forwards the database protocol.
+Use the Admin API root at `http://localhost:9018/` with `--sqladmin-api-endpoint` or
+`WithAdminAPIEndpoint`. The tunnel port defaults to 3307. Native database TLS supports the
+`ENCRYPTED_ONLY` and `TRUSTED_CLIENT_CERTIFICATE_REQUIRED` modes. The tunnel checks local IAM
+tokens for IAM users and service accounts when the instance flag is enabled. Group users and PSC
+settings are stored. Private network attachments allocate an address from the Compute VPC peering
+range. Private-only instances publish no database port and connect through the tunnel or the
+Cloud Run socket. The Terraform SQL example includes a client certificate and IAM user.
+
 
 ### Phase 21: Cloud Spanner
 - **Spanner** through Google's emulator (`gcr.io/cloud-spanner-emulator/emulator`), with what Terraform
