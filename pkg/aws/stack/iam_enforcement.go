@@ -124,6 +124,9 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			}
 		}
 		resources := authorization.Resources(action, caller, fields)
+		if arn, ok := authorization.APIGatewayResource(service, operation, caller, fields); ok {
+			resources = []string{arn}
+		}
 		if service == "kms" {
 			if resolver, ok := a.stack.services[service].(interface {
 				AuthorizationKey(context.Context, string) (string, error)

@@ -37,8 +37,8 @@ func Action(service, operation string) (string, bool) {
 		return alternate, true
 	}
 	// API Gateway's management actions are HTTP methods, for both API versions.
-	if method := apiGatewayMethods[service][operation]; method != "" {
-		return "apigateway:" + method, true
+	if route, ok := apiGatewayRoutes[service][operation]; ok {
+		return "apigateway:" + route.Method, true
 	}
 	if _, ok := reference[service][operation]; ok {
 		return service + ":" + operation, true
@@ -150,6 +150,13 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 				case "Account":
 					if len(values) == 0 {
 						values = []string{caller.Account}
+					}
+				case "Id":
+					// A stack's ARN ends in an ID no request carries: a call
+					// naming the stack acts on stack/NAME/*, which is what
+					// policies scoped to one stack match.
+					if service == "cloudformation" && len(values) == 0 {
+						values = []string{"*"}
 					}
 				}
 				var updated []string

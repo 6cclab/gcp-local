@@ -69,11 +69,46 @@ func TestAliasesNameRealActions(t *testing.T) {
 			}
 		}
 	}
-	for service, operations := range apiGatewayMethods {
-		for operation, method := range operations {
-			if _, ok := reference["apigateway"][method]; !ok {
-				t.Errorf("%s.%s maps to apigateway:%s, which isn't in the service reference", service, operation, method)
+	for service, operations := range apiGatewayRoutes {
+		for operation, route := range operations {
+			if _, ok := reference["apigateway"][route.Method]; !ok {
+				t.Errorf("%s.%s maps to apigateway:%s, which isn't in the service reference", service, operation, route.Method)
 			}
 		}
+	}
+}
+
+func TestAPIGatewayResource(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "eu-west-1"}
+	for _, test := range []struct {
+		service, operation string
+		fields             map[string]any
+		want               string
+	}{
+		{"apigateway", "GetRestApis", nil, "arn:aws:apigateway:eu-west-1::/restapis"},
+		{"apigateway", "GetResource", map[string]any{"restApiId": "abc123", "resourceId": "r1"}, "arn:aws:apigateway:eu-west-1::/restapis/abc123/resources/r1"},
+		{"apigatewayv2", "GetRoute", map[string]any{"ApiId": "h7", "RouteId": "x9"}, "arn:aws:apigateway:eu-west-1::/v2/apis/h7/routes/x9"},
+		{"apigateway", "TagResource", map[string]any{"resourceArn": "arn:aws:apigateway:eu-west-1::/restapis/abc123"}, "arn:aws:apigateway:eu-west-1::/restapis/abc123"},
+		{"apigateway", "GetRestApi", map[string]any{}, "arn:aws:apigateway:eu-west-1::/restapis/*"},
+	} {
+		got, ok := APIGatewayResource(test.service, test.operation, caller, test.fields)
+		if !ok || got != test.want {
+			t.Errorf("%s.%s = %q, %v; want %q", test.service, test.operation, got, ok, test.want)
+		}
+	}
+	if _, ok := APIGatewayResource("sqs", "SendMessage", caller, nil); ok {
+		t.Error("an SQS operation got an API Gateway resource")
+	}
+}
+
+// A CloudFormation call naming a stack acts on stack/NAME/*; one naming
+// none (a list) acts on *.
+func TestCloudFormationStackResource(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	if got := Resources("cloudformation:CreateStack", caller, map[string]any{"StackName": "app"}); !reflect.DeepEqual(got, []string{"arn:aws:cloudformation:us-east-1:000000000000:stack/app/*"}) {
+		t.Errorf("CreateStack resources = %v", got)
+	}
+	if got := Resources("cloudformation:DescribeStacks", caller, map[string]any{}); !reflect.DeepEqual(got, []string{"*"}) {
+		t.Errorf("DescribeStacks without a name = %v", got)
 	}
 }
