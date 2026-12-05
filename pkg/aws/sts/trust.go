@@ -2,8 +2,6 @@ package sts
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -11,24 +9,23 @@ import (
 	"gcp-local/pkg/aws/protocol"
 )
 
-func webIdentityTrust(in *assumeRoleWithWebIdentityInput) (TrustRequest, string, string, string, error) {
-	var claims map[string]any
-	fields := strings.Split(in.WebIdentityToken, ".")
-	if len(fields) == 3 {
-		data, err := base64.RawURLEncoding.DecodeString(fields[1])
-		if err == nil {
-			json.Unmarshal(data, &claims)
-		}
+func (s *Service) webIdentityTrust(ctx context.Context, in *assumeRoleWithWebIdentityInput) (TrustRequest, string, string, string, error) {
+	account, _, ok := ParseRoleArn(in.RoleArn)
+	if !ok {
+		return TrustRequest{}, "", "", "", protocol.Invalid("Invalid role ARN: %s", in.RoleArn)
 	}
-	issuer, _ := claims["iss"].(string)
-	subject, _ := claims["sub"].(string)
-	if issuer == "" || subject == "" {
-		return TrustRequest{}, "", "", "", protocol.Errorf(400, "InvalidIdentityToken", "The web identity token is invalid.")
+	claims, provider, err := s.verifyWebIdentity(ctx, account, in.WebIdentityToken)
+	if err != nil {
+		return TrustRequest{}, "", "", "", err
 	}
-	provider := strings.TrimPrefix(issuer, "https://")
-	account, _, _ := ParseRoleArn(in.RoleArn)
+	issuer, _ := claims.GetIssuer()
+	subject, _ := claims.GetSubject()
+	principal := awslocal.MakeARN("iam", "", account, "oidc-provider/"+provider)
+	if issuer == cognitoIdentityIssuer {
+		principal = cognitoIdentityIssuer
+	}
 	request := TrustRequest{Action: "sts:AssumeRoleWithWebIdentity", RoleARN: in.RoleArn,
-		Principal: awslocal.MakeARN("iam", "", account, "oidc-provider/"+provider), PrincipalType: "Federated", Context: map[string][]string{}}
+		Principal: principal, PrincipalType: "Federated", Context: map[string][]string{}}
 	for key, value := range claims {
 		switch v := value.(type) {
 		case string:
@@ -42,6 +39,11 @@ func webIdentityTrust(in *assumeRoleWithWebIdentityInput) (TrustRequest, string,
 		}
 	}
 	audience := request.Context[provider+":aud"]
+	if azp, ok := claims["azp"].(string); ok && azp != "" && issuer != cognitoIdentityIssuer {
+		request.Context[provider+":oaud"] = audience
+		audience = []string{azp}
+		request.Context[provider+":aud"] = audience
+	}
 	return request, subject, issuer, strings.Join(audience, ","), nil
 }
 
