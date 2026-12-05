@@ -100,3 +100,6 @@ ec2 securityGroups list=DescribeSecurityGroups items=SecurityGroups id=GroupId c
 ec2 instances list=DescribeInstances items=Instances id=InstanceId create=RunInstances update=ModifyInstanceAttribute
 ec2 volumes list=DescribeVolumes items=Volumes id=VolumeId create=CreateVolume update=ModifyVolume delete=DeleteVolume
 ec2 images list=DescribeImages items=Images id=ImageId create=RegisterImage delete=DeregisterImage
+autoscaling groups list=DescribeAutoScalingGroups items=AutoScalingGroups id=AutoScalingGroupName page=NextToken:NextToken create=CreateAutoScalingGroup update=UpdateAutoScalingGroup delete=DeleteAutoScalingGroup
+autoscaling policies parent=groups list=DescribePolicies items=ScalingPolicies id=PolicyName page=NextToken:NextToken create=PutScalingPolicy update=PutScalingPolicy delete=DeletePolicy
+autoscaling scheduledActions parent=groups list=DescribeScheduledActions items=ScheduledUpdateGroupActions id=ScheduledActionName page=NextToken:NextToken create=PutScheduledUpdateGroupAction update=PutScheduledUpdateGroupAction delete=DeleteScheduledAction

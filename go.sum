@@ -118,6 +118,8 @@ github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3 h1:o/3CTqyda3i6otUhdhoGr
 github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3/go.mod h1:7bfCeA4PvcH9TbCLNk8KuOQZiiOpAldXPq4ss8JTfoY=
 github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12 h1:H9zikSkCccrwJWDDV3Dc2+LQz9GgryO1VdON5HajqLs=
 github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12/go.mod h1:T0u0r1V6S9HvmCASozr8FjTjRpbSxKxNFhy7OwabXAo=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3 h1:HDCOjlmx8aPWWesBUG7oSZ/YZD3w2R7feBHI8QERa1Q=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3/go.mod h1:g8gvH+fy3Ytj40VvP3hnoLJsGbLZ5LiD8acbdsUHFkQ=
 github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1 h1:egGtg9Lpju0gNG9R4mrG0xybp3LUzD85QHVUInuuHFg=
 github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1/go.mod h1:+2JPBgerVP6Lx67yN3VfS1Kz7Zr3h7Q9UbUu9h8QpZo=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.1 h1:NkCoy+12wgTA8g4y5WSkJuWS6OHFDbIMTaG1WSAqwyI=

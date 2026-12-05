@@ -63,3 +63,9 @@ func (d *Docker) Volumes(ctx context.Context, labels map[string]string) ([]strin
 func (d *Docker) Networks(ctx context.Context, labels map[string]string) ([]string, error) {
 	return d.names(ctx, []string{"network", "ls", "--format", "{{.Name}}"}, labels)
 }
+
+// IsRunning reports whether the named container is running.
+func (d *Docker) IsRunning(ctx context.Context, name string) (bool, error) {
+	names, err := d.names(ctx, []string{"ps", "--filter", "name=^/" + name + "$", "--format", "{{.Names}}"}, nil)
+	return len(names) != 0, err
+}

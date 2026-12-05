@@ -265,3 +265,13 @@ func (f *Runtime) Running() []string {
 	}
 	return names
 }
+
+// IsRunning reports whether a fake container is running.
+func (f *Runtime) IsRunning(_ context.Context, name string) (bool, error) {
+	for _, running := range f.Running() {
+		if running == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
