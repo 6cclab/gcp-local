@@ -71,6 +71,16 @@ func init() {
 		"AWS::ApiGateway::Model":                   apiModel(),
 		"AWS::ApiGateway::RequestValidator":        apiRequestValidator(),
 		"AWS::ApiGateway::GatewayResponse":         apiGatewayResponse(),
+		"AWS::ApiGatewayV2::Api":                   apiV2API(),
+		"AWS::ApiGatewayV2::Route":                 apiV2Route(),
+		"AWS::ApiGatewayV2::Integration":           apiV2Integration(),
+		"AWS::ApiGatewayV2::Stage":                 apiV2Stage(),
+		"AWS::ApiGatewayV2::Deployment":            apiV2Deployment(),
+		"AWS::ApiGatewayV2::Authorizer":            apiV2Authorizer(),
+		"AWS::ApiGatewayV2::IntegrationResponse":   apiV2IntegrationResponse(),
+		"AWS::ApiGatewayV2::RouteResponse":         apiV2RouteResponse(),
+		"AWS::ApiGatewayV2::DomainName":            apiV2DomainName(),
+		"AWS::ApiGatewayV2::ApiMapping":            apiV2Mapping(),
 	}
 }
 

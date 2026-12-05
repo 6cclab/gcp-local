@@ -224,8 +224,9 @@ func (inv *httpInvocation) verifyHTTPJWT(issuer, token string) (doc, error) {
 	if endpoint == "" {
 		endpoint = fmt.Sprintf("http://localhost:%d", awslocal.DefaultPort)
 	}
-	if hasPool && !strings.Contains(poolID, "/") &&
-		(strings.TrimSuffix(issuer, "/"+poolID) == endpoint || u.Hostname() == "cognito-idp."+poolRegion+".amazonaws.com") {
+	localIssuer := endpoint + "/" + poolID
+	cognitoIssuer := "https://cognito-idp." + poolRegion + ".amazonaws.com/" + poolID
+	if hasPool && !strings.Contains(poolID, "/") && (issuer == localIssuer || issuer == cognitoIssuer) {
 		poolARN := fmt.Sprintf("arn:aws:cognito-idp:%s:%s:userpool/%s", poolRegion, inv.loc.account, poolID)
 		verifier := inv.s.cognitoVerifier()
 		if verifier == nil {
@@ -235,7 +236,13 @@ func (inv *httpInvocation) verifyHTTPJWT(issuer, token string) (doc, error) {
 		if err != nil {
 			return nil, err
 		}
-		validator := jwt.NewValidator(jwt.WithIssuer(issuer), jwt.WithTimeFunc(inv.s.now), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+		// CloudFormation exposes the AWS-form provider URL, while local Cognito
+		// signs tokens with the local issuer for the same verified pool.
+		expectedIssuer := issuer
+		if issuer == cognitoIssuer && claims["iss"] == localIssuer {
+			expectedIssuer = localIssuer
+		}
+		validator := jwt.NewValidator(jwt.WithIssuer(expectedIssuer), jwt.WithTimeFunc(inv.s.now), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
 		if err := validator.Validate(jwt.MapClaims(claims)); err != nil {
 			return nil, err
 		}
