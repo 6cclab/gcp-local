@@ -137,6 +137,7 @@ func removeFunctionImages(ctx context.Context, stateDir, project string) int {
 		return 0
 	}
 	d.StopAll(ctx, map[string]string{containers.LabelState: local.StateKey(stateDir)})
+	d.RemoveNetworks(ctx, local.StateKey(stateDir))
 	if project == "" {
 		// Every project's Cloud SQL sockets; a one-project reset leaves
 		// the others'.

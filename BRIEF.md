@@ -1306,6 +1306,18 @@ The billing Terraform example covers project creation with a link, unlinking on 
 subaccounts, account IAM, separate billing associations and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
+### Phase 38: Dataproc
+
+Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
+long-running operations. Spark standalone clusters use Docker and check the master UI
+for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
+use the pinned Apache Spark Python image and Google Cloud Storage connector, with
+staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
+and workflow template CRUD persist their definitions. Workflow instantiation returns
+“not emulated.” Machine, disk, network, retry and graceful decommission settings are
+stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
+an autoscaling policy.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1327,7 +1339,7 @@ Subaccounts persist after Terraform destroy, matching the provider's behavior.
   (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
 - Compute Engine (minimal VM/instance management)
 - **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
-- **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
+- [x] **Dataproc**: Spark clusters, jobs and serverless batches (Phase 38).
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability

@@ -14,10 +14,9 @@ import (
 	"sync/atomic"
 )
 
-// ServiceNames lists every service in port order: service i listens on
-// PortBase+i unless the config file gives it an explicit port. The gateway, on
+// ServiceNames lists every service in startup order. The gateway, on
 // PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb"}
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "dataproc"}
 
 // Environment variables that override the config file.
 const (
@@ -51,6 +50,11 @@ func (sc ServiceConfig) EndpointURL() string {
 	return "http://" + sc.Addr()
 }
 
+// DataprocConfig holds Dataproc settings.
+type DataprocConfig struct {
+	MaxWorkers int `json:"max_workers"`
+}
+
 // Config is the application configuration.
 type Config struct {
 	DefaultProject string                   `json:"default_project"`
@@ -58,6 +62,7 @@ type Config struct {
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
 	IAM            IAMConfig                `json:"iam"`
+	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
 }
@@ -92,6 +97,7 @@ func DefaultConfigPath() string {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
+		Dataproc:       DataprocConfig{MaxWorkers: 2},
 		PortBase:       9000,
 		StateDir:       Home(),
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
@@ -113,6 +119,9 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	Dataproc *struct {
+		MaxWorkers *int `json:"max_workers"`
+	} `json:"dataproc"`
 	Projects map[string]ProjectConfig `json:"projects"`
 }
 
@@ -154,6 +163,9 @@ func LoadFile(path string) (*Config, error) {
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
+	if fc.Dataproc != nil && fc.Dataproc.MaxWorkers != nil {
+		cfg.Dataproc.MaxWorkers = *fc.Dataproc.MaxWorkers
+	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
 		sc, known := cfg.Services[name]
@@ -185,8 +197,8 @@ func LoadConfig(path string) (*Config, error) {
 
 	if p := os.Getenv(EnvPortBase); p != "" {
 		base, err := strconv.Atoi(p)
-		if err != nil || base < 0 || base > 65536-len(ServiceNames) {
-			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, 65536-len(ServiceNames))
+		if err != nil || base < 0 || base > 65535-max(len(ServiceNames)-1, DataprocPortOffset) {
+			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, 65535-max(len(ServiceNames)-1, DataprocPortOffset))
 		}
 		cfg.PortBase = base
 		cfg.applyPortBase()
@@ -210,6 +222,9 @@ func LoadConfig(path string) (*Config, error) {
 func (c *Config) Validate() error {
 	if err := ValidateProjectID(c.DefaultProject); err != nil {
 		return err
+	}
+	if c.Dataproc.MaxWorkers < 0 {
+		return errors.New("dataproc.max_workers must be nonnegative")
 	}
 	if c.StateDir == "" {
 		return errors.New("state_dir is empty")
@@ -257,10 +272,16 @@ func (c *Config) UseProjectNumbers() {
 	projectNumbers.Store(&m)
 }
 
+// DataprocPortOffset reserves 9027, leaving 9025 and 9026 available.
+const DataprocPortOffset = 27
+
 // applyPortBase sets every service port from PortBase.
 func (c *Config) applyPortBase() {
 	for i, name := range ServiceNames {
 		sc := c.Services[name]
+		if name == "dataproc" {
+			i = DataprocPortOffset
+		}
 		sc.Port = c.PortBase + i
 		c.Services[name] = sc
 	}

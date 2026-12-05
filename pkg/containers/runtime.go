@@ -52,8 +52,10 @@ type Runtime interface {
 // Container is a container to start.
 type Container struct {
 	Image, Name string
-	Env         map[string]string
-	Labels      map[string]string
+	// Network joins a user-defined Docker network when set.
+	Network string
+	Env     map[string]string
+	Labels  map[string]string
 	// Port is the container port the app listens on (PORT in its
 	// environment); DefaultPort if empty.
 	Port string
@@ -247,6 +249,9 @@ func containerArgs(c Container) []string {
 	// Lets the container reach gcp-local on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
 	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
+	if c.Network != "" {
+		args = append(args, "--network", c.Network)
+	}
 	if c.Platform != "" {
 		args = append(args, "--platform", c.Platform)
 	}

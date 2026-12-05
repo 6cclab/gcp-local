@@ -12,6 +12,7 @@ require (
 	cloud.google.com/go/certificatemanager v1.17.1
 	cloud.google.com/go/cloudtasks v1.21.1
 	cloud.google.com/go/compute v1.76.0
+	cloud.google.com/go/dataproc/v2 v2.29.0
 	cloud.google.com/go/datastore v1.28.1
 	cloud.google.com/go/eventarc v1.27.1
 	cloud.google.com/go/firestore v1.29.2
