@@ -21,8 +21,11 @@ import (
 // Defaults. 4566 is the port LocalStack used, so configs written for it
 // (AWS_ENDPOINT_URL, Terraform endpoints) work unchanged.
 const (
-	DefaultPort    = 4566
-	DefaultDNSPort = 5353
+	DefaultPort = 4566
+	// DefaultDNSPort answers Route 53 queries over UDP on the edge's port
+	// number, as gcp-local answers Cloud DNS on its port. 5353 is mDNS,
+	// which macOS already listens on.
+	DefaultDNSPort = DefaultPort
 	DefaultAccount = "000000000000"
 	DefaultRegion  = "us-east-1"
 )

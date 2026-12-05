@@ -27,7 +27,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  DNS       udp://localhost:5353
+  DNS       udp://localhost:4566
   Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, route53
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
@@ -56,7 +56,7 @@ export AWS_SECRET_ACCESS_KEY='test'
 export AWS_REGION='us-east-1'
 export AWS_DEFAULT_REGION='us-east-1'
 export AWS_EC2_METADATA_DISABLED='true'
-export AWS_LOCAL_DNS_PORT='5353'
+export AWS_LOCAL_DNS_PORT='4566'
 ```
 
 It unsets `AWS_PROFILE` and sets placeholder keys, so even in a shell set up for real AWS, a call
@@ -290,7 +290,7 @@ Lambda processing failures when a backup configuration is available.
 |---|---|---|
 | `listen` | `localhost` | |
 | `port` | `4566` | `AWS_LOCAL_PORT` |
-| `dns_port` | `5353` (UDP) | `AWS_LOCAL_DNS_PORT` |
+| `dns_port` | `4566` (UDP) | `AWS_LOCAL_DNS_PORT` |
 | `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
 | `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
 | `disabled_services` | none | |
@@ -300,12 +300,12 @@ Lambda processing failures when a backup configuration is available.
 ## Query Route 53 over DNS
 
 Point `dig` at the host configured in `listen` and the UDP port shown by
-`aws-local status`. The [Terraform example](../examples/aws/terraform/route53/)
+`aws-local status`: by default the edge's port number, 4566, over UDP. The [Terraform example](../examples/aws/terraform/route53/)
 creates the public zone and records used here.
 
 ```sh
-dig @127.0.0.1 -p 5353 www.route53.example A
-dig @127.0.0.1 -p 5353 route53.example MX
+dig @127.0.0.1 -p 4566 www.route53.example A
+dig @127.0.0.1 -p 4566 route53.example MX
 ```
 
 The listener refuses queries outside its public zones. Use `dns_port` or
