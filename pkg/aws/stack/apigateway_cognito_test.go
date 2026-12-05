@@ -34,7 +34,7 @@ func TestAPIGatewayCognitoAuthorizerWithARealPool(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := idp.AdminCreateUser(ctx, &cidp.AdminCreateUserInput{UserPoolId: pool.UserPool.Id, Username: aws.String(email),
-			MessageAction: types.MessageActionTypeSuppress,
+			MessageAction:  types.MessageActionTypeSuppress,
 			UserAttributes: []types.AttributeType{{Name: aws.String("email"), Value: aws.String(email)}}}); err != nil {
 			t.Fatal(err)
 		}

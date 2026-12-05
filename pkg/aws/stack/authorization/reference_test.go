@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"gcp-local/pkg/aws/protocol"
@@ -53,6 +54,26 @@ func TestPartiQLResources(t *testing.T) {
 	for _, statement := range []string{"SELECT * FROM", "SELECT * FROM A JOIN B", "UPDATE A SET n=1; DELETE FROM B"} {
 		if _, ok := partiQLCheck(statement); ok {
 			t.Errorf("accepted ambiguous or incomplete statement %q", statement)
+		}
+	}
+}
+
+// Every hand-written alias and API Gateway method names an action AWS's
+// service reference lists, so a typo can't grant or deny the wrong thing.
+func TestAliasesNameRealActions(t *testing.T) {
+	for service, operations := range aliases {
+		for operation, action := range operations {
+			prefix, name, _ := strings.Cut(action, ":")
+			if _, ok := reference[prefix][name]; !ok {
+				t.Errorf("%s.%s maps to %s, which isn't in the service reference", service, operation, action)
+			}
+		}
+	}
+	for service, operations := range apiGatewayMethods {
+		for operation, method := range operations {
+			if _, ok := reference["apigateway"][method]; !ok {
+				t.Errorf("%s.%s maps to apigateway:%s, which isn't in the service reference", service, operation, method)
+			}
 		}
 	}
 }

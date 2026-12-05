@@ -36,6 +36,10 @@ func Action(service, operation string) (string, bool) {
 	if alternate := aliases[service][operation]; alternate != "" {
 		return alternate, true
 	}
+	// API Gateway's management actions are HTTP methods, for both API versions.
+	if method := apiGatewayMethods[service][operation]; method != "" {
+		return "apigateway:" + method, true
+	}
 	if _, ok := reference[service][operation]; ok {
 		return service + ":" + operation, true
 	}
@@ -56,6 +60,28 @@ var aliases = map[string]map[string]string{
 		"HeadObject": "s3:GetObject", "DeleteObjects": "s3:DeleteObject", "CopyObject": "s3:PutObject",
 		"CreateMultipartUpload": "s3:PutObject", "UploadPart": "s3:PutObject", "UploadPartCopy": "s3:PutObject",
 		"CompleteMultipartUpload": "s3:PutObject", "ListParts": "s3:ListMultipartUploadParts",
+		// Bucket subresources whose action names differ from the operation's. S3 checks
+		// a Delete* call against the matching Put* permission.
+		"GetBucketCors": "s3:GetBucketCORS", "PutBucketCors": "s3:PutBucketCORS", "DeleteBucketCors": "s3:PutBucketCORS",
+		"GetBucketEncryption": "s3:GetEncryptionConfiguration", "PutBucketEncryption": "s3:PutEncryptionConfiguration",
+		"DeleteBucketEncryption":                "s3:PutEncryptionConfiguration",
+		"GetBucketLifecycleConfiguration":       "s3:GetLifecycleConfiguration",
+		"PutBucketLifecycleConfiguration":       "s3:PutLifecycleConfiguration",
+		"DeleteBucketLifecycleConfiguration":    "s3:PutLifecycleConfiguration",
+		"GetBucketAccelerateConfiguration":      "s3:GetAccelerateConfiguration",
+		"PutBucketAccelerateConfiguration":      "s3:PutAccelerateConfiguration",
+		"DeleteBucketAccelerateConfiguration":   "s3:PutAccelerateConfiguration",
+		"GetBucketNotificationConfiguration":    "s3:GetBucketNotification",
+		"PutBucketNotificationConfiguration":    "s3:PutBucketNotification",
+		"DeleteBucketNotificationConfiguration": "s3:PutBucketNotification",
+		"GetBucketReplication":                  "s3:GetReplicationConfiguration", "PutBucketReplication": "s3:PutReplicationConfiguration",
+		"DeleteBucketReplication": "s3:PutReplicationConfiguration",
+		"DeleteBucketAcl":         "s3:PutBucketAcl", "DeleteBucketLogging": "s3:PutBucketLogging",
+		"DeleteBucketObjectLockConfiguration": "s3:PutBucketObjectLockConfiguration",
+		"DeleteBucketRequestPayment":          "s3:PutBucketRequestPayment",
+		"DeleteBucketOwnershipControls":       "s3:PutBucketOwnershipControls",
+		"DeleteBucketPublicAccessBlock":       "s3:PutBucketPublicAccessBlock",
+		"DeleteBucketTagging":                 "s3:PutBucketTagging",
 	},
 	"lambda": {"Invoke": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
 }
