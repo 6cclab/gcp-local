@@ -63,3 +63,11 @@ func (d *Docker) Volumes(ctx context.Context, labels map[string]string) ([]strin
 func (d *Docker) Networks(ctx context.Context, labels map[string]string) ([]string, error) {
 	return d.names(ctx, []string{"network", "ls", "--format", "{{.Name}}"}, labels)
 }
+
+// ContainerIP returns a container's address on a private bridge.
+func (d *Docker) ContainerIP(ctx context.Context, name, network string) (string, error) {
+	var out bytes.Buffer
+	format := `{{with index .NetworkSettings.Networks "` + network + `"}}{{.IPAddress}}{{end}}`
+	err := d.run(ctx, &out, "inspect", "--format", format, name)
+	return strings.TrimSpace(out.String()), err
+}

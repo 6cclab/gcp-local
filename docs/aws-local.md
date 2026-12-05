@@ -2,14 +2,14 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, ElastiCache, Lambda, Step Functions, and CloudFormation, all on one port for their APIs. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB and Lambda also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB, ElastiCache and Lambda also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -182,10 +182,22 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| ElastiCache | Redis OSS, Valkey and multi-node Memcached clusters in Docker. Redis OSS and Valkey replication groups have real replicas, manual failover and Redis Cluster sharding. Serverless caches run one Redis OSS or Valkey node. Supports AUTH tokens, named ACL users and user groups, local RDB snapshots with copy and restore, parameter groups, subnet groups, security groups and tags. | The API returns `localhost` and mapped ports. Connections use plain TCP even when transit encryption is enabled. Network placement, security groups, encryption settings, maintenance, automatic failover settings and managed backup schedules are stored without applying AWS infrastructure behavior. Supported runtime parameters are applied with Redis `CONFIG SET`. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |
 | CloudFormation | JSON and YAML stacks, change sets, rollback, outputs, exports and imports, nested stacks, wait conditions, and Lambda or SNS custom resources. Template URLs resolve to local S3. Supported types are listed below. | Stack policies are stored without enforcement. Snapshot policies retain the resource. Drift checks compare properties returned by the local service. Transforms, stack sets, hooks, and the registry are unsupported. |
+
+Use the node endpoints from `DescribeCacheClusters --show-cache-node-info` for Memcached. Its
+configuration endpoint points to the first node. Memcached auto discovery is unsupported. For a
+replication group, use the returned primary and reader ports separately. The reader points to one
+replica, or the primary when there are no replicas. Cluster mode uses Redis Cluster on a private
+Docker bridge, with redirects advertising host-mapped ports. Cluster mode is set at creation.
+Live resharding and in-place engine upgrades are unsupported. Serverless exposes one endpoint for
+reads and writes. Named ACL users are applied to attached caches, which reserve the default Redis
+account for local administration and password AUTH. IAM authentication on the cache connection is
+unsupported. Local RDB snapshots stay in the aws-local state directory. Global datastores, data
+tiering, real TLS and Outposts are outside the emulation.
 
 CloudFormation supports these resource types. Each row gives the namespace and the type names within it.
 

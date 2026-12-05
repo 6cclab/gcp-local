@@ -85,3 +85,13 @@ cloudformation exports list=ListExports items=Exports id=Name
 apigatewayv2 apis list=GetApis items=items id=apiId get=GetApi create=CreateApi update=UpdateApi delete=DeleteApi
 apigatewayv2 routes parent=apis list=GetRoutes items=items id=routeId get=GetRoute create=CreateRoute update=UpdateRoute delete=DeleteRoute
 apigatewayv2 stages parent=apis list=GetStages items=items id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
+
+elasticache clusters list=DescribeCacheClusters items=CacheClusters id=CacheClusterId page=Marker:Marker listbody={"ShowCacheNodeInfo":true} create=CreateCacheCluster update=ModifyCacheCluster delete=DeleteCacheCluster
+elasticache replication-groups list=DescribeReplicationGroups items=ReplicationGroups id=ReplicationGroupId page=Marker:Marker create=CreateReplicationGroup update=ModifyReplicationGroup delete=DeleteReplicationGroup
+elasticache serverless-caches list=DescribeServerlessCaches items=ServerlessCaches id=ServerlessCacheName page=NextToken:NextToken create=CreateServerlessCache update=ModifyServerlessCache delete=DeleteServerlessCache
+elasticache snapshots list=DescribeSnapshots items=Snapshots id=SnapshotName page=Marker:Marker create=CreateSnapshot delete=DeleteSnapshot
+elasticache parameter-groups list=DescribeCacheParameterGroups items=CacheParameterGroups id=CacheParameterGroupName page=Marker:Marker create=CreateCacheParameterGroup update=ModifyCacheParameterGroup delete=DeleteCacheParameterGroup
+elasticache subnet-groups list=DescribeCacheSubnetGroups items=CacheSubnetGroups id=CacheSubnetGroupName page=Marker:Marker create=CreateCacheSubnetGroup update=ModifyCacheSubnetGroup delete=DeleteCacheSubnetGroup
+elasticache security-groups list=DescribeCacheSecurityGroups items=CacheSecurityGroups id=CacheSecurityGroupName page=Marker:Marker create=CreateCacheSecurityGroup delete=DeleteCacheSecurityGroup
+elasticache users list=DescribeUsers items=Users id=UserId page=Marker:Marker create=CreateUser update=ModifyUser delete=DeleteUser
+elasticache user-groups list=DescribeUserGroups items=UserGroups id=UserGroupId page=Marker:Marker create=CreateUserGroup update=ModifyUserGroup delete=DeleteUserGroup
