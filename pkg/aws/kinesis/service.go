@@ -86,6 +86,12 @@ type Service struct {
 
 	// Serialize read-modify-write operations, including delivery and trimming.
 	mu sync.Mutex
+
+	subMu         sync.Mutex
+	subscriptions map[subscriptionKey]*subscription
+	changed       chan struct{}
+	stopping      chan struct{}
+	stopOnce      sync.Once
 }
 
 func Open(stateDir string, now func() time.Time) *Service {
@@ -94,13 +100,19 @@ func Open(stateDir string, now func() time.Time) *Service {
 	}
 	s := &Service{dbs: awslocal.NewDBs(stateDir, "kinesis", steps), stateDir: stateDir,
 		now: now, table: protocol.NewTable("kinesis"), key: uuid.NewString()}
+	s.subscriptions = make(map[subscriptionKey]*subscription)
+	s.changed = make(chan struct{})
+	s.stopping = make(chan struct{})
 	s.registerStreams()
 	s.registerRecords()
 	s.registerResources()
 	return s
 }
 
-func (s *Service) Close() error { return s.dbs.Close() }
+func (s *Service) Close() error {
+	s.EndRequests()
+	return s.dbs.Close()
+}
 
 // Call invokes a Kinesis operation for another local service.
 func (s *Service) Call(ctx context.Context, op string, body []byte) ([]byte, error) {
@@ -136,7 +148,16 @@ func (s *Service) LatestSequence(ctx context.Context, streamARN, shardID string)
 }
 
 func (s *Service) Table() *protocol.Table { return s.table }
-func (s *Service) Handler() http.Handler  { return protocol.JSONHandler(s.table, TargetPrefix, "1.1") }
+func (s *Service) Handler() http.Handler {
+	fallback := protocol.JSONHandler(s.table, TargetPrefix, "1.1")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/" && r.Header.Get("X-Amz-Target") == TargetPrefix+".SubscribeToShard" {
+			s.subscribe(w, r)
+			return
+		}
+		fallback.ServeHTTP(w, r)
+	})
+}
 
 func apiError(code, format string, args ...any) error {
 	return protocol.Errorf(http.StatusBadRequest, code, format, args...)
@@ -248,6 +269,9 @@ func streamOp[I any](s *Service, name string, ref func(*I) streamRef, write bool
 			}
 			return err
 		})
+		if err == nil && (write || name == "DeleteStream") {
+			s.wakeSubscriptions()
+		}
 		if out == nil {
 			out = result(object{})
 		}
@@ -262,6 +286,7 @@ func refOf[I interface{ ref() streamRef }](in I) streamRef { return in.ref() }
 func result(o object) *object { return &o }
 
 func (s *Service) Tick(ctx context.Context) {
+	s.expireSubscriptions()
 	if err := s.trim(ctx); err != nil {
 		slog.Error("Kinesis retention trim failed", "error", err)
 	}
@@ -309,7 +334,7 @@ func (s *Service) Receive(ctx context.Context, arn string, message awslocal.Mess
 	if key == "" {
 		key = uuid.NewString()
 	}
-	return s.transaction(ctx, l.Account, func(tx *sql.Tx) error {
+	err = s.transaction(ctx, l.Account, func(tx *sql.Tx) error {
 		st, err := load(ctx, tx, l)
 		if err != nil {
 			return err
@@ -319,4 +344,8 @@ func (s *Service) Receive(ctx context.Context, arn string, message awslocal.Mess
 		}
 		return save(ctx, tx, l, st)
 	})
+	if err == nil {
+		s.wakeSubscriptions()
+	}
+	return err
 }

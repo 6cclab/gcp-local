@@ -73,10 +73,13 @@ var steps = []string{
 		attempts INTEGER NOT NULL,
 		next_at INTEGER NOT NULL
 	)`,
+	awslocal.OutboxSchema("sns"), mobileSchema,
 }
 
 // Service is SNS.
 type Service struct {
+	awslocal.OutboxStore
+	endpoint func() string
 	stateDir string
 	dbs      *awslocal.DBs
 	targets  *awslocal.Targets
@@ -96,6 +99,8 @@ func Open(stateDir string, targets *awslocal.Targets, now func() time.Time, clie
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
 	s := &Service{stateDir: stateDir, dbs: awslocal.NewDBs(stateDir, "sns", steps), targets: targets, client: client, now: now, table: protocol.NewTable("sns")}
+	s.OutboxStore = awslocal.OutboxStore{DBs: s.dbs, Service: "sns"}
+	s.registerMobile()
 	s.registerTopics()
 	s.registerSubscriptions()
 	s.registerPublish()
@@ -123,9 +128,17 @@ func (s *Service) Handler() http.Handler {
 	})
 }
 
-func baseURL(ctx context.Context) string {
+// SetEndpoint supplies the edge URL for operations called through the console.
+func (s *Service) SetEndpoint(endpoint func() string) { s.endpoint = endpoint }
+
+func (s *Service) deliveryURL(ctx context.Context) string {
 	if b, _ := ctx.Value(baseKey{}).(string); b != "" {
 		return b
+	}
+	if s.endpoint != nil {
+		if b := s.endpoint(); b != "" {
+			return b
+		}
 	}
 	return "http://localhost:4566"
 }
