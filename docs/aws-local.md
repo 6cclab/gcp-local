@@ -325,7 +325,12 @@ The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:
 SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
 with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
 a token code on `GetSessionToken`. It accepts that code without validating it. Web identity trust
-conditions use the JWT's claims without verifying its issuer signature. Step Functions exposes execution-role policies through IAM. API Gateway and CloudFormation are outside this build.
+conditions use the JWT's claims without verifying its issuer signature. Step Functions exposes execution-role policies through IAM.
+
+API Gateway and CloudFormation API calls are checked like any other: API Gateway's actions are
+HTTP methods on the resource's path (`apigateway:GET` on `arn:aws:apigateway:REGION::/restapis/ID`),
+and a CloudFormation call that names a stack acts on `stack/NAME/*`. CloudFormation then creates
+the stack's resources without checking them against the caller's permissions or a stack role.
 
 ## Reset
 

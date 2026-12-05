@@ -64,11 +64,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 		}
 		principal, err := a.principal(ctx, caller)
 		if err != nil {
-			return a.failure(service, "The caller's IAM policies could not be evaluated.")
+			return a.failure(service, "aws-local couldn't evaluate the caller's IAM policies.")
 		}
 		action, mapped := authorization.Action(service, operation)
 		if !mapped {
-			return a.failure(service, "No IAM action is registered for "+action+".")
+			return a.failure(service, "aws-local doesn't know which IAM action "+service+"."+operation+" needs.")
 		}
 		fields := authorization.InputMap(input)
 		if service == "iam" && !strings.HasPrefix(operation, "Create") {
@@ -77,7 +77,7 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 		if service == "dynamodb" {
 			if checks, compound := authorization.DynamoDBChecks(operation, fields); compound {
 				if len(checks) == 0 {
-					return a.failure(service, "The DynamoDB request's IAM resources could not be determined.")
+					return a.failure(service, "aws-local couldn't work out which actions and tables the DynamoDB request needs.")
 				}
 				for _, check := range checks {
 					scope := a.requestContext(ctx, r, caller, principal, service, check.Fields)
@@ -313,7 +313,7 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 	if source, ok := a.stack.services[arn.Service].(awslocal.ResourcePolicies); ok {
 		binding, err := source.ResourcePolicy(ctx, req.Resource)
 		if err != nil && !resourceMissing(err) {
-			return a.failure(service, "The resource policy could not be evaluated.")
+			return a.failure(service, "aws-local couldn't evaluate the resource's policy.")
 		}
 		if binding.Account != "" {
 			req.ResourceAccount = binding.Account
@@ -328,7 +328,7 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 		if binding.Document != "" {
 			doc, err := policy.Parse(binding.Document)
 			if err != nil {
-				return a.failure(service, "The resource policy could not be evaluated.")
+				return a.failure(service, "aws-local couldn't evaluate the resource's policy.")
 			}
 			if arn.Service == "kms" {
 				grants, delegated := doc.KeyPolicy(req.ResourceAccount)
@@ -389,7 +389,7 @@ func (a iamAuthorization) trust(ctx context.Context, trust sts.TrustRequest) err
 	if trust.PrincipalType == "" && ok {
 		principal, err = a.principal(ctx, caller)
 		if err != nil {
-			return a.failure("sts", "The caller's IAM policies could not be evaluated.")
+			return a.failure("sts", "aws-local couldn't evaluate the caller's IAM policies.")
 		}
 	} else {
 		caller.Arn = trust.Principal
@@ -430,7 +430,7 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 			"kinesis": "kinesis:PutRecord", "firehose": "firehose:PutRecord", "s3": "s3:PutObject"}[dest.Service]
 	}
 	if action == "" {
-		return a.failure(dest.Service, "No IAM action is registered for delivery to "+target+".")
+		return a.failure(dest.Service, "aws-local doesn't know which IAM action delivery to "+target+" needs.")
 	}
 	account := message.SourceAccount
 	if account == "" {
@@ -466,7 +466,7 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		}
 		p, err = a.principal(ctx, caller)
 		if err != nil {
-			return a.failure(dest.Service, "The delivery role's IAM policies could not be evaluated.")
+			return a.failure(dest.Service, "aws-local couldn't evaluate the delivery role's IAM policies.")
 		}
 		for k, v := range contextKeys(caller, p, a.stack.Now()) {
 			keys[k] = v
@@ -516,7 +516,7 @@ func (a iamAuthorization) mapping(ctx context.Context, role, source, account, ta
 	}
 	principal, err := a.principal(ctx, caller)
 	if err != nil {
-		return a.failure(arn.Service, "The Lambda execution role's IAM policies could not be evaluated.")
+		return a.failure(arn.Service, "aws-local couldn't evaluate the Lambda execution role's IAM policies.")
 	}
 	keys := contextKeys(caller, principal, a.stack.Now())
 	keys["aws:SourceArn"] = []string{source}

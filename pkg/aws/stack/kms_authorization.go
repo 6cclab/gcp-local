@@ -61,7 +61,7 @@ func (a iamAuthorization) kmsForwarded(ctx context.Context, action, key, account
 	}
 	principal, err := a.principal(ctx, caller)
 	if err != nil {
-		return a.failure("kms", "The caller's IAM policies could not be evaluated.")
+		return a.failure("kms", "aws-local couldn't evaluate the caller's IAM policies.")
 	}
 	scope := contextKeys(caller, principal, a.stack.Now())
 	scope["kms:ViaService"] = []string{call.Service + "." + region + ".amazonaws.com"}
