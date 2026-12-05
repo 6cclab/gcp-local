@@ -592,14 +592,14 @@ func (s *Service) GetIamPolicy(_ context.Context, r *iampb.GetIamPolicyRequest) 
 	return iampolicy.Get(db, name, nil)
 }
 
-func (s *Service) SetIamPolicy(_ context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
+func (s *Service) SetIamPolicy(ctx context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, name, err := s.policyDB(r.GetResource())
 	if err != nil {
 		return nil, err
 	}
-	return iampolicy.Set(db, name, r.GetPolicy(), r.GetUpdateMask(), nil)
+	return iampolicy.SetChecked(ctx, db, name, r.GetPolicy(), r.GetUpdateMask(), nil)
 }
 
 func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {

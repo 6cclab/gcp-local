@@ -3,13 +3,10 @@
 // each API method of Cloud Storage, Secret Manager, Cloud KMS, Cloud Tasks,
 // IAM and Pub/Sub to the permission Google requires, and evaluates the
 // policies gcp-local stores for the resource and its ancestors.
-//
-// What it does not do: custom roles, deny policies, the organization and
-// folder hierarchy, groups, VPC Service Controls, and conditions (a
-// conditional binding grants nothing).
 package iamcheck
 
 import (
+	"gcp-local/pkg/gcp/iamcondition"
 	"strings"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -47,25 +44,29 @@ type Evaluator struct {
 	// Project returns a project's IAM policy, for the legacy members
 	// projectOwner:P, projectEditor:P and projectViewer:P. Nil means no
 	// project has one.
-	Project func(project string) *iampb.Policy
+	Project       func(project string) *iampb.Policy
+	CustomRoleHas func(role, permission string) bool
 }
 
 // Allowed reports whether p holds permission under any of the policies (a
 // resource's own and its ancestors', in any order: access is the union).
 func (e Evaluator) Allowed(p Principal, permission string, policies ...*iampb.Policy) bool {
+	return e.allowed(p, permission, iamcondition.Attributes{}, policies...)
+}
+
+func (e Evaluator) allowed(p Principal, permission string, attrs iamcondition.Attributes, policies ...*iampb.Policy) bool {
 	if p.Admin {
 		return true
 	}
 	for _, pol := range policies {
 		for _, b := range pol.GetBindings() {
-			if b.GetCondition() != nil {
-				continue // conditions aren't evaluated, so the binding grants nothing
-			}
-			if !roleHas(b.GetRole(), permission) {
+			role := b.GetRole()
+			if !roleHas(role, permission) && !(strings.HasPrefix(role, "projects/") &&
+				e.CustomRoleHas != nil && e.CustomRoleHas(role, permission)) {
 				continue
 			}
 			for _, m := range b.GetMembers() {
-				if e.matches(p, m) {
+				if e.matches(p, m) && (b.GetCondition() == nil || iamcondition.Match(b.GetCondition().GetExpression(), attrs, false)) {
 					return true
 				}
 			}

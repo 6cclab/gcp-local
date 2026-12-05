@@ -514,7 +514,8 @@ Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection 
 and Autokey. Ciphertexts aren't compatible with Google's.
 
 ### Phase 13: Artifact Registry
-- **Repositories** and a Docker registry, so images built locally deploy to Cloud Run
+- **Repositories** and a Docker registry, so images built locally deploy to Cloud Run; the package
+  formats (npm, Maven, Python, apt, yum, Go), remote and virtual repositories and cleanup policies
 
 Built:
 - **Artifact Registry API v1** (gRPC and REST on port 9012): repositories (create and delete as
@@ -532,8 +533,31 @@ Built:
   tags), npm, a remote Docker Hub repository and an IAM binding. Verified with a real `docker push`,
   `docker pull` and a Cloud Run deploy of the pushed image.
 
-Not emulated: formats other than Docker (stored, not served), remote and virtual repositories (stored,
-not proxied), cleanup policies (stored, not applied), vulnerability scanning, attachments and rules.
+- **Package formats** on the same port under a prefix (`/npm/`, `/maven/`, `/python/`, `/go/`,
+  `/apt/`, `/yum/`), each in its own file in `pkg/gcp/artifactregistry`: the npm registry API
+  (publish, packument, tarballs, dist-tags), Maven paths with generated `maven-metadata.xml` and
+  checksums (version policy and release immutability enforced), the Python simple index (HTML and
+  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from the stored packages,
+  unsigned), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
+  protocol. apt packages, rpms and Go modules are uploaded through the REST media-upload endpoints
+  (`aptArtifacts:create`, `yumArtifacts:create`, `goModules:create`). All of them keep packages,
+  versions, files and tags in one generic store, so the API's `packages`, `versions`, `files`,
+  `tags`, `npmPackages`, `pythonPackages` and `mavenArtifacts` show what a tool uploaded, and a
+  delete through the API removes what the tool sees.
+- **Remote repositories** (npm, Maven, Python, yum) fetch from their upstream (npmjs, Maven Central,
+  PyPI or a custom URL) and cache files for good; index documents are fetched again after ten
+  minutes on the service clock. **Virtual repositories** (npm, Maven, Python) read through their
+  upstream policies by priority and merge indexes.
+- **Cleanup policies** (delete and keep conditions, most recent versions, dry run) run once a day per
+  repository on the service clock, for every format including Docker; `Service.Tick` is called every
+  minute by `gcp-local start`. Dry runs only record what would be deleted (`Service.CleanupLog`).
+- **Rules and attachments** are stored and served through the API.
+- **IaC**: `examples/gcp/terraform/artifactregistry-formats`: npm, Maven and Python repositories, a
+  remote npm repository, a virtual one and a cleanup policy.
+
+Not emulated: remote and virtual Docker repositories, remote apt, virtual apt/yum/Go, upstream
+credentials, apt signing, import of apt and yum artifacts from Cloud Storage, generic and KFP
+repositories (stored and listed, not served), rule conditions, vulnerability scanning.
 
 ### Phase 14: Cloud Run jobs
 - **Jobs** that run tasks to completion, for batch work
@@ -1167,7 +1191,7 @@ Built: `iam.enforce` / `GCP_LOCAL_IAM_ENFORCE` (shown by `status`). `pkg/gcp/iam
 port (HTTP middleware, gRPC first-message peek, the `pkg/gcp/rest` `Authorizer` hook), method-to-permission
 tables for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM, predefined roles to
 permissions, and the evaluator (union over the resource's ancestors; `allUsers`, `allAuthenticatedUsers`,
-`domain:`, legacy project members; conditional bindings grant nothing). Callers: `Bearer
+`domain:` and legacy project members). Callers: `Bearer
 gcp-local:user:EMAIL`, `gcp-local:serviceAccount:EMAIL`, `gcp-local:admin`, IAM Credentials
 `generateAccessToken` tokens (gateway `/iam_credentials/`), and key files whose `token_uri` is the
 gateway's `/oauth2/token` (JWT-bearer exchange; self-signed JWTs verify too). 401 for unknown or expired
@@ -1191,7 +1215,15 @@ then: they use token-less clients).
 exists under their lock and call `Test` after releasing it (the guard reads accounts and bucket policies
 through IAM and Storage).
 
-Not emulated: conditions, custom roles, deny policies, groups, organization and folder hierarchy, VPC
+Built: project custom roles in IAM v1, with a seven-day soft delete on the service clock, and
+grantable-role and testable-permission queries from the local catalog. Version-3 allow policies
+evaluate CEL time, resource and grant-change attributes. Tag checks return false because the
+emulator has no resource tags. IAM v2 completes project deny policy writes as long-running
+operations and checks deny rules before evaluating allow bindings. User and service account
+principals and the public principal set are evaluated. The Terraform `iam-advanced` example
+applies, plans, imports and destroys all three resources.
+
+Not emulated: groups, organization and folder hierarchy, VPC
 Service Controls, `actAs`, the dead-letter publishing identity, Workflows connectors calling as the
 workflow's service account, and enforcement on other services. Roles:
 `pkg/gcp/iamcheck/roles.json`, generated by `pkg/gcp/iamcheck/genroles` from

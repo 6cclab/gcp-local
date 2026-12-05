@@ -87,6 +87,16 @@ var methods = func() map[string]Method {
 		"DisableServiceAccountKey": "iam.serviceAccountKeys.disable", "EnableServiceAccountKey": "iam.serviceAccountKeys.enable",
 	})
 
+	add("google.iam.admin.v1.IAM", nil, map[string]string{
+		"CreateRole": "iam.roles.create", "GetRole": "iam.roles.get", "ListRoles": "iam.roles.list",
+		"UpdateRole": "iam.roles.update", "DeleteRole": "iam.roles.delete", "UndeleteRole": "iam.roles.undelete",
+	})
+	add("google.iam.v2.Policies", nil, map[string]string{
+		"CreatePolicy": "iam.denypolicies.create", "GetPolicy": "iam.denypolicies.get",
+		"ListPolicies": "iam.denypolicies.list", "UpdatePolicy": "iam.denypolicies.update",
+		"DeletePolicy": "iam.denypolicies.delete",
+	})
+
 	add("google.pubsub.v1.Publisher", pubsubCollections, map[string]string{
 		"CreateTopic": "pubsub.topics.create", "GetTopic": "pubsub.topics.get", "UpdateTopic": "pubsub.topics.update",
 		"ListTopics": "pubsub.topics.list", "DeleteTopic": "pubsub.topics.delete", "Publish": "pubsub.topics.publish",
@@ -113,6 +123,8 @@ var methods = func() map[string]Method {
 	}
 	m["google.iam.v1.IAMPolicy.GetIamPolicy"] = Method{Collections: allCollections, ByCollection: get}
 	m["google.iam.v1.IAMPolicy.SetIamPolicy"] = Method{Collections: allCollections, ByCollection: set}
+	m["google.iam.admin.v1.IAM.GetIamPolicy"] = Method{Perm: "iam.serviceAccounts.getIamPolicy", Collections: saCollections}
+	m["google.iam.admin.v1.IAM.SetIamPolicy"] = Method{Perm: "iam.serviceAccounts.setIamPolicy", Collections: saCollections}
 	return m
 }()
 
