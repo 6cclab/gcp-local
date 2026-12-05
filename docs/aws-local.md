@@ -1,6 +1,6 @@
 # aws-local
 
-AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
+AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
 EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
@@ -97,6 +97,23 @@ Every service shares one port, so the edge works out which service each request 
 A request for a service aws-local doesn't emulate gets an error in that protocol's shape, such as
 `aws-local doesn't emulate AWSGlue.`
 
+## Outbox
+
+SES email and SNS email, SMS and mobile push messages are recorded locally. The
+console API lists records newest first for one account and region. The optional
+`service`, `kind` and `to` parameters filter by exact value. Raw email bytes
+appear as base64 in `Raw`. A pending SNS email subscription records a
+confirmation message whose `Attributes.SubscribeURL` can be fetched locally.
+
+```sh
+outbox=http://localhost:4566/_aws-local/api/v1/accounts/000000000000/regions/us-east-1/messages
+curl "$outbox"
+curl "$outbox?service=ses&kind=email&to=recipient%40example.test"
+curl -X DELETE "$outbox"
+```
+
+DELETE clears all records in that account and region and returns HTTP 204.
+
 ## Terraform and OpenTofu
 
 ```sh
@@ -139,7 +156,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 | IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policies aren't enforced; any role can be assumed |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
-| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries | Email, SMS and mobile push subscriptions are stored, not delivered |
+| SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
+| SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |

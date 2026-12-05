@@ -34,6 +34,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"s3", "S3", "s3", "2006-03-01"},
 	{"sqs", "SQS", "sqs", "2012-11-05"},
 	{"sns", "SNS", "sns", "2010-03-31"},
+	{"ses", "SES", "sesv2", "2019-09-27"},
 	{"secretsmanager", "Secrets Manager", "secrets-manager", "2017-10-17"},
 	{"ssm", "Parameter Store", "ssm", "2014-11-06"},
 	{"kms", "KMS", "kms", "2014-11-01"},

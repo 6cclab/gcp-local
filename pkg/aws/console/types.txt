@@ -54,3 +54,7 @@ firehose streams list=ListDeliveryStreams items=DeliveryStreamNames id=DeliveryS
 kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=DescribeStreamSummary unwrap=StreamDescriptionSummary create=CreateStream delete=DeleteStream
 
 lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction
+
+ses identities list=ListEmailIdentities items=EmailIdentities id=EmailIdentity:IdentityName get=GetEmailIdentity create=CreateEmailIdentity delete=DeleteEmailIdentity
+ses templates list=ListEmailTemplates items=TemplatesMetadata id=TemplateName get=GetEmailTemplate create=CreateEmailTemplate update=UpdateEmailTemplate delete=DeleteEmailTemplate
+ses configurationSets list=ListConfigurationSets items=ConfigurationSets id=ConfigurationSetName get=GetConfigurationSet create=CreateConfigurationSet delete=DeleteConfigurationSet
