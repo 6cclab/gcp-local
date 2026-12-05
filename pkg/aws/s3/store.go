@@ -81,6 +81,20 @@ var steps = []string{
 		checksum TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (upload_id, part_number)
 	)`,
+	`ALTER TABLE s3_objects ADD COLUMN noncurrent_since INTEGER`,
+	`UPDATE s3_objects AS old SET noncurrent_since = (
+		SELECT modified FROM s3_objects AS newer WHERE newer.bucket = old.bucket AND newer.key = old.key
+		AND newer.seq > old.seq ORDER BY newer.seq LIMIT 1
+	) WHERE latest = 0`,
+	`CREATE TABLE s3_access_points (
+		name TEXT NOT NULL, account TEXT NOT NULL, region TEXT NOT NULL,
+		bucket TEXT NOT NULL REFERENCES s3_buckets(name), bucket_account TEXT NOT NULL,
+		created INTEGER NOT NULL, vpc TEXT NOT NULL,
+		block_public_acls INTEGER NOT NULL, ignore_public_acls INTEGER NOT NULL,
+		block_public_policy INTEGER NOT NULL, restrict_public_buckets INTEGER NOT NULL,
+		policy TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '{}',
+		PRIMARY KEY (name, account, region)
+	)`,
 }
 
 // store is S3's database and blob directory.
@@ -201,6 +215,23 @@ type querier interface {
 	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
 }
 
+func queryRows[T any](ctx context.Context, q querier, query string, scan func(*sql.Rows) (T, error), args ...any) ([]T, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []T
+	for rows.Next() {
+		value, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, value)
+	}
+	return result, rows.Err()
+}
+
 // object is a row of s3_objects: one version of a key, or a delete marker.
 type object struct {
 	Bucket       string
@@ -296,7 +327,7 @@ func (s *store) putVersion(ctx context.Context, tx *sql.Tx, b *bucket, o *object
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE s3_objects SET latest = 0 WHERE bucket = ? AND key = ? AND latest = 1`, b.Name, o.Key); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE s3_objects SET latest = 0, noncurrent_since = ? WHERE bucket = ? AND key = ? AND latest = 1`, o.Modified.UnixMilli(), b.Name, o.Key); err != nil {
 		return nil, err
 	}
 	var seq int64
@@ -328,7 +359,7 @@ func (s *store) deleteVersion(ctx context.Context, tx *sql.Tx, bucketName, key, 
 		return "", false, err
 	}
 	if latest {
-		_, err = tx.ExecContext(ctx, `UPDATE s3_objects SET latest = 1 WHERE bucket = ? AND key = ? AND seq = (SELECT MAX(seq) FROM s3_objects WHERE bucket = ? AND key = ?)`,
+		_, err = tx.ExecContext(ctx, `UPDATE s3_objects SET latest = 1, noncurrent_since = NULL WHERE bucket = ? AND key = ? AND seq = (SELECT MAX(seq) FROM s3_objects WHERE bucket = ? AND key = ?)`,
 			bucketName, key, bucketName, key)
 	}
 	return blob, wasMarker, err

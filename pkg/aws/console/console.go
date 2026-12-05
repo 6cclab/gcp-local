@@ -194,10 +194,21 @@ func (c *Console) call(w http.ResponseWriter, r *http.Request, service, op strin
 	if service == "lambda" && op == "DeleteLayerVersion" {
 		body = layerDeleteForConsole(body)
 	}
+	var ecsMember string
+	if service == "ecs" {
+		body, ecsMember = ecsDescribeInput(op, body)
+	}
 	out, perr := c.run(r.Context(), scope, service, op, body)
 	if perr != nil {
 		writeAWSError(w, perr)
 		return
+	}
+	if ecsMember != "" {
+		out, perr = ecsDescribeOutput(ecsMember, out)
+		if perr != nil {
+			writeAWSError(w, perr)
+			return
+		}
 	}
 	if service == "lambda" && op == "ListLayers" {
 		out, err = layerListForConsole(out)

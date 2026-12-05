@@ -4,6 +4,15 @@ package authorization
 func PassedRoles(service, operation string, fields map[string]any) (string, []string) {
 	var values []string
 	switch service {
+	case "ecs":
+		source := fields
+		if operation == "RunTask" || operation == "StartTask" {
+			source, _ = fields["overrides"].(map[string]any)
+		}
+		if operation == "RegisterTaskDefinition" || operation == "RunTask" || operation == "StartTask" {
+			values = append(stringsFrom(source["taskRoleArn"]), stringsFrom(source["executionRoleArn"])...)
+		}
+		return "ecs-tasks.amazonaws.com", values
 	case "cloudformation":
 		switch operation {
 		case "CreateStack", "UpdateStack", "CreateChangeSet", "DeleteStack", "ContinueUpdateRollback":

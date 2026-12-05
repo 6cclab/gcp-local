@@ -65,7 +65,7 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				return nil
 			}
 		}
-		if service == "cognito-idp" && (strings.HasPrefix(operation, "InitiateAuth") || strings.HasPrefix(operation, "RespondToAuthChallenge")) {
+		if service == "cognito-idp" && authorization.CognitoTokenOperation(operation) {
 			return nil
 		}
 		principal, err := a.principal(ctx, caller)
@@ -97,6 +97,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				return nil
 			}
 		}
+		if service == "kms" {
+			if err := kmsGrantFields(operation, fields); err != nil {
+				return err
+			}
+		}
 		if service == "kms" && (operation == "Decrypt" || operation == "ReEncrypt") {
 			return a.kmsCryptAuthorization(ctx, r, operation, caller, principal, fields)
 		}
@@ -114,6 +119,8 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				action = "s3:DeleteObjectVersionTagging"
 			case "s3:GetObjectAcl":
 				action = "s3:GetObjectVersionAcl"
+			case "s3:PutObjectAcl":
+				action = "s3:PutObjectVersionAcl"
 			}
 		}
 		scope := a.requestContext(ctx, r, caller, principal, service, fields)
@@ -130,6 +137,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			}
 		}
 		resources := authorization.Resources(action, caller, fields)
+		if service == "s3" {
+			if resource := s3AuthorizationResource(fields); resource != "" {
+				resources = []string{resource}
+			}
+		}
 		if arn, ok := authorization.APIGatewayResource(service, operation, caller, fields); ok {
 			resources = []string{arn}
 		}
@@ -168,7 +180,14 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				req.Context["aws:PrincipalAccount"] = []string{"anonymous"}
 				req.Context["aws:PrincipalType"] = []string{"Anonymous"}
 			}
-			if err := a.check(ctx, service, req, principal.Policies); err != nil {
+			var err error
+			if bucket, _ := fields["Bucket"].(string); service == "s3" && bucket != "" {
+				apARN, _ := fields["AccessPointArn"].(string)
+				err = a.checkS3(ctx, req, principal.Policies, fields, apARN)
+			} else {
+				err = a.check(ctx, service, req, principal.Policies)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -311,6 +330,7 @@ func inputContext(service string, r *http.Request, fields map[string]any, keys m
 				}
 			}
 		}
+		kmsGrantContext(r, fields, keys)
 	}
 }
 
@@ -355,6 +375,9 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 	}
 	result := policy.Evaluate(req, policies)
 	if result.Allowed {
+		return nil
+	}
+	if !result.Explicit && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
 		return nil
 	}
 	message := "User: " + req.Principal + " is not authorized to perform: " + req.Action + " on resource: " + req.Resource + " " + result.Reason(req.Action)

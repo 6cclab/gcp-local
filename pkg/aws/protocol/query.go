@@ -31,6 +31,7 @@ type fieldInfo struct {
 	value     string
 	member    string
 	omitempty bool
+	ec2       bool
 }
 
 func fieldOf(f reflect.StructField) (fieldInfo, bool) {
@@ -213,11 +214,15 @@ func EncodeQueryXML(b *bytes.Buffer, v any) {
 }
 
 func encodeMembers(b *bytes.Buffer, v reflect.Value) {
+	encodeQueryMembers(b, v, false)
+}
+
+func encodeQueryMembers(b *bytes.Buffer, v reflect.Value, ec2 bool) {
 	t := v.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if f.Anonymous && f.Type.Kind() == reflect.Struct {
-			encodeMembers(b, v.Field(i))
+			encodeQueryMembers(b, v.Field(i), ec2)
 			continue
 		}
 		fi, ok := fieldOf(f)
@@ -227,6 +232,15 @@ func encodeMembers(b *bytes.Buffer, v reflect.Value) {
 		fv := v.Field(i)
 		if fi.omitempty && fv.IsZero() {
 			continue
+		}
+		if ec2 {
+			fi.name = f.Tag.Get("ec2xml")
+			if fi.name == "" {
+				continue
+			}
+			fi.flat = false
+			fi.member = "item"
+			fi.ec2 = true
 		}
 		encodeXMLField(b, fi.name, fi, fv)
 	}
@@ -262,14 +276,14 @@ func encodeXMLField(b *bytes.Buffer, name string, fi fieldInfo, v reflect.Value)
 		end(name)
 	case v.Kind() == reflect.Struct:
 		open(name)
-		encodeMembers(b, v)
+		encodeQueryMembers(b, v, fi.ec2)
 		end(name)
 	case v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8:
 		open(name)
 		b.WriteString(base64.StdEncoding.EncodeToString(v.Bytes()))
 		end(name)
 	case v.Kind() == reflect.Slice:
-		item := fieldInfo{member: "member", key: "key", value: "value"}
+		item := fieldInfo{member: "member", key: "key", value: "value", ec2: fi.ec2}
 		if fi.flat {
 			for i := range v.Len() {
 				encodeXMLField(b, name, item, v.Index(i))
@@ -284,7 +298,7 @@ func encodeXMLField(b *bytes.Buffer, name string, fi fieldInfo, v reflect.Value)
 	case v.Kind() == reflect.Map:
 		keys := v.MapKeys()
 		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
-		item := fieldInfo{member: "member", key: "key", value: "value"}
+		item := fieldInfo{member: "member", key: "key", value: "value", ec2: fi.ec2}
 		if !fi.flat {
 			open(name)
 		}
