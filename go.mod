@@ -97,6 +97,8 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
+require github.com/blues/jsonata-go v1.5.4 // indirect
+
 require (
 	cel.dev/expr v0.25.3 // indirect
 	cloud.google.com/go/auth v0.24.4 // indirect
