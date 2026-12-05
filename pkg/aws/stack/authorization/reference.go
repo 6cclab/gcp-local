@@ -87,7 +87,7 @@ var aliases = map[string]map[string]string{
 		"DeleteBucketPublicAccessBlock":       "s3:PutBucketPublicAccessBlock",
 		"DeleteBucketTagging":                 "s3:PutBucketTagging",
 	},
-	"lambda": {"Invoke": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
+	"lambda": {"Invoke": "lambda:InvokeFunction", "InvokeWithResponseStream": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
 }
 
 func InputMap(in any) map[string]any {
@@ -121,6 +121,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 			if spec, ok := fields["EventBusName"].(string); service == "events" && ok && strings.Contains(template, ":rule/") {
 				isDefault := spec == "" || spec == "default"
 				if strings.Contains(template, "${EventBusName}") == isDefault {
+					continue
+				}
+			}
+			if service == "elasticloadbalancing" && name == "CreateLoadBalancer" {
+				suffix := ":loadbalancer/app/"
+				if fields["Type"] == "network" {
+					suffix = ":loadbalancer/net/"
+				}
+				if !strings.Contains(template, suffix) {
 					continue
 				}
 			}

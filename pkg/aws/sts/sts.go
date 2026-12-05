@@ -197,12 +197,16 @@ func (s *Service) assumeRoleWithWebIdentity(ctx context.Context, in *assumeRoleW
 		session.PolicyARNs = append(session.PolicyARNs, entry.Arn)
 	}
 	subject, provider, audience := in.RoleSessionName, in.ProviderId, ""
-	if s.trust != nil {
+	authorize := s.trust
+	if authorize == nil && s.requiresLocalWebIdentity(ctx, in.RoleArn, in.WebIdentityToken) {
+		authorize = s.webIdentity.localTrust
+	}
+	if authorize != nil {
 		trust, sub, iss, aud, err := s.webIdentityTrust(ctx, in)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.trust(ctx, trust); err != nil {
+		if err := authorize(ctx, trust); err != nil {
 			return nil, err
 		}
 		subject, provider, audience = sub, iss, aud

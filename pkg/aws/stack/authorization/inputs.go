@@ -80,6 +80,35 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 			fields["TaskDefinitionFamilyName"], fields["TaskDefinitionRevisionNumber"] = family, revision
 		}
+	case "eks":
+		alias("ClusterName", "name")
+		alias("NodegroupName")
+		alias("AddonName")
+		alias("FargateProfileName")
+	case "elasticloadbalancing":
+		alias("ResourceArn", "ResourceArns", "LoadBalancerArn", "ListenerArn", "RuleArn", "TargetGroupArn", "TrustStoreArn")
+		alias("LoadBalancerName", "Name", "LoadBalancerArn")
+		alias("TargetGroupName", "Name", "TargetGroupArn")
+		alias("TrustStoreName", "Name", "TrustStoreArn")
+		if operation == "SetRulePriorities" {
+			if priorities, ok := input["RulePriorities"].([]any); ok {
+				var arns []string
+				for _, entry := range priorities {
+					if pair, ok := entry.(map[string]any); ok {
+						arns = append(arns, stringsFrom(pair["RuleArn"])...)
+					}
+				}
+				fields["ResourceArn"] = arns
+			}
+		}
+		switch operation {
+		case "CreateLoadBalancer":
+			fields["LoadBalancerId"] = "*"
+		case "CreateTargetGroup":
+			fields["TargetGroupId"] = "*"
+		case "CreateTrustStore":
+			fields["TrustStoreId"] = "*"
+		}
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")

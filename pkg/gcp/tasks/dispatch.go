@@ -90,6 +90,12 @@ func (s *Service) dispatchDueLocked(now time.Time) time.Time {
 			ts.running, ts.force = true, false
 			qs.inflight++
 			req := s.buildRequest(qs, ts, now)
+			ts.logged = s.shouldLog(qs)
+			if ts.logged {
+				ts.t.DispatchCount++ // this attempt counts in its own log entry
+				s.logAttempt(qs, ts, "attemptDispatchLog", nil, time.Time{}, req)
+				ts.t.DispatchCount--
+			}
 			s.wg.Add(1)
 			go s.attempt(qs, ts, req, now)
 		}
@@ -138,7 +144,7 @@ func (s *Service) buildRequest(qs *queueState, ts *taskState, now time.Time) att
 		if aud == "" {
 			aud = req.url
 		}
-		req.header.Set("Authorization", "Bearer "+delivery.IDToken(oidc.GetServiceAccountEmail(), aud, now))
+		req.header.Set("Authorization", "Bearer "+delivery.MakeIDToken(s.idTokens, oidc.GetServiceAccountEmail(), aud, now))
 	case oauth != nil:
 		req.header.Set("Authorization", "Bearer "+delivery.AccessToken(oauth.GetServiceAccountEmail()))
 	}
@@ -234,15 +240,23 @@ func (s *Service) attempt(qs *queueState, ts *taskState, req attemptRequest, sta
 	ts.running = false
 	ts.previous = int32(respCode)
 
+	logResponse := func(retry time.Time) {
+		if ts.logged {
+			s.logAttempt(qs, ts, "attemptResponseLog", att.ResponseStatus, retry, req)
+		}
+	}
 	if gotResponse && respCode >= 200 && respCode < 300 {
+		logResponse(time.Time{})
 		s.removeTaskLocked(qs, id)
 		return
 	}
 	rc := qs.q.GetRetryConfig()
 	if !shouldRetry(t.DispatchCount, t.FirstAttempt.DispatchTime.AsTime(), now, rc) {
+		logResponse(time.Time{})
 		s.removeTaskLocked(qs, id) // out of attempts: Cloud Tasks drops it
 		return
 	}
 	t.ScheduleTime = timestamp(now.Add(backoff(int(t.DispatchCount), rc)))
+	logResponse(t.ScheduleTime.AsTime())
 	s.saveTaskLocked(qs, t)
 }

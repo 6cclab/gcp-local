@@ -102,6 +102,15 @@ func (s *Service) publishOp(ctx context.Context, in *publishIn) (*publishOut, er
 			return nil, errInvalid("PhoneNumber")
 		}
 		c := protocol.CallerFrom(ctx)
+		if err := s.inTx(ctx, c.Account, func(tx *sql.Tx) error {
+			allowed, err := s.sandboxAllows(ctx, tx, c.Region, in.PhoneNumber)
+			if err == nil && !allowed {
+				err = protocol.Errorf(http.StatusBadRequest, "InvalidParameter", "Invalid parameter: PhoneNumber Reason: The account is in the SMS sandbox and %s is not a verified destination phone number.", in.PhoneNumber)
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
 		id := newID()
 		body, err := messageForProtocol(in.Message, in.MessageStructure, "sms")
 		if err != nil {

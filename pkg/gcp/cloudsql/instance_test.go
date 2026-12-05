@@ -122,6 +122,7 @@ func TestRender(t *testing.T) {
 		t.Error("render changed the stored spec")
 	}
 	sp["settings"].(spec)["ipConfiguration"] = spec{"ipv4Enabled": false}
+	sp["gcpLocalPrivateIP"] = "10.10.0.1"
 	if got := render(sp, "RUNNABLE", "", 0)["ipAddresses"].([]any)[0].(spec)["type"]; got != "PRIVATE" {
 		t.Errorf("address type without a public IP: %v", got)
 	}

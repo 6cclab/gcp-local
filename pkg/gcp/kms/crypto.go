@@ -25,6 +25,9 @@ import (
 	"hash/crc32"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 )
 
 type alg = kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm
@@ -36,6 +39,9 @@ type algorithm struct {
 	generate func() ([]byte, error)
 	hash     crypto.Hash // for signing, OAEP and HMAC
 	pss      bool        // RSA-PSS rather than PKCS#1 v1.5
+	pq       *pqScheme   // post-quantum signing, which takes the data, not a digest
+	raw      rawMode     // AES mode of a raw encryption key
+	keyLen   int         // bytes of a raw or symmetric key
 }
 
 func randomKey(n int) func() ([]byte, error) {
@@ -79,10 +85,11 @@ const (
 	sign    = kmspb.CryptoKey_ASYMMETRIC_SIGN
 	decrypt = kmspb.CryptoKey_ASYMMETRIC_DECRYPT
 	mac     = kmspb.CryptoKey_MAC
+	rawEnc  = kmspb.CryptoKey_RAW_ENCRYPT_DECRYPT
 )
 
 var algorithms = map[alg]algorithm{
-	kmspb.CryptoKeyVersion_GOOGLE_SYMMETRIC_ENCRYPTION: {purpose: encrypt, generate: randomKey(32)},
+	kmspb.CryptoKeyVersion_GOOGLE_SYMMETRIC_ENCRYPTION: {purpose: encrypt, generate: randomKey(32), keyLen: 32},
 
 	kmspb.CryptoKeyVersion_RSA_SIGN_PSS_2048_SHA256:   {purpose: sign, generate: rsaKey(2048), hash: crypto.SHA256, pss: true},
 	kmspb.CryptoKeyVersion_RSA_SIGN_PSS_3072_SHA256:   {purpose: sign, generate: rsaKey(3072), hash: crypto.SHA256, pss: true},
@@ -103,6 +110,18 @@ var algorithms = map[alg]algorithm{
 	kmspb.CryptoKeyVersion_RSA_DECRYPT_OAEP_2048_SHA1:   {purpose: decrypt, generate: rsaKey(2048), hash: crypto.SHA1},
 	kmspb.CryptoKeyVersion_RSA_DECRYPT_OAEP_3072_SHA1:   {purpose: decrypt, generate: rsaKey(3072), hash: crypto.SHA1},
 	kmspb.CryptoKeyVersion_RSA_DECRYPT_OAEP_4096_SHA1:   {purpose: decrypt, generate: rsaKey(4096), hash: crypto.SHA1},
+
+	kmspb.CryptoKeyVersion_AES_128_GCM: {purpose: rawEnc, generate: randomKey(16), raw: modeGCM, keyLen: 16},
+	kmspb.CryptoKeyVersion_AES_256_GCM: {purpose: rawEnc, generate: randomKey(32), raw: modeGCM, keyLen: 32},
+	kmspb.CryptoKeyVersion_AES_128_CBC: {purpose: rawEnc, generate: randomKey(16), raw: modeCBC, keyLen: 16},
+	kmspb.CryptoKeyVersion_AES_256_CBC: {purpose: rawEnc, generate: randomKey(32), raw: modeCBC, keyLen: 32},
+	kmspb.CryptoKeyVersion_AES_128_CTR: {purpose: rawEnc, generate: randomKey(16), raw: modeCTR, keyLen: 16},
+	kmspb.CryptoKeyVersion_AES_256_CTR: {purpose: rawEnc, generate: randomKey(32), raw: modeCTR, keyLen: 32},
+
+	kmspb.CryptoKeyVersion_PQ_SIGN_ML_DSA_44:         {purpose: sign, generate: mldsaScheme(mldsa44.Scheme()).generate, pq: mldsaScheme(mldsa44.Scheme())},
+	kmspb.CryptoKeyVersion_PQ_SIGN_ML_DSA_65:         {purpose: sign, generate: mldsaScheme(mldsa65.Scheme()).generate, pq: mldsaScheme(mldsa65.Scheme())},
+	kmspb.CryptoKeyVersion_PQ_SIGN_ML_DSA_87:         {purpose: sign, generate: mldsaScheme(mldsa87.Scheme()).generate, pq: mldsaScheme(mldsa87.Scheme())},
+	kmspb.CryptoKeyVersion_PQ_SIGN_SLH_DSA_SHA2_128S: {purpose: sign, generate: slhdsaScheme().generate, pq: slhdsaScheme()},
 
 	kmspb.CryptoKeyVersion_HMAC_SHA256: {purpose: mac, generate: randomKey(32), hash: crypto.SHA256},
 	kmspb.CryptoKeyVersion_HMAC_SHA1:   {purpose: mac, generate: randomKey(32), hash: crypto.SHA1},
