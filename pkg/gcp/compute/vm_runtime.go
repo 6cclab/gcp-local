@@ -293,7 +293,7 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 		mounts[startupDir] = vmStartupMount
 	}
 	args := containers.Container{
-		Name: container.name, Image: image, NoPorts: true,
+		Name: container.name, Image: image, Unpublished: true,
 		Command: []string{"/bin/sh", "-c", vmEntrypoint}, User: "0:0",
 		Labels: labels, Mounts: mounts,
 		Env: map[string]string{

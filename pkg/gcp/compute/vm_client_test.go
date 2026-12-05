@@ -186,7 +186,7 @@ func TestVMInstancesAndDisksREST(t *testing.T) {
 		t.Fatalf("started %d containers", len(runtime.starts))
 	}
 	container := runtime.starts[0]
-	if container.Image != "debian:12" || container.User != "0:0" || !container.NoPorts ||
+	if container.Image != "debian:12" || container.User != "0:0" || !container.Unpublished ||
 		len(runtime.scripts) != 1 || runtime.scripts[0] != "#!/bin/sh\necho starting" || runtime.urlScripts[0] != "echo from storage" || len(container.Mounts) != 2 {
 		t.Fatalf("container = %+v", container)
 	}

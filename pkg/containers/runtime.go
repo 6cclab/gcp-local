@@ -59,11 +59,14 @@ type Container struct {
 	Port string
 	// HostPort is the host port to publish Port on; empty means any free one.
 	HostPort string
+	// Unpublished starts a container without publishing any ports.
+	Unpublished bool
+	// Privileged and Network are used by nested Kubernetes nodes.
+	Privileged bool
+	Network    string
 	// ExtraPorts are more container ports to publish, for a container that
 	// serves more than one (HostPort finds each).
 	ExtraPorts []string
-	// NoPorts runs the container without publishing any ports.
-	NoPorts bool
 	// Command and Args replace the image's entrypoint and arguments when set.
 	Command, Args []string
 	// Platform forces an image platform ("linux/amd64"); empty means the
@@ -211,7 +214,7 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 		port = DefaultPort
 	}
 	args := []string{"run", "-d", "--rm", "--name", c.Name}
-	if !c.NoPorts {
+	if !c.Unpublished {
 		args = append(args, "-p", "127.0.0.1:"+c.HostPort+":"+port)
 		for _, extra := range c.ExtraPorts {
 			args = append(args, "-p", "127.0.0.1::"+extra)
@@ -221,7 +224,7 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 		return "", err
 	}
 	var addr string
-	if !c.NoPorts {
+	if !c.Unpublished {
 		var err error
 		addr, err = d.HostPort(ctx, c.Name, port)
 		if err != nil {
@@ -252,7 +255,10 @@ const HostName = "gcp-local.localhost"
 // HostPort asks Docker where a container's published port is.
 func (d *Docker) HostPort(ctx context.Context, name, port string) (string, error) {
 	var out bytes.Buffer
-	if err := d.run(ctx, &out, "port", name, port+"/tcp"); err != nil {
+	if !strings.Contains(port, "/") {
+		port += "/tcp"
+	}
+	if err := d.run(ctx, &out, "port", name, port); err != nil {
 		return "", err
 	}
 	// "127.0.0.1:32768", possibly followed by an IPv6 line.
@@ -269,6 +275,12 @@ func containerArgs(c Container) []string {
 	// Lets the container reach gcp-local on the host (Docker Desktop and
 	// OrbStack define it already; on Linux this adds it).
 	args := []string{"--add-host", "host.docker.internal:host-gateway", "--add-host", HostName + ":host-gateway"}
+	if c.Privileged {
+		args = append(args, "--privileged")
+	}
+	if c.Network != "" {
+		args = append(args, "--network", c.Network)
+	}
 	if c.Platform != "" {
 		args = append(args, "--platform", c.Platform)
 	}
