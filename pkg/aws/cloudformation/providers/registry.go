@@ -51,6 +51,26 @@ func init() {
 		"AWS::SES::EmailIdentity":              sesIdentity(),
 		"AWS::SES::ConfigurationSet":           sesConfiguration(),
 		"AWS::SES::Template":                   sesTemplate(),
+
+		"AWS::Cognito::UserPool":                   userPool(),
+		"AWS::Cognito::UserPoolClient":             userPoolClient(),
+		"AWS::Cognito::UserPoolDomain":             userPoolDomain(),
+		"AWS::Cognito::UserPoolGroup":              userPoolGroup(),
+		"AWS::Cognito::UserPoolResourceServer":     userPoolResourceServer(),
+		"AWS::Cognito::IdentityPool":               identityPool(),
+		"AWS::Cognito::IdentityPoolRoleAttachment": identityPoolRoleAttachment(),
+		"AWS::ApiGateway::RestApi":                 restAPI(),
+		"AWS::ApiGateway::Resource":                apiResource(),
+		"AWS::ApiGateway::Method":                  apiMethod(),
+		"AWS::ApiGateway::Deployment":              apiDeployment(),
+		"AWS::ApiGateway::Stage":                   apiStage(),
+		"AWS::ApiGateway::Authorizer":              apiAuthorizer(),
+		"AWS::ApiGateway::ApiKey":                  apiKey(),
+		"AWS::ApiGateway::UsagePlan":               apiUsagePlan(),
+		"AWS::ApiGateway::UsagePlanKey":            apiUsagePlanKey(),
+		"AWS::ApiGateway::Model":                   apiModel(),
+		"AWS::ApiGateway::RequestValidator":        apiRequestValidator(),
+		"AWS::ApiGateway::GatewayResponse":         apiGatewayResponse(),
 	}
 }
 

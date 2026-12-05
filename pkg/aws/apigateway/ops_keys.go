@@ -211,6 +211,28 @@ func updateUsagePlan(s *Service, c protocol.Caller, st store, in doc) (doc, erro
 	}
 	var rest []patchOp
 	for _, op := range ops {
+		if strings.HasPrefix(op.Path, "/apiStages/") {
+			parts, err := splitPatchPath(op.Path)
+			if err != nil {
+				return nil, err
+			}
+			if len(parts) < 3 || parts[2] != "throttle" {
+				return nil, badRequest("Invalid API stage throttle path %q.", op.Path)
+			}
+			stages, _ := p["apiStages"].([]any)
+			for _, item := range stages {
+				stage := item.(map[string]any)
+				if str(stage, "apiId")+":"+str(stage, "stage") == parts[1] {
+					_, path, _ := strings.Cut(strings.TrimPrefix(op.Path, "/apiStages/"), "/")
+					op.Path = "/" + path
+					if err := applyOne(stage, op, patchSpec{Types: map[string]string{"burstLimit": "int", "rateLimit": "float"}}); err != nil {
+						return nil, err
+					}
+					break
+				}
+			}
+			continue
+		}
 		if op.Path == "/apiStages" && op.Value != nil {
 			apiID, stage, ok := strings.Cut(*op.Value, ":")
 			if !ok {
