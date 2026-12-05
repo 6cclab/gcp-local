@@ -1348,6 +1348,18 @@ resources through the cluster endpoint, and destroys them again.
 GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
 settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
 
+### Phase 38: Dataproc
+
+Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
+long-running operations. Spark standalone clusters use Docker and check the master UI
+for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
+use the pinned Apache Spark Python image and Google Cloud Storage connector, with
+staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
+and workflow template CRUD persist their definitions. Workflow instantiation returns
+“not emulated.” Machine, disk, network, retry and graceful decommission settings are
+stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
+an autoscaling policy.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1367,7 +1379,7 @@ settings are stored. GCE ingress, token exchange, and node auto-provisioning are
 - [x] **Vertex AI** (Phase 35).
 - [x] **Compute Engine VMs** (Phase 36).
 - [x] **GKE**: k3s clusters and node pools in Docker, with kubeconfig support (Phase 37).
-- **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
+- [x] **Dataproc**: Spark clusters, jobs and serverless batches (Phase 38).
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability

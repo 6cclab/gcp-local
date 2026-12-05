@@ -144,6 +144,7 @@ func removeFunctionImages(ctx context.Context, stateDir, project string) int {
 		vmLabels["gcp-local.project"] = project
 	}
 	d.RemoveVolumes(ctx, vmLabels)
+	d.RemoveNetworks(ctx, local.StateKey(stateDir))
 	if project == "" {
 		// Every project's Cloud SQL sockets; a one-project reset leaves
 		// the others'.

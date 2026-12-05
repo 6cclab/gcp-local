@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Memorystore for Redis, Cloud
+Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Dataproc, Memorystore for Redis, Cloud
 Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
 Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
 state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
@@ -18,7 +18,7 @@ Both serve the same console, with a picker to switch between them.
 ## Install
 
 You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
-Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB and Memorystore for Redis also need Docker.
+Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -61,6 +61,7 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   alloydb        http://localhost:9024
   vertexai       http://localhost:9025
   gke            http://localhost:9026
+  dataproc       http://localhost:9027
 
 Console: http://localhost:9000/_gcp-local/
 
@@ -96,6 +97,7 @@ State: /Users/you/.gcp-local
 | 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
 | 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
+| 9027 | Dataproc v1 REST and gRPC | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
 
 ### The console
@@ -227,7 +229,8 @@ a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/g
 [Pub/Sub BigQuery and Cloud Storage subscriptions](examples/gcp/terraform/pubsub-export),
 [Cloud Storage data protection](examples/gcp/terraform/storage-protect),
 [workflows, one waiting on a callback](examples/gcp/terraform/workflows) and
-[an AlloyDB cluster](examples/gcp/terraform/alloydb).
+[an AlloyDB cluster](examples/gcp/terraform/alloydb), and
+[Dataproc clusters, jobs and batches](examples/gcp/terraform/dataproc).
 
 ## Firebase
 
@@ -813,6 +816,41 @@ re-plan shows no drift, but they don't change the server. Instance settings are 
 applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
 Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
 directory (under `~/.gcp-local/projects/PROJECT/sql/`) that only root can remove.
+
+## Dataproc
+
+Port 9027 serves the Dataproc v1 REST and gRPC APIs. The Terraform wrapper sets
+`dataproc_custom_endpoint`. The
+[Terraform example](examples/gcp/terraform/dataproc) creates a single-node cluster,
+runs a PySpark word count against Cloud Storage, and runs a serverless Spark SQL batch.
+The acceptance test imports the autoscaling policy. Cluster import is unavailable in the
+[Google Terraform provider](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/dataproc_cluster#import).
+
+Clusters run a Spark standalone master and one container per worker. Set
+`dataproc.max_workers` in `config.json` to change the default limit of two workers.
+Set `dataproc:dataproc.allow.zero.workers=true` to run a worker in the master container.
+Spark properties with the `spark:` prefix go into `spark-defaults.conf`, and nodes
+run initialization scripts staged from local Cloud Storage when created.
+
+PySpark, Spark JAR and Spark SQL jobs run against the cluster. Serverless batches
+run those workloads in separate local-mode containers. The Docker image is
+`apache/spark:4.0.2-scala2.13-java17-python3-ubuntu`. gcp-local downloads the shaded
+Hadoop 3 Cloud Storage connector `3.1.10` into the user cache on first use and
+mounts it into Spark containers. The connector reads and writes `gs://` paths
+through gcp-local's Storage endpoint at `host.docker.internal`. On Docker hosts
+where the bridge cannot reach loopback listeners, set `services.storage.listen`
+to an address reachable from Docker.
+
+Job output is readable while Spark runs at the job's `driverOutputResourceUri`
+with `.000000000` appended. A batch's `runtimeInfo.outputUri` is the full object
+URI. Cancel a batch through its long-running operation. Diagnose Cluster writes
+a short cluster report to the staging bucket.
+
+Machine types, disk settings, requested image and runtime versions, GCE configuration,
+non-Spark software properties, graceful decommission timeouts, retry scheduling,
+autoscaling policies, and workflow templates are stored. Workflow instantiation
+returns “not emulated.” Hadoop MapReduce, Hive jobs, Pig, Presto, Trino and Flink
+are outside the emulator's scope.
 
 ## AlloyDB
 

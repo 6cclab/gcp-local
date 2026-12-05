@@ -26,6 +26,7 @@ import (
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/compute"
 	gcpconsole "gcp-local/pkg/gcp/console"
+	"gcp-local/pkg/gcp/dataproc"
 	"gcp-local/pkg/gcp/datastore"
 	"gcp-local/pkg/gcp/dns"
 	"gcp-local/pkg/gcp/eventarc"
@@ -583,7 +584,18 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
 	ui := &gcpconsole.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
+	var dataprocHandler http.Handler
+	if cfg.Services["dataproc"].Enabled {
+		runtime := dataproc.NewDockerRuntime(docker, store, cfg.StateDir, "http://host.docker.internal:"+strconv.Itoa(cfg.Services["storage"].Port))
+		svc := dataproc.Open(cfg.StateDir, dataproc.Options{Runtime: runtime, Storage: store, MaxWorkers: cfg.Dataproc.MaxWorkers})
+		defer svc.Close()
+		dataprocHandler, err = svc.Handler()
+		if err != nil {
+			return fmt.Errorf("serve Dataproc: %w", err)
+		}
+	}
 	handlers := map[string]http.Handler{
+		"dataproc":         dataprocHandler,
 		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          enforce.storage(store.Handler()),
 		"pubsub":           enforce.wrap(psHandler),

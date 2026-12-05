@@ -61,9 +61,10 @@ type Container struct {
 	HostPort string
 	// Unpublished starts a container without publishing any ports.
 	Unpublished bool
-	// Privileged and Network are used by nested Kubernetes nodes.
+	// Privileged runs the container privileged, as nested Kubernetes nodes need.
 	Privileged bool
-	Network    string
+	// Network joins a user-defined Docker network when set.
+	Network string
 	// ExtraPorts are more container ports to publish, for a container that
 	// serves more than one (HostPort finds each).
 	ExtraPorts []string

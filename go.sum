@@ -31,6 +31,8 @@ cloud.google.com/go/container v1.56.1 h1:qhXiBO+eV5nX8Bkdwnp7173QtupzrZGi8YpBdi5
 cloud.google.com/go/container v1.56.1/go.mod h1:TRic4llPJD8368zGAEUrasA0C0gc0J869W6W1XAeXkU=
 cloud.google.com/go/datacatalog v1.35.1 h1:d8EQMdqf4bTYFhU0Nh+rEh/RVmR24CMUFPgdse2Hg6M=
 cloud.google.com/go/datacatalog v1.35.1/go.mod h1:C2KLecU8pqfp2B+2X/gVajEBH+ncolOiuv5kz8dK0cc=
+cloud.google.com/go/dataproc/v2 v2.28.1 h1:0AlNQBHE3v3ySsNdwo5wPeqh5AAQpFOiJe/+0zKw43Q=
+cloud.google.com/go/dataproc/v2 v2.28.1/go.mod h1:zo18gw6tEQDijmdmKibpec6Yek9TS0JDwuoF1AiiQus=
 cloud.google.com/go/datastore v1.28.1 h1:GCkYU4fuvoR3WG59AbryDfuHumTq83UIc7KqjfuWZsE=
 cloud.google.com/go/datastore v1.28.1/go.mod h1:M7lcZkdQuiTeiM1R2ZGcItIRGRTMxX5tzHwDGPZKwFY=
 cloud.google.com/go/eventarc v1.27.1 h1:Wfcfv0AmfLT7/dEqiLNZVIaO4/X2m/7y5HgKBz+vkdI=
