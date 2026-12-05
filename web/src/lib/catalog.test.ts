@@ -132,7 +132,7 @@ describe("the catalog", () => {
 
 describe("counts", () => {
   it("names one resource in the singular", () => {
-    expect(["indexes", "addresses", "policies", "target https proxies", "key rings", "snoozes"].map(singular)).toEqual(["index", "address", "policy", "target https proxy", "key ring", "snooze"]);
+    expect(["indexes", "addresses", "policies", "target https proxies", "key rings", "snoozes", "aliases", "buses", "databases"].map(singular)).toEqual(["index", "address", "policy", "target https proxy", "key ring", "snooze", "alias", "bus", "database"]);
     const wf = type("workflows", "projects.locations.workflows");
     expect([countOf(0, wf), countOf(1, wf), countOf(2, wf)]).toEqual(["0 workflows", "1 workflow", "2 workflows"]);
   });

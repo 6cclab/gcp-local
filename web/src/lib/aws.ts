@@ -59,21 +59,44 @@ export function deleteCall(t: Type, params: Params): Call {
   return { op: m.op, body: { ...m.defaults, ...params } };
 }
 
-/** A list item's display name: a queue's URL is its last segment, an ARN's
- *  its resource name; anything else is as it is. */
+/** A resource's name from its id: a queue's URL is its last segment, an
+ *  ARN's its resource name; anything else is as it is. */
+export function shortId(id: string): string {
+  if (/^https?:\/\//.test(id)) return id.split("/").pop() || id;
+  if (id.startsWith("arn:")) return id.split(/[:/]/).pop() || id;
+  return id;
+}
+
+/** A list item's display name: its id, short. */
 export function itemName(t: Type, item: Obj): string {
-  const v = String(item[t.itemId ?? t.id!] ?? "");
-  if (/^https?:\/\//.test(v)) return v.split("/").pop() || v;
-  if (v.startsWith("arn:")) return v.split(/[:/]/).pop() || v;
+  return shortId(String(item[t.itemId ?? t.id!] ?? ""));
+}
+
+/** A field's value as the console shows it. A timestamp is a UTC date and
+ *  time (the call endpoint sends epoch seconds); an IAM policy document,
+ *  which IAM returns URL-encoded, is decoded. Anything else is as it is. */
+export function shown(s: Schema | undefined, v: unknown): unknown {
+  if (s?.format === "timestamp" && typeof v === "number" && Number.isFinite(v)) return new Date(v * 1000).toISOString();
+  if (typeof v === "string" && /^%7B/i.test(v)) {
+    try {
+      const doc = decodeURIComponent(v);
+      JSON.parse(doc);
+      return doc;
+    } catch {
+      return v;
+    }
+  }
   return v;
 }
 
-/** The members of the update's input that the changed field can be set
- *  through: the field itself, or a structure member that holds it (S3's
- *  VersioningConfiguration holds Status). */
-function holderOf(cat: Catalog, service: string, props: Record<string, Schema>, field: string): string | undefined {
+/** The member of the update's input that the changed field is set through:
+ *  the field itself, or a structure member that holds it (S3's
+ *  VersioningConfiguration holds Status). Not one the resource has a field
+ *  of its own for: a bus's Arn isn't its DeadLetterConfig's Arn. */
+function holderOf(cat: Catalog, service: string, t: Type, props: Record<string, Schema>, field: string): string | undefined {
   if (field in props) return field;
-  return Object.entries(props).find(([, p]) => field in (resolve(cat, service, p)?.properties ?? {}))?.[0];
+  const own = cat.schemas[service]?.[t.schema]?.properties ?? {};
+  return Object.entries(props).find(([k, p]) => !(k in own) && field in (resolve(cat, service, p)?.properties ?? {}))?.[0];
 }
 
 function updateInput(cat: Catalog, service: string, t: Type): { m: OpMethod; props: Record<string, Schema> } | undefined {
@@ -81,11 +104,12 @@ function updateInput(cat: Catalog, service: string, t: Type): { m: OpMethod; pro
   return m && { m, props: cat.schemas[service]?.[m.body ?? ""]?.properties ?? {} };
 }
 
-/** Whether an edit to a field can be saved: the update takes it. */
+/** Whether an edit to a field can be saved: the update takes it, and it
+ *  isn't the id the update finds the resource by (a role's RoleName). */
 export function canChange(cat: Catalog, service: string, t: Type, field: string): boolean {
   const u = updateInput(cat, service, t);
-  if (!u) return false;
-  return holderOf(cat, service, u.props, field) !== undefined || (!!t.kv && field === "Attributes");
+  if (!u || field === (t.itemId ?? t.id)) return false;
+  return holderOf(cat, service, t, u.props, field) !== undefined || (!!t.kv && field === "Attributes");
 }
 
 const isMap = (s: Schema | undefined) => !!s && !!s.additionalProperties && !s.properties;
@@ -122,7 +146,7 @@ export function saveCalls(cat: Catalog, service: string, t: Type, before: Obj, a
   for (const f of changed) {
     const now = after[f];
     if (now === undefined) continue; // an input can't say "unset"
-    const holder = holderOf(cat, service, props, f);
+    const holder = holderOf(cat, service, t, props, f);
     if (!holder) throw new Error(`${f} can't be changed here. ${m.op} doesn't take it.`);
     if (holder === f) {
       const was = before[f];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import raw from "../../../pkg/aws/console/catalog.json";
-import { canChange, createCall, createStart, deleteCall, describe as describeItem, getCall, itemName, listCall, listed, resourceOf, saveCalls } from "./aws";
-import { type Catalog, columns, createNeeds, findType, http, idParam, isAws, isOp, itemParams, listNeeds, type Type } from "./catalog";
+import { canChange, createCall, createStart, deleteCall, describe as describeItem, getCall, itemName, listCall, listed, resourceOf, saveCalls, shortId, shown } from "./aws";
+import { type Catalog, columns, createNeeds, findType, http, idParam, isAws, isOp, itemParams, listNeeds, resolve, type Type } from "./catalog";
 import { changedFields, validate } from "./edit";
 import { awsTypeOf, drift, flattenAttributes, hclDiff, managedByAws, serviceOf, type TFResource } from "./terraform";
 
@@ -115,6 +115,37 @@ describe("saving an edit", () => {
     expect(canChange(cat, "s3", type("s3", "buckets"), "Status")).toBe(true);
     expect(canChange(cat, "sqs", type("sqs", "queues"), "Attributes")).toBe(true);
     expect(canChange(cat, "firehose", type("firehose", "streams"), "Anything")).toBe(false);
+  });
+  it("doesn't save a field through a holder the resource has its own field for", () => {
+    // UpdateEventBus's DeadLetterConfig has an Arn, but a bus's Arn is its own.
+    expect(canChange(cat, "events", type("events", "buses"), "Arn")).toBe(false);
+    expect(canChange(cat, "events", type("events", "buses"), "Description")).toBe(true);
+    expect(canChange(cat, "events", type("events", "buses"), "Name")).toBe(false);
+    expect(canChange(cat, "iam", type("iam", "roles"), "RoleName")).toBe(false);
+    expect(() => saveCalls(cat, "events", type("events", "buses"), { Name: "b", Arn: "a" }, { Name: "b", Arn: "x" }, { Name: "b" })).toThrow(/Arn can't be changed here/);
+  });
+});
+
+describe("how values show", () => {
+  const field = (service: string, key: string, name: string) => {
+    const t = type(service, key);
+    return resolve(cat, service, cat.schemas[service][t.schema].properties![name]);
+  };
+  it("shows a timestamp as a UTC date and time", () => {
+    expect(shown(field("kms", "aliases", "CreationDate"), 1796444656.369)).toBe("2026-12-05T04:24:16.369Z");
+    expect(shown(field("iam", "policies", "CreateDate"), 1796444656)).toBe("2026-12-05T04:24:16.000Z");
+    expect(shown(field("kms", "aliases", "TargetKeyId"), "k")).toBe("k");
+    expect(shown(field("sqs", "queues", "QueueUrl"), 3)).toBe(3);
+  });
+  it("decodes the URL-encoded policy documents IAM returns", () => {
+    const doc = '{"Version":"2012-10-17","Statement":[]}';
+    expect(shown(field("iam", "roles", "AssumeRolePolicyDocument"), encodeURIComponent(doc))).toBe(doc);
+    expect(shown(undefined, "%7Bnot json")).toBe("%7Bnot json");
+  });
+  it("names a resource by the end of its URL or ARN", () => {
+    expect(shortId("arn:aws:sns:us-east-1:000000000000:orders")).toBe("orders");
+    expect(shortId("http://localhost:4566/000000000000/jobs")).toBe("jobs");
+    expect(shortId("shop/db-password")).toBe("shop/db-password");
   });
 });
 

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
-import { canChange, deleteCall, describe as describeAws, getCall, resourceOf, saveCalls, scheduledDeletion } from "../lib/aws";
+import { canChange, deleteCall, describe as describeAws, getCall, resourceOf, saveCalls, scheduledDeletion, shortId, shown } from "../lib/aws";
 import { type AwsLogEntry, logsPath } from "../lib/awslogs";
 import { cloudNames } from "../lib/cloud";
 import { type Params, type Type, children, fillPath, http, idParam, isAws, isOutputOnly, resolve, singular, typeTitle } from "../lib/catalog";
@@ -145,7 +145,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
             {" / "}
             <Link to={{ page: "list", scope, service, type: t.key, params: route.params }}>{typeTitle(t)}</Link>
           </div>
-          <h1 className="id ell">{route.id}</h1>
+          <h1 className="id ell" title={route.id}>{aws ? shortId(route.id) : route.id}</h1>
           <p className="ell">{item ? (aws ? describeAws(item) : describe(service, t, item)) : res.error ? "" : "Loading…"}</p>
         </div>
         <div className="spacer"></div>
@@ -344,7 +344,7 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
               </span>
             ) : (
               <span className="mono ell" title={fmt(draft[k])}>
-                {fmt(draft[k])}
+                {fmt(aws ? shown(resolve(catalog, service, props[k]), draft[k]) : draft[k])}
                 {draft[k] !== item[k] && <span className="faint" style={{ fontSize: 11 }}> (was {String(item[k] ?? "unset")})</span>}
               </span>
             )}
