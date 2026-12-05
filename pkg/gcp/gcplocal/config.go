@@ -14,10 +14,9 @@ import (
 	"sync/atomic"
 )
 
-// ServiceNames lists every service in port order: service i listens on
-// PortBase+i unless the config file gives it an explicit port. The gateway, on
+// ServiceNames lists every service in startup order. The gateway, on
 // PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai", "gke"}
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai", "gke", "dataproc"}
 
 // Environment variables that override the config file.
 const (
@@ -32,6 +31,11 @@ type IAMConfig struct {
 	// Enforce makes the services that support it check callers against the
 	// IAM policies they store (see pkg/gcp/iamcheck). Off by default.
 	Enforce bool `json:"enforce"`
+}
+
+// ComputeConfig holds settings for Compute Engine.
+type ComputeConfig struct {
+	VMContainers string `json:"vm_containers"`
 }
 
 // ServiceConfig holds per-service settings.
@@ -51,6 +55,11 @@ func (sc ServiceConfig) EndpointURL() string {
 	return "http://" + sc.Addr()
 }
 
+// DataprocConfig holds Dataproc settings.
+type DataprocConfig struct {
+	MaxWorkers int `json:"max_workers"`
+}
+
 // Config is the application configuration.
 type Config struct {
 	DefaultProject string                   `json:"default_project"`
@@ -59,7 +68,9 @@ type Config struct {
 	Services       map[string]ServiceConfig `json:"services"`
 	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	GKE            GKEConfig                `json:"gke"`
+	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
+	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
 }
@@ -99,6 +110,8 @@ func DefaultConfigPath() string {
 func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
+		Compute:        ComputeConfig{VMContainers: "auto"},
+		Dataproc:       DataprocConfig{MaxWorkers: 2},
 		PortBase:       9000,
 		StateDir:       Home(),
 		VertexAI:       VertexAIConfig{Backend: "stub", OllamaURL: "http://localhost:11434"},
@@ -123,6 +136,10 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
+	Compute  *ComputeConfig `json:"compute"`
+	Dataproc *struct {
+		MaxWorkers *int `json:"max_workers"`
+	} `json:"dataproc"`
 	Projects map[string]ProjectConfig `json:"projects"`
 	VertexAI json.RawMessage          `json:"vertex_ai"`
 }
@@ -172,6 +189,12 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
+	}
+	if fc.Compute != nil && fc.Compute.VMContainers != "" {
+		cfg.Compute = *fc.Compute
+	}
+	if fc.Dataproc != nil && fc.Dataproc.MaxWorkers != nil {
+		cfg.Dataproc.MaxWorkers = *fc.Dataproc.MaxWorkers
 	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
@@ -227,8 +250,14 @@ func LoadConfig(path string) (*Config, error) {
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	if c.Compute.VMContainers != "" && c.Compute.VMContainers != "auto" && c.Compute.VMContainers != "off" {
+		return fmt.Errorf("compute.vm_containers must be auto or off")
+	}
 	if err := ValidateProjectID(c.DefaultProject); err != nil {
 		return err
+	}
+	if c.Dataproc.MaxWorkers < 0 {
+		return errors.New("dataproc.max_workers must be nonnegative")
 	}
 	if c.StateDir == "" {
 		return errors.New("state_dir is empty")

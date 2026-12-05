@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
@@ -1247,8 +1248,30 @@ func etag(parts ...int64) string {
 
 // ---- Helpers ----
 
+// readJSONBody handles compressed metadata requests from clients such as the
+// Hadoop connector. Object media uploads keep their own content encoding.
+func readJSONBody(r *http.Request) ([]byte, error) {
+	var body io.Reader = r.Body
+	if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+		decoded, err := gzip.NewReader(body)
+		if err != nil {
+			return nil, badRequest("parseError", "Invalid gzip request body.")
+		}
+		defer decoded.Close()
+		body = decoded
+	}
+	data, err := io.ReadAll(io.LimitReader(body, maxJSONBody+1))
+	if err != nil {
+		return nil, badRequest("parseError", "Could not read the JSON request body.")
+	}
+	if len(data) > maxJSONBody {
+		return nil, badRequest("parseError", "The JSON request body is too large.")
+	}
+	return data, nil
+}
+
 func decodeJSON(r *http.Request, dst any) error {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody))
+	body, err := readJSONBody(r)
 	if err != nil {
 		return err
 	}
@@ -1263,7 +1286,7 @@ func decodeJSON(r *http.Request, dst any) error {
 
 // decodeJSONFields decodes a JSON body into dst and also returns its top-level fields.
 func decodeJSONFields(r *http.Request, dst any) (map[string]json.RawMessage, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody))
+	body, err := readJSONBody(r)
 	if err != nil {
 		return nil, err
 	}

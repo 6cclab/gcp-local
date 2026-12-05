@@ -59,11 +59,12 @@ type Container struct {
 	Port string
 	// HostPort is the host port to publish Port on; empty means any free one.
 	HostPort string
-	// Unpublished starts a container without publishing its primary port.
+	// Unpublished starts a container without publishing any ports.
 	Unpublished bool
-	// Privileged and Network are used by nested Kubernetes nodes.
+	// Privileged runs the container privileged, as nested Kubernetes nodes need.
 	Privileged bool
-	Network    string
+	// Network joins a user-defined Docker network when set.
+	Network string
 	// ExtraPorts are more container ports to publish, for a container that
 	// serves more than one (HostPort finds each).
 	ExtraPorts []string
@@ -216,9 +217,9 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	args := []string{"run", "-d", "--rm", "--name", c.Name}
 	if !c.Unpublished {
 		args = append(args, "-p", "127.0.0.1:"+c.HostPort+":"+port)
-	}
-	for _, extra := range c.ExtraPorts {
-		args = append(args, "-p", "127.0.0.1::"+extra)
+		for _, extra := range c.ExtraPorts {
+			args = append(args, "-p", "127.0.0.1::"+extra)
+		}
 	}
 	if err := d.run(ctx, nil, append(args, containerArgs(c)...)...); err != nil {
 		return "", err

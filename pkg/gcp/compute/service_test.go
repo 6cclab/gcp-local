@@ -408,8 +408,8 @@ func TestUnsupported(t *testing.T) {
 	}
 	// Other Compute APIs answer 501, which Terraform shows as an error
 	// rather than a missing resource.
-	resp, err := http.Get(e.srv.URL + "/compute/v1/projects/my-project/zones/europe-west1-b/instances")
+	resp, err := http.Get(e.srv.URL + "/compute/v1/projects/my-project/zones/europe-west1-b/acceleratorTypes")
 	if err != nil || resp.StatusCode != 501 {
-		t.Errorf("instances: %v %v", resp, err)
+		t.Errorf("accelerator types: %v %v", resp, err)
 	}
 }
