@@ -1,6 +1,7 @@
 package asl
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,6 +26,9 @@ type Hooks struct {
 	Random    func() float64
 	UUID      func() string
 	Inspect   func(field string, value any)
+	// StartMapRun runs a distributed Map state's child workflows. The interpreter
+	// polls the task until the Map Run finishes.
+	StartMapRun func(spec MapRunSpec, now time.Time, emit func(string, Object)) Task
 }
 
 type Run struct {
@@ -58,6 +62,7 @@ type Run struct {
 	retries          map[int]int
 	retryCount       int
 	test             *StateTest
+	now              time.Time
 }
 
 func NewRun(definition *Definition, input any, context Object, hooks *Hooks) *Run {
@@ -133,11 +138,27 @@ func (r *Run) env(input any) Env {
 	return Env{Input: input, Context: r.context, Vars: r.vars, Random: r.hooks.Random, UUID: r.hooks.UUID}
 }
 
+// language is the query language of a state: its own, or its machine's.
+func (r *Run) language(state Object) string {
+	if language := String(state, "QueryLanguage"); language != "" {
+		return language
+	}
+	if r.definition.Language != "" {
+		return r.definition.Language
+	}
+	return JSONPath
+}
+
+func (r *Run) query(input any) Query {
+	return Query{Input: input, Context: r.context, Vars: r.vars, Now: r.now, Random: r.hooks.Random, UUID: r.hooks.UUID}
+}
+
 // Step advances runnable states until the run needs a clock tick or a task result.
 func (r *Run) Step(now time.Time) {
 	if r.done {
 		return
 	}
+	r.now = now
 	if !r.wake.IsZero() && now.Before(r.wake) {
 		return
 	}
@@ -145,17 +166,26 @@ func (r *Run) Step(now time.Time) {
 	for range 1000 {
 		state := r.definition.States[r.current]
 		kind := String(state, "Type")
+		jsonata := r.language(state) == JSONata
 		if !r.entered {
 			r.entered = true
 			r.started = now
 			r.context["State"] = Object{"Name": r.current, "EnteredTime": now.UTC().Format(time.RFC3339Nano), "RetryCount": float64(r.retryCount)}
 			r.event(kind+"StateEntered", Object{"name": r.current, "input": r.input})
-			effective, err := r.env(r.input).Filter(state, "InputPath")
-			if err == nil {
-				r.inspect("afterInputPath", effective)
-			}
-			if err == nil {
-				if parameters, ok := state["Parameters"]; ok && kind != "Map" && kind != "Task" {
+			var effective any
+			var err error
+			if jsonata {
+				// A JSONata state sees its whole input as $states.input.
+				effective = r.input
+				if arguments, ok := state["Arguments"]; ok && kind == "Parallel" {
+					effective, err = r.query(r.input).Template(arguments)
+				}
+			} else {
+				effective, err = r.env(r.input).Filter(state, "InputPath")
+				if err == nil {
+					r.inspect("afterInputPath", effective)
+				}
+				if parameters, ok := state["Parameters"]; err == nil && ok && kind != "Map" && kind != "Task" {
 					effective, err = r.env(effective).Template(parameters)
 					if err == nil {
 						r.inspect("afterParameters", effective)
@@ -181,24 +211,32 @@ func (r *Run) Step(now time.Time) {
 		raw := result.Value
 		r.inspect("result", raw)
 		var err error
-		if selector, ok := state["ResultSelector"]; ok {
-			raw, err = r.env(raw).Template(selector)
+		if jsonata {
+			var updates Object
+			raw, updates, err = r.queryOutput(assign, kind, result.Value)
 			if err == nil {
-				r.inspect("afterResultSelector", raw)
+				maps.Copy(r.vars, updates)
 			}
-		}
-		if err == nil {
-			switch kind {
-			case "Task", "Parallel", "Map", "Pass":
-				raw, err = Merge(r.input, raw, state)
+		} else {
+			if selector, ok := state["ResultSelector"]; ok {
+				raw, err = r.env(raw).Template(selector)
+				if err == nil {
+					r.inspect("afterResultSelector", raw)
+				}
 			}
-		}
-		if err == nil {
-			r.inspect("afterResultPath", raw)
-			raw, err = r.env(raw).Filter(state, "OutputPath")
-		}
-		if err == nil {
-			err = r.assign(assign, result.Value)
+			if err == nil {
+				switch kind {
+				case "Task", "Parallel", "Map", "Pass":
+					raw, err = Merge(r.input, raw, state)
+				}
+			}
+			if err == nil {
+				r.inspect("afterResultPath", raw)
+				raw, err = r.env(raw).Filter(state, "OutputPath")
+			}
+			if err == nil {
+				err = r.assign(assign, result.Value)
+			}
 		}
 		if err != nil {
 			r.fail(state, now, runtimeFailure(err))
@@ -256,31 +294,35 @@ func (r *Run) evaluate(state Object, now time.Time) (result Result, ready bool, 
 	case "Choice":
 		next = String(state, "Default")
 		for _, choice := range Objects(state["Choices"]) {
-			if env.Choice(choice) {
+			var matched bool
+			if matched, err = r.matches(env, state, choice); err != nil || matched {
 				next = String(choice, "Next")
 				assign = choice
 				break
 			}
 		}
-		if next == "" {
+		if next == "" && err == nil {
 			result.Failure = &Failure{"States.NoChoiceMatched", "No Choice rule matched the input."}
 		}
 	case "Wait":
 		var due time.Time
 		timestamp, absolute := state["Timestamp"]
+		if absolute && r.language(state) == JSONata {
+			timestamp, err = r.query(r.effective).Template(timestamp)
+		}
 		if path, ok := state["TimestampPath"].(string); ok {
 			timestamp, absolute = env.Lookup(path)
 			if !absolute {
 				err = fmt.Errorf("TimestampPath %q could not be found", path)
 			}
 		}
-		if absolute {
+		if absolute && err == nil {
 			text, _ := timestamp.(string)
 			due, err = time.Parse(time.RFC3339Nano, text)
 			due = due.Truncate(time.Second)
 		} else if err == nil {
 			var delay time.Duration
-			delay, err = Duration(env, state, "Seconds")
+			delay, err = r.duration(env, state, "Seconds")
 			due = r.started.Add(delay)
 		}
 		if err == nil && now.Before(due) {
@@ -289,6 +331,20 @@ func (r *Run) evaluate(state Object, now time.Time) (result Result, ready bool, 
 		}
 	case "Fail":
 		failure := &Failure{String(state, "Error"), String(state, "Cause")}
+		if r.language(state) == JSONata {
+			for key, target := range map[string]*string{"Error": &failure.Error, "Cause": &failure.Cause} {
+				var value any
+				if value, err = r.query(r.effective).Template(state[key]); err != nil {
+					break
+				}
+				text, ok := value.(string)
+				if _, present := state[key]; present && !ok {
+					err = queryErrorf("%s must produce a string", key)
+					break
+				}
+				*target = text
+			}
+		}
 		for key, target := range map[string]*string{"ErrorPath": &failure.Error, "CausePath": &failure.Cause} {
 			if path, ok := state[key].(string); ok {
 				var value any
@@ -308,9 +364,9 @@ func (r *Run) evaluate(state Object, now time.Time) (result Result, ready bool, 
 	case "Task":
 		if r.task == nil {
 			var timeout, heartbeat time.Duration
-			timeout, err = Duration(env, state, "TimeoutSeconds")
+			timeout, err = r.duration(env, state, "TimeoutSeconds")
 			if err == nil {
-				heartbeat, err = Duration(env, state, "HeartbeatSeconds")
+				heartbeat, err = r.duration(env, state, "HeartbeatSeconds")
 			}
 			if err == nil {
 				resource := String(state, "Resource")
@@ -320,13 +376,23 @@ func (r *Run) evaluate(state Object, now time.Time) (result Result, ready bool, 
 					r.context["Task"] = Object{"Token": token}
 				}
 				effective := r.effective
-				if parameters, ok := state["Parameters"]; ok {
+				if arguments, ok := state["Arguments"]; ok && r.language(state) == JSONata {
+					q := r.query(r.input)
+					q.Context = r.context
+					effective, err = q.Template(arguments)
+					if err != nil {
+						break
+					}
+					r.inspect("afterArguments", effective)
+				} else if parameters, ok := state["Parameters"]; ok {
 					effective, err = r.env(effective).Template(parameters)
 					if err != nil {
 						break
 					}
 				}
-				r.inspect("afterParameters", effective)
+				if r.language(state) != JSONata {
+					r.inspect("afterParameters", effective)
+				}
 				details := taskDetails(resource)
 				scheduled := taskEvent(resource, "Scheduled")
 				if scheduled == "TaskScheduled" {
@@ -366,7 +432,11 @@ func (r *Run) evaluate(state Object, now time.Time) (result Result, ready bool, 
 			}
 		}
 	case "Parallel", "Map":
-		result, ready, err = r.evaluateChildren(state, now)
+		if kind == "Map" && isDistributed(state) {
+			result, ready, err = r.evaluateDistributed(state, now)
+		} else {
+			result, ready, err = r.evaluateChildren(state, now)
+		}
 	}
 	if err != nil {
 		result.Failure = runtimeFailure(err)
@@ -408,30 +478,16 @@ func (r *Run) evaluateChildren(state Object, now time.Time) (Result, bool, error
 		case "Parallel":
 			for _, branch := range Objects(state["Branches"]) {
 				r.childInputs = append(r.childInputs, r.effective)
-				r.childDefs = append(r.childDefs, unchecked(branch))
+				r.childDefs = append(r.childDefs, unchecked(branch, r.definition.Language))
 			}
 		case "Map":
-			items, exists := state["Items"]
-			if expression, ok := items.(string); ok {
-				var err error
-				items, err = r.env(r.effective).Eval(expression)
-				if err != nil {
-					return Result{}, true, err
-				}
-			}
-			if !exists {
-				var err error
-				items, err = r.env(r.effective).Filter(Object{"ItemsPath": valueOr(state, "ItemsPath", "$")}, "ItemsPath")
-				if err != nil {
-					return Result{}, true, err
-				}
-			}
-			list, ok := items.([]any)
-			if !ok {
-				return Result{}, true, fmt.Errorf("Map items must be an array")
+			jsonata := r.language(state) == JSONata
+			list, err := r.mapItems(state)
+			if err != nil {
+				return Result{}, true, err
 			}
 			proc, _ := Processor(state)
-			definition := unchecked(proc)
+			definition := unchecked(proc, r.definition.Language)
 			for index, item := range list {
 				context := maps.Clone(r.context)
 				context["Map"] = Object{"Item": Object{"Index": float64(index), "Value": item, "Source": "STATE_DATA"}}
@@ -440,10 +496,16 @@ func (r *Run) evaluateChildren(state Object, now time.Time) (Result, bool, error
 					selector, ok = state["Parameters"]
 				}
 				if ok {
-					env := r.env(r.effective)
-					env.Context = context
 					var err error
-					item, err = env.Template(selector)
+					if jsonata {
+						q := r.query(r.input)
+						q.Context = context
+						item, err = q.Template(selector)
+					} else {
+						env := r.env(r.effective)
+						env.Context = context
+						item, err = env.Template(selector)
+					}
 					if err != nil {
 						return Result{}, true, err
 					}
@@ -545,6 +607,10 @@ func (r *Run) evaluateChildren(state Object, now time.Time) (Result, bool, error
 
 func (r *Run) mapLimit(state Object, field string, fallback, maximum float64) (float64, bool, bool) {
 	value, provided := state[field]
+	if provided && r.language(state) == JSONata {
+		number, err := r.query(r.input).Number(value)
+		return number, err == nil, err == nil && number >= 0 && number <= maximum
+	}
 	if path, ok := state[field+"Path"].(string); ok {
 		var found bool
 		value, found = r.env(r.effective).Lookup(path)
@@ -593,9 +659,15 @@ func (r *Run) fail(state Object, now time.Time, failure *Failure) bool {
 		if !MatchError(catcher, failure.Error) {
 			continue
 		}
-		input, err := Catch(catcher, r.input, failure)
-		if err == nil {
-			err = r.assign(catcher, Object{"Error": failure.Error, "Cause": failure.Cause})
+		var input any
+		var err error
+		if r.language(state) == JSONata {
+			input, err = r.queryCatch(catcher, failure)
+		} else {
+			input, err = Catch(catcher, r.input, failure)
+			if err == nil {
+				err = r.assign(catcher, Object{"Error": failure.Error, "Cause": failure.Cause})
+			}
 		}
 		if err == nil {
 			if r.test != nil {
@@ -639,15 +711,27 @@ func (r *Run) advance(next string, input any) {
 	r.retryCount = 0
 }
 
-func runtimeFailure(err error) *Failure { return &Failure{"States.Runtime", err.Error()} }
+// FailureFor is the failure an interpreter error becomes.
+func FailureFor(err error) *Failure { return runtimeFailure(err) }
+
+func runtimeFailure(err error) *Failure {
+	var query *queryError
+	if errors.As(err, &query) {
+		return &Failure{"States.QueryEvaluationError", err.Error()}
+	}
+	return &Failure{"States.Runtime", err.Error()}
+}
 func valueOr(fields Object, key string, fallback any) any {
 	if value, ok := fields[key]; ok {
 		return value
 	}
 	return fallback
 }
-func unchecked(object Object) *Definition {
-	definition := &Definition{Start: String(object, "StartAt"), States: map[string]Object{}, Timeout: Number(object["TimeoutSeconds"])}
+func unchecked(object Object, inherited string) *Definition {
+	definition := &Definition{Start: String(object, "StartAt"), States: map[string]Object{}, Timeout: Number(object["TimeoutSeconds"]), Language: inherited}
+	if language := String(object, "QueryLanguage"); language != "" {
+		definition.Language = language
+	}
 	for name, state := range object["States"].(Object) {
 		definition.States[name], _ = state.(Object)
 	}

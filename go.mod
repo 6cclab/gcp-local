@@ -108,6 +108,8 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
+require github.com/blues/jsonata-go v1.5.4
+
 require (
 	github.com/go-webauthn/x v0.3.1 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
