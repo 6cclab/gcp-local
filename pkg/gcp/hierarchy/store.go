@@ -62,8 +62,14 @@ func Open(o Options) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{dir: filepath.Join(o.StateDir, "hierarchy"), org: o.Organization, now: now}
+	return &Store{dir: Dir(o.StateDir), org: o.Organization, now: now}
 }
+
+// Dir is where the store keeps its database, under the state directory.
+// `gcp-local reset` for every project deletes it with them: folders and
+// groups would otherwise outlive the projects and the Terraform state that
+// made them.
+func Dir(stateDir string) string { return filepath.Join(stateDir, "hierarchy") }
 
 // SetProjects tells the store where to find projects.
 func (s *Store) SetProjects(p Projects) { s.projects = p }

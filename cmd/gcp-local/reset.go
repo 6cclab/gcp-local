@@ -15,6 +15,7 @@ import (
 	"gcp-local/pkg/gcp/functions"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/gke"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/local"
 )
 
@@ -73,6 +74,12 @@ Clients see their connections drop.`,
 			}
 			if err := os.RemoveAll(target); err != nil {
 				return err
+			}
+			if project == "" {
+				// The folders and groups go with the projects.
+				if err := os.RemoveAll(hierarchy.Dir(cfg.StateDir)); err != nil {
+					return err
+				}
 			}
 			fmt.Fprintf(out, "Deleted all state for %s (%s).\n", what, target)
 			if removed := removeFunctionImages(cmd.Context(), cfg.StateDir, project); removed > 0 {

@@ -14,6 +14,7 @@ import (
 
 	identity "google.golang.org/api/cloudidentity/v1"
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
+	crmv2 "google.golang.org/api/cloudresourcemanager/v2"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
@@ -370,5 +371,58 @@ func TestCloudIdentityGroupsWithTheGoClient(t *testing.T) {
 	wantStatus(t, err, 404)
 	if left, _ := svc.Groups.Memberships.List(all.Name).Do(); len(left.Memberships) != 0 {
 		t.Errorf("a deleted group is still a member: %+v", left.Memberships)
+	}
+}
+
+func TestFoldersWithResourceManagerV2(t *testing.T) {
+	s := newHierarchyStack(t)
+	svc, err := crmv2.NewService(context.Background(), option.WithEndpoint(s.url+"/resource_manager/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := "organizations/" + testOrg
+	op, err := svc.Folders.Create(&crmv2.Folder{DisplayName: "Engineering"}).Parent(org).Do()
+	if err != nil || !op.Done {
+		t.Fatalf("create: %+v, %v", op, err)
+	}
+	var eng crmv2.Folder
+	if err := json.Unmarshal(op.Response, &eng); err != nil || eng.Parent != org || eng.LifecycleState != "ACTIVE" {
+		t.Fatalf("created: %+v, %v", eng, err)
+	}
+	if _, err := svc.Folders.Create(&crmv2.Folder{DisplayName: "engineering"}).Parent(org).Do(); err == nil {
+		t.Error("created two folders with one name")
+	}
+	list, err := svc.Folders.List().Parent(org).Do()
+	if err != nil || len(list.Folders) != 1 {
+		t.Fatalf("list: %+v, %v", list, err)
+	}
+	found, err := svc.Folders.Search(&crmv2.SearchFoldersRequest{Query: "displayName=Engineering"}).Do()
+	if err != nil || len(found.Folders) != 1 {
+		t.Fatalf("search: %+v, %v", found, err)
+	}
+	renamed, err := svc.Folders.Patch(eng.Name, &crmv2.Folder{DisplayName: "Platform"}).UpdateMask("displayName").Do()
+	if err != nil || renamed.DisplayName != "Platform" {
+		t.Fatalf("patch: %+v, %v", renamed, err)
+	}
+	deleted, err := svc.Folders.Delete(eng.Name).Do()
+	if err != nil || deleted.LifecycleState != "DELETE_REQUESTED" {
+		t.Fatalf("delete: %+v, %v", deleted, err)
+	}
+	back, err := svc.Folders.Undelete(eng.Name, &crmv2.UndeleteFolderRequest{}).Do()
+	if err != nil || back.LifecycleState != "ACTIVE" {
+		t.Fatalf("undelete: %+v, %v", back, err)
+	}
+	op, err = svc.Folders.Create(&crmv2.Folder{DisplayName: "Child"}).Parent(eng.Name).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child crmv2.Folder
+	json.Unmarshal(op.Response, &child)
+	moved, err := svc.Folders.Move(child.Name, &crmv2.MoveFolderRequest{DestinationParent: org}).Do()
+	if err != nil || !moved.Done {
+		t.Fatalf("move: %+v, %v", moved, err)
+	}
+	if got, _ := svc.Folders.Get(child.Name).Do(); got.Parent != org {
+		t.Errorf("parent after move: %+v", got)
 	}
 }
