@@ -35,6 +35,7 @@ import (
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
+	"gcp-local/pkg/registry"
 )
 
 const migrationKey = "artifactregistry"
@@ -44,28 +45,7 @@ CREATE TABLE ar_repositories (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-CREATE TABLE ar_manifests (
-	repo       TEXT NOT NULL,
-	image      TEXT NOT NULL,
-	digest     TEXT NOT NULL,
-	media_type TEXT NOT NULL,
-	content    BLOB NOT NULL,
-	created    TEXT NOT NULL,
-	PRIMARY KEY (repo, image, digest)
-);
-CREATE TABLE ar_tags (
-	repo   TEXT NOT NULL,
-	image  TEXT NOT NULL,
-	tag    TEXT NOT NULL,
-	digest TEXT NOT NULL,
-	PRIMARY KEY (repo, image, tag)
-);
-CREATE TABLE ar_blobs (
-	digest  TEXT PRIMARY KEY,
-	size    INTEGER NOT NULL,
-	created TEXT NOT NULL
-);
-` + lro.Schema("ar_operations")}
+` + registry.Schema + lro.Schema("ar_operations")}
 
 // blobGrace is how long an unreferenced blob is kept: long enough for the
 // push that uploaded it to send its manifest.
@@ -124,9 +104,10 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	api := rest.Mux(g, r)
+	docker := s.dockerRegistry()
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/v2" || strings.HasPrefix(req.URL.Path, "/v2/") {
-			s.serveRegistry(w, req)
+			docker.ServeHTTP(w, req)
 			return
 		}
 		api.ServeHTTP(w, req)
@@ -159,11 +140,7 @@ func (s *Service) blobDir(project string) string {
 }
 
 func (s *Service) blobPath(project, digest string) string {
-	return filepath.Join(s.blobDir(project), "blobs", strings.Replace(digest, ":", "-", 1))
-}
-
-func (s *Service) uploadPath(project, id string) string {
-	return filepath.Join(s.blobDir(project), "uploads", id)
+	return registry.BlobPath(s.blobDir(project), digest)
 }
 
 // ---- Repositories ----
@@ -792,7 +769,7 @@ func (s *Service) GetTag(_ context.Context, r *artifactregistrypb.GetTagRequest)
 
 // setTagLocked points a tag at a version of the image, if the repository's
 // tags may move.
-func (s *Service) setTagLocked(db *sql.DB, n repoName, image, tag, digest string) error {
+func (s *Service) checkTagLocked(db *sql.DB, n repoName, image, tag, digest string) error {
 	_, repo, err := s.repoLocked(n.String())
 	if err != nil {
 		return err
@@ -802,9 +779,14 @@ func (s *Service) setTagLocked(db *sql.DB, n repoName, image, tag, digest string
 	if cur != "" && cur != digest && repo.GetDockerConfig().GetImmutableTags() {
 		return status.Errorf(codes.FailedPrecondition, "Tag %s already points at %s, and tags in %s are immutable.", tag, cur, n.ID)
 	}
-	_, err = db.Exec(`INSERT INTO ar_tags (repo, image, tag, digest) VALUES (?, ?, ?, ?)
-		ON CONFLICT (repo, image, tag) DO UPDATE SET digest = excluded.digest`, n.String(), image, tag, digest)
-	return err
+	return nil
+}
+
+func (s *Service) setTagLocked(db *sql.DB, n repoName, image, tag, digest string) error {
+	if err := s.checkTagLocked(db, n, image, tag, digest); err != nil {
+		return err
+	}
+	return registry.SetTag(db, registry.Repository{Key: n.String(), Image: image}, tag, digest)
 }
 
 func (s *Service) CreateTag(_ context.Context, r *artifactregistrypb.CreateTagRequest) (*artifactregistrypb.Tag, error) {

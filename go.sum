@@ -104,6 +104,8 @@ github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4 h1:WPRGNX99Z2DVFJcG8p6/KG5
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4/go.mod h1:ec4RtDp4jxo2Ou6qtMt0IUsptR52l58LBV4dOGZ6iTE=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3 h1:VZnr2KD8sOAxl070EXyNOuUX7ftVPmVwOc0DZPHbakc=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3/go.mod h1:RJREm76vMolVnZ143AIialazFYy786prupahfnyHB0k=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1 h1:Zg4cG/lznkw+sBL9UBVW4PnEVsUWYEZekgnJ0m5ZzFI=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1/go.mod h1:aZirEDilPQxdRTENsxePi9ZV2H6KcyZJg8aJhQNP7H8=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14 h1:bcDpBJmyhx1ifXrokQfGtG55BFC9NYxi9v0hykkvjek=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14/go.mod h1:OgZ93INyCy6piIxwwrKYujE/qSe075VvzDlESDNxvwE=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15 h1:m3CJs0lHZZU4jSc5rQs3oSW7EVvfhbwEBJFinkOi0Us=

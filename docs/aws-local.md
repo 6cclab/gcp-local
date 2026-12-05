@@ -2,7 +2,7 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, ECR and Lambda, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
@@ -28,7 +28,7 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, ecr, lambda
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
@@ -148,6 +148,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
+| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
@@ -184,3 +185,26 @@ aws-local reset --yes                           # every account, and the keys ST
 
 Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
 run while aws-local is running. It can't be undone.
+
+## Push an image to ECR
+
+Run `eval "$(aws-local env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
+
+```sh
+uri=$(aws ecr create-repository --repository-name team/app --query repository.repositoryUri --output text)
+aws ecr get-login-password | docker login --username AWS --password-stdin localhost:4566
+docker tag my-image:latest "$uri:latest"
+docker push "$uri:latest"
+docker pull "$uri:latest"
+```
+
+The repository URI includes the account and region, for example
+`localhost:4566/000000000000/us-east-1/team/app`. You can use
+`localhost:4566/team/app` for the default account and region. Use the returned URI as Lambda's
+`ImageUri`, with a tag or digest. For a different edge port, use that port for `docker login` too.
+Docker trusts plain HTTP on localhost, so no daemon configuration is needed. The local registry
+accepts Basic authentication or anonymous access.
+
+The Docker Registry API shares the edge with S3. An anonymous path-style S3 read of a bucket named
+`v2` collides with the registry if the path is `/v2/` or matches a registry manifest, blob, or tag
+route. Sign the S3 request to route it to S3.

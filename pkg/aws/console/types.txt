@@ -55,3 +55,6 @@ kinesis streams list=ListStreams items=StreamSummaries id=StreamName get=Describ
 
 lambda functions list=ListFunctions items=Functions id=FunctionName get=GetFunctionConfiguration create=CreateFunction update=UpdateFunctionConfiguration delete=DeleteFunction
 lambda layers list=ListLayers items=Layers id=Arn:LayerVersionArn get=GetLayerVersionByArn create=PublishLayerVersion delete=DeleteLayerVersion
+
+ecr repositories list=DescribeRepositories items=repositories id=repositoryName create=CreateRepository delete=DeleteRepository
+ecr images parent=repositories list=DescribeImages items=imageDetails id=imageDigest

@@ -805,6 +805,56 @@
      }
     }
    ]
+  },
+  {
+   "name": "ecr",
+   "title": "ECR",
+   "types": [
+    {
+     "key": "repositories",
+     "name": "repositories",
+     "parent": "",
+     "schema": "Repository",
+     "items": "repositories",
+     "id": "repositoryName",
+     "methods": {
+      "create": {
+       "op": "CreateRepository",
+       "body": "CreateRepositoryRequest",
+       "output": "CreateRepositoryResponse"
+      },
+      "delete": {
+       "op": "DeleteRepository",
+       "body": "DeleteRepositoryRequest",
+       "output": "DeleteRepositoryResponse"
+      },
+      "list": {
+       "op": "DescribeRepositories",
+       "body": "DescribeRepositoriesRequest",
+       "output": "DescribeRepositoriesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      }
+     }
+    },
+    {
+     "key": "images",
+     "name": "images",
+     "parent": "repositories",
+     "schema": "ImageDetail",
+     "items": "imageDetails",
+     "id": "imageDigest",
+     "methods": {
+      "list": {
+       "op": "DescribeImages",
+       "body": "DescribeImagesRequest",
+       "output": "DescribeImagesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -2413,6 +2463,417 @@
       "description": "Represents the number of write operations your base table can instantaneously support."
      }
     }
+   }
+  },
+  "ecr": {
+   "CreateRepositoryRequest": {
+    "type": "object",
+    "properties": {
+     "encryptionConfiguration": {
+      "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "imageScanningConfiguration": {
+      "description": "The imageScanningConfiguration parameter is being deprecated, in favor of specifying the image scanning configuration at the registry level. For more information, see PutRegistryScanningConfiguration. The image scanning configuration for the repository. This determines whether images are scanned for known…",
+      "$ref": "ImageScanningConfiguration"
+     },
+     "imageTagMutability": {
+      "type": "string",
+      "description": "The tag mutability setting for the repository. If this parameter is omitted, the default setting of MUTABLE will be used which will allow image tags to be overwritten. If IMMUTABLE is specified, all image tags within the repository will be immutable which will prevent them from being overwritten.",
+      "enum": [
+       "IMMUTABLE",
+       "IMMUTABLE_WITH_EXCLUSION",
+       "MUTABLE",
+       "MUTABLE_WITH_EXCLUSION"
+      ]
+     },
+     "imageTagMutabilityExclusionFilters": {
+      "type": "array",
+      "description": "A list of filters that specify which image tags should be excluded from the repository's image tag mutability setting.",
+      "items": {
+       "$ref": "ImageTagMutabilityExclusionFilter"
+      }
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry to create the repository. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name to use for the repository. The repository name may be specified on its own (such as nginx-web-app ) or it can be prepended with a namespace to group the repository into a category (such as project-a/nginx-web-app ). The repository name must start with a letter and can only contain lowercase letters, numbers,…"
+     },
+     "tags": {
+      "type": "array",
+      "description": "The metadata that you apply to the repository to help you categorize and organize them. Each tag consists of a key and an optional value, both of which you define. Tag keys can have a maximum character length of 128 characters, and tag values can have a maximum length of 256 characters.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DeleteRepositoryRequest": {
+    "type": "object",
+    "properties": {
+     "force": {
+      "type": "boolean",
+      "description": "If true, deleting the repository force deletes the contents of the repository. If false, the repository must be empty before attempting to delete it."
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository to delete. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository to delete."
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DescribeImagesFilter": {
+    "type": "object",
+    "description": "An object representing a filter on a DescribeImages operation.",
+    "properties": {
+     "imageStatus": {
+      "type": "string",
+      "description": "The image status with which to filter your DescribeImages results. Valid values are ACTIVE, ARCHIVED, and ACTIVATING. If not specified, only images with ACTIVE status are returned.",
+      "enum": [
+       "ACTIVATING",
+       "ACTIVE",
+       "ANY",
+       "ARCHIVED"
+      ]
+     },
+     "tagStatus": {
+      "type": "string",
+      "description": "The tag status with which to filter your DescribeImages results. You can filter results based on whether they are TAGGED or UNTAGGED.",
+      "enum": [
+       "ANY",
+       "TAGGED",
+       "UNTAGGED"
+      ]
+     }
+    }
+   },
+   "DescribeImagesRequest": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "description": "The filter key and value with which to filter your DescribeImages results.",
+      "$ref": "DescribeImagesFilter"
+     },
+     "imageIds": {
+      "type": "array",
+      "description": "The list of image IDs for the requested repository.",
+      "items": {
+       "$ref": "ImageIdentifier"
+      }
+     },
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of repository results returned by DescribeImages in paginated output. When this parameter is used, DescribeImages only returns maxResults results in a single page along with a nextToken response element. The remaining results of the initial request can be seen by sending another DescribeImages…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated DescribeImages request where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return. This…"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository in which to describe images. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The repository that contains the images to describe."
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DescribeRepositoriesRequest": {
+    "type": "object",
+    "properties": {
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of repository results returned by DescribeRepositories in paginated output. When this parameter is used, DescribeRepositories only returns maxResults results in a single page along with a nextToken response element. The remaining results of the initial request can be seen by sending another…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated DescribeRepositories request where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return.…"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repositories to be described. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryNames": {
+      "type": "array",
+      "description": "A list of repositories to describe. If this parameter is omitted, then all repositories in a registry are described.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "EncryptionConfiguration": {
+    "type": "object",
+    "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest. By default, when no encryption configuration is set or the AES256 encryption type is used, Amazon ECR uses server-side encryption with Amazon S3-managed encryption keys which encrypts your data…",
+    "properties": {
+     "encryptionType": {
+      "type": "string",
+      "description": "The encryption type to use. If you use the KMS encryption type, the contents of the repository will be encrypted using server-side encryption with Key Management Service key stored in KMS. When you use KMS to encrypt your data, you can either use the default Amazon Web Services managed KMS key for Amazon ECR, or…",
+      "enum": [
+       "AES256",
+       "KMS",
+       "KMS_DSSE"
+      ]
+     },
+     "kmsKey": {
+      "type": "string",
+      "description": "If you use the KMS encryption type, specify the KMS key to use for encryption. The alias, key ID, or full ARN of the KMS key can be specified. The key must exist in the same Region as the repository. If no key is specified, the default Amazon Web Services managed KMS key for Amazon ECR will be used."
+     }
+    },
+    "required": [
+     "encryptionType"
+    ]
+   },
+   "ImageDetail": {
+    "type": "object",
+    "description": "An object that describes an image returned by a DescribeImages operation.",
+    "properties": {
+     "artifactMediaType": {
+      "type": "string",
+      "description": "The artifact media type of the image."
+     },
+     "imageDigest": {
+      "type": "string",
+      "description": "The sha256 digest of the image manifest."
+     },
+     "imageManifestMediaType": {
+      "type": "string",
+      "description": "The media type of the image manifest."
+     },
+     "imagePushedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, at which the current image was pushed to the repository.",
+      "format": "timestamp"
+     },
+     "imageScanFindingsSummary": {
+      "description": "A summary of the last completed image scan.",
+      "$ref": "ImageScanFindingsSummary"
+     },
+     "imageScanStatus": {
+      "description": "The current state of the scan.",
+      "$ref": "ImageScanStatus"
+     },
+     "imageSizeInBytes": {
+      "type": "integer",
+      "description": "The size, in bytes, of the image in the repository. If the image is a manifest list, this will be the max size of all manifests in the list. Starting with Docker version 1.9, the Docker client compresses image layers before pushing them to a V2 Docker registry. The output of the docker images command shows the…"
+     },
+     "imageStatus": {
+      "type": "string",
+      "description": "The current status of the image.",
+      "enum": [
+       "ACTIVATING",
+       "ACTIVE",
+       "ARCHIVED"
+      ]
+     },
+     "imageTags": {
+      "type": "array",
+      "description": "The list of tags associated with this image.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "lastActivatedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, when the image was last restored from Amazon ECR archive to Amazon ECR standard.",
+      "format": "timestamp"
+     },
+     "lastArchivedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, when the image was last transitioned to Amazon ECR archive.",
+      "format": "timestamp"
+     },
+     "lastRecordedPullTime": {
+      "description": "The date and time, expressed in standard JavaScript date format, when Amazon ECR recorded the last image pull. Amazon ECR refreshes the last image pull timestamp at least once every 24 hours. For example, if you pull an image once a day then the lastRecordedPullTime timestamp will indicate the exact time that the…",
+      "format": "timestamp"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry to which this image belongs."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository to which this image belongs."
+     },
+     "subjectManifestDigest": {
+      "type": "string",
+      "description": "The digest of the subject manifest for images that are referrers."
+     }
+    }
+   },
+   "ImageIdentifier": {
+    "type": "object",
+    "description": "An object with identifying information for an image in an Amazon ECR repository.",
+    "properties": {
+     "imageDigest": {
+      "type": "string",
+      "description": "The sha256 digest of the image manifest."
+     },
+     "imageTag": {
+      "type": "string",
+      "description": "The tag used for the image."
+     }
+    }
+   },
+   "ImageScanFindingsSummary": {
+    "type": "object",
+    "description": "A summary of the last completed image scan.",
+    "properties": {
+     "findingSeverityCounts": {
+      "type": "object",
+      "description": "The image vulnerability counts, sorted by severity.",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "imageScanCompletedAt": {
+      "description": "The time of the last completed image scan.",
+      "format": "timestamp"
+     },
+     "vulnerabilitySourceUpdatedAt": {
+      "description": "The time when the vulnerability data was last scanned.",
+      "format": "timestamp"
+     }
+    }
+   },
+   "ImageScanStatus": {
+    "type": "object",
+    "description": "The current status of an image scan.",
+    "properties": {
+     "description": {
+      "type": "string",
+      "description": "The description of the image scan status."
+     },
+     "status": {
+      "type": "string",
+      "description": "The current state of an image scan.",
+      "enum": [
+       "ACTIVE",
+       "COMPLETE",
+       "FAILED",
+       "FINDINGS_UNAVAILABLE",
+       "IMAGE_ARCHIVED",
+       "IMAGE_SIZE_EXCEEDED",
+       "IN_PROGRESS",
+       "LIMIT_EXCEEDED",
+       "PENDING",
+       "SCAN_ELIGIBILITY_EXPIRED",
+       "UNSUPPORTED_IMAGE"
+      ]
+     }
+    }
+   },
+   "ImageScanningConfiguration": {
+    "type": "object",
+    "description": "The image scanning configuration for a repository.",
+    "properties": {
+     "scanOnPush": {
+      "type": "boolean",
+      "description": "The setting that determines whether images are scanned after being pushed to a repository. If set to true, images will be scanned after being pushed. If this parameter is not specified, it will default to false and images will not be scanned unless a scan is manually started with the API_StartImageScan API."
+     }
+    }
+   },
+   "ImageTagMutabilityExclusionFilter": {
+    "type": "object",
+    "description": "A filter that specifies which image tags should be excluded from the repository's image tag mutability setting.",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "description": "The filter value used to match image tags for exclusion from mutability settings."
+     },
+     "filterType": {
+      "type": "string",
+      "description": "The type of filter to apply for excluding image tags from mutability settings.",
+      "enum": [
+       "WILDCARD"
+      ]
+     }
+    },
+    "required": [
+     "filter",
+     "filterType"
+    ]
+   },
+   "Repository": {
+    "type": "object",
+    "description": "An object representing a repository.",
+    "properties": {
+     "createdAt": {
+      "description": "The date and time, in JavaScript date format, when the repository was created.",
+      "format": "timestamp"
+     },
+     "encryptionConfiguration": {
+      "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "imageScanningConfiguration": {
+      "$ref": "ImageScanningConfiguration"
+     },
+     "imageTagMutability": {
+      "type": "string",
+      "description": "The tag mutability setting for the repository.",
+      "enum": [
+       "IMMUTABLE",
+       "IMMUTABLE_WITH_EXCLUSION",
+       "MUTABLE",
+       "MUTABLE_WITH_EXCLUSION"
+      ]
+     },
+     "imageTagMutabilityExclusionFilters": {
+      "type": "array",
+      "description": "A list of filters that specify which image tags are excluded from the repository's image tag mutability setting.",
+      "items": {
+       "$ref": "ImageTagMutabilityExclusionFilter"
+      }
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository."
+     },
+     "repositoryArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies the repository. The ARN contains the arn:aws:ecr namespace, followed by the region of the repository, Amazon Web Services account ID of the repository owner, and repository name. For example, arn:aws:ecr:region:012345678910:repository/repository-name."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository."
+     },
+     "repositoryUri": {
+      "type": "string",
+      "description": "The URI for the repository. You can use this URI for container image push and pull operations."
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "The metadata to apply to a resource to help you categorize and organize them. Each tag consists of a key and a value, both of which you define. Tag keys can have a maximum character length of 128 characters, and tag values can have a maximum length of 256 characters.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "One part of a key-value pair that make up a tag. A key is a general label that acts like a category for more specific tag values."
+     },
+     "Value": {
+      "type": "string",
+      "description": "A value acts as a descriptor within a tag category (key)."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
    }
   },
   "events": {
