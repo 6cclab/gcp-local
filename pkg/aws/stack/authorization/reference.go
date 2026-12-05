@@ -26,7 +26,6 @@ var reference = func() map[string]map[string]specification {
 	if err := json.Unmarshal(referenceJSON, &table); err != nil {
 		panic(err)
 	}
-	table["route53"] = route53Reference()
 	return table
 }()
 
@@ -122,6 +121,10 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 				}
 			}
 			if !strings.HasPrefix(template, "arn:") {
+				continue
+			}
+			// Route 53's tag operations name one resource type in the request.
+			if kind, ok := fields["ResourceType"].(string); service == "route53" && ok && !strings.Contains(template, ":::"+kind+"/") {
 				continue
 			}
 			params := placeholder.FindAllStringSubmatch(template, -1)

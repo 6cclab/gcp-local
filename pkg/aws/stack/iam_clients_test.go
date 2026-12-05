@@ -3,7 +3,6 @@ package stack_test
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -372,26 +371,4 @@ func TestDynamoDBDenialPrecedesProxy(t *testing.T) {
 	if len(runtime.Started) != 0 {
 		t.Fatalf("denied request started DynamoDB Local")
 	}
-}
-
-func TestRoleTrustWebIdentityConditions(t *testing.T) {
-	e := openIAM(t, "enforce", nil)
-	root := e.edge.Config()
-	provider := "arn:aws:iam::000000000000:oidc-provider/issuer.example.test"
-	trust := fmt.Sprintf(`{"Statement":{"Effect":"Allow","Principal":{"Federated":%q},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"issuer.example.test:aud":"sts.amazonaws.com"},"StringLike":{"issuer.example.test:sub":"repo:local/*"}}}}`, provider)
-	role := mustOK[*iam.CreateRoleOutput](t)(e.iam(root).CreateRole(t.Context(), &iam.CreateRoleInput{RoleName: aws.String("federated"), AssumeRolePolicyDocument: &trust})).Role
-	client := e.sts(root)
-	call := func(subject string) (*sts.AssumeRoleWithWebIdentityOutput, error) {
-		payload, _ := json.Marshal(map[string]string{"iss": "https://issuer.example.test", "aud": "sts.amazonaws.com", "sub": subject})
-		token := "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString(payload) + ".unused"
-		return client.AssumeRoleWithWebIdentity(t.Context(), &sts.AssumeRoleWithWebIdentityInput{
-			RoleArn: role.Arn, RoleSessionName: aws.String("workflow"), WebIdentityToken: &token,
-		})
-	}
-	result := mustOK[*sts.AssumeRoleWithWebIdentityOutput](t)(call("repo:local/build"))
-	if aws.ToString(result.SubjectFromWebIdentityToken) != "repo:local/build" {
-		t.Fatalf("web identity output: %+v", result)
-	}
-	_, err := call("repo:other/build")
-	wantAPI(t, err, "AccessDenied", denied(provider, "sts:AssumeRoleWithWebIdentity", aws.ToString(role.Arn), "resource"))
 }

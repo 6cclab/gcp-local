@@ -171,6 +171,16 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ses":
 		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
 		alias("ConfigurationSetName", "ConfigurationSet")
+	case "rds":
+		alias("ResourceArn", "ResourceName")
+		// The service reference names resources by its own placeholders.
+		alias("DbInstanceName", "DBInstanceIdentifier")
+		alias("DbClusterInstanceName", "DBClusterIdentifier")
+		alias("SnapshotName", "TargetDBSnapshotIdentifier", "DBSnapshotIdentifier")
+		alias("ClusterSnapshotName", "TargetDBClusterSnapshotIdentifier", "DBClusterSnapshotIdentifier")
+		alias("ParameterGroupName", "DBParameterGroupName")
+		alias("ClusterParameterGroupName", "DBClusterParameterGroupName")
+		alias("SubnetGroupName", "DBSubnetGroupName")
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")

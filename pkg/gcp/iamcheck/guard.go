@@ -9,12 +9,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"time"
+
+	deny "cloud.google.com/go/iam/apiv2/iampb"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -22,12 +27,16 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
 	"gcp-local/pkg/gcp/rest"
+	"gcp-local/pkg/gcp/storage"
 )
 
 // Options configures a Guard.
 type Options struct {
 	// StateDir is where project databases (and their IAM policies) live.
-	StateDir string
+	StateDir      string
+	Now           func() time.Time
+	CustomRoleHas func(role, permission string) bool
+	DenyPolicies  func(project string) ([]*deny.Policy, error)
 	// Tokens resolves bearer tokens.
 	Tokens *Tokens
 	// Account turns a service account name (by unique ID, or in project "-")
@@ -194,6 +203,9 @@ func (g *Guard) policy(resource string) *iampb.Policy {
 		return nil
 	}
 	p, err := iampolicy.Get(db, resource, nil)
+	if _, email, ok := strings.Cut(resource, "/serviceAccounts/"); ok {
+		p, err = iampolicy.Get(db, email, p)
+	}
 	if err != nil {
 		return nil
 	}
@@ -201,7 +213,7 @@ func (g *Guard) policy(resource string) *iampb.Policy {
 }
 
 func (g *Guard) evaluator() Evaluator {
-	return Evaluator{Project: func(project string) *iampb.Policy { return g.policy("projects/" + project) }}
+	return Evaluator{CustomRoleHas: g.opts.CustomRoleHas, Project: func(project string) *iampb.Policy { return g.policy("projects/" + project) }}
 }
 
 // projectID turns the project part of a resource name into an ID: a project
@@ -214,6 +226,15 @@ func (g *Guard) projectID(idOrNumber string) (string, bool) {
 // resource, looking at the policies of the resource and its ancestors
 // (collections name the kinds of resource that have a policy).
 func (g *Guard) Check(p Principal, permission, resource string, collections []string) *Error {
+	return g.check(p, permission, resource, collections, nil)
+}
+
+type policyChange struct {
+	ctx     context.Context
+	request *iampb.SetIamPolicyRequest
+}
+
+func (g *Guard) check(p Principal, permission, resource string, collections []string, change *policyChange) *Error {
 	if p.Admin {
 		return nil
 	}
@@ -230,7 +251,16 @@ func (g *Guard) Check(p Principal, permission, resource string, collections []st
 	for _, name := range chain {
 		policies = append(policies, g.policy(g.rename(name, project)))
 	}
-	if !g.evaluator().Allowed(p, permission, policies...) {
+	attrs := g.attributes(permission, resource)
+	if change != nil {
+		cur := policies[0]
+		if cur == nil || change.request.GetPolicy() == nil {
+			return denial(p, permission, resource)
+		}
+		attrs.ModifiedGrantsByRole = changedRoles(cur, change.request)
+		iampolicy.RecordPolicyCheck(change.ctx, cur.Etag)
+	}
+	if !g.allowedOn(p, permission, project, attrs, policies...) {
 		return denial(p, permission, resource)
 	}
 	return nil
@@ -284,11 +314,27 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 		return nil
 	}
 	resource := resourceName(in)
+	if strings.HasPrefix(fullMethod, "google.iam.v2.Policies.") {
+		project, _, ok := DenyTarget(resource)
+		if !ok {
+			return status.Error(codes.InvalidArgument, "Invalid deny policy attachment point.")
+		}
+		resource = "projects/" + project
+	}
+	if strings.HasPrefix(mt.Perm, "iam.roles.") && (resource == "" || strings.HasPrefix(resource, "roles/")) {
+		if !p.Anonymous() && (mt.Perm == "iam.roles.get" || mt.Perm == "iam.roles.list") {
+			return nil
+		}
+	}
 	perm := mt.permissionFor(resource)
 	if perm == "" {
 		return denial(p, mt.Perm, resource).GRPC()
 	}
-	if e := g.Check(p, perm, resource, mt.Collections); e != nil {
+	var change *policyChange
+	if request, ok := in.(*iampb.SetIamPolicyRequest); ok {
+		change = &policyChange{ctx, request}
+	}
+	if e := g.check(p, perm, resource, mt.Collections, change); e != nil {
 		return e.GRPC()
 	}
 	// A subscription can live in another project than its topic: attaching
@@ -328,7 +374,7 @@ func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Er
 			return
 		}
 		ctx := rest.WithAuthorizer(iampolicy.WithTester(WithPrincipal(r.Context(), p), g), g)
-		r = r.WithContext(ctx)
+		r = r.WithContext(iampolicy.WithPolicyCheck(ctx))
 		switch {
 		case isGRPC:
 			if e := g.checkGRPC(w, r, p); e != nil {
@@ -410,7 +456,22 @@ func (g *Guard) checkStorage(p Principal, r *http.Request) *Error {
 		return unauthError("", "", p, unauthenticated)
 	}
 	for _, c := range checks {
-		if allowed, resource := g.storageAllowed(p, c); !allowed {
+		if c.perm == "storage.objects.create" && c.object == "" && strings.HasPrefix(r.URL.Path, "/upload/storage/v1/") {
+			c.object = storage.UploadObjectName(r)
+		}
+		var change *policyChange
+		if c.perm == "storage.buckets.setIamPolicy" && strings.HasSuffix(r.URL.Path, "/iam") && r.Method == http.MethodPut {
+			data, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if err != nil {
+				return denial(p, c.perm, c.bucket)
+			}
+			r.Body = readCloser{bytes.NewReader(data), r.Body}
+			var policy iampb.Policy
+			if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, &policy); err == nil {
+				change = &policyChange{r.Context(), &iampb.SetIamPolicyRequest{Policy: &policy}}
+			}
+		}
+		if allowed, resource := g.storageAllowed(p, c, change); !allowed {
 			return denial(p, c.perm, resource)
 		}
 	}
@@ -420,7 +481,7 @@ func (g *Guard) checkStorage(p Principal, r *http.Request) *Error {
 // storageAllowed reports whether p holds c's permission, on its bucket and
 // the bucket's project (or on its project), and names the resource. A
 // bucket that doesn't exist is allowed: the service answers 404.
-func (g *Guard) storageAllowed(p Principal, c storageCheck) (bool, string) {
+func (g *Guard) storageAllowed(p Principal, c storageCheck, change *policyChange) (bool, string) {
 	var policies []*iampb.Policy
 	resource, project := "projects/"+c.project, c.project
 	if c.bucket != "" {
@@ -430,12 +491,21 @@ func (g *Guard) storageAllowed(p Principal, c storageCheck) (bool, string) {
 			return true, ""
 		}
 		resource = "projects/_/buckets/" + c.bucket
+		if c.object != "" {
+			resource += "/objects/" + c.object
+		}
 		policies = append(policies, pol)
 	}
-	if id, ok := g.projectID(project); ok {
+	id, ok := g.projectID(project)
+	if ok {
 		policies = append(policies, g.policy("projects/"+id))
 	}
-	return g.evaluator().Allowed(p, c.perm, policies...), resource
+	attrs := g.attributes(c.perm, resource)
+	if change != nil {
+		attrs.ModifiedGrantsByRole = changedRoles(policies[0], change.request)
+		iampolicy.RecordPolicyCheck(change.ctx, policies[0].Etag)
+	}
+	return g.allowedOn(p, c.perm, id, attrs, policies...), resource
 }
 
 // Holds answers testIamPermissions when IAM is enforced: the permissions
@@ -459,7 +529,7 @@ func (g *Guard) Holds(ctx context.Context, resource string, permissions []string
 		if bucket, isBucket := strings.CutPrefix(resource, "projects/_/buckets/"); isBucket {
 			ok = g.opts.Bucket != nil && !strings.Contains(bucket, "/")
 			if ok {
-				ok, _ = g.storageAllowed(p, storageCheck{perm: perm, bucket: bucket})
+				ok, _ = g.storageAllowed(p, storageCheck{perm: perm, bucket: bucket}, nil)
 			}
 		} else {
 			ok = g.Check(p, perm, resource, allCollections) == nil
@@ -513,4 +583,22 @@ func encodeGRPCMessage(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// CheckPolicyHTTP authorizes a change to a gateway project policy.
+func (g *Guard) CheckPolicyHTTP(r *http.Request, req *iampb.SetIamPolicyRequest) *Error {
+	p, err := g.Principal(r)
+	if err != nil {
+		return err.(*Error)
+	}
+	return g.check(p, "resourcemanager.projects.setIamPolicy", req.GetResource(), nil, &policyChange{r.Context(), req})
+}
+
+func changedRoles(cur *iampb.Policy, req *iampb.SetIamPolicyRequest) []string {
+	// Merge validates requests at the write. For authorization, an invalid
+	// request cannot change any grants, and is still rejected by the writer.
+	if len(req.GetUpdateMask().GetPaths()) != 0 && !slices.Contains(req.GetUpdateMask().GetPaths(), "bindings") {
+		return []string{}
+	}
+	return iampolicy.ModifiedRoles(cur, req.GetPolicy())
 }

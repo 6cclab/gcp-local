@@ -2,70 +2,28 @@ package authorization
 
 import "strings"
 
-// Route 53's resource ARNs omit both region and account.
-// https://docs.aws.amazon.com/service-authorization/latest/reference/list_route53.html
-func route53Reference() map[string]specification {
-	out := map[string]specification{}
-	add := func(operations string, types ...string) {
-		resources := map[string][]string{}
-		for _, resource := range types {
-			resources[resource] = []string{"arn:${Partition}:route53:::" + resource + "/${" + route53IDField[resource] + "}"}
-		}
-		for _, operation := range strings.Fields(operations) {
-			out[operation] = specification{Resources: resources}
-		}
-	}
-	add(`CreateHostedZone CreateReusableDelegationSet CreateHealthCheck CreateTrafficPolicy
-		GetHealthCheckCount GetHostedZoneCount GetTrafficPolicyInstanceCount ListHealthChecks ListHostedZones
-		ListHostedZonesByName ListReusableDelegationSets ListTrafficPolicies ListTrafficPolicyInstances`)
-	add(`ActivateKeySigningKey AssociateVPCWithHostedZone ChangeResourceRecordSets CreateKeySigningKey
-		CreateQueryLoggingConfig DeactivateKeySigningKey DeleteHostedZone DeleteKeySigningKey
-		DisableHostedZoneDNSSEC DisassociateVPCFromHostedZone EnableHostedZoneDNSSEC GetDNSSEC GetHostedZone
-		ListQueryLoggingConfigs ListResourceRecordSets ListTrafficPolicyInstancesByHostedZone UpdateHostedZoneComment`, "hostedzone")
-	add("GetChange", "change")
-	add("GetReusableDelegationSet DeleteReusableDelegationSet", "delegationset")
-	add("DeleteHealthCheck GetHealthCheck GetHealthCheckLastFailureReason GetHealthCheckStatus UpdateHealthCheck", "healthcheck")
-	add("GetQueryLoggingConfig DeleteQueryLoggingConfig", "queryloggingconfig")
-	add("CreateTrafficPolicyVersion DeleteTrafficPolicy GetTrafficPolicy ListTrafficPolicyInstancesByPolicy ListTrafficPolicyVersions UpdateTrafficPolicyComment", "trafficpolicy")
-	add("DeleteTrafficPolicyInstance GetTrafficPolicyInstance UpdateTrafficPolicyInstance", "trafficpolicyinstance")
-	add("CreateTrafficPolicyInstance", "hostedzone", "trafficpolicy")
-	add("ChangeTagsForResource ListTagsForResource ListTagsForResources", "healthcheck", "hostedzone")
-	return out
-}
-
-var route53IDField = map[string]string{
-	"change": "Id", "delegationset": "Id", "queryloggingconfig": "Id", "trafficpolicyinstance": "Id",
-	"hostedzone": "HostedZoneId", "healthcheck": "HealthCheckId", "trafficpolicy": "TrafficPolicyId",
-}
-
+// route53ResourceFields puts the request's resource ID where the service
+// reference's Route 53 ARNs expect it (arn:aws:route53:::TYPE/${Id}), without
+// the "/hostedzone/" style prefix the API accepts.
 func route53ResourceFields(fields map[string]any, operation string) {
-	strip := func(key string) {
-		var ids []string
-		for _, id := range stringsFrom(fields[key]) {
-			ids = append(ids, id[strings.LastIndex(id, "/")+1:])
-		}
-		fields[key] = ids
-	}
+	var ids []string
 	switch operation {
-	case "ChangeTagsForResource", "ListTagsForResource", "ListTagsForResources":
-		typ, _ := fields["ResourceType"].(string)
-		if key := route53IDField[typ]; key != "" {
-			fields[key] = fields["ResourceId"]
-			if operation == "ListTagsForResources" {
-				fields[key] = fields["ResourceIds"]
+	case "ListTagsForResources":
+		ids = stringsFrom(fields["ResourceIds"])
+	case "ChangeTagsForResource", "ListTagsForResource":
+		ids = stringsFrom(fields["ResourceId"])
+	default:
+		for _, key := range []string{"Id", "HostedZoneId", "HealthCheckId", "TrafficPolicyId"} {
+			if ids = stringsFrom(fields[key]); len(ids) > 0 {
+				break
 			}
 		}
-	case "GetHostedZone", "DeleteHostedZone", "UpdateHostedZoneComment":
-		fields["HostedZoneId"] = fields["Id"]
-	case "ListResourceRecordSets":
-		if len(stringsFrom(fields["HostedZoneId"])) == 0 {
-			fields["HostedZoneId"] = fields["Id"]
-		}
-	case "GetTrafficPolicy", "CreateTrafficPolicyVersion", "ListTrafficPolicyVersions", "DeleteTrafficPolicy", "UpdateTrafficPolicyComment":
-		fields["TrafficPolicyId"] = fields["Id"]
 	}
-	for _, key := range []string{"Id", "HostedZoneId", "HealthCheckId", "TrafficPolicyId"} {
-		strip(key)
+	for i, id := range ids {
+		ids[i] = id[strings.LastIndex(id, "/")+1:]
+	}
+	if len(ids) > 0 {
+		fields["Id"] = ids
 	}
 }
 
