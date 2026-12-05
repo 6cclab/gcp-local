@@ -14,13 +14,10 @@ import (
 	"sync/atomic"
 )
 
-// GKEPortOffset reserves port 9026 when the base is 9000.
-const GKEPortOffset = 26
-
-// ServiceNames lists the services in default port order, with GKE at its
-// reserved offset. The gateway, on PortBase, answers APIs gcp-local doesn't
-// emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "gke"}
+// ServiceNames lists every service in port order: service i listens on
+// PortBase+i unless the config file gives it an explicit port. The gateway, on
+// PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai", "gke"}
 
 // Environment variables that override the config file.
 const (
@@ -60,6 +57,7 @@ type Config struct {
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
+	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	GKE            GKEConfig                `json:"gke"`
 	IAM            IAMConfig                `json:"iam"`
 	// Projects holds per-project settings, by project ID.
@@ -103,6 +101,7 @@ func DefaultConfig() *Config {
 		DefaultProject: "my-project",
 		PortBase:       9000,
 		StateDir:       Home(),
+		VertexAI:       VertexAIConfig{Backend: "stub", OllamaURL: "http://localhost:11434"},
 		GKE:            GKEConfig{MaxNodesPerPool: 3},
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
 	}
@@ -125,6 +124,7 @@ type fileConfig struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
 	Projects map[string]ProjectConfig `json:"projects"`
+	VertexAI json.RawMessage          `json:"vertex_ai"`
 }
 
 type fileServiceConfig struct {
@@ -165,6 +165,11 @@ func LoadFile(path string) (*Config, error) {
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
+	if len(fc.VertexAI) != 0 {
+		if err := json.Unmarshal(fc.VertexAI, &cfg.VertexAI); err != nil {
+			return nil, fmt.Errorf("config %s: vertex_ai: %w", path, err)
+		}
+	}
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
 	}
@@ -199,9 +204,8 @@ func LoadConfig(path string) (*Config, error) {
 
 	if p := os.Getenv(EnvPortBase); p != "" {
 		base, err := strconv.Atoi(p)
-		maxBase := 65535 - max(len(ServiceNames)-1, GKEPortOffset)
-		if err != nil || base < 0 || base > maxBase {
-			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, maxBase)
+		if err != nil || base < 0 || base > 65536-len(ServiceNames) {
+			return nil, fmt.Errorf("%s=%q: want a port number between 0 and %d", EnvPortBase, p, 65536-len(ServiceNames))
 		}
 		cfg.PortBase = base
 		cfg.applyPortBase()
@@ -234,6 +238,9 @@ func (c *Config) Validate() error {
 		if sc.Port < 0 || sc.Port > 65535 {
 			return fmt.Errorf("service %s: port %d is out of range", name, sc.Port)
 		}
+	}
+	if err := c.VertexAI.Validate(); err != nil {
+		return err
 	}
 	if c.GKE.MaxNodesPerPool < 0 {
 		return errors.New("gke.max_nodes_per_pool must be positive")
@@ -277,18 +284,9 @@ func (c *Config) UseProjectNumbers() {
 
 // applyPortBase sets every service port from PortBase.
 func (c *Config) applyPortBase() {
-	offset := 0
-	for _, name := range ServiceNames {
+	for i, name := range ServiceNames {
 		sc := c.Services[name]
-		if name == "gke" {
-			sc.Port = c.PortBase + GKEPortOffset
-		} else {
-			if offset == GKEPortOffset {
-				offset++
-			}
-			sc.Port = c.PortBase + offset
-			offset++
-		}
+		sc.Port = c.PortBase + i
 		c.Services[name] = sc
 	}
 }

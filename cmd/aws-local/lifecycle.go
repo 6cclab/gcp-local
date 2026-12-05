@@ -86,7 +86,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	defer st.Close()
 
 	ui := &awsconsole.Console{
-		Tables: st.Tables, Services: enabledServices(cfg), URL: st.Endpoint,
+		Tables: st.Tables, Outboxes: st.Outboxes(), Services: enabledServices(cfg), URL: st.Endpoint,
 		StateDir: cfg.StateDir, Home: awslocal.Home(), DefaultRegion: cfg.DefaultRegion,
 	}
 	st.Edge.Console(ui.Handler())

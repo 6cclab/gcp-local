@@ -1,10 +1,6 @@
 package main
 
-import (
-	"fmt"
-
-	"gcp-local/pkg/gcp/gcplocal"
-)
+import "fmt"
 
 func init() {
 	const cluster = "projects/my-project/locations/europe-west1-b/clusters/local-cluster"
@@ -15,7 +11,7 @@ func init() {
 			{"google_container_node_pool.workers", cluster + "/nodePools/workers", []string{`"workers"`, `"NO_SCHEDULE"`}},
 		},
 		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/-/clusters", base+gcplocal.GKEPortOffset)
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/-/clusters", base+portIndex("gke"))
 		},
 		listKey: "clusters",
 		// The provider enables deletion protection on import. Reapply the

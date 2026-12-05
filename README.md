@@ -59,6 +59,7 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   bigquery       http://localhost:9022    export BIGQUERY_EMULATOR_HOST=http://localhost:9022
   workflows      http://localhost:9023
   alloydb        http://localhost:9024
+  vertexai       http://localhost:9025
   gke            http://localhost:9026
 
 Console: http://localhost:9000/_gcp-local/
@@ -93,6 +94,7 @@ State: /Users/you/.gcp-local
 | 9022 | BigQuery (the open-source bigquery-emulator, with dataset access lists, IAM and Cloud Storage loads added) | `BIGQUERY_EMULATOR_HOST` (Python, Node.js); endpoint option (Go) |
 | 9023 | Cloud Workflows: the Workflows API and the Workflow Executions API (gRPC and REST) | endpoint option |
 | 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
+| 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
 
@@ -856,6 +858,83 @@ replication, promote and switchover, IAM database users, continuous backups and 
 time, scheduled backups (the policy is kept and no backup runs), export and import, upgrade,
 `executeSql`, database flags (kept, not applied), machine sizes (kept, the container isn't limited), and
 PostgreSQL 13, 17 and 18.
+
+## Vertex AI
+
+Port 9025 serves the Vertex AI v1 and v1beta1 publisher model inference APIs.
+It supports text generation, SSE and JSON-array streaming, token counting and
+computation, text embeddings through `embedContent` and publisher-model
+`predict`, and publisher model discovery. The prediction and token RPCs also
+work over plaintext gRPC on the same port.
+
+Use the Go Gen AI SDK with the Vertex backend and an HTTP client without Google
+authentication:
+
+```go
+client, err := genai.NewClient(ctx, &genai.ClientConfig{
+    Backend:    genai.BackendVertexAI,
+    Project:    "my-project",
+    Location:   "us-central1",
+    HTTPClient: &http.Client{},
+    HTTPOptions: genai.HTTPOptions{
+        BaseURL:    "http://localhost:9025",
+        APIVersion: "v1",
+    },
+})
+```
+
+The Go SDK also reads `GOOGLE_VERTEX_BASE_URL=http://localhost:9025` when
+`HTTPOptions.BaseURL` is omitted. For Google's PredictionService client, use
+`apiv1beta1.NewPredictionRESTClient` with
+`option.WithEndpoint("http://localhost:9025")` and
+`option.WithoutAuthentication()`. The Go `apiv1` PredictionService client
+uses gRPC. Connect it to `localhost:9025` with insecure transport credentials.
+`gcp-local terraform` sets the Google provider's `vertex_ai_custom_endpoint`
+to this port.
+
+OpenAI-compatible chat clients can use
+`http://localhost:9025/v1/projects/my-project/locations/us-central1/endpoints/openapi`
+as their base URL and `google/gemini-2.5-flash` as the model. Supply a
+placeholder API key if the client requires one.
+
+Set `vertex_ai` in `config.json` to select a backend:
+
+- `stub` is the default. It echoes the first 200 Unicode characters of the last user
+  turn with a fixed prefix, generates minimal JSON values from response schemas, and
+  selects the first allowed function in `ANY` mode. Stub embeddings are deterministic
+  unit vectors. They default to 768 dimensions, or 3072 for Gemini embedding models,
+  and accept `outputDimensionality`. The stub returns an error if it cannot
+  generate a value that satisfies a schema.
+- `ollama` uses `ollama_url` (default `http://localhost:11434`) and calls
+  `/api/chat` and `/api/embed`. Install the models you configure in Ollama.
+  Unmapped models use `llama3.2` for chat and `nomic-embed-text` for embeddings.
+- `openai` uses `openai_url` (with or without a trailing `/v1`) and calls
+  `/v1/chat/completions` and `/v1/embeddings`. Set `api_key_env` to the name
+  of the environment variable containing the bearer token if the upstream
+  requires authentication. Unmapped model names pass through to the API.
+
+For example, this maps a Gemini name to an installed Ollama model:
+
+```json
+{
+  "vertex_ai": {
+    "backend": "ollama",
+    "models": {
+      "gemini-2.5-flash": "llama3.2",
+      "text-embedding-005": "nomic-embed-text"
+    }
+  }
+}
+```
+
+`models` also supplies the names returned by publisher model discovery.
+`default_model` optionally supplies a backend model for unmapped names.
+Both upstream adapters forward function declarations, function results,
+JSON output settings, and image input supported by the selected API. The
+stub accepts media parts without reading them. Safety settings are accepted
+without enforcement, and inference requests are transient. Token utilities use
+one token per four Unicode characters, rounded up per content, for every
+backend. Generation usage comes from the upstream model when available.
 
 ## Kubernetes Engine (GKE)
 

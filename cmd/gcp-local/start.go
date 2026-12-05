@@ -50,6 +50,7 @@ import (
 	"gcp-local/pkg/gcp/spanner"
 	"gcp-local/pkg/gcp/storage"
 	"gcp-local/pkg/gcp/tasks"
+	"gcp-local/pkg/gcp/vertexai"
 	"gcp-local/pkg/gcp/vpcaccess"
 	"gcp-local/pkg/gcp/workflows"
 	"gcp-local/pkg/local"
@@ -593,6 +594,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"bigquery":         bqHandler,
 		"workflows":        workflowsHandler,
 		"alloydb":          alloydbHandler,
+		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
 	var started, notBuilt []string

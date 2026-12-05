@@ -188,8 +188,21 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	if err := d.Available(ctx); err != nil {
 		return err
 	}
-	if d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil {
+	if d.HasImage(ctx, image) {
 		return nil // a local image, or one pulled before
+	}
+	return d.run(ctx, log, "pull", image)
+}
+
+// HasImage reports whether Docker already has the named image.
+func (d *Docker) HasImage(ctx context.Context, image string) bool {
+	return d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil
+}
+
+// PullRegistry refreshes an image from its registry even when the tag is cached.
+func (d *Docker) PullRegistry(ctx context.Context, image string, log *bytes.Buffer) error {
+	if err := d.Available(ctx); err != nil {
+		return err
 	}
 	return d.run(ctx, log, "pull", image)
 }
