@@ -174,7 +174,7 @@ func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idO
 		writeJSON(w, http.StatusOK, map[string]any{"permissions": held})
 		return
 	}
-	if g.guard != nil {
+	if g.guard != nil && verb == "getIamPolicy" {
 		perm := "resourcemanager.projects." + verb
 		if e := g.guard.CheckHTTP(r, perm, "projects/"+id, nil); e != nil {
 			code, st := e.HTTPStatus()
@@ -183,18 +183,9 @@ func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idO
 		}
 	}
 
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	db, err := g.db(id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
-		return
-	}
 	resource := "projects/" + id
-	var p *iampb.Policy
-	if verb == "getIamPolicy" {
-		p, err = iampolicy.Get(db, resource, nil)
-	} else {
+	var change *iampb.SetIamPolicyRequest
+	if verb == "setIamPolicy" {
 		var in iampb.Policy
 		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(req.Policy, &in); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid policy JSON: "+err.Error()+".")
@@ -204,7 +195,28 @@ func (g *Gateway) serveProjectPolicy(w http.ResponseWriter, r *http.Request, idO
 		if req.UpdateMask != "" {
 			mask = &fieldmaskpb.FieldMask{Paths: strings.Split(req.UpdateMask, ",")}
 		}
-		p, err = iampolicy.Set(db, resource, &in, mask, nil)
+		change = &iampb.SetIamPolicyRequest{Resource: resource, Policy: &in, UpdateMask: mask}
+		if g.guard != nil {
+			r = r.WithContext(iampolicy.WithPolicyCheck(r.Context()))
+			if e := g.guard.CheckPolicyHTTP(r, change); e != nil {
+				code, st := e.HTTPStatus()
+				writeError(w, code, st, e.Error())
+				return
+			}
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	db, err := g.db(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", err.Error())
+		return
+	}
+	var p *iampb.Policy
+	if change == nil {
+		p, err = iampolicy.Get(db, resource, nil)
+	} else {
+		p, err = iampolicy.SetChecked(r.Context(), db, resource, change.Policy, change.UpdateMask, nil)
 	}
 	if err != nil {
 		st := status.Convert(err)
