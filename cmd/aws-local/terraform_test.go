@@ -23,6 +23,7 @@ type awsExample struct {
 	dir       string
 	resources int
 	imports   []importCheck
+	check     func(*testing.T, *instance, func(...string) string)
 }
 
 // importCheck removes addr from state and imports it again by id; shows must
@@ -158,9 +159,17 @@ func acceptance(t *testing.T, tool string, ex awsExample) {
 		t.Errorf("second plan isn't empty (%v):\n%s", err, out)
 	}
 
+	if ex.check != nil {
+		ex.check(t, inst, tf)
+	}
+
 	for _, imp := range ex.imports {
 		tf("state", "rm", imp.addr)
-		tf("import", "-no-color", "-input=false", imp.addr, imp.id)
+		id := imp.id
+		if output, ok := strings.CutPrefix(id, "output:"); ok {
+			id = strings.TrimSpace(tf("output", "-raw", output))
+		}
+		tf("import", "-no-color", "-input=false", imp.addr, id)
 		shown := tf("state", "show", "-no-color", imp.addr)
 		for _, want := range imp.shows {
 			if !strings.Contains(shown, want) {

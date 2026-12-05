@@ -52,12 +52,13 @@ var services = []struct{ name, title, dir, version string }{
 	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
 	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},
 	{"cloudformation", "CloudFormation", "cloudformation", "2010-05-15"},
+	{"apigatewayv2", "API Gateway HTTP APIs", "apigatewayv2", "2018-11-29"},
 }
 
 // jsonNamed lists the models whose members are sent under another name
 // (@jsonName): API Gateway's list outputs are "item", not "items". For these,
 // members take their JSON names, which is what the service's table speaks.
-var jsonNamed = map[string]bool{"api-gateway": true}
+var jsonNamed = map[string]bool{"api-gateway": true, "apigatewayv2": true}
 
 // Catalog is what catalog.json holds, and what the console app reads
 // (web/src/lib/catalog.ts).
@@ -148,7 +149,11 @@ func load(dir, version string) *model {
 		for _, s := range raw.Shapes {
 			for name, mem := range s.Members {
 				var alias string
-				if json.Unmarshal(mem.Traits["smithy.api#jsonName"], &alias) == nil && alias != "" && alias != name {
+				_ = json.Unmarshal(mem.Traits["smithy.api#jsonName"], &alias)
+				if dir == "apigatewayv2" && alias == "" {
+					alias = strings.ToLower(name[:1]) + name[1:]
+				}
+				if alias != "" && alias != name {
 					delete(s.Members, name)
 					s.Members[alias] = mem
 				}

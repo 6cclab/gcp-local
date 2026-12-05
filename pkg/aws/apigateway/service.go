@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"gcp-local/pkg/aws/apigateway/internal/gateway"
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/logs"
 	"gcp-local/pkg/aws/protocol"
@@ -65,10 +66,17 @@ type Options struct {
 
 // Service is API Gateway.
 type Service struct {
-	opts     Options
-	stateDir string
-	dbs      *awslocal.DBs
-	table    *protocol.Table
+	opts          Options
+	stateDir      string
+	dbs           *awslocal.DBs
+	table         *protocol.Table
+	httpTable     *protocol.Table
+	httpAuth      authCache
+	httpLocations sync.Map
+	deadlinesMu   sync.Mutex
+	deadlines     map[*httpDeadline]struct{}
+	jwksMu        sync.Mutex
+	jwks          map[string]httpKeySet
 
 	mu      sync.Mutex // serializes control-plane calls
 	usage   *usageTracker
@@ -106,7 +114,7 @@ func Open(stateDir string, opts Options) *Service {
 		table: protocol.NewTable("apigateway"), usage: newUsageTracker()}
 	s.client = opts.Client
 	if s.client == nil {
-		s.client = newLocalClient()
+		s.client = gateway.NewLocalClient()
 	}
 	for _, r := range append(append([]route{}, routes...), importRoute) {
 		protocol.Register(s.table, r.op, func(ctx context.Context, in *input) (*doc, error) {
@@ -117,6 +125,7 @@ func Open(stateDir string, opts Options) *Service {
 			return &out, err
 		})
 	}
+	s.initHTTPTable()
 	return s
 }
 
@@ -127,6 +136,12 @@ func (s *Service) Table() *protocol.Table { return s.table }
 func (s *Service) Close() error {
 	s.closeMu.Lock()
 	s.closing = true
+	s.deadlinesMu.Lock()
+	for deadline := range s.deadlines {
+		deadline.cancel(context.Canceled)
+	}
+	clear(s.deadlines)
+	s.deadlinesMu.Unlock()
 	s.closeMu.Unlock()
 	s.active.Wait()
 	return s.dbs.Close()
@@ -243,7 +258,11 @@ type location struct{ account, region string }
 // find locates an API by id across accounts, for serving, where the request
 // carries no caller.
 func (s *Service) find(apiID string) (location, bool, error) {
-	if v, ok := s.locs.Load(apiID); ok {
+	return s.findKind(apiID, "restapi", &s.locs)
+}
+
+func (s *Service) findKind(apiID, kind string, locations *sync.Map) (location, bool, error) {
+	if v, ok := locations.Load(apiID); ok {
 		return v.(location), true, nil
 	}
 	accounts, err := awslocal.ListAccounts(s.stateDir)
@@ -256,7 +275,7 @@ func (s *Service) find(apiID string) (location, bool, error) {
 			return location{}, false, err
 		}
 		var region string
-		err = db.QueryRow(`SELECT region FROM apigw WHERE kind='restapi' AND id=?`, apiID).Scan(&region)
+		err = db.QueryRow(`SELECT region FROM apigw WHERE kind=? AND id=?`, kind, apiID).Scan(&region)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -264,7 +283,7 @@ func (s *Service) find(apiID string) (location, bool, error) {
 			return location{}, false, err
 		}
 		loc := location{account, region}
-		s.locs.Store(apiID, loc)
+		locations.Store(apiID, loc)
 		return loc, true, nil
 	}
 	return location{}, false, nil
