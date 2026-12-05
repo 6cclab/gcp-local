@@ -490,3 +490,14 @@ func (s *Service) registerAccount() {
 		}}, nil
 	})
 }
+
+// OIDCClientIDs reads the audiences configured for an account's OIDC provider.
+func (s *Service) OIDCClientIDs(ctx context.Context, account, provider string) ([]string, error) {
+	db, err := s.dbs.For(account)
+	if err != nil {
+		return nil, err
+	}
+	var rec oidcRec
+	err = getIn(ctx, db, kindOIDC, provider, &rec)
+	return rec.ClientIDList, err
+}

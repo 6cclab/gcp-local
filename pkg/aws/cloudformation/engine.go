@@ -2,10 +2,12 @@ package cloudformation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,35 +40,53 @@ func (s *Service) run(j job) {
 	if err != nil {
 		return
 	}
-	s.runRecord(j, r)
-	if j.changeSetID != "" {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		stored, err := s.find(j.caller, j.id)
+	if r.Pending != nil && s.ctx.Err() != nil {
+		return
+	}
+	if r.Pending != nil {
+		ctx, err := s.providerContext(j.ctx, r.Pending.Identity, j.id)
 		if err != nil {
+			s.status(r, j.action+"_FAILED", protocol.AsError(err).Message, j.token)
+			s.finish(j, r)
 			return
 		}
-		if change, ok := stored.Changes[j.changeSetID]; ok {
-			change.View.ExecutionStatus = "EXECUTE_FAILED"
-			if r.View.StackStatus == j.action+"_COMPLETE" {
-				change.View.ExecutionStatus = "EXECUTE_COMPLETE"
-			}
-			stored.Changes[j.changeSetID] = change
-			_ = s.save(j.caller, stored)
-		}
+		j.ctx = ctx
 	}
+	s.runRecord(j, r)
+}
+
+func (s *Service) finish(j job, r *record) {
+	if r.Pending != nil && s.ctx.Err() != nil {
+		return
+	}
+	r.Pending = nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh(j.caller, r)
+	if change, ok := r.Changes[j.changeSetID]; ok && j.changeSetID != "" {
+		change.View.ExecutionStatus = "EXECUTE_FAILED"
+		if r.View.StackStatus == j.action+"_COMPLETE" {
+			change.View.ExecutionStatus = "EXECUTE_COMPLETE"
+		}
+		r.Changes[j.changeSetID] = change
+	}
+	_ = s.save(j.caller, r)
 }
 
 func (s *Service) persist(c protocol.Caller, r *record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refresh(c, r)
+	return s.save(c, r)
+}
+
+func (s *Service) refresh(c protocol.Caller, r *record) {
 	// These fields may change while a resource operation is running.
 	if stored, err := s.find(c, r.View.StackId); err == nil {
 		r.Policy = stored.Policy
 		r.View.EnableTerminationProtection = stored.View.EnableTerminationProtection
 		r.Changes = stored.Changes
 	}
-	return s.save(c, r)
 }
 
 func (s *Service) clockDeadline(ctx context.Context, deadline time.Time) (context.Context, func()) {
@@ -108,24 +128,38 @@ func (s *Service) runRecord(j job, r *record) {
 			r.View.DeletionTime = &now
 			s.status(r, "DELETE_COMPLETE", "", j.token)
 		}
-		_ = s.persist(j.caller, r)
+		s.finish(j, r)
 		return
 	}
 	if r.View.TimeoutInMinutes > 0 && j.action == "CREATE" {
 		var stop func()
-		j.ctx, stop = s.clockDeadline(j.ctx, s.now().Add(time.Duration(r.View.TimeoutInMinutes)*time.Minute))
+		start := s.now()
+		if r.Pending != nil {
+			start = r.View.CreationTime.Time
+		}
+		j.ctx, stop = s.clockDeadline(j.ctx, start.Add(time.Duration(r.View.TimeoutInMinutes)*time.Minute))
 		defer stop()
 	}
 	oldRevision := r.Revision
 	previous := maps.Clone(r.Resources)
 	nextTemplate, err := template.Parse(j.next.Body)
 	changes := []modification{}
+	if r.Pending != nil {
+		previous = maps.Clone(r.Pending.Previous)
+		changes = resumedChanges(r, previous, nextTemplate)
+		if r.Pending.RollbackReason != "" {
+			s.rollback(j, r, nextTemplate, previous, changes, r.Pending.Removed, r.Pending.RollbackReason)
+			return
+		}
+	}
 	j.next.Imports = map[string]string{}
 	if err == nil {
 		if j.action == "IMPORT" {
 			err = s.applyImports(j, r, nextTemplate)
 		} else {
-			changes, err = s.apply(j, r, nextTemplate)
+			var applied []modification
+			applied, err = s.apply(j, r, nextTemplate)
+			changes = append(changes, applied...)
 		}
 	}
 	var outputs []output
@@ -166,22 +200,37 @@ func (s *Service) runRecord(j job, r *record) {
 			r.View.LastUpdatedTime = &now
 		}
 		s.status(r, status, "", j.token)
-		_ = s.persist(j.caller, r)
+		s.finish(j, r)
+		return
+	}
+	if r.Pending != nil && s.ctx.Err() != nil {
 		return
 	}
 	reason := err.Error()
 	if j.action == "CREATE" && (j.onFailure == "DO_NOTHING" || r.View.DisableRollback) || j.action == "UPDATE" && r.View.DisableRollback {
 		s.status(r, j.action+"_FAILED", reason, j.token)
-		_ = s.persist(j.caller, r)
+		s.finish(j, r)
 		return
 	}
+	s.rollback(j, r, nextTemplate, previous, changes, removed, reason)
+}
+
+func (s *Service) rollback(j job, r *record, nextTemplate *template.Template, previous map[string]resource, changes []modification, removed []string, reason string) {
 	rollback := map[string]string{"CREATE": "ROLLBACK", "UPDATE": "UPDATE_ROLLBACK", "CONTINUE": "UPDATE_ROLLBACK", "IMPORT": "IMPORT_ROLLBACK"}[j.action]
 	if j.action == "CREATE" && j.onFailure == "DELETE" {
 		rollback = "DELETE"
 	}
-	s.status(r, rollback+"_IN_PROGRESS", reason, j.token)
-	_ = s.persist(j.caller, r)
-	ctx := protocol.WithCaller(s.ctx, j.caller)
+	if r.Pending != nil {
+		r.Pending.RollbackReason, r.Pending.Removed = reason, removed
+	}
+	if r.View.StackStatus != rollback+"_IN_PROGRESS" {
+		s.status(r, rollback+"_IN_PROGRESS", reason, j.token)
+		_ = s.persist(j.caller, r)
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(j.ctx))
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer func() { stop(); cancel() }()
+	var err error
 	if j.action == "IMPORT" {
 		r.Resources = previous
 		err = nil
@@ -199,7 +248,7 @@ func (s *Service) runRecord(j job, r *record) {
 		}
 		s.status(r, rollback+"_COMPLETE", reason, j.token)
 	}
-	_ = s.persist(j.caller, r)
+	s.finish(j, r)
 }
 
 func (s *Service) environment(ctx context.Context, r *record, next *revision, t *template.Template) (template.Environment, error) {
@@ -324,10 +373,13 @@ func (s *Service) apply(j job, r *record, t *template.Template) ([]modification,
 				journal = append(journal, change)
 			}
 			if result.err != nil {
+				if r.Pending != nil && s.ctx.Err() != nil && errors.Is(result.err, context.Canceled) {
+					continue
+				}
 				if failure == nil {
 					failure = fmt.Errorf("Resource %s failed: %w", id, result.err)
 				}
-				s.addEvent(r, id, change.after.State.Ref, t.Resources[id].Type, action+"_FAILED", result.err.Error(), j.token)
+				s.addEvent(r, id, change.after.State.Ref, t.Resources[id].Type, action+"_FAILED", resourceReason(result.err), j.token)
 			} else {
 				s.addEvent(r, id, change.after.State.Ref, t.Resources[id].Type, action+"_COMPLETE", "", j.token)
 			}
@@ -344,6 +396,9 @@ func (s *Service) apply(j job, r *record, t *template.Template) ([]modification,
 
 func (s *Service) applyResource(j job, r *record, id string, def template.Resource, before resource, props providers.Object) (modification, error) {
 	m := modification{id: id, before: before}
+	if err := j.ctx.Err(); err != nil {
+		return m, err
+	}
 	p, ok := s.provider(r, id, def.Type, j.next.Capabilities)
 	if !ok {
 		return m, fmt.Errorf("aws-local doesn't support resource type %s", def.Type)
@@ -479,7 +534,7 @@ func (s *Service) remove(ctx context.Context, r *record, id string, v resource, 
 	}
 	s.addEvent(r, id, v.State.Ref, v.Kind, "DELETE_IN_PROGRESS", "", token)
 	if err := p.Delete(ctx, s.client, v.State, v.Properties); err != nil && !missing(err) {
-		s.addEvent(r, id, v.State.Ref, v.Kind, "DELETE_FAILED", err.Error(), token)
+		s.addEvent(r, id, v.State.Ref, v.Kind, "DELETE_FAILED", resourceReason(err), token)
 		return err
 	}
 	s.addEvent(r, id, v.State.Ref, v.Kind, "DELETE_COMPLETE", "", token)
@@ -508,6 +563,9 @@ func (s *Service) removeAll(ctx context.Context, r *record, retained []string, t
 
 func (s *Service) cleanup(j job, r *record, previous map[string]resource, old revision, next *template.Template) ([]string, error) {
 	var removed []string
+	if r.Pending != nil {
+		removed = r.Pending.Removed
+	}
 	if len(previous) == 0 {
 		return nil, nil
 	}
@@ -517,6 +575,12 @@ func (s *Service) cleanup(j job, r *record, previous map[string]resource, old re
 		return removed, err
 	}
 	for _, id := range reverseOrder(old.Body, previous) {
+		if r.Pending != nil && r.Pending.Cleaned[id] {
+			continue
+		}
+		if err := j.ctx.Err(); err != nil {
+			return removed, err
+		}
 		if j.action == "CONTINUE" && slices.Contains(j.retain, id) {
 			continue
 		}
@@ -545,6 +609,16 @@ func (s *Service) cleanup(j job, r *record, previous map[string]resource, old re
 		if !exists || !active {
 			delete(r.Resources, id)
 		}
+		if r.Pending != nil {
+			r.Pending.Removed = removed
+			if r.Pending.Cleaned == nil {
+				r.Pending.Cleaned = map[string]bool{}
+			}
+			r.Pending.Cleaned[id] = true
+			if err := s.persist(j.caller, r); err != nil {
+				return removed, err
+			}
+		}
 	}
 	return removed, nil
 }
@@ -553,6 +627,9 @@ func (s *Service) undo(ctx context.Context, r *record, changes []modification, p
 	var first error
 	for i := len(changes) - 1; i >= 0; i-- {
 		m := changes[i]
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		var err error
 		if m.created || m.updated && m.after.State.Ref != m.before.State.Ref {
 			retain := false
@@ -573,8 +650,21 @@ func (s *Service) undo(ctx context.Context, r *record, changes []modification, p
 				s.addEvent(r, m.id, restored.Ref, m.before.Kind, "UPDATE_COMPLETE", "Rollback", token)
 			}
 		}
-		if err != nil && first == nil {
-			first = err
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		if r.Pending != nil {
+			if before, ok := previous[m.id]; ok {
+				r.Resources[m.id], r.Pending.Previous[m.id] = before, before
+			} else {
+				delete(r.Resources, m.id)
+			}
+			if err := s.persist(protocol.CallerFrom(ctx), r); err != nil {
+				return err
+			}
 		}
 	}
 	if first == nil {
@@ -636,4 +726,29 @@ func (s *Service) restoreDeleted(ctx context.Context, j job, r *record, ids []st
 	}
 	r.View.Outputs = restored
 	return nil
+}
+
+func resourceReason(err error) string {
+	var api *protocol.Error
+	if errors.As(err, &api) && (api.Status == 403 || strings.HasPrefix(api.Code, "AccessDenied")) {
+		return api.Message
+	}
+	return err.Error()
+}
+
+func resumedChanges(r *record, previous map[string]resource, target *template.Template) []modification {
+	if target == nil {
+		return nil
+	}
+	order := reverseOrder(r.Pending.Next.Body, r.Resources)
+	slices.Reverse(order)
+	var changes []modification
+	for _, id := range order {
+		before, after := previous[id], r.Resources[id]
+		if after.State.Ref != "" && !reflect.DeepEqual(before, after) {
+			changes = append(changes, modification{id: id, before: before, after: after,
+				created: before.State.Ref == "", updated: before.State.Ref != ""})
+		}
+	}
+	return changes
 }

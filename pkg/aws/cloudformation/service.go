@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -31,6 +32,7 @@ type Options struct {
 	Endpoint func() string
 	// ContainerCallbacks gives Lambda response URLs the Docker host name.
 	ContainerCallbacks bool
+	Authorization      *Authorization
 }
 
 type Service struct {
@@ -42,6 +44,7 @@ type Service struct {
 	endpoint           func() string
 	containerCallbacks bool
 	client             providers.Client
+	authorization      *Authorization
 	ctx                context.Context
 	cancel             context.CancelFunc
 
@@ -71,10 +74,11 @@ func Open(stateDir string, now func() time.Time, opts Options) *Service {
 			`CREATE TABLE cfn_stacks (region TEXT NOT NULL, id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
 		}),
 		now: now, random: opts.Random, endpoint: opts.Endpoint, containerCallbacks: opts.ContainerCallbacks, client: opts.Tables, ctx: ctx, cancel: cancel,
-		done: make(chan struct{}), running: map[string]*runningOperation{}, tick: make(chan struct{}),
+		authorization: opts.Authorization, done: make(chan struct{}), running: map[string]*runningOperation{}, tick: make(chan struct{}),
 	}
 	s.work = sync.NewCond(&s.mu)
 	s.table.NamedEmptyResults = true
+	s.table.KeepAuthorizer = opts.Authorization != nil
 	s.register()
 	go s.worker()
 	return s
@@ -169,6 +173,7 @@ type stackView struct {
 	CreationTime                    protocol.Time
 	LastUpdatedTime                 *protocol.Time `json:"LastUpdatedTime,omitempty"`
 	DeletionTime                    *protocol.Time `json:"DeletionTime,omitempty"`
+	RoleARN                         string         `json:",omitempty"`
 	StackStatusReason               string         `json:"StackStatusReason,omitempty"`
 	Description                     string         `json:"Description,omitempty"`
 	EnableTerminationProtection     bool
@@ -217,6 +222,7 @@ type record struct {
 	Drifts            []resourceDrift
 	Detection         detectionStatus
 	TemplateAncestors []string
+	Pending           *pendingOperation `json:",omitempty"`
 }
 
 func (s *Service) save(c protocol.Caller, r *record) error {
@@ -301,13 +307,33 @@ func (s *Service) status(r *record, status, reason, token string) {
 	s.addEvent(r, r.View.StackName, r.View.StackId, "AWS::CloudFormation::Stack", status, reason, token)
 }
 
-func (s *Service) enqueue(c protocol.Caller, r *record, j job, status string) error {
+func (s *Service) enqueue(ctx context.Context, r *record, j job, status, role string) error {
+	c := protocol.CallerFrom(ctx)
 	if s.closed {
 		return errors.New("CloudFormation is closing")
+	}
+	identity, err := s.operationIdentity(ctx, r, role)
+	if err != nil {
+		return err
+	}
+	if identity != nil {
+		if identity.RoleARN != "" {
+			r.View.RoleARN = identity.RoleARN
+		}
+		r.Pending = &pendingOperation{Identity: *identity, Action: j.action, Next: j.next, Retain: j.retain,
+			Imports: j.imports, Token: j.token, OnFailure: j.onFailure, ChangeSetID: j.changeSetID, Previous: maps.Clone(r.Resources)}
 	}
 	s.status(r, status, "User Initiated", j.token)
 	if err := s.save(c, r); err != nil {
 		return err
+	}
+	s.queueJob(c, r, j)
+	return nil
+}
+
+func (s *Service) queueJob(c protocol.Caller, r *record, j job) {
+	if r.Pending != nil {
+		c.AccessKey = ""
 	}
 	j.id, j.caller = r.View.StackId, c
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -316,7 +342,6 @@ func (s *Service) enqueue(c protocol.Caller, r *record, j job, status string) er
 	s.running[j.id] = j.running
 	s.queue = append(s.queue, j)
 	s.work.Signal()
-	return nil
 }
 
 func (s *Service) worker() {
