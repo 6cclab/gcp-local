@@ -15,6 +15,8 @@ type Definition struct {
 	Start   string
 	States  map[string]Object
 	Timeout float64
+	// Language is the query language the states use unless they set their own.
+	Language string
 }
 
 type Diagnostic struct {
@@ -30,24 +32,30 @@ func Parse(raw string) (*Definition, []Diagnostic) {
 	if err := json.Unmarshal([]byte(raw), &object); err != nil || object == nil {
 		return nil, []Diagnostic{{Severity: "ERROR", Code: "INVALID_JSON_DESCRIPTION", Message: "Invalid JSON"}}
 	}
-	definition := validate(object, "", nil, &diagnostics)
+	definition := validate(object, "", nil, JSONPath, &diagnostics)
 	return definition, diagnostics
 }
 
-func validate(object Object, location string, outer Object, diagnostics *[]Diagnostic) *Definition {
+func validate(object Object, location string, outer Object, inherited string, diagnostics *[]Diagnostic) *Definition {
 	add := func(code, path, message string) {
 		*diagnostics = append(*diagnostics, Diagnostic{"ERROR", code, message, location + path})
 	}
-	language := func(fields Object, path string) {
-		if value, ok := fields["QueryLanguage"]; ok && value != "JSONPath" {
-			add("SCHEMA_VALIDATION_FAILED", path+"/QueryLanguage", "Only the JSONPath query language is supported. JSONata is not supported.")
+	language := func(fields Object, path, inherited string) string {
+		value, ok := fields["QueryLanguage"]
+		if !ok {
+			return inherited
 		}
+		if value != JSONPath && value != JSONata {
+			add("SCHEMA_VALIDATION_FAILED", path+"/QueryLanguage", "QueryLanguage must be JSONPath or JSONata.")
+			return inherited
+		}
+		return value.(string)
 	}
-	language(object, "")
+	machineLanguage := language(object, "", inherited)
 	if timeout, ok := object["TimeoutSeconds"]; ok && !integerField(timeout, 1, math.MaxInt32) {
 		add("SCHEMA_VALIDATION_FAILED", "/TimeoutSeconds", "TimeoutSeconds must be a positive integer.")
 	}
-	definition := &Definition{Start: String(object, "StartAt"), States: map[string]Object{}, Timeout: Number(object["TimeoutSeconds"])}
+	definition := &Definition{Start: String(object, "StartAt"), States: map[string]Object{}, Timeout: Number(object["TimeoutSeconds"]), Language: machineLanguage}
 	states, _ := object["States"].(Object)
 	for name, value := range states {
 		definition.States[name], _ = value.(Object)
@@ -90,7 +98,7 @@ func validate(object Object, location string, outer Object, diagnostics *[]Diagn
 	for _, name := range slices.Sorted(maps.Keys(states)) {
 		state := definition.States[name]
 		path := "/States/" + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
-		language(state, path)
+		stateLanguage := language(state, path, machineLanguage)
 		if len([]rune(name)) > 80 || name == "" {
 			add("INVALID_STATE_NAME", path, "State name must contain between 1 and 80 characters.")
 		}
@@ -111,7 +119,8 @@ func validate(object Object, location string, outer Object, diagnostics *[]Diagn
 				}
 			}
 		}
-		validateFields(state, path, add)
+		validateFields(state, path, stateLanguage, add)
+		validateQuery(state, kind, path, stateLanguage, add)
 		switch kind {
 		case "Succeed", "Fail":
 			terminal = true
@@ -123,7 +132,11 @@ func validate(object Object, location string, outer Object, diagnostics *[]Diagn
 			for i, choice := range choices {
 				suffix := fmt.Sprintf("/Choices/%d", i)
 				link(choice, "Next", suffix)
-				if !validChoice(choice) {
+				if stateLanguage == JSONata {
+					if !validCondition(choice) {
+						add("SCHEMA_VALIDATION_FAILED", path+suffix, "A Choice rule needs a Condition that is a JSONata expression or a boolean.")
+					}
+				} else if !validChoice(choice) {
 					add("SCHEMA_VALIDATION_FAILED", path+suffix, "Invalid Choice rule.")
 				}
 
@@ -167,21 +180,12 @@ func validate(object Object, location string, outer Object, diagnostics *[]Diagn
 				add("SCHEMA_VALIDATION_FAILED", path+"/Branches", "Branches must contain at least one state machine.")
 			}
 			for i, branch := range branches {
-				validate(branch, location+fmt.Sprintf("%s/Branches/%d", path, i), locals, diagnostics)
+				validate(branch, location+fmt.Sprintf("%s/Branches/%d", path, i), locals, machineLanguage, diagnostics)
 			}
 		case "Map":
 			processor, key := Processor(state)
-			config, _ := processor["ProcessorConfig"].(Object)
-			distributed := config["Mode"] == "DISTRIBUTED"
-			for _, key := range []string{"ItemReader", "ItemBatcher", "ResultWriter"} {
-				if _, ok := state[key]; ok {
-					distributed = true
-				}
-			}
-			if distributed {
-				add("SCHEMA_VALIDATION_FAILED", path, "Distributed Map is not supported. Use an inline ItemProcessor.")
-			}
-			validate(processor, location+path+"/"+key, locals, diagnostics)
+			validateMap(state, processor, path, stateLanguage, add)
+			validate(processor, location+path+"/"+key, locals, machineLanguage, diagnostics)
 		}
 		blocks := append([]Object{state}, Objects(state["Catch"])...)
 		blocks = append(blocks, Objects(state["Choices"])...)
@@ -234,11 +238,12 @@ func integerField(value any, minimum, maximum float64) bool {
 	return ok && number >= minimum && number <= maximum && number == math.Trunc(number)
 }
 
-func validateFields(state Object, path string, add reportDiagnostic) {
+func validateFields(state Object, path, language string, add reportDiagnostic) {
 	invalid := func(field, message string) { add("SCHEMA_VALIDATION_FAILED", path+"/"+field, message) }
 	for _, field := range []string{"InputPath", "OutputPath", "ResultPath", "ItemsPath", "SecondsPath", "TimestampPath", "TimeoutSecondsPath", "HeartbeatSecondsPath", "MaxConcurrencyPath", "ToleratedFailureCountPath", "ToleratedFailurePercentagePath"} {
 		value, present := state[field]
-		if !present || value == nil && (field == "InputPath" || field == "OutputPath" || field == "ResultPath") {
+		// validateQuery reports path fields in a JSONata state.
+		if !present || language == JSONata || value == nil && (field == "InputPath" || field == "OutputPath" || field == "ResultPath") {
 			continue
 		}
 		expression, text := value.(string)
@@ -253,13 +258,13 @@ func validateFields(state Object, path string, add reportDiagnostic) {
 	}
 	for _, field := range []string{"Parameters", "ResultSelector", "ItemSelector"} {
 		if value, exists := state[field]; exists {
-			if _, ok := value.(Object); !ok {
+			if _, ok := value.(Object); !ok && !(language == JSONata && field == "ItemSelector" && isExpressionValue(value)) {
 				invalid(field, field+" must be an object.")
 			}
 		}
 	}
 	for _, field := range []string{"Seconds", "TimeoutSeconds", "HeartbeatSeconds", "MaxConcurrency", "ToleratedFailureCount", "ToleratedFailurePercentage"} {
-		if value, ok := state[field]; ok {
+		if value, ok := state[field]; ok && !(language == JSONata && isExpressionValue(value)) {
 			floor := float64(0)
 			if field == "TimeoutSeconds" || field == "HeartbeatSeconds" {
 				floor = 1
@@ -277,7 +282,7 @@ func validateFields(state Object, path string, add reportDiagnostic) {
 			}
 		}
 	}
-	if value, ok := state["Timestamp"]; ok {
+	if value, ok := state["Timestamp"]; ok && !(language == JSONata && isExpressionValue(value)) {
 		text, _ := value.(string)
 		if _, err := time.Parse(time.RFC3339Nano, text); err != nil {
 			invalid("Timestamp", "Timestamp must be an RFC 3339 timestamp.")
@@ -305,7 +310,7 @@ func validateFields(state Object, path string, add reportDiagnostic) {
 				}
 			}
 			if field == "Catch" {
-				if value, exists := rule["ResultPath"]; exists && value != nil {
+				if value, exists := rule["ResultPath"]; exists && value != nil && language != JSONata {
 					root, parts, err := splitPath(String(rule, "ResultPath"))
 					valid := err == nil && root == "$" && parts.Normal()
 					if !valid {

@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -154,6 +155,10 @@ func (s *Service) putObject(w http.ResponseWriter, rq *req) error {
 	if err != nil {
 		return err
 	}
+	meta := objectMeta(rq.r)
+	if err := s.newObjectACL(rq, b, meta); err != nil {
+		return err
+	}
 	if len(rq.key) > 1024 {
 		return s3Errorf(400, "KeyTooLongError", "Your key is too long")
 	}
@@ -169,7 +174,7 @@ func (s *Service) putObject(w http.ResponseWriter, rq *req) error {
 	if err != nil {
 		return err
 	}
-	o := &object{Key: rq.key, Size: wr.size, ETag: etagOf(wr.md5), Modified: s.now(), Blob: wr.blob, Meta: objectMeta(rq.r),
+	o := &object{Key: rq.key, Size: wr.size, ETag: etagOf(wr.md5), Modified: s.now(), Blob: wr.blob, Meta: meta,
 		Tags: tags, StorageClass: storageClass(rq.r), ChecksumAlg: alg, Checksum: wr.checksum}
 	if alg != "" {
 		o.ChecksumType = "FULL_OBJECT"
@@ -322,6 +327,7 @@ func (s *Service) getObject(w http.ResponseWriter, rq *req) error {
 	}
 	h := w.Header()
 	writeObjectHeaders(h, b, o)
+	s.expirationHeader(h, rq, o)
 	if status, cond := readConditions(rq.r, o); status == 412 {
 		return preconditionFailed(cond)
 	} else if status == 304 {
@@ -374,7 +380,7 @@ func (s *Service) getObject(w http.ResponseWriter, rq *req) error {
 
 func writeObjectHeaders(h http.Header, b *bucket, o *object) {
 	for k, v := range o.Meta {
-		if k == "x-amz-acl" {
+		if k == "x-amz-acl" || k == objectACL || k == objectOwner {
 			continue
 		}
 		h.Set(k, v)
@@ -399,13 +405,24 @@ func writeObjectHeaders(h http.Header, b *bucket, o *object) {
 
 // copySource parses x-amz-copy-source: "bucket/key" or "/bucket/key",
 // URL-encoded, with an optional "?versionId=".
-func copySource(h string) (bucket, key, version string, err error) {
+func (s *Service) copySource(rq *req) (bucket, key, version string, err error) {
+	h := rq.r.Header.Get("X-Amz-Copy-Source")
 	src, query, _ := strings.Cut(h, "?")
 	src, uerr := url.PathUnescape(strings.TrimPrefix(src, "/"))
 	if uerr != nil {
 		return "", "", "", invalidArgument("x-amz-copy-source isn't URL-encoded correctly.")
 	}
-	bucket, key, found := strings.Cut(src, "/")
+	var found bool
+	if strings.HasPrefix(src, "arn:") {
+		head, path, ok := strings.Cut(src, ":accesspoint/")
+		if ok {
+			name, rest, _ := strings.Cut(path, "/")
+			bucket = head + ":accesspoint/" + name
+			key, found = strings.CutPrefix(rest, "object/")
+		}
+	} else {
+		bucket, key, found = strings.Cut(src, "/")
+	}
 	if !found || bucket == "" || key == "" {
 		return "", "", "", invalidArgument("Copy Source must mention the source bucket and key: sourcebucket/sourcekey.")
 	}
@@ -413,6 +430,18 @@ func copySource(h string) (bucket, key, version string, err error) {
 		v, _ := url.ParseQuery(query)
 		version = v.Get("versionId")
 	}
+	source := &req{bucket: bucket}
+	ap, err := s.resolveAccessPoint(rq.ctx, bucket, rq.caller.Region)
+	if err != nil {
+		return "", "", "", err
+	}
+	if ap != nil {
+		source.bucket, source.accessPoint = ap.Bucket, ap
+	}
+	if err := protocol.Authorize(rq.ctx, "GetObject", source.authorizationFields(key, version)); err != nil {
+		return "", "", "", err
+	}
+	bucket = source.bucket
 	return bucket, key, version, nil
 }
 
@@ -448,7 +477,7 @@ func (s *Service) copyObject(w http.ResponseWriter, rq *req) error {
 	if err != nil {
 		return err
 	}
-	srcBucket, srcKey, srcVersion, err := copySource(rq.r.Header.Get("X-Amz-Copy-Source"))
+	srcBucket, srcKey, srcVersion, err := s.copySource(rq)
 	if err != nil {
 		return err
 	}
@@ -466,9 +495,15 @@ func (s *Service) copyObject(w http.ResponseWriter, rq *req) error {
 		return preconditionFailed("x-amz-copy-source-If-None-Match")
 	}
 	replaceMeta := strings.EqualFold(rq.r.Header.Get("X-Amz-Metadata-Directive"), "REPLACE")
-	meta := src.Meta
+	meta := maps.Clone(src.Meta)
+	delete(meta, objectACL)
+	delete(meta, objectOwner)
+	delete(meta, "x-amz-acl")
 	if replaceMeta {
 		meta = objectMeta(rq.r)
+	}
+	if err := s.newObjectACL(rq, b, meta); err != nil {
+		return err
 	}
 	tags := src.Tags
 	if strings.EqualFold(rq.r.Header.Get("X-Amz-Tagging-Directive"), "REPLACE") {
@@ -636,7 +671,7 @@ func (s *Service) deleteObjects(w http.ResponseWriter, rq *req) error {
 	}
 	var out deleteResult
 	for _, o := range in.Objects {
-		if err := protocol.Authorize(rq.ctx, "DeleteObject", map[string]any{"Bucket": rq.bucket, "Key": o.Key, "VersionId": o.VersionId}); err != nil {
+		if err := protocol.Authorize(rq.ctx, "DeleteObject", rq.authorizationFields(o.Key, o.VersionId)); err != nil {
 			api := protocol.AsError(err)
 			out.Errors = append(out.Errors, deleteError{Key: o.Key, VersionId: o.VersionId, Code: api.Code, Message: api.Message})
 			continue
@@ -766,22 +801,52 @@ func (s *Service) getObjectAcl(w http.ResponseWriter, rq *req) error {
 	if err != nil {
 		return err
 	}
-	canned := o.Meta["x-amz-acl"]
-	if canned == "" {
-		canned = "private"
+	ownership, err := s.objectOwnership(rq.ctx, b.Name)
+	if err != nil {
+		return err
 	}
-	writeRaw(w, cannedACL(b.Account, canned))
+	if ownership == "BucketOwnerEnforced" {
+		writeRaw(w, cannedACL(b.Account, "private"))
+	} else {
+		writeRaw(w, storedObjectACL(o, b))
+	}
 	return nil
 }
 
 func (s *Service) putObjectAcl(w http.ResponseWriter, rq *req) error {
-	canned := rq.r.Header.Get("X-Amz-Acl")
-	_, _, err := s.updateObject(rq, func(o *object) error {
-		if canned != "" {
-			o.Meta["x-amz-acl"] = canned
+	b, err := s.ownedBucket(rq)
+	if err != nil {
+		return err
+	}
+	ownership, err := s.objectOwnership(rq.ctx, rq.bucket)
+	if err != nil {
+		return err
+	}
+	if ownership == "BucketOwnerEnforced" {
+		return aclNotSupported()
+	}
+	data, err := io.ReadAll(io.LimitReader(bodyReader(rq.r), 10<<20))
+	if err != nil {
+		return err
+	}
+	blocked, err := s.publicACLBlocked(rq)
+	if err != nil {
+		return err
+	}
+	_, _, err = s.updateObject(rq, func(o *object) error {
+		body, err := parseACL(rq.r, objectACLAccount(o, b), b.Account, data, false)
+		if err != nil {
+			return err
 		}
+		if blocked {
+			if err := denyPublicACL(body); err != nil {
+				return err
+			}
+		}
+		o.Meta[objectACL] = string(body)
 		return nil
 	})
+
 	if err != nil {
 		return err
 	}

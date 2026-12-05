@@ -25,6 +25,11 @@ type job struct {
 	imports                      []resourceImport
 	running                      *runningOperation
 	changeSetID                  string
+	// policy is the stack policy in force for an update, as JSON. Nil means
+	// the stack's current policy.
+	policy *string
+	// fn runs a stack set operation instead of a stack operation.
+	fn func()
 }
 
 type modification struct {
@@ -34,6 +39,10 @@ type modification struct {
 }
 
 func (s *Service) run(j job) {
+	if j.fn != nil {
+		j.fn()
+		return
+	}
 	s.mu.Lock()
 	r, err := s.find(j.caller, j.id)
 	s.mu.Unlock()
@@ -142,7 +151,7 @@ func (s *Service) runRecord(j job, r *record) {
 	}
 	oldRevision := r.Revision
 	previous := maps.Clone(r.Resources)
-	nextTemplate, err := template.Parse(j.next.Body)
+	nextTemplate, err := template.Parse(j.next.source())
 	changes := []modification{}
 	if r.Pending != nil {
 		previous = maps.Clone(r.Pending.Previous)
@@ -153,6 +162,9 @@ func (s *Service) runRecord(j job, r *record) {
 		}
 	}
 	j.next.Imports = map[string]string{}
+	if err == nil && j.action == "UPDATE" {
+		err = s.checkDeletes(j, r, nextTemplate)
+	}
 	if err == nil {
 		if j.action == "IMPORT" {
 			err = s.applyImports(j, r, nextTemplate)
@@ -213,6 +225,33 @@ func (s *Service) runRecord(j job, r *record) {
 		return
 	}
 	s.rollback(j, r, nextTemplate, previous, changes, removed, reason)
+}
+
+// stackPolicy is the policy in force for an update. Other operations aren't
+// subject to one.
+func (j job) stackPolicy() *stackPolicy {
+	if j.policy == nil || j.action != "UPDATE" {
+		return nil
+	}
+	p, _ := parseStackPolicy(*j.policy)
+	return p
+}
+
+// checkDeletes refuses an update that drops a resource the stack policy
+// protects, before it changes anything.
+func (s *Service) checkDeletes(j job, r *record, t *template.Template) error {
+	policy := j.stackPolicy()
+	for _, id := range template.Keys(r.Resources) {
+		if _, kept := t.Resources[id]; kept {
+			continue
+		}
+		v := r.Resources[id]
+		if err := policy.check("Update:Delete", id, v.Kind); err != nil {
+			s.addEvent(r, id, v.State.Ref, v.Kind, "UPDATE_FAILED", err.Error(), j.token)
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) rollback(j job, r *record, nextTemplate *template.Template, previous map[string]resource, changes []modification, removed []string, reason string) {
@@ -406,6 +445,15 @@ func (s *Service) applyResource(j job, r *record, id string, def template.Resour
 	if before.Kind == def.Type && equivalent(before.Properties, props) {
 		return m, nil
 	}
+	if before.State.Ref != "" {
+		action := "Update:Replace"
+		if before.Kind == def.Type && !p.Replacement(before.Properties, props) {
+			action = "Update:Modify"
+		}
+		if err := j.stackPolicy().check(action, id, def.Type); err != nil {
+			return m, err
+		}
+	}
 	m.after = resource{Kind: def.Type, Properties: props, Updated: s.now(), Status: "CREATE_COMPLETE"}
 	if before.State.Ref != "" && before.Kind == def.Type && !p.Replacement(before.Properties, props) {
 		m.updated = true
@@ -542,9 +590,9 @@ func (s *Service) remove(ctx context.Context, r *record, id string, v resource, 
 }
 
 func (s *Service) removeAll(ctx context.Context, r *record, retained []string, token string, policies bool) error {
-	t, _ := template.Parse(r.Revision.Body)
+	t, _ := template.Parse(r.Revision.source())
 	var first error
-	for _, id := range reverseOrder(r.Revision.Body, r.Resources) {
+	for _, id := range reverseOrder(r.Revision.source(), r.Resources) {
 		v := r.Resources[id]
 		retain := slices.Contains(retained, id) || policies && t != nil && retainPolicy(t.Resources[id].DeletionPolicy)
 		if err := s.remove(ctx, r, id, v, token, retain); err != nil {
@@ -569,12 +617,12 @@ func (s *Service) cleanup(j job, r *record, previous map[string]resource, old re
 	if len(previous) == 0 {
 		return nil, nil
 	}
-	oldTemplate, _ := template.Parse(old.Body)
+	oldTemplate, _ := template.Parse(old.source())
 	env, err := s.environment(j.ctx, r, &j.next, next)
 	if err != nil {
 		return removed, err
 	}
-	for _, id := range reverseOrder(old.Body, previous) {
+	for _, id := range reverseOrder(old.source(), previous) {
 		if r.Pending != nil && r.Pending.Cleaned[id] {
 			continue
 		}
@@ -599,6 +647,12 @@ func (s *Service) cleanup(j job, r *record, previous map[string]resource, old re
 		}
 		if exists && active {
 			policy = n.UpdateReplacePolicy
+		}
+		if !exists || !active {
+			if err := j.stackPolicy().check("Update:Delete", id, v.Kind); err != nil {
+				s.addEvent(r, id, v.State.Ref, v.Kind, "UPDATE_FAILED", err.Error(), j.token)
+				return removed, err
+			}
 		}
 		if err := s.remove(j.ctx, r, id, v, j.token, retainPolicy(policy)); err != nil {
 			return removed, err
@@ -675,7 +729,7 @@ func (s *Service) undo(ctx context.Context, r *record, changes []modification, p
 
 // restoreDeleted recreates resources removed during a cleanup that failed partway through.
 func (s *Service) restoreDeleted(ctx context.Context, j job, r *record, ids []string) error {
-	old, err := template.Parse(r.Revision.Body)
+	old, err := template.Parse(r.Revision.source())
 	if err != nil {
 		return err
 	}
@@ -740,7 +794,7 @@ func resumedChanges(r *record, previous map[string]resource, target *template.Te
 	if target == nil {
 		return nil
 	}
-	order := reverseOrder(r.Pending.Next.Body, r.Resources)
+	order := reverseOrder(r.Pending.Next.source(), r.Resources)
 	slices.Reverse(order)
 	var changes []modification
 	for _, id := range order {

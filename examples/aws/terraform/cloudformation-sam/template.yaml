@@ -1,0 +1,45 @@
+Transform: AWS::Serverless-2016-10-31
+Description: A SAM application with an API route and a queue worker
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 10
+
+Resources:
+  Greeter:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.handler
+      InlineCode: |
+        def handler(event, context):
+            return {"statusCode": 200, "body": "hello from SAM"}
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Table
+      Events:
+        Hello:
+          Type: Api
+          Properties:
+            Path: /hello
+            Method: get
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Jobs.Arn
+            BatchSize: 5
+
+  Jobs:
+    Type: AWS::SQS::Queue
+
+  Table:
+    Type: AWS::Serverless::SimpleTable
+
+Outputs:
+  ApiId:
+    Value: !Ref ServerlessRestApi
+  TableName:
+    Value: !Ref Table
