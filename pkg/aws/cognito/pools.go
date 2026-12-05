@@ -264,6 +264,9 @@ func defaultSchema(requested []schemaAttr) ([]schemaAttr, error) {
 				min = "1"
 			}
 			a.StringAttributeConstraints = &strConstraints{MinLength: min, MaxLength: "2048"}
+			if std.name == "birthdate" {
+				a.StringAttributeConstraints = &strConstraints{MinLength: "10", MaxLength: "10"}
+			}
 		case "Number":
 			a.NumberAttributeConstraints = &numConstraints{MinValue: "0"}
 		}
@@ -339,6 +342,9 @@ func (c *poolConfig) defaults() {
 		c.Policies = &policies{}
 	}
 	pp := c.Policies.PasswordPolicy
+	// With no policy every rule is on. With one, a rule it leaves out is off:
+	// the SDKs leave a false flag out of the request.
+	flagDefault := pp == nil
 	if pp == nil {
 		pp = &passwordPolicy{}
 		c.Policies.PasswordPolicy = pp
@@ -348,7 +354,7 @@ func (c *poolConfig) defaults() {
 	}
 	for _, f := range []**bool{&pp.RequireUppercase, &pp.RequireLowercase, &pp.RequireNumbers, &pp.RequireSymbols} {
 		if *f == nil {
-			*f = pbool(true)
+			*f = pbool(flagDefault)
 		}
 	}
 	if pp.TemporaryPasswordValidityDays == 0 {

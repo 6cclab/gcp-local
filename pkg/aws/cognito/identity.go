@@ -251,7 +251,7 @@ func (i *Identity) loginSubject(ctx context.Context, p *identityPool, provider, 
 	}
 	clientID, _ = claims["aud"].(string)
 	if !slices.ContainsFunc(p.CognitoIdentityProviders, func(c cognitoProvider) bool {
-		return c.ProviderName == rest && c.ClientId == clientID
+		return c.ProviderName == provider && c.ClientId == clientID
 	}) {
 		return "", "", nil, notAuthorized("Invalid login token. Issuer doesn't match providerName")
 	}

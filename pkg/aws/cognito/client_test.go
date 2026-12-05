@@ -310,6 +310,19 @@ func cognitoSecretHash(secret, username, clientID string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// claimsOf reads a JWT's claims without checking its signature.
+func claimsOf(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("%q isn't a JWT", token)
+	}
+	raw := must[[]byte](t)(base64URL(parts[1]))
+	var claims map[string]any
+	ok(t, json.Unmarshal(raw, &claims))
+	return claims
+}
+
 func base64URL(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
 
 // testTOTP is RFC 6238 with SHA-1, six digits, 30 second steps, written
