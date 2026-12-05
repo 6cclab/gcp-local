@@ -77,3 +77,7 @@ apigateway restApis list=GetRestApis items=item id=restApiId:id get=GetRestApi c
 apigateway resources parent=restApis list=GetResources items=item id=resourceId:id get=GetResource create=CreateResource update=UpdateResource delete=DeleteResource
 apigateway stages parent=restApis list=GetStages items=item id=stageName get=GetStage create=CreateStage update=UpdateStage delete=DeleteStage
 apigateway apiKeys list=GetApiKeys items=item id=apiKey:id get=GetApiKey create=CreateApiKey update=UpdateApiKey delete=DeleteApiKey
+cloudformation stacks list=DescribeStacks items=Stacks id=StackName create=CreateStack update=UpdateStack delete=DeleteStack
+cloudformation resources parent=stacks list=ListStackResources items=StackResourceSummaries id=LogicalResourceId get=DescribeStackResource unwrap=StackResourceDetail
+cloudformation events parent=stacks list=DescribeStackEvents items=StackEvents id=EventId
+cloudformation exports list=ListExports items=Exports id=Name

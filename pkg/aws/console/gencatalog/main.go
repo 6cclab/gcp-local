@@ -51,6 +51,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
 	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
 	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},
+	{"cloudformation", "CloudFormation", "cloudformation", "2010-05-15"},
 }
 
 // jsonNamed lists the models whose members are sent under another name

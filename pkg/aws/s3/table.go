@@ -74,8 +74,9 @@ type bucketIn struct {
 }
 
 type createBucketIn struct {
-	Bucket                    string `json:"Bucket"`
-	CreateBucketConfiguration *struct {
+	Bucket                     string `json:"Bucket"`
+	ObjectLockEnabledForBucket bool   `json:"ObjectLockEnabledForBucket"`
+	CreateBucketConfiguration  *struct {
 		LocationConstraint string `json:"LocationConstraint"`
 	} `json:"CreateBucketConfiguration"`
 }
@@ -122,7 +123,11 @@ func (s *Service) newTable() *protocol.Table {
 		if in.CreateBucketConfiguration != nil && in.CreateBucketConfiguration.LocationConstraint != "" {
 			body = []byte(`<CreateBucketConfiguration xmlns="` + XMLNS + `"><LocationConstraint>` + xmlEscape(in.CreateBucketConfiguration.LocationConstraint) + `</LocationConstraint></CreateBucketConfiguration>`)
 		}
-		return nil, asError(s.call(ctx, http.MethodPut, in.Bucket, "", nil, nil, body))
+		header := http.Header{}
+		if in.ObjectLockEnabledForBucket {
+			header.Set("X-Amz-Bucket-Object-Lock-Enabled", "true")
+		}
+		return nil, asError(s.call(ctx, http.MethodPut, in.Bucket, "", nil, header, body))
 	})
 	protocol.Register(t, "DeleteBucket", func(ctx context.Context, in *bucketIn) (*struct{}, error) {
 		return nil, asError(s.call(ctx, http.MethodDelete, in.Bucket, "", nil, nil, nil))
@@ -181,6 +186,7 @@ func (s *Service) newTable() *protocol.Table {
 		return nil, asError(s.call(ctx, http.MethodDelete, in.Bucket, in.Key, q, nil, nil))
 	})
 	s.registerObjectBodies(t)
+	s.registerBucketConfigs(t)
 	return t
 }
 

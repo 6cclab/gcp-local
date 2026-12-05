@@ -1426,6 +1426,100 @@
      }
     }
    ]
+  },
+  {
+   "name": "cloudformation",
+   "title": "CloudFormation",
+   "types": [
+    {
+     "key": "stacks",
+     "name": "stacks",
+     "parent": "",
+     "schema": "Stack",
+     "items": "Stacks",
+     "id": "StackName",
+     "methods": {
+      "create": {
+       "op": "CreateStack",
+       "body": "CreateStackInput",
+       "output": "CreateStackOutput"
+      },
+      "delete": {
+       "op": "DeleteStack",
+       "body": "DeleteStackInput"
+      },
+      "list": {
+       "op": "DescribeStacks",
+       "body": "DescribeStacksInput",
+       "output": "DescribeStacksOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateStack",
+       "body": "UpdateStackInput",
+       "output": "UpdateStackOutput"
+      }
+     }
+    },
+    {
+     "key": "resources",
+     "name": "resources",
+     "parent": "stacks",
+     "schema": "StackResourceDetail",
+     "items": "StackResourceSummaries",
+     "id": "LogicalResourceId",
+     "unwrap": "StackResourceDetail",
+     "methods": {
+      "get": {
+       "op": "DescribeStackResource",
+       "body": "DescribeStackResourceInput",
+       "output": "DescribeStackResourceOutput"
+      },
+      "list": {
+       "op": "ListStackResources",
+       "body": "ListStackResourcesInput",
+       "output": "ListStackResourcesOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "events",
+     "name": "events",
+     "parent": "stacks",
+     "schema": "StackEvent",
+     "items": "StackEvents",
+     "id": "EventId",
+     "methods": {
+      "list": {
+       "op": "DescribeStackEvents",
+       "body": "DescribeStackEventsInput",
+       "output": "DescribeStackEventsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "exports",
+     "name": "exports",
+     "parent": "",
+     "schema": "Export",
+     "items": "Exports",
+     "id": "Name",
+     "methods": {
+      "list": {
+       "op": "ListExports",
+       "body": "ListExportsInput",
+       "output": "ListExportsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -2669,6 +2763,977 @@
     "required": [
      "restApiId",
      "stageName"
+    ]
+   }
+  },
+  "cloudformation": {
+   "CreateStackInput": {
+    "type": "object",
+    "description": "The input for CreateStack action.",
+    "properties": {
+     "Capabilities": {
+      "type": "array",
+      "description": "In some cases, you must explicitly acknowledge that your stack template contains certain capabilities in order for CloudFormation to create the stack. CAPABILITY_IAM and CAPABILITY_NAMED_IAM Some stack templates might include resources that can affect permissions in your Amazon Web Services account; for example, by…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this CreateStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to create a stack with the same name. You might retry CreateStack requests to ensure that CloudFormation successfully received them. All events initiated by a given…"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Set to true to disable rollback of the stack if stack creation failed. You can specify either DisableRollback or OnFailure, but not both. Default: false"
+     },
+     "DisableValidation": {
+      "type": "boolean",
+      "description": "Set to true to disable pre-deployment validations in changeset or stack operations. Default: false"
+     },
+     "EnableTerminationProtection": {
+      "type": "boolean",
+      "description": "Whether to enable termination protection on the specified stack. If a user attempts to delete a stack with termination protection enabled, the operation fails and the stack remains unchanged. For more information, see Protect CloudFormation stacks from being deleted in the CloudFormation User Guide. Termination…"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "The Amazon SNS topic ARNs to publish stack related events. You can find your Amazon SNS topic ARNs using the Amazon SNS console or your Command Line Interface (CLI).",
+      "items": {
+       "type": "string"
+      }
+     },
+     "OnFailure": {
+      "type": "string",
+      "description": "Determines what action will be taken if stack creation fails. This must be one of: DO_NOTHING, ROLLBACK, or DELETE. You can specify either OnFailure or DisableRollback, but not both. Although the default setting is ROLLBACK, there is one exception. This exception occurs when a StackSet attempts to deploy a stack…",
+      "enum": [
+       "DELETE",
+       "DO_NOTHING",
+       "ROLLBACK"
+      ]
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures that specify input parameters for the stack. For more information, see the Parameter data type.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ResourceTypes": {
+      "type": "array",
+      "description": "Specifies which resource types you can work with, such as AWS::EC2::Instance or Custom::MyCustomInstance. If the list of resource types doesn't include a resource that you're creating, the stack creation fails. By default, CloudFormation grants permissions to all resource types. IAM uses this parameter for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to create the stack. CloudFormation uses the role's credentials to make calls on your behalf. CloudFormation always uses this role for all future operations on the stack. Provided that users have permission to operate on the stack,…"
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name that's associated with the stack. The name must be unique in the Region in which you are creating the stack. A stack name can contain only alphanumeric characters (case sensitive) and hyphens. It must start with an alphabetical character and can't be longer than 128 characters."
+     },
+     "StackPolicyBody": {
+      "type": "string",
+      "description": "Structure that contains the stack policy body. For more information, see Prevent updates to stack resources in the CloudFormation User Guide. You can specify either the StackPolicyBody or the StackPolicyURL parameter, but not both."
+     },
+     "StackPolicyURL": {
+      "type": "string",
+      "description": "Location of a file that contains the stack policy. The URL must point to a policy (maximum size: 16 KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the StackPolicyBody or…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Key-value pairs to associate with this stack. CloudFormation also propagates these tags to the resources created in the stack. A maximum number of 50 tags can be specified.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateBody": {
+      "type": "string",
+      "description": "Structure that contains the template body with a minimum length of 1 byte and a maximum length of 51,200 bytes. Conditional: You must specify either TemplateBody or TemplateURL, but not both."
+     },
+     "TemplateURL": {
+      "type": "string",
+      "description": "The URL of a file that contains the template body. The URL must point to a template (max size: 1 MB) that's located in an Amazon S3 bucket or a Systems Manager document. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. Conditional: You must specify either…"
+     },
+     "TimeoutInMinutes": {
+      "type": "integer",
+      "description": "The amount of time that can pass before the stack status becomes CREATE_FAILED ; if DisableRollback is not set or is set to false, the stack will be rolled back."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DeleteStackInput": {
+    "type": "object",
+    "description": "The input for DeleteStack action.",
+    "properties": {
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this DeleteStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to delete a stack with the same name. You might retry DeleteStack requests to ensure that CloudFormation successfully received them. All events initiated by a given…"
+     },
+     "DeletionMode": {
+      "type": "string",
+      "description": "Specifies the deletion mode for the stack. Possible values are: STANDARD - Use the standard behavior. Specifying this value is the same as not specifying this parameter. FORCE_DELETE_STACK - Delete the stack if it's stuck in a DELETE_FAILED state due to resource deletion failure.",
+      "enum": [
+       "FORCE_DELETE_STACK",
+       "STANDARD"
+      ]
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "RetainResources": {
+      "type": "array",
+      "description": "For stacks in the DELETE_FAILED state, a list of resource logical IDs that are associated with the resources you want to retain. During deletion, CloudFormation deletes the stack but doesn't delete the retained resources. Retaining resources is useful when you can't delete a resource, such as a non-empty S3 bucket,…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to delete the stack. CloudFormation uses the role's credentials to make calls on your behalf. If you don't specify a value, CloudFormation uses the role that was previously associated with the stack. If no role is available, CloudFormation uses…"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DeploymentConfig": {
+    "type": "object",
+    "description": "The deployment configuration for a stack operation, including the deployment mode.",
+    "properties": {
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Specifies whether to disable rollback of the stack if the stack operation fails. Default: false"
+     },
+     "Mode": {
+      "type": "string",
+      "description": "Specifies the deployment mode for the stack operation. Possible values are: STANDARD - Use the standard deployment behavior, ensuring resources are ready to serve traffic before completing the operation. This is the default. You do not need to specify this value explicitly. EXPRESS - Complete the stack operation when…",
+      "enum": [
+       "EXPRESS",
+       "STANDARD"
+      ]
+     }
+    }
+   },
+   "DescribeStackEventsInput": {
+    "type": "object",
+    "description": "The input for DescribeStackEvents action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "DescribeStackResourceInput": {
+    "type": "object",
+    "description": "The input for DescribeStackResource action.",
+    "properties": {
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource as specified in the template."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that's associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "LogicalResourceId",
+     "StackName"
+    ]
+   },
+   "DescribeStackResourceOutput": {
+    "type": "object",
+    "description": "The output for a DescribeStackResource action.",
+    "properties": {
+     "StackResourceDetail": {
+      "description": "A StackResourceDetail structure that contains the description of the specified resource in the specified stack.",
+      "$ref": "StackResourceDetail"
+     }
+    }
+   },
+   "DescribeStacksInput": {
+    "type": "object",
+    "description": "The input for DescribeStacks action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "If you don't pass a parameter to StackName, the API returns a response that describes all resources in the account, which can impact performance. This requires ListStacks and DescribeStacks permissions. Consider using the ListStacks API if you're not passing a parameter to StackName. The IAM policy below can be added…"
+     }
+    }
+   },
+   "Export": {
+    "type": "object",
+    "description": "The Export structure describes the exported output values for a stack. For more information, see Get exported outputs from a deployed CloudFormation stack.",
+    "properties": {
+     "ExportingStackId": {
+      "type": "string",
+      "description": "The stack that contains the exported output name and value."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of exported output value. Use this name and the Fn::ImportValue function to import the associated value into other stacks. The name is defined in the Export field in the associated stack's Outputs section."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the exported output, such as a resource physical ID. This value is defined in the Export field in the associated stack's Outputs section."
+     }
+    }
+   },
+   "ListExportsInput": {
+    "type": "object",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "ListStackResourcesInput": {
+    "type": "object",
+    "description": "The input for the ListStackResource action.",
+    "properties": {
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or the unique stack ID that is associated with the stack, which aren't always interchangeable: Running stacks: You can specify either the stack's name or its unique stack ID. Deleted stacks: You must specify the unique stack ID."
+     }
+    },
+    "required": [
+     "StackName"
+    ]
+   },
+   "ModuleInfo": {
+    "type": "object",
+    "description": "Contains information about the module from which the resource was created, if the resource was created from a module included in the stack template. For more information about modules, see Create reusable resource configurations that can be included across templates with CloudFormation modules in the CloudFormation…",
+    "properties": {
+     "LogicalIdHierarchy": {
+      "type": "string",
+      "description": "A concatenated list of the logical IDs of the module or modules that contains the resource. Modules are listed starting with the inner-most nested module, and separated by /. In the following example, the resource was created from a module, moduleA, that's nested inside a parent module, moduleB. moduleA/moduleB For…"
+     },
+     "TypeHierarchy": {
+      "type": "string",
+      "description": "A concatenated list of the module type or types that contains the resource. Module types are listed starting with the inner-most nested module, and separated by /. In the following example, the resource was created from a module of type AWS::First::Example::MODULE, that's nested inside a parent module of type…"
+     }
+    }
+   },
+   "OperationEntry": {
+    "type": "object",
+    "description": "Contains information about a CloudFormation operation.",
+    "properties": {
+     "OperationId": {
+      "type": "string",
+      "description": "The unique identifier for the operation."
+     },
+     "OperationType": {
+      "type": "string",
+      "description": "The type of operation.",
+      "enum": [
+       "CONTINUE_ROLLBACK",
+       "CREATE_CHANGESET",
+       "CREATE_STACK",
+       "DELETE_STACK",
+       "ROLLBACK",
+       "UPDATE_STACK"
+      ]
+     }
+    }
+   },
+   "Output": {
+    "type": "object",
+    "description": "The Output data type.",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "User defined description associated with the output."
+     },
+     "ExportName": {
+      "type": "string",
+      "description": "The name of the export associated with the output."
+     },
+     "OutputKey": {
+      "type": "string",
+      "description": "The key associated with the output."
+     },
+     "OutputValue": {
+      "type": "string",
+      "description": "The value associated with the output."
+     }
+    }
+   },
+   "Parameter": {
+    "type": "object",
+    "description": "The Parameter data type.",
+    "properties": {
+     "ParameterKey": {
+      "type": "string",
+      "description": "The key associated with the parameter. If you don't specify a key and value for a particular parameter, CloudFormation uses the default value that's specified in your template."
+     },
+     "ParameterValue": {
+      "type": "string",
+      "description": "The input value associated with the parameter."
+     },
+     "ResolvedValue": {
+      "type": "string",
+      "description": "Read-only. The value that corresponds to a Systems Manager parameter key. This field is returned only for Systems Manager parameter types in the template. For more information, see Specify existing resources at runtime with CloudFormation-supplied parameter types in the CloudFormation User Guide."
+     },
+     "UsePreviousValue": {
+      "type": "boolean",
+      "description": "During a stack update, use the existing parameter value that the stack is using for a given parameter key. If you specify true, do not specify a parameter value."
+     }
+    }
+   },
+   "RollbackConfiguration": {
+    "type": "object",
+    "description": "Structure that contains the rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards. Rollback triggers enable you to have CloudFormation monitor the state of your application during stack creation and updating, and to roll back…",
+    "properties": {
+     "MonitoringTimeInMinutes": {
+      "type": "integer",
+      "description": "The amount of time, in minutes, during which CloudFormation should monitor all the rollback triggers after the stack creation or update operation deploys all necessary resources. The default is 0 minutes. If you specify a monitoring period but don't specify any rollback triggers, CloudFormation still waits the…"
+     },
+     "RollbackTriggers": {
+      "type": "array",
+      "description": "The triggers to monitor during stack creation or update actions. By default, CloudFormation saves the rollback triggers specified for a stack and applies them to any subsequent update operations for the stack, unless you specify otherwise. If you do specify rollback triggers for this parameter, those triggers replace…",
+      "items": {
+       "$ref": "RollbackTrigger"
+      }
+     }
+    }
+   },
+   "RollbackTrigger": {
+    "type": "object",
+    "description": "A rollback trigger CloudFormation monitors during creation and updating of stacks. If any of the alarms you specify goes to ALARM state during the stack operation or within the specified monitoring period afterwards, CloudFormation rolls back the entire stack operation.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the rollback trigger. If a specified trigger is missing, the entire stack operation fails and is rolled back."
+     },
+     "Type": {
+      "type": "string",
+      "description": "The resource type of the rollback trigger. Specify either AWS::CloudWatch::Alarm or AWS::CloudWatch::CompositeAlarm resource types."
+     }
+    },
+    "required": [
+     "Arn",
+     "Type"
+    ]
+   },
+   "Stack": {
+    "type": "object",
+    "description": "The Stack data type.",
+    "properties": {
+     "AliasName": {
+      "type": "string",
+      "description": "The alias assigned to the stack, if one has been set. An alias is an alternative name that can be used in place of the stack name in any CloudFormation API call that accepts the StackName parameter."
+     },
+     "Capabilities": {
+      "type": "array",
+      "description": "The capabilities allowed in the stack.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ChangeSetId": {
+      "type": "string",
+      "description": "The unique ID of the change set."
+     },
+     "CreationTime": {
+      "description": "The time at which the stack was created.",
+      "format": "timestamp"
+     },
+     "DeletionMode": {
+      "type": "string",
+      "description": "Specifies the deletion mode for the stack. Possible values are: STANDARD - Use the standard behavior. Specifying this value is the same as not specifying this parameter. FORCE_DELETE_STACK - Delete the stack if it's stuck in a DELETE_FAILED state due to resource deletion failure.",
+      "enum": [
+       "FORCE_DELETE_STACK",
+       "STANDARD"
+      ]
+     },
+     "DeletionTime": {
+      "description": "The time the stack was deleted.",
+      "format": "timestamp"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for the stack, including the deployment mode used for stack operations.",
+      "$ref": "DeploymentConfig"
+     },
+     "Description": {
+      "type": "string",
+      "description": "A user-defined description associated with the stack."
+     },
+     "DetailedStatus": {
+      "type": "string",
+      "description": "The detailed status of the resource or stack. If CONFIGURATION_COMPLETE is present, the resource or resource configuration phase has completed and the stabilization of the resources is in progress. The StackSets CONFIGURATION_COMPLETE when all of the resources in the stack have reached that event. For more…",
+      "enum": [
+       "CONFIGURATION_COMPLETE",
+       "VALIDATION_FAILED"
+      ]
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Boolean to enable or disable rollback on stack creation failures: true : disable rollback. false : enable rollback."
+     },
+     "DriftInformation": {
+      "description": "Information about whether a stack's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. For more information, see Detect unmanaged configuration changes to stacks and resources with drift detection.",
+      "$ref": "StackDriftInformation"
+     },
+     "EnableTerminationProtection": {
+      "type": "boolean",
+      "description": "Whether termination protection is enabled for the stack. For nested stacks, termination protection is set on the root stack and can't be changed directly on the nested stack. For more information, see Protect a CloudFormation stack from being deleted in the CloudFormation User Guide."
+     },
+     "LastOperations": {
+      "type": "array",
+      "description": "Information about the most recent operations performed on this stack.",
+      "items": {
+       "$ref": "OperationEntry"
+      }
+     },
+     "LastUpdatedTime": {
+      "description": "The time the stack was last updated. This field will only be returned if the stack has been updated at least once.",
+      "format": "timestamp"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "Amazon SNS topic Amazon Resource Names (ARNs) to which stack related events are published.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Outputs": {
+      "type": "array",
+      "description": "A list of output structures.",
+      "items": {
+       "$ref": "Output"
+      }
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ParentId": {
+      "type": "string",
+      "description": "For nested stacks, the stack ID of the direct parent of this stack. For the first level of nested stacks, the root stack is also the parent stack. For more information, see Nested stacks in the CloudFormation User Guide."
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that's associated with the stack. During a stack operation, CloudFormation uses this role's credentials to make calls on your behalf."
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "RootId": {
+      "type": "string",
+      "description": "For nested stacks, the stack ID of the top-level stack to which the nested stack ultimately belongs. For more information, see Nested stacks in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "Unique identifier of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with the stack."
+     },
+     "StackStatus": {
+      "type": "string",
+      "description": "Current status of the stack.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "REVIEW_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "StackStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the stack status."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of Tag s that specify information about the stack.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TimeoutInMinutes": {
+      "type": "integer",
+      "description": "The amount of time within which stack creation should complete."
+     }
+    },
+    "required": [
+     "CreationTime",
+     "StackName",
+     "StackStatus"
+    ]
+   },
+   "StackDriftInformation": {
+    "type": "object",
+    "description": "Contains information about whether the stack's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. A stack is considered to have drifted if one or more of its resources have drifted.",
+    "properties": {
+     "LastCheckTimestamp": {
+      "description": "Most recent time when a drift detection operation was initiated on the stack, or any of its individual resources that support drift detection.",
+      "format": "timestamp"
+     },
+     "StackDriftStatus": {
+      "type": "string",
+      "description": "Status of the stack's actual configuration compared to its expected template configuration. DRIFTED : The stack differs from its expected template configuration. A stack is considered to have drifted if one or more of its resources have drifted. NOT_CHECKED : CloudFormation hasn't checked if the stack differs from its…",
+      "enum": [
+       "DRIFTED",
+       "IN_SYNC",
+       "NOT_CHECKED",
+       "UNKNOWN"
+      ]
+     }
+    },
+    "required": [
+     "StackDriftStatus"
+    ]
+   },
+   "StackEvent": {
+    "type": "object",
+    "description": "The StackEvent data type.",
+    "properties": {
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "The token passed to the operation that generated this event. All events triggered by a given stack operation are assigned the same client request token, which you can use to track operations. For example, if you execute a CreateStack operation with the token token1, then all the StackEvents generated by that operation…"
+     },
+     "DetailedStatus": {
+      "type": "string",
+      "description": "An optional field that contains information about the detailed status of the stack event. CONFIGURATION_COMPLETE - all of the resources in the stack have reached that event. For more information, see Understand CloudFormation stack creation events in the CloudFormation User Guide. VALIDATION_FAILED - template…",
+      "enum": [
+       "CONFIGURATION_COMPLETE",
+       "VALIDATION_FAILED"
+      ]
+     },
+     "EventId": {
+      "type": "string",
+      "description": "The unique identifier of this event."
+     },
+     "HookFailureMode": {
+      "type": "string",
+      "description": "Specify the Hook failure mode for non-compliant resources in the followings ways. FAIL Stops provisioning resources. WARN Allows provisioning to continue with a warning message.",
+      "enum": [
+       "FAIL",
+       "WARN"
+      ]
+     },
+     "HookInvocationId": {
+      "type": "string",
+      "description": "The unique identifier of the Hook invocation."
+     },
+     "HookInvocationPoint": {
+      "type": "string",
+      "description": "The specific point in the provisioning process where the Hook is invoked.",
+      "enum": [
+       "PRE_PROVISION"
+      ]
+     },
+     "HookStatus": {
+      "type": "string",
+      "description": "Provides the status of the change set Hook.",
+      "enum": [
+       "HOOK_COMPLETE_FAILED",
+       "HOOK_COMPLETE_SUCCEEDED",
+       "HOOK_FAILED",
+       "HOOK_IN_PROGRESS"
+      ]
+     },
+     "HookStatusReason": {
+      "type": "string",
+      "description": "Provides the reason for the Hook status."
+     },
+     "HookType": {
+      "type": "string",
+      "description": "The name of the Hook."
+     },
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource specified in the template."
+     },
+     "OperationId": {
+      "type": "string",
+      "description": "The unique identifier of the operation that generated this stack event."
+     },
+     "PhysicalResourceId": {
+      "type": "string",
+      "description": "The name or unique identifier associated with the physical instance of the resource."
+     },
+     "ResourceProperties": {
+      "type": "string",
+      "description": "BLOB of the properties used to create the resource."
+     },
+     "ResourceStatus": {
+      "type": "string",
+      "description": "Current status of the resource.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "DELETE_SKIPPED",
+       "EXPORT_COMPLETE",
+       "EXPORT_FAILED",
+       "EXPORT_IN_PROGRESS",
+       "EXPORT_ROLLBACK_COMPLETE",
+       "EXPORT_ROLLBACK_FAILED",
+       "EXPORT_ROLLBACK_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_FAILED",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "ResourceStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the resource."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "Type of resource. For more information, see Amazon Web Services resource and property types reference in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "The unique ID name of the instance of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with a stack."
+     },
+     "Timestamp": {
+      "description": "Time the status was updated.",
+      "format": "timestamp"
+     }
+    },
+    "required": [
+     "EventId",
+     "StackId",
+     "StackName",
+     "Timestamp"
+    ]
+   },
+   "StackResourceDetail": {
+    "type": "object",
+    "description": "Contains detailed information about the specified stack resource.",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "User defined description associated with the resource."
+     },
+     "DriftInformation": {
+      "description": "Information about whether the resource's actual configuration differs, or has drifted, from its expected configuration, as defined in the stack template and any values specified as template parameters. For more information, see Detect unmanaged configuration changes to stacks and resources with drift detection.",
+      "$ref": "StackResourceDriftInformation"
+     },
+     "LastUpdatedTimestamp": {
+      "description": "Time the status was updated.",
+      "format": "timestamp"
+     },
+     "LogicalResourceId": {
+      "type": "string",
+      "description": "The logical name of the resource specified in the template."
+     },
+     "Metadata": {
+      "type": "string",
+      "description": "The content of the Metadata attribute declared for the resource. For more information, see Metadata attribute in the CloudFormation User Guide."
+     },
+     "ModuleInfo": {
+      "description": "Contains information about the module from which the resource was created, if the resource was created from a module included in the stack template.",
+      "$ref": "ModuleInfo"
+     },
+     "PhysicalResourceId": {
+      "type": "string",
+      "description": "The name or unique identifier that corresponds to a physical instance ID of a resource supported by CloudFormation."
+     },
+     "ResourceStatus": {
+      "type": "string",
+      "description": "Current status of the resource.",
+      "enum": [
+       "CREATE_COMPLETE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_COMPLETE",
+       "DELETE_FAILED",
+       "DELETE_IN_PROGRESS",
+       "DELETE_SKIPPED",
+       "EXPORT_COMPLETE",
+       "EXPORT_FAILED",
+       "EXPORT_IN_PROGRESS",
+       "EXPORT_ROLLBACK_COMPLETE",
+       "EXPORT_ROLLBACK_FAILED",
+       "EXPORT_ROLLBACK_IN_PROGRESS",
+       "IMPORT_COMPLETE",
+       "IMPORT_FAILED",
+       "IMPORT_IN_PROGRESS",
+       "IMPORT_ROLLBACK_COMPLETE",
+       "IMPORT_ROLLBACK_FAILED",
+       "IMPORT_ROLLBACK_IN_PROGRESS",
+       "ROLLBACK_COMPLETE",
+       "ROLLBACK_FAILED",
+       "ROLLBACK_IN_PROGRESS",
+       "UPDATE_COMPLETE",
+       "UPDATE_FAILED",
+       "UPDATE_IN_PROGRESS",
+       "UPDATE_ROLLBACK_COMPLETE",
+       "UPDATE_ROLLBACK_FAILED",
+       "UPDATE_ROLLBACK_IN_PROGRESS"
+      ]
+     },
+     "ResourceStatusReason": {
+      "type": "string",
+      "description": "Success/failure message associated with the resource."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "Type of resource. For more information, see Amazon Web Services resource and property types reference in the CloudFormation User Guide."
+     },
+     "StackId": {
+      "type": "string",
+      "description": "Unique identifier of the stack."
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name associated with the stack."
+     }
+    },
+    "required": [
+     "LastUpdatedTimestamp",
+     "LogicalResourceId",
+     "ResourceStatus",
+     "ResourceType"
+    ]
+   },
+   "StackResourceDriftInformation": {
+    "type": "object",
+    "description": "Contains information about whether the resource's actual configuration differs, or has drifted, from its expected configuration.",
+    "properties": {
+     "LastCheckTimestamp": {
+      "description": "When CloudFormation last checked if the resource had drifted from its expected configuration.",
+      "format": "timestamp"
+     },
+     "StackResourceDriftStatus": {
+      "type": "string",
+      "description": "Status of the resource's actual configuration compared to its expected configuration DELETED : The resource differs from its expected configuration in that it has been deleted. MODIFIED : The resource differs from its expected configuration. NOT_CHECKED : CloudFormation has not checked if the resource differs from its…",
+      "enum": [
+       "DELETED",
+       "IN_SYNC",
+       "MODIFIED",
+       "NOT_CHECKED",
+       "UNKNOWN",
+       "UNSUPPORTED"
+      ]
+     }
+    },
+    "required": [
+     "StackResourceDriftStatus"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "description": "The Tag type enables you to specify a key-value pair that can be used to store information about an CloudFormation stack.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "A string used to identify this tag. You can specify a maximum of 128 characters for a tag key. Tags owned by Amazon Web Services have the reserved prefix: aws:."
+     },
+     "Value": {
+      "type": "string",
+      "description": "A string that contains the value for this tag. You can specify a maximum of 256 characters for a tag value."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "UpdateStackInput": {
+    "type": "object",
+    "description": "The input for an UpdateStack action.",
+    "properties": {
+     "Capabilities": {
+      "type": "array",
+      "description": "In some cases, you must explicitly acknowledge that your stack template contains certain capabilities in order for CloudFormation to update the stack. CAPABILITY_IAM and CAPABILITY_NAMED_IAM Some stack templates might include resources that can affect permissions in your Amazon Web Services account, for example, by…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CAPABILITY_AUTO_EXPAND",
+        "CAPABILITY_IAM",
+        "CAPABILITY_NAMED_IAM"
+       ]
+      }
+     },
+     "ClientRequestToken": {
+      "type": "string",
+      "description": "A unique identifier for this UpdateStack request. Specify this token if you plan to retry requests so that CloudFormation knows that you're not attempting to update a stack with the same name. You might retry UpdateStack requests to ensure that CloudFormation successfully received them. All events triggered by a given…"
+     },
+     "DeploymentConfig": {
+      "description": "The deployment configuration for this stack operation, including the deployment mode.",
+      "$ref": "DeploymentConfig"
+     },
+     "DisableRollback": {
+      "type": "boolean",
+      "description": "Preserve the state of previously provisioned resources when an operation fails. Default: False"
+     },
+     "DisableValidation": {
+      "type": "boolean",
+      "description": "Set to true to disable pre-deployment validations in changeset or stack operations. Default: false"
+     },
+     "NotificationARNs": {
+      "type": "array",
+      "description": "Amazon Simple Notification Service topic Amazon Resource Names (ARNs) that CloudFormation associates with the stack. Specify an empty list to remove all notification topics.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A list of Parameter structures that specify input parameters for the stack. For more information, see the Parameter data type.",
+      "items": {
+       "$ref": "Parameter"
+      }
+     },
+     "ResourceTypes": {
+      "type": "array",
+      "description": "Specifies which resource types you can work with, such as AWS::EC2::Instance or Custom::MyCustomInstance. If the list of resource types doesn't include a resource that you're updating, the stack update fails. By default, CloudFormation grants permissions to all resource types. IAM uses this parameter for…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RetainExceptOnCreate": {
+      "type": "boolean",
+      "description": "When set to true, newly created resources are deleted when the operation rolls back. This includes newly created resources marked with a deletion policy of Retain. Default: false"
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of an IAM role that CloudFormation assumes to update the stack. CloudFormation uses the role's credentials to make calls on your behalf. CloudFormation always uses this role for all future operations on the stack. Provided that users have permission to operate on the stack,…"
+     },
+     "RollbackConfiguration": {
+      "description": "The rollback triggers for CloudFormation to monitor during stack creation and updating operations, and for the specified monitoring period afterwards.",
+      "$ref": "RollbackConfiguration"
+     },
+     "StackName": {
+      "type": "string",
+      "description": "The name or unique stack ID of the stack to update."
+     },
+     "StackPolicyBody": {
+      "type": "string",
+      "description": "Structure that contains a new stack policy body. You can specify either the StackPolicyBody or the StackPolicyURL parameter, but not both. You might update the stack policy, for example, in order to protect a new resource that you created during a stack update. If you don't specify a stack policy, the current policy…"
+     },
+     "StackPolicyDuringUpdateBody": {
+      "type": "string",
+      "description": "Structure that contains the temporary overriding stack policy body. You can specify either the StackPolicyDuringUpdateBody or the StackPolicyDuringUpdateURL parameter, but not both. If you want to update protected resources, specify a temporary overriding stack policy during this update. If you don't specify a stack…"
+     },
+     "StackPolicyDuringUpdateURL": {
+      "type": "string",
+      "description": "Location of a file that contains the temporary overriding stack policy. The URL must point to a policy (max size: 16KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the…"
+     },
+     "StackPolicyURL": {
+      "type": "string",
+      "description": "Location of a file that contains the updated stack policy. The URL must point to a policy (max size: 16KB) located in an S3 bucket in the same Region as the stack. The location for an Amazon S3 bucket must start with https://. URLs from S3 static websites are not supported. You can specify either the StackPolicyBody…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Key-value pairs to associate with this stack. CloudFormation also propagates these tags to supported resources in the stack. You can specify a maximum number of 50 tags. If you don't specify this parameter, CloudFormation doesn't modify the stack's tags. If you specify an empty value, CloudFormation removes all…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TemplateBody": {
+      "type": "string",
+      "description": "Structure that contains the template body with a minimum length of 1 byte and a maximum length of 51,200 bytes. Conditional: You must specify only one of the following parameters: TemplateBody, TemplateURL, or set the UsePreviousTemplate to true."
+     },
+     "TemplateURL": {
+      "type": "string",
+      "description": "The URL of a file that contains the template body. The URL must point to a template that's located in an Amazon S3 bucket or a Systems Manager document. The location for an Amazon S3 bucket must start with https://. Conditional: You must specify only one of the following parameters: TemplateBody, TemplateURL, or set…"
+     },
+     "UsePreviousTemplate": {
+      "type": "boolean",
+      "description": "Reuse the existing template that is associated with the stack that you are updating. When using templates with the AWS::LanguageExtensions transform, provide the template instead of using UsePreviousTemplate to ensure new parameter values and Systems Manager parameter updates are applied correctly. For more…"
+     }
+    },
+    "required": [
+     "StackName"
     ]
    }
   },
