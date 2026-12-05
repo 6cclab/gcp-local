@@ -271,7 +271,7 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, str(out, "body"))
 		return
 	}
-	if rt.status == 202 || rt.status == 204 {
+	if (rt.status == 202 || rt.status == 204) && len(out) == 0 {
 		w.WriteHeader(rt.status)
 		return
 	}

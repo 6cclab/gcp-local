@@ -94,11 +94,16 @@ func (e *env) newWebSocketAPI(name, arn string, routeKeys ...string) *wsAPI {
 
 // dial opens a WebSocket connection to the stage by its host form.
 func (a *wsAPI) dial(header http.Header) (*websocket.Conn, *http.Response, error) {
-	u, _ := url.Parse(a.e.st.URL)
-	d := websocket.Dialer{NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+	return websocketDialer(a.e).Dial("ws://"+a.id+".execute-api.us-east-1.localhost/"+a.stage, header)
+}
+
+// websocketDialer connects to the edge whatever host name the URL has, so a
+// test can use the host forms without DNS.
+func websocketDialer(e *env) *websocket.Dialer {
+	u, _ := url.Parse(e.st.URL)
+	return &websocket.Dialer{NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, u.Host)
 	}}
-	return d.Dial("ws://"+a.id+".execute-api.us-east-1.localhost/"+a.stage, header)
 }
 
 func (a *wsAPI) mustDial(t *testing.T, header http.Header) *websocket.Conn {
@@ -320,11 +325,7 @@ func TestWebSocketRequestAuthorizerAndRefusals(t *testing.T) {
 		t.Fatal(err, resp)
 	}
 	calls.next(t)
-	u, _ := url.Parse(e.st.URL)
-	d := websocket.Dialer{NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, u.Host)
-	}}
-	_, resp, err := d.Dial("ws://"+api.id+".execute-api.us-east-1.localhost/prod?refuse=yes", http.Header{"Auth": {"letmein"}})
+	_, resp, err := websocketDialer(e).Dial("ws://"+api.id+".execute-api.us-east-1.localhost/prod?refuse=yes", http.Header{"Auth": {"letmein"}})
 	if err == nil || resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("a $connect that answers 403: %v, %v", err, resp)
 	}

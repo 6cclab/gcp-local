@@ -257,3 +257,28 @@ func slicesContains(list []string, want string) bool {
 	}
 	return false
 }
+
+// associateDocumentationVersion makes CreateDocumentationVersion with a
+// stageName point that stage at the new version.
+func associateDocumentationVersion() {
+	create := ops["CreateDocumentationVersion"]
+	ops["CreateDocumentationVersion"] = func(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
+		apiID, stageName := str(in, "restApiId"), str(in, "stageName")
+		var stage doc
+		if stageName != "" {
+			if _, err := s.loadAPI(c, st, apiID); err != nil {
+				return nil, err
+			}
+			var err error
+			if stage, err = s.loadStage(c, st, apiID, stageName); err != nil {
+				return nil, err
+			}
+		}
+		out, err := create(s, c, st, in)
+		if err != nil || stage == nil {
+			return out, err
+		}
+		stage["documentationVersion"] = str(in, "documentationVersion")
+		return out, st.put("stage", apiID, stageName, stage)
+	}
+}

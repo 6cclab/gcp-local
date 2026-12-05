@@ -200,6 +200,10 @@ func start(t *testing.T) *env {
 		},
 		Edge: func() http.Handler { return st.Edge },
 		Rand: func() float64 { return e.rolls.Load().(func() float64)() },
+		// The VPC endpoints EC2 would have: one in vpc-1.
+		VPCEndpoint: func(account, region, id string) (string, bool) {
+			return "vpc-1", id == "vpce-abc" || id == "vpce-other"
+		},
 	})
 	e.rolls.Store(func() float64 { return 0.99 })
 	t.Cleanup(func() { e.svc.Close() })

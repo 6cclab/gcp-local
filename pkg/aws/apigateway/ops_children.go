@@ -128,6 +128,7 @@ func init() {
 			return nil, s.saveAPI(st, api)
 		}
 	}
+	associateDocumentationVersion()
 }
 
 var children = []child{

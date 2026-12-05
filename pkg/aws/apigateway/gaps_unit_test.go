@@ -211,7 +211,9 @@ func TestResourcePolicyForPrivateAPIs(t *testing.T) {
 	byVPC := `{"Statement":{"Effect":"Allow","Principal":"*","Action":"execute-api:*","Resource":"arn:aws:execute-api:*:*:*/*",
 		"Condition":{"StringLike":{"aws:SourceVpc":"vpc-*"}}}}`
 	ipOnly := `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"execute-api:Invoke","Resource":"*","Condition":{"IpAddress":{"aws:SourceIp":"10.0.0.0/8"}}}]}`
-	ctx := func(vpce, vpc string) map[string]string { return map[string]string{"aws:sourcevpce": vpce, "aws:sourcevpc": vpc} }
+	ctx := func(vpce, vpc string) map[string]string {
+		return map[string]string{"aws:sourcevpce": vpce, "aws:sourcevpc": vpc}
+	}
 	for _, tt := range []struct {
 		name, policy string
 		ctx          map[string]string
