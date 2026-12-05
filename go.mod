@@ -108,7 +108,10 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
-require github.com/blues/jsonata-go v1.5.4
+require (
+	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/blues/jsonata-go v1.5.4
+)
 
 require (
 	github.com/go-webauthn/x v0.3.1 // indirect
