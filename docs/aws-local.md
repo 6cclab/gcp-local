@@ -2,8 +2,9 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, and RDS, all on one port. The AWS SDKs, the AWS CLI, Terraform and
-OpenTofu work against it unchanged.
+EventBridge, Data Firehose, Lambda, Step Functions, CloudFormation, RDS, and the Elastic Load
+Balancing v2 API, all on one port. The AWS SDKs, the AWS CLI, Terraform and OpenTofu work against it
+unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
@@ -27,14 +28,15 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 
   Endpoint  http://localhost:4566    export AWS_ENDPOINT_URL=http://localhost:4566
   Console   http://localhost:4566/_aws-local/
-  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2
+  Services  iam, sts, s3, sqs, sns, dynamodb, kms, secretsmanager, ssm, logs, kinesis, events, firehose, lambda, states, apigateway, apigatewayv2, elasticloadbalancing
   Account   000000000000 (or the 12-digit access key you sign with)
   Region    us-east-1 (or the one you sign for)
 
 State: /Users/you/.aws-local
 ```
 
-`aws-local status` shows whether it's running and its settings, and `aws-local stop` stops it.
+`aws-local status` shows whether it's running, its settings, and the local URLs for
+active load balancer listeners. `aws-local stop` stops it.
 
 ## Use it from code
 
@@ -79,6 +81,29 @@ client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
 ```
 
 `SubscribeToShard` also accepts HTTP/1.1 chunked connections.
+
+## Send traffic through a load balancer
+
+The ELBv2 API returns AWS-style DNS names. For local traffic, use the listener URL printed by
+`aws-local status`. The same information is available from `GET /_aws-local/elb/listeners` on the
+edge. Each listener binds to loopback and keeps its allocated port across restarts when that port
+is free. New ports come from 48000–48999. The configured listener port remains the port reported by
+the ELBv2 API. Host rules also match a name with `.localhost` appended. For example, use
+`Host: api.example.test.localhost` with a rule for `api.example.test`.
+
+For an authenticated listener, register its local HTTP URL plus `/oauth2/idpresponse` as an
+allowed callback with the identity provider. Cognito requires a user pool domain, a client
+with a secret and the authorization-code flow, and a confirmed user with a permanent password.
+OIDC token and user-info endpoints must resolve to loopback or private addresses. The listener
+sets `AWSELBAuthSessionCookie` and forwards `x-amzn-oidc-*` headers after sign-in. To verify the
+claims signature locally, fetch the PEM public key at `/_aws-local/elb/auth-keys/<kid>` on the
+edge. Sessions and signing keys are recreated when aws-local restarts.
+
+With IAM enforcement enabled, a Lambda target must allow `elasticloadbalancing.amazonaws.com` to
+invoke it from the target group ARN.
+
+The [ELB Terraform example](../examples/aws/terraform/elb/) creates an ALB, Lambda and IP
+target groups, and a TCP NLB.
 
 ## Accounts and regions
 
@@ -171,7 +196,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
-| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
+| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `GET <issuer>/oauth2/authorize` opens the hosted password sign-in for confirmed users. `POST <issuer>/oauth2/token` takes `authorization_code`, `client_credentials`, and `refresh_token`. `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | Hosted sign-up, sign-out, recovery, MFA and password-change challenges, the implicit flow, and SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
@@ -182,6 +207,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| Elastic Load Balancing v2 | Application and Network Load Balancers, listeners, rules, target groups, registrations, attributes and tags. ALB handles host, path, header, method, query and source-IP conditions and forwards to Lambda and local or private IPs. Supports weighted groups, load-balancer cookies, fixed responses, redirects, and Cognito or OIDC authentication. NLB forwards TCP to IP targets. HTTP, HTTPS and TCP health checks run on the service clock, and unhealthy targets leave rotation. | HTTPS listeners serve plain HTTP and TLS listeners forward plain TCP. Instance registrations are stored as unused. This checkout has no EC2 address resolver or ECS task registration. Networking settings, access logs, certificates, trust stores, rule transforms, application-cookie stickiness and advanced routing attributes are stored, not applied. Classic and Gateway Load Balancers, UDP forwarding and WAF are outside the emulator's scope. |
 | RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |

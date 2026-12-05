@@ -136,13 +136,14 @@ func checkSecretHash(c *userPoolClient, username, given string) error {
 
 // authState is a sign-in in progress.
 type authState struct {
-	sc   scope
-	p    *poolRecord
-	c    *userPoolClient
-	u    *user
-	sess *session
-	meta map[string]string
-	id   string // the session's ID when it has one already
+	oauthScope string
+	sc         scope
+	p          *poolRecord
+	c          *userPoolClient
+	u          *user
+	sess       *session
+	meta       map[string]string
+	id         string // the session's ID when it has one already
 }
 
 type initiateAuthInput struct {
@@ -509,7 +510,7 @@ func (s *Service) finish(ctx context.Context, st *authState) (*authOutput, error
 		source = "TokenGeneration_NewPasswordChallenge"
 	}
 	res, err := s.complete(ctx, &signIn{sc: st.sc, p: st.p, c: st.c, u: st.u, source: source,
-		authTime: time.Unix(st.sess.AuthTime, 0), meta: st.meta})
+		authTime: time.Unix(st.sess.AuthTime, 0), meta: st.meta, oauthScope: st.oauthScope})
 	if err != nil {
 		return nil, err
 	}

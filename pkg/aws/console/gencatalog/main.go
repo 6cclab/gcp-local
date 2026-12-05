@@ -49,6 +49,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"states", "Step Functions", "sfn", "2016-11-23"},
 	{"ecr", "ECR", "ecr", "2015-09-21"},
 	{"rds", "RDS", "rds", "2014-10-31"},
+	{"elasticloadbalancing", "Elastic Load Balancing", "elastic-load-balancing-v2", "2015-12-01"},
 	{"cognito-idp", "Cognito user pools", "cognito-identity-provider", "2016-04-18"},
 	{"cognito-identity", "Cognito identity pools", "cognito-identity", "2014-06-30"},
 	{"apigateway", "API Gateway", "api-gateway", "2015-07-09"},

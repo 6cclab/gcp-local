@@ -67,6 +67,8 @@ type Service struct {
 	newKey   func() (*rsa.PrivateKey, error)
 	table    *protocol.Table
 
+	hosted hostedCodes
+
 	randMu sync.Mutex
 	random io.Reader
 

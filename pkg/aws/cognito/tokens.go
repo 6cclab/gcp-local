@@ -27,14 +27,15 @@ type authResult struct {
 
 // signIn is one sign-in's identity: who, with which client, how and when.
 type signIn struct {
-	sc       scope
-	p        *poolRecord
-	c        *userPoolClient
-	u        *user
-	source   string // the PreTokenGeneration trigger source
-	authTime time.Time
-	origin   string // the refresh token family: origin_jti
-	meta     map[string]string
+	oauthScope string
+	sc         scope
+	p          *poolRecord
+	c          *userPoolClient
+	u          *user
+	source     string // the PreTokenGeneration trigger source
+	authTime   time.Time
+	origin     string // the refresh token family: origin_jti
+	meta       map[string]string
 }
 
 // claimValue turns an attribute into the JSON type its schema gives it.
@@ -80,6 +81,9 @@ func (s *Service) issue(ctx context.Context, in *signIn) (idToken, accessToken s
 	access["version"] = 2
 	access["client_id"] = c.ClientId
 	access["scope"] = adminScopeName
+	if in.oauthScope != "" {
+		access["scope"] = in.oauthScope
+	}
 	access["username"] = u.Username
 	access["exp"] = now.Add(c.accessTTL()).Unix()
 

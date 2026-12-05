@@ -80,7 +80,7 @@ func TestClientCredentialsAtTheTokenEndpoint(t *testing.T) {
 		{"openid isn't for machines", url.Values{"grant_type": {"client_credentials"}, "scope": {"openid"}}, id, secret, 400, "invalid_scope"},
 		{"no grant", url.Values{}, id, secret, 400, "invalid_request"},
 		{"other grant", url.Values{"grant_type": {"password"}}, id, secret, 400, "unsupported_grant_type"},
-		{"code needs the hosted UI", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}}, id, secret, 400, "unsupported_grant_type"},
+		{"code requires a code-enabled client", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}}, id, secret, 400, "unsupported_grant_type"},
 	} {
 		status, out := e.postToken(t, poolID, c.form, c.user, c.secret)
 		if status != c.status || out["error"] != c.errCode {
@@ -177,7 +177,7 @@ func TestDiscoveryDocuments(t *testing.T) {
 	if status, _ := get("/us-east-1_Zzzzzzzzz/.well-known/jwks.json"); status != 404 {
 		t.Errorf("unknown pool status = %d", status)
 	}
-	if status, _ := get("/" + poolID + "/login"); status != 501 {
+	if status, _ := get("/" + poolID + "/login"); status != 400 {
 		t.Errorf("hosted UI status = %d", status)
 	}
 	// Deleting the pool takes its keys away.

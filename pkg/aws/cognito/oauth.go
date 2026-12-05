@@ -10,7 +10,7 @@ import (
 
 // The pool's HTTP endpoints, served on the edge under /<poolId>/: the JWKS
 // and OpenID configuration documents, the OAuth token endpoint and userInfo.
-// The hosted UI (login, authorize, logout) isn't emulated.
+// The authorization endpoint serves the hosted sign-in form.
 
 // HTTPMatch reports whether a request path belongs to a user pool's HTTP
 // endpoints: its first segment is a pool ID. No S3 bucket name can match,
@@ -33,9 +33,11 @@ func (s *Service) HTTPHandler() http.Handler {
 			s.serveToken(w, r, poolID)
 		case "oauth2/userInfo":
 			s.serveUserInfo(w, r, poolID)
-		case "login", "logout", "signup", "confirmUser", "forgotPassword", "oauth2/authorize", "oauth2/idpresponse", "oauth2/revoke":
+		case "login", "oauth2/authorize":
+			s.serveAuthorize(w, r, poolID)
+		case "logout", "signup", "confirmUser", "forgotPassword", "oauth2/idpresponse", "oauth2/revoke":
 			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "unsupported_operation",
-				"error_description": "aws-local doesn't emulate Cognito's hosted UI or the authorization code flow."})
+				"error_description": "aws-local doesn't emulate this hosted UI operation."})
 		default:
 			http.NotFound(w, r)
 		}
@@ -134,7 +136,7 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, poolID stri
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": res.AccessToken, "id_token": res.IdToken,
 			"expires_in": res.ExpiresIn, "token_type": "Bearer"})
 	case "authorization_code":
-		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "aws-local doesn't emulate the authorization code flow, which needs the hosted UI.")
+		s.redeemCode(w, r, p, c)
 	case "":
 		oauthError(w, http.StatusBadRequest, "invalid_request", "grant_type is required.")
 	default:
