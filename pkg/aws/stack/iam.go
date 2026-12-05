@@ -18,6 +18,7 @@ func init() {
 		svc := sts.New(s.Creds, Get[*iam.Service](s, "iam").RoleID, s.Clock())
 		s.Add("sts", svc.Table(), svc.Handler())
 		s.Edge.UnsignedActions("sts", sts.UnsignedActions...)
+		s.Provide("sts", svc)
 		return nil
 	})
 }

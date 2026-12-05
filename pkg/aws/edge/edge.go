@@ -33,6 +33,7 @@ type Edge struct {
 	disabled []string
 	hosts    []hostRoute
 	paths    []pathRoute
+	matches  []matchRoute
 }
 
 type hostRoute struct {
@@ -43,6 +44,17 @@ type hostRoute struct {
 type pathRoute struct {
 	prefix  string
 	handler http.Handler
+}
+
+type matchRoute struct {
+	match   func(string) bool
+	handler http.Handler
+}
+
+// HandlePath routes requests whose path match accepts, before the console.
+// Cognito uses it for /<poolId>/..., whose first segment no S3 bucket can be.
+func (e *Edge) HandlePath(match func(path string) bool, h http.Handler) {
+	e.matches = append(e.matches, matchRoute{match, h})
 }
 
 // HandleHost routes matching hostnames before service routing. The match
@@ -171,6 +183,12 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, route := range e.paths {
 		if strings.HasPrefix(r.URL.Path, route.prefix) {
+			route.handler.ServeHTTP(w, r)
+			return
+		}
+	}
+	for _, route := range e.matches {
+		if route.match(r.URL.Path) {
 			route.handler.ServeHTTP(w, r)
 			return
 		}

@@ -106,6 +106,10 @@ github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 h1:XKIkHY7yRHnTJrixMmcA1qIm3qe
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15/go.mod h1:HqYW3gHCQl0tF6dO7kXgc0wFe1Yng0hgCEI7Xa3rK54=
 github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.92.5 h1:qkMh4i7JbfPDsJi81Jq9RkhSUIQ1r4WTi9ekp4hGKL8=
 github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.92.5/go.mod h1:8aHzHS5El4/VWE+nUHqPWj5MRUigXyHIBKX6W/rRA8Q=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.42.15 h1:qW73Em/Ii0Th8IEJWNI1JSNUfFWAT+D5Dexp7cIvx7w=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentity v1.42.15/go.mod h1:7mIsskwYiE6R14LXcDqRJ1hw2M0YoHyz12VCory+Ors=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.80.3 h1:OVYa12yK5wegSgpvMktaE2AhlwtBQy4KTeLJApw0mz4=
+github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.80.3/go.mod h1:ylRZttCBEtMw4f657GtYwxjfcQ5/dlSQ7OcYFpdRPtM=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4 h1:WPRGNX99Z2DVFJcG8p6/KG5P8XbJq5VixL7FrMJU/Ys=
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.4/go.mod h1:ec4RtDp4jxo2Ou6qtMt0IUsptR52l58LBV4dOGZ6iTE=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.3 h1:VZnr2KD8sOAxl070EXyNOuUX7ftVPmVwOc0DZPHbakc=
