@@ -59,6 +59,8 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   bigquery       http://localhost:9022    export BIGQUERY_EMULATOR_HOST=http://localhost:9022
   workflows      http://localhost:9023
   alloydb        http://localhost:9024
+  vertexai       http://localhost:9025
+  gke            http://localhost:9026
 
 Console: http://localhost:9000/_gcp-local/
 
@@ -92,6 +94,8 @@ State: /Users/you/.gcp-local
 | 9022 | BigQuery (the open-source bigquery-emulator, with dataset access lists, IAM and Cloud Storage loads added) | `BIGQUERY_EMULATOR_HOST` (Python, Node.js); endpoint option (Go) |
 | 9023 | Cloud Workflows: the Workflows API and the Workflow Executions API (gRPC and REST) | endpoint option |
 | 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
+| 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
+| 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
 
 ### The console
@@ -854,6 +858,137 @@ replication, promote and switchover, IAM database users, continuous backups and 
 time, scheduled backups (the policy is kept and no backup runs), export and import, upgrade,
 `executeSql`, database flags (kept, not applied), machine sizes (kept, the container isn't limited), and
 PostgreSQL 13, 17 and 18.
+
+## Vertex AI
+
+Port 9025 serves the Vertex AI v1 and v1beta1 publisher model inference APIs.
+It supports text generation, SSE and JSON-array streaming, token counting and
+computation, text embeddings through `embedContent` and publisher-model
+`predict`, and publisher model discovery. The prediction and token RPCs also
+work over plaintext gRPC on the same port.
+
+Use the Go Gen AI SDK with the Vertex backend and an HTTP client without Google
+authentication:
+
+```go
+client, err := genai.NewClient(ctx, &genai.ClientConfig{
+    Backend:    genai.BackendVertexAI,
+    Project:    "my-project",
+    Location:   "us-central1",
+    HTTPClient: &http.Client{},
+    HTTPOptions: genai.HTTPOptions{
+        BaseURL:    "http://localhost:9025",
+        APIVersion: "v1",
+    },
+})
+```
+
+The Go SDK also reads `GOOGLE_VERTEX_BASE_URL=http://localhost:9025` when
+`HTTPOptions.BaseURL` is omitted. For Google's PredictionService client, use
+`apiv1beta1.NewPredictionRESTClient` with
+`option.WithEndpoint("http://localhost:9025")` and
+`option.WithoutAuthentication()`. The Go `apiv1` PredictionService client
+uses gRPC. Connect it to `localhost:9025` with insecure transport credentials.
+`gcp-local terraform` sets the Google provider's `vertex_ai_custom_endpoint`
+to this port.
+
+OpenAI-compatible chat clients can use
+`http://localhost:9025/v1/projects/my-project/locations/us-central1/endpoints/openapi`
+as their base URL and `google/gemini-2.5-flash` as the model. Supply a
+placeholder API key if the client requires one.
+
+Set `vertex_ai` in `config.json` to select a backend:
+
+- `stub` is the default. It echoes the first 200 Unicode characters of the last user
+  turn with a fixed prefix, generates minimal JSON values from response schemas, and
+  selects the first allowed function in `ANY` mode. Stub embeddings are deterministic
+  unit vectors. They default to 768 dimensions, or 3072 for Gemini embedding models,
+  and accept `outputDimensionality`. The stub returns an error if it cannot
+  generate a value that satisfies a schema.
+- `ollama` uses `ollama_url` (default `http://localhost:11434`) and calls
+  `/api/chat` and `/api/embed`. Install the models you configure in Ollama.
+  Unmapped models use `llama3.2` for chat and `nomic-embed-text` for embeddings.
+- `openai` uses `openai_url` (with or without a trailing `/v1`) and calls
+  `/v1/chat/completions` and `/v1/embeddings`. Set `api_key_env` to the name
+  of the environment variable containing the bearer token if the upstream
+  requires authentication. Unmapped model names pass through to the API.
+
+For example, this maps a Gemini name to an installed Ollama model:
+
+```json
+{
+  "vertex_ai": {
+    "backend": "ollama",
+    "models": {
+      "gemini-2.5-flash": "llama3.2",
+      "text-embedding-005": "nomic-embed-text"
+    }
+  }
+}
+```
+
+`models` also supplies the names returned by publisher model discovery.
+`default_model` optionally supplies a backend model for unmapped names.
+Both upstream adapters forward function declarations, function results,
+JSON output settings, and image input supported by the selected API. The
+stub accepts media parts without reading them. Safety settings are accepted
+without enforcement, and inference requests are transient. Token utilities use
+one token per four Unicode characters, rounded up per content, for every
+backend. Generation usage comes from the upstream model when available.
+
+## Kubernetes Engine (GKE)
+
+GKE runs each cluster in Docker using pinned k3s images. A Standard cluster has one server
+and one agent container per local pool node. Autopilot runs workloads on the server node.
+Clusters are ready when the Kubernetes API and nodes are ready. The server data lives in a
+named Docker volume and retains its Kubernetes API port across `gcp-local stop` and `start`.
+Deleting the cluster or running `gcp-local reset` removes its containers and volume. Snapshot
+files do not include the volume.
+
+Start gcp-local, then point gcloud at the local GKE endpoint and use a separate kubeconfig:
+
+```sh
+eval "$(gcp-local env)"
+export KUBECONFIG="$PWD/kubeconfig.local"
+gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
+gcloud container clusters get-credentials demo --location=europe-west1-b
+kubectl get nodes
+```
+
+`get-credentials` reads the cluster's endpoint and CA and writes a kubeconfig that invokes
+`gke-gcloud-auth-plugin`. With IAM enforcement off, Kubernetes accepts any nonempty bearer token.
+For an entirely local workflow without the plugin or Google credentials, disable gcloud
+credentials for the API calls and write the kubeconfig with a local token:
+
+```sh
+CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
+(umask 077; gcp-local gke kubeconfig demo --location=europe-west1-b > "$KUBECONFIG")
+kubectl get nodes
+```
+
+With `GCP_LOCAL_IAM_ENFORCE=1`, the Kubernetes webhook accepts gcp-local tokens whose principal
+has `container.clusters.get` on the cluster project. Accepted tokens are assigned to
+`system:masters`. The kubeconfig command defaults to the local admin token and can use a token
+from `GCP_LOCAL_GKE_TOKEN`.
+
+The [Terraform GKE example](examples/gcp/terraform/gke) creates a cluster, a labeled and tainted
+node pool, and a namespace and ConfigMap in Kubernetes. Run `gcp-local terraform init` and
+`gcp-local terraform apply` from the example directory. The wrapper sets
+`container_custom_endpoint` for both the Google and Google Beta providers. Configure the
+`kubernetes` or `helm` provider with `https://` plus the cluster endpoint, its decoded
+`master_auth[0].cluster_ca_certificate`, and `data.google_client_config.current.access_token`.
+
+Set `"gke": {"max_nodes_per_pool": 3}` in `config.json` to change the local node cap. Pools keep their
+requested size and report any cap in `statusMessage`. The Kubernetes nodes carry their GKE pool
+and machine-type labels, configured labels, and taints. k3s ServiceLB exposes LoadBalancer Services.
+Read the published loopback addresses by service port and protocol with
+`kubectl get service NAME -o jsonpath='{.metadata.annotations.gcp-local\.dev/host-ports}'`.
+
+Cluster settings such as authorized networks, private networking, IP allocation, GKE add-ons,
+logging, monitoring, maintenance, release channels, and Workload Identity are stored and returned.
+Node pool autoscaling policies and machine types do not change runtime capacity. GCE ingress,
+Workload Identity token exchange, node auto-provisioning, and GKE Enterprise and fleet features
+are outside the emulator.
 
 ## Artifact Registry
 

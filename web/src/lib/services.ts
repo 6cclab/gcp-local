@@ -53,6 +53,7 @@ const awsMeta: ServiceMeta[] = [
   { name: "kms", title: "KMS", api: "kms", icon: "shield", group: "security" },
   { name: "secretsmanager", title: "Secrets Manager", api: "secretsmanager", icon: "lock-keyhole", group: "security" },
   { name: "ssm", title: "Parameter Store", api: "ssm", icon: "table-2", group: "security" },
+  { name: "cloudwatch", title: "CloudWatch", api: "monitoring", icon: "activity", group: "operations" },
   { name: "logs", title: "CloudWatch Logs", api: "logs", icon: "scroll-text", group: "operations" },
   { name: "sts", title: "STS", api: "sts", icon: "key-round", group: "" },
 ];

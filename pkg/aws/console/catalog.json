@@ -688,6 +688,69 @@
    ]
   },
   {
+   "name": "cloudwatch",
+   "title": "CloudWatch",
+   "types": [
+    {
+     "key": "alarms",
+     "name": "alarms",
+     "parent": "",
+     "schema": "MetricAlarm",
+     "items": "MetricAlarms",
+     "id": "AlarmName",
+     "methods": {
+      "create": {
+       "op": "PutMetricAlarm",
+       "body": "PutMetricAlarmInput"
+      },
+      "list": {
+       "op": "DescribeAlarms",
+       "body": "DescribeAlarmsInput",
+       "output": "DescribeAlarmsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "PutMetricAlarm",
+       "body": "PutMetricAlarmInput"
+      }
+     }
+    },
+    {
+     "key": "dashboards",
+     "name": "dashboards",
+     "parent": "",
+     "schema": "GetDashboardOutput",
+     "items": "DashboardEntries",
+     "id": "DashboardName",
+     "methods": {
+      "create": {
+       "op": "PutDashboard",
+       "body": "PutDashboardInput",
+       "output": "PutDashboardOutput"
+      },
+      "get": {
+       "op": "GetDashboard",
+       "body": "GetDashboardInput",
+       "output": "GetDashboardOutput"
+      },
+      "list": {
+       "op": "ListDashboards",
+       "body": "ListDashboardsInput",
+       "output": "ListDashboardsOutput",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "PutDashboard",
+       "body": "PutDashboardInput",
+       "output": "PutDashboardOutput"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "events",
    "title": "EventBridge",
    "types": [
@@ -1012,6 +1075,56 @@
    ]
   },
   {
+   "name": "ecr",
+   "title": "ECR",
+   "types": [
+    {
+     "key": "repositories",
+     "name": "repositories",
+     "parent": "",
+     "schema": "Repository",
+     "items": "repositories",
+     "id": "repositoryName",
+     "methods": {
+      "create": {
+       "op": "CreateRepository",
+       "body": "CreateRepositoryRequest",
+       "output": "CreateRepositoryResponse"
+      },
+      "delete": {
+       "op": "DeleteRepository",
+       "body": "DeleteRepositoryRequest",
+       "output": "DeleteRepositoryResponse"
+      },
+      "list": {
+       "op": "DescribeRepositories",
+       "body": "DescribeRepositoriesRequest",
+       "output": "DescribeRepositoriesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      }
+     }
+    },
+    {
+     "key": "images",
+     "name": "images",
+     "parent": "repositories",
+     "schema": "ImageDetail",
+     "items": "imageDetails",
+     "id": "imageDigest",
+     "methods": {
+      "list": {
+       "op": "DescribeImages",
+       "body": "DescribeImagesRequest",
+       "output": "DescribeImagesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "cognito-idp",
    "title": "Cognito user pools",
    "types": [
@@ -1171,6 +1284,785 @@
   }
  ],
  "schemas": {
+  "cloudwatch": {
+   "ActionConfiguration": {
+    "type": "object",
+    "description": "Settings that change the content of the notifications and events that an alarm sends when its state changes. These settings apply to the alarm's actions, whichever state triggers them.",
+    "properties": {
+     "AlarmTagsPropagation": {
+      "description": "Settings for including the alarm's tags in its action notifications and state-change events.",
+      "$ref": "AlarmTagsPropagation"
+     }
+    }
+   },
+   "AlarmPromQLCriteria": {
+    "type": "object",
+    "description": "Contains the configuration that determines how a PromQL alarm evaluates its contributors, including the query to run and the durations that define when contributors transition between states.",
+    "properties": {
+     "PendingPeriod": {
+      "type": "integer",
+      "description": "The duration, in seconds, that a contributor must be continuously breaching before it transitions to the ALARM state."
+     },
+     "Query": {
+      "type": "string",
+      "description": "The PromQL query that the alarm evaluates. The query must return a result of vector type. Each entry in the vector result represents an alarm contributor."
+     },
+     "RecoveryPeriod": {
+      "type": "integer",
+      "description": "The duration, in seconds, that a contributor must continuously not be breaching before it transitions back to the OK state."
+     }
+    },
+    "required": [
+     "Query"
+    ]
+   },
+   "AlarmTagsPropagation": {
+    "type": "object",
+    "description": "Includes the alarm's tags in the notifications that the alarm sends to Amazon SNS topics and Lambda functions. The tags are also included in the alarm's state-change events in Amazon EventBridge. Other types of alarm actions don't receive the tags. By default, the alarm's tags aren't included. Use this to route or…",
+    "properties": {
+     "Enabled": {
+      "type": "boolean",
+      "description": "Set to true to include the alarm's tags. Set to false to stop including them. When this is true, you must have the cloudwatch:ListTagsForResource permission on the alarm to create or update it."
+     },
+     "ExcludedTagKeys": {
+      "type": "array",
+      "description": "The tag keys to exclude. All of the alarm's tags except those with these keys are included. You can specify 1 to 50 tag keys. Each tag key must be 1 to 128 characters long. You can't specify both IncludedTagKeys and ExcludedTagKeys.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "IncludedTagKeys": {
+      "type": "array",
+      "description": "The tag keys to include. Only the alarm's tags with these keys are included. You can specify 1 to 50 tag keys. Each tag key must be 1 to 128 characters long. You can't specify both IncludedTagKeys and ExcludedTagKeys.",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "Enabled"
+    ]
+   },
+   "DescribeAlarmsInput": {
+    "type": "object",
+    "properties": {
+     "ActionPrefix": {
+      "type": "string",
+      "description": "Use this parameter to filter the results of the operation to only those alarms that use a certain alarm action. For example, you could specify the ARN of an SNS topic to find all alarms that send notifications to that topic."
+     },
+     "AlarmNamePrefix": {
+      "type": "string",
+      "description": "An alarm name prefix. If you specify this parameter, you receive information about all alarms that have names that start with this prefix. If this parameter is specified, you cannot specify AlarmNames."
+     },
+     "AlarmNames": {
+      "type": "array",
+      "description": "The names of the alarms to retrieve information about.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AlarmTypes": {
+      "type": "array",
+      "description": "Use this parameter to specify whether you want the operation to return metric alarms, composite alarms, or log alarms. If you omit this parameter, only metric alarms are returned, even if composite alarms or log alarms exist in the account. For example, if you omit this parameter or specify MetricAlarms, the operation…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "CompositeAlarm",
+        "LogAlarm",
+        "MetricAlarm"
+       ]
+      }
+     },
+     "ChildrenOfAlarmName": {
+      "type": "string",
+      "description": "If you use this parameter and specify the name of a composite alarm, the operation returns information about the \"children\" alarms of the alarm you specify. These are the metric alarms and composite alarms referenced in the AlarmRule field of the composite alarm that you specify in ChildrenOfAlarmName. Information…"
+     },
+     "MaxRecords": {
+      "type": "integer",
+      "description": "The maximum number of alarm descriptions to retrieve."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token returned by a previous call to indicate that there is more data available."
+     },
+     "ParentsOfAlarmName": {
+      "type": "string",
+      "description": "If you use this parameter and specify the name of a metric or composite alarm, the operation returns information about the \"parent\" alarms of the alarm you specify. These are the composite alarms that have AlarmRule parameters that reference the alarm named in ParentsOfAlarmName. Information about the alarm that you…"
+     },
+     "StateValue": {
+      "type": "string",
+      "description": "Specify this parameter to receive information only about alarms that are currently in the state that you specify.",
+      "enum": [
+       "ALARM",
+       "INSUFFICIENT_DATA",
+       "OK"
+      ]
+     }
+    }
+   },
+   "Dimension": {
+    "type": "object",
+    "description": "A dimension is a name/value pair that is part of the identity of a metric. Because dimensions are part of the unique identifier for a metric, whenever you add a unique name/value pair to one of your metrics, you are creating a new variation of that metric. For example, many Amazon EC2 metrics publish InstanceId as a…",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the dimension. Dimension names must contain only ASCII characters, must include at least one non-whitespace character, and cannot start with a colon ( : ). ASCII control characters are not supported as part of dimension names."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the dimension. Dimension values must contain only ASCII characters and must include at least one non-whitespace character. ASCII control characters are not supported as part of dimension values."
+     }
+    },
+    "required": [
+     "Name",
+     "Value"
+    ]
+   },
+   "EvaluationCriteria": {
+    "type": "object",
+    "description": "The evaluation criteria for an alarm. This is a union type that currently supports PromQLCriteria.",
+    "properties": {
+     "PromQLCriteria": {
+      "description": "The PromQL criteria for the alarm evaluation.",
+      "$ref": "AlarmPromQLCriteria"
+     }
+    }
+   },
+   "EvaluationWindow": {
+    "type": "object",
+    "description": "The evaluation window that an alarm uses to select the range of metric data that it evaluates each time it runs. This is a union type. Set exactly one of its members, SlidingWindow or WallClockWindow. If you don't set EvaluationWindow, the alarm uses a SlidingWindow by default. For more information, see Alarm…",
+    "properties": {
+     "SlidingWindow": {
+      "description": "A sliding window, which advances each time the alarm is evaluated, forming a rolling time window. This is the default evaluation window.",
+      "$ref": "SlidingWindow"
+     },
+     "WallClockWindow": {
+      "description": "A wall clock window, which aligns the evaluated range to fixed clock boundaries that match the alarm's period, such as the top of the hour, midnight, or the start of the calendar week.",
+      "$ref": "WallClockWindow"
+     }
+    }
+   },
+   "GetDashboardInput": {
+    "type": "object",
+    "properties": {
+     "DashboardName": {
+      "type": "string",
+      "description": "The name of the dashboard to be described."
+     }
+    },
+    "required": [
+     "DashboardName"
+    ]
+   },
+   "GetDashboardOutput": {
+    "type": "object",
+    "properties": {
+     "DashboardArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the dashboard."
+     },
+     "DashboardBody": {
+      "type": "string",
+      "description": "The detailed information about the dashboard, including what widgets are included and their location on the dashboard. For more information about the DashboardBody syntax, see Dashboard Body Structure and Syntax."
+     },
+     "DashboardName": {
+      "type": "string",
+      "description": "The name of the dashboard."
+     }
+    }
+   },
+   "ListDashboardsInput": {
+    "type": "object",
+    "properties": {
+     "DashboardNamePrefix": {
+      "type": "string",
+      "description": "If you specify this parameter, only the dashboards with names starting with the specified string are listed. The maximum length is 255, and valid characters are A-Z, a-z, 0-9, \".\", \"-\", and \"_\"."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token returned by a previous call to indicate that there is more data available."
+     }
+    }
+   },
+   "Metric": {
+    "type": "object",
+    "description": "Represents a specific metric.",
+    "properties": {
+     "Dimensions": {
+      "type": "array",
+      "description": "The dimensions for the metric.",
+      "items": {
+       "$ref": "Dimension"
+      }
+     },
+     "MetricName": {
+      "type": "string",
+      "description": "The name of the metric. This is a required field."
+     },
+     "Namespace": {
+      "type": "string",
+      "description": "The namespace of the metric."
+     }
+    }
+   },
+   "MetricAlarm": {
+    "type": "object",
+    "description": "The details about a metric alarm.",
+    "properties": {
+     "ActionConfiguration": {
+      "description": "Settings that change the content of the notifications and events that the alarm sends when its state changes. These settings apply to the alarm's actions, whichever state triggers them.",
+      "$ref": "ActionConfiguration"
+     },
+     "ActionsEnabled": {
+      "type": "boolean",
+      "description": "Indicates whether actions should be executed during any changes to the alarm state."
+     },
+     "AlarmActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to the ALARM state from any other state. Each action is specified as an Amazon Resource Name (ARN).",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AlarmArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the alarm."
+     },
+     "AlarmConfigurationUpdatedTimestamp": {
+      "description": "The time stamp of the last update to the alarm configuration.",
+      "format": "timestamp"
+     },
+     "AlarmDescription": {
+      "type": "string",
+      "description": "The description of the alarm."
+     },
+     "AlarmName": {
+      "type": "string",
+      "description": "The name of the alarm."
+     },
+     "ComparisonOperator": {
+      "type": "string",
+      "description": "The arithmetic operation to use when comparing the specified statistic and threshold. The specified statistic value is used as the first operand.",
+      "enum": [
+       "GreaterThanOrEqualToThreshold",
+       "GreaterThanThreshold",
+       "GreaterThanUpperThreshold",
+       "LessThanLowerOrGreaterThanUpperThreshold",
+       "LessThanLowerThreshold",
+       "LessThanOrEqualToThreshold",
+       "LessThanThreshold"
+      ]
+     },
+     "DatapointsToAlarm": {
+      "type": "integer",
+      "description": "The number of data points that must be breaching to trigger the alarm."
+     },
+     "Dimensions": {
+      "type": "array",
+      "description": "The dimensions for the metric associated with the alarm.",
+      "items": {
+       "$ref": "Dimension"
+      }
+     },
+     "EvaluateLowSampleCountPercentile": {
+      "type": "string",
+      "description": "Used only for alarms based on percentiles. If ignore, the alarm state does not change during periods with too few data points to be statistically significant. If evaluate or this parameter is not used, the alarm is always evaluated and possibly changes state no matter how many data points are available."
+     },
+     "EvaluationCriteria": {
+      "description": "The evaluation criteria for the alarm.",
+      "$ref": "EvaluationCriteria"
+     },
+     "EvaluationInterval": {
+      "type": "integer",
+      "description": "The frequency, in seconds, at which the alarm is evaluated."
+     },
+     "EvaluationPeriods": {
+      "type": "integer",
+      "description": "The number of periods over which data is compared to the specified threshold."
+     },
+     "EvaluationState": {
+      "type": "string",
+      "description": "If the value of this field is PARTIAL_DATA, it indicates that not all the available data was able to be retrieved due to quota limitations. For more information, see Create alarms on Metrics Insights queries. If the value of this field is EVALUATION_ERROR, it indicates configuration errors in alarm setup that require…",
+      "enum": [
+       "EVALUATION_ERROR",
+       "EVALUATION_FAILURE",
+       "PARTIAL_DATA"
+      ]
+     },
+     "EvaluationWindow": {
+      "description": "The evaluation window that the alarm uses to select the range of metric data that it evaluates. This is either a sliding window or a wall clock window. For more information, see Alarm evaluation windows in the CloudWatch User Guide.",
+      "$ref": "EvaluationWindow"
+     },
+     "ExtendedStatistic": {
+      "type": "string",
+      "description": "The percentile statistic for the metric associated with the alarm. Specify a value between p0.0 and p100."
+     },
+     "InsufficientDataActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to the INSUFFICIENT_DATA state from any other state. Each action is specified as an Amazon Resource Name (ARN).",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MetricName": {
+      "type": "string",
+      "description": "The name of the metric associated with the alarm, if this is an alarm based on a single metric."
+     },
+     "Metrics": {
+      "type": "array",
+      "description": "An array of MetricDataQuery structures, used in an alarm based on a metric math expression. Each structure either retrieves a metric or performs a math expression. One item in the Metrics array is the math expression that the alarm watches. This expression by designated by having ReturnData set to true.",
+      "items": {
+       "$ref": "MetricDataQuery"
+      }
+     },
+     "Namespace": {
+      "type": "string",
+      "description": "The namespace of the metric associated with the alarm."
+     },
+     "OKActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to the OK state from any other state. Each action is specified as an Amazon Resource Name (ARN).",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The period, in seconds, over which the statistic is applied."
+     },
+     "StateReason": {
+      "type": "string",
+      "description": "An explanation for the alarm state, in text format."
+     },
+     "StateReasonData": {
+      "type": "string",
+      "description": "An explanation for the alarm state, in JSON format."
+     },
+     "StateTransitionedTimestamp": {
+      "description": "The date and time that the alarm's StateValue most recently changed.",
+      "format": "timestamp"
+     },
+     "StateUpdatedTimestamp": {
+      "description": "The time stamp of the last update to the value of either the StateValue or EvaluationState parameters.",
+      "format": "timestamp"
+     },
+     "StateValue": {
+      "type": "string",
+      "description": "The state value for the alarm.",
+      "enum": [
+       "ALARM",
+       "INSUFFICIENT_DATA",
+       "OK"
+      ]
+     },
+     "Statistic": {
+      "type": "string",
+      "description": "The statistic for the metric associated with the alarm, other than percentile. For percentile statistics, use ExtendedStatistic.",
+      "enum": [
+       "Average",
+       "Maximum",
+       "Minimum",
+       "SampleCount",
+       "Sum"
+      ]
+     },
+     "Threshold": {
+      "type": "number",
+      "description": "The value to compare with the specified statistic."
+     },
+     "ThresholdMetricId": {
+      "type": "string",
+      "description": "In an alarm based on an anomaly detection model, this is the ID of the ANOMALY_DETECTION_BAND function used as the threshold for the alarm."
+     },
+     "TreatMissingData": {
+      "type": "string",
+      "description": "Sets how this alarm is to handle missing data points. The valid values are breaching, notBreaching, ignore, and missing. For more information, see Configuring how CloudWatch alarms treat missing data. If this parameter is omitted, the default behavior of missing is used. This parameter is not applicable to PromQL…"
+     },
+     "Unit": {
+      "type": "string",
+      "description": "The unit of the metric associated with the alarm.",
+      "enum": [
+       "Bits",
+       "Bits/Second",
+       "Bytes",
+       "Bytes/Second",
+       "Count",
+       "Count/Second",
+       "Gigabits",
+       "Gigabits/Second",
+       "Gigabytes",
+       "Gigabytes/Second",
+       "Kilobits",
+       "Kilobits/Second",
+       "Kilobytes",
+       "Kilobytes/Second",
+       "Megabits",
+       "Megabits/Second",
+       "Megabytes",
+       "Megabytes/Second",
+       "Microseconds",
+       "Milliseconds",
+       "None",
+       "Percent",
+       "Seconds",
+       "Terabits",
+       "Terabits/Second",
+       "Terabytes",
+       "Terabytes/Second"
+      ]
+     },
+     "WarmUpConfiguration": {
+      "description": "The warm-up configuration for the alarm. A warm-up period delays alarm evaluation after you create or update the alarm. During the warm-up period, the alarm stays in INSUFFICIENT_DATA and does not perform alarm actions. For more information, see Alarm warm-up periods in the Amazon CloudWatch User Guide.",
+      "$ref": "WarmUpConfiguration"
+     }
+    }
+   },
+   "MetricDataQuery": {
+    "type": "object",
+    "description": "This structure is used in both GetMetricData and PutMetricAlarm. The supported use of this structure is different for those two operations. When used in GetMetricData, it indicates the metric data to return, and whether this call is just retrieving a batch set of data for one metric, or is performing a Metrics…",
+    "properties": {
+     "AccountId": {
+      "type": "string",
+      "description": "The ID of the account where the metrics are located. If you are performing a GetMetricData operation in a monitoring account, use this to specify which account to retrieve this metric from. If you are performing a PutMetricAlarm operation, use this to specify which account contains the metric that the alarm is…"
+     },
+     "Expression": {
+      "type": "string",
+      "description": "This field can contain either a Metrics Insights query, or a metric math expression to be performed on the returned data. For more information about Metrics Insights queries, see Metrics Insights query components and syntax in the Amazon CloudWatch User Guide. A math expression can use the Id of the other metrics or…"
+     },
+     "Id": {
+      "type": "string",
+      "description": "A short name used to tie this object to the results in the response. This name must be unique within a single call to GetMetricData. If you are performing math expressions on this set of data, this name represents that data and can serve as a variable in the mathematical expression. The valid characters are letters,…"
+     },
+     "Label": {
+      "type": "string",
+      "description": "A human-readable label for this metric or expression. This is especially useful if this is an expression, so that you know what the value represents. If the metric or expression is shown in a CloudWatch dashboard widget, the label is shown. If Label is omitted, CloudWatch generates a default. You can put dynamic…"
+     },
+     "MetricStat": {
+      "description": "The metric to be returned, along with statistics, period, and units. Use this parameter only if this object is retrieving a metric and not performing a math expression on returned data. Within one MetricDataQuery object, you must specify either Expression or MetricStat but not both.",
+      "$ref": "MetricStat"
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The granularity, in seconds, of the returned data points. For metrics with regular resolution, a period can be as short as one minute (60 seconds) and must be a multiple of 60. For high-resolution metrics that are collected at intervals of less than one minute, the period can be 1, 5, 10, 20, 30, 60, or any multiple…"
+     },
+     "ReturnData": {
+      "type": "boolean",
+      "description": "When used in GetMetricData, this option indicates whether to return the timestamps and raw data values of this metric. If you are performing this call just to do math expressions and do not also need the raw data returned, you can specify false. If you omit this, the default of true is used. When used in…"
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "MetricStat": {
+    "type": "object",
+    "description": "This structure defines the metric to be returned, along with the statistics, period, and units.",
+    "properties": {
+     "Metric": {
+      "description": "The metric to return, including the metric name, namespace, and dimensions.",
+      "$ref": "Metric"
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The granularity, in seconds, of the returned data points. For metrics with regular resolution, a period can be as short as one minute (60 seconds) and must be a multiple of 60. For high-resolution metrics that are collected at intervals of less than one minute, the period can be 1, 5, 10, 20, 30, 60, or any multiple…"
+     },
+     "Stat": {
+      "type": "string",
+      "description": "The statistic to return. It can include any CloudWatch statistic or extended statistic."
+     },
+     "Unit": {
+      "type": "string",
+      "description": "When you are using a Put operation, this defines what unit you want to use when storing the metric. In a Get operation, if you omit Unit then all data that was collected with any unit is returned, along with the corresponding units that were specified when the data was reported to CloudWatch. If you specify a unit,…",
+      "enum": [
+       "Bits",
+       "Bits/Second",
+       "Bytes",
+       "Bytes/Second",
+       "Count",
+       "Count/Second",
+       "Gigabits",
+       "Gigabits/Second",
+       "Gigabytes",
+       "Gigabytes/Second",
+       "Kilobits",
+       "Kilobits/Second",
+       "Kilobytes",
+       "Kilobytes/Second",
+       "Megabits",
+       "Megabits/Second",
+       "Megabytes",
+       "Megabytes/Second",
+       "Microseconds",
+       "Milliseconds",
+       "None",
+       "Percent",
+       "Seconds",
+       "Terabits",
+       "Terabits/Second",
+       "Terabytes",
+       "Terabytes/Second"
+      ]
+     }
+    },
+    "required": [
+     "Metric",
+     "Period",
+     "Stat"
+    ]
+   },
+   "PutDashboardInput": {
+    "type": "object",
+    "properties": {
+     "DashboardBody": {
+      "type": "string",
+      "description": "The detailed information about the dashboard in JSON format, including the widgets to include and their location on the dashboard. This parameter is required. For more information about the syntax, see Dashboard Body Structure and Syntax."
+     },
+     "DashboardName": {
+      "type": "string",
+      "description": "The name of the dashboard. If a dashboard with this name already exists, this call modifies that dashboard, replacing its current contents. Otherwise, a new dashboard is created. The maximum length is 255, and valid characters are A-Z, a-z, 0-9, \"-\", and \"_\". This parameter is required."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of key-value pairs to associate with the dashboard. You can associate as many as 50 tags with a dashboard. Tags can help you organize and categorize your dashboards. You can also use them to scope user permissions by granting a user permission to access or change only dashboards with certain tag values. You can…",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "DashboardBody",
+     "DashboardName"
+    ]
+   },
+   "PutMetricAlarmInput": {
+    "type": "object",
+    "properties": {
+     "ActionConfiguration": {
+      "description": "Settings that change the content of the notifications and events that the alarm sends when its state changes. These settings apply to the alarm's actions, whichever state triggers them.",
+      "$ref": "ActionConfiguration"
+     },
+     "ActionsEnabled": {
+      "type": "boolean",
+      "description": "Indicates whether actions should be executed during any changes to the alarm state. The default is TRUE."
+     },
+     "AlarmActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to the ALARM state from any other state. Each action is specified as an Amazon Resource Name (ARN). Valid values: EC2 actions: arn:aws:automate: region :ec2:stop arn:aws:automate: region :ec2:terminate arn:aws:automate: region :ec2:reboot arn:aws:automate: region…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AlarmDescription": {
+      "type": "string",
+      "description": "The description for the alarm."
+     },
+     "AlarmName": {
+      "type": "string",
+      "description": "The name for the alarm. This name must be unique within the Region. The name must contain only UTF-8 characters, and can't contain ASCII control characters"
+     },
+     "ComparisonOperator": {
+      "type": "string",
+      "description": "The arithmetic operation to use when comparing the specified statistic and threshold. The specified statistic value is used as the first operand. The values LessThanLowerOrGreaterThanUpperThreshold, LessThanLowerThreshold, and GreaterThanUpperThreshold are used only for alarms based on anomaly detection models.",
+      "enum": [
+       "GreaterThanOrEqualToThreshold",
+       "GreaterThanThreshold",
+       "GreaterThanUpperThreshold",
+       "LessThanLowerOrGreaterThanUpperThreshold",
+       "LessThanLowerThreshold",
+       "LessThanOrEqualToThreshold",
+       "LessThanThreshold"
+      ]
+     },
+     "DatapointsToAlarm": {
+      "type": "integer",
+      "description": "The number of data points that must be breaching to trigger the alarm. This is used only if you are setting an \"M out of N\" alarm. In that case, this value is the M. For more information, see Evaluating an Alarm in the Amazon CloudWatch User Guide."
+     },
+     "Dimensions": {
+      "type": "array",
+      "description": "The dimensions for the metric specified in MetricName.",
+      "items": {
+       "$ref": "Dimension"
+      }
+     },
+     "EvaluateLowSampleCountPercentile": {
+      "type": "string",
+      "description": "Used only for alarms based on percentiles. If you specify ignore, the alarm state does not change during periods with too few data points to be statistically significant. If you specify evaluate or omit this parameter, the alarm is always evaluated and possibly changes state no matter how many data points are…"
+     },
+     "EvaluationCriteria": {
+      "description": "The evaluation criteria for the alarm. For each PutMetricAlarm operation, you must specify either MetricName, a Metrics array, or an EvaluationCriteria. If you use the EvaluationCriteria parameter, you cannot include the Namespace, MetricName, Dimensions, Period, Unit, Statistic, ExtendedStatistic, Metrics, Threshold,…",
+      "$ref": "EvaluationCriteria"
+     },
+     "EvaluationInterval": {
+      "type": "integer",
+      "description": "The frequency, in seconds, at which the alarm is evaluated. Valid values are 10, 20, 30, and any multiple of 60. This parameter is required for alarms that use EvaluationCriteria, and cannot be specified for alarms configured with MetricName or Metrics."
+     },
+     "EvaluationPeriods": {
+      "type": "integer",
+      "description": "The number of periods over which data is compared to the specified threshold. If you are setting an alarm that requires that a number of consecutive data points be breaching to trigger the alarm, this value specifies that number. If you are setting an \"M out of N\" alarm, this value is the N."
+     },
+     "EvaluationWindow": {
+      "description": "The evaluation window that the alarm uses to select the range of metric data that it evaluates. Specify either a sliding window or a wall clock window. If you omit this parameter, the alarm uses a sliding window. A sliding window advances each time the alarm is evaluated, forming a rolling time window. A wall clock…",
+      "$ref": "EvaluationWindow"
+     },
+     "ExtendedStatistic": {
+      "type": "string",
+      "description": "The extended statistic for the metric specified in MetricName. When you call PutMetricAlarm and specify a MetricName, you must specify either Statistic or ExtendedStatistic but not both. If you specify ExtendedStatistic, the following are valid values: p90 tm90 tc90 ts90 wm90 IQM PR( n : m ) where n and m are values…"
+     },
+     "InsufficientDataActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to the INSUFFICIENT_DATA state from any other state. Each action is specified as an Amazon Resource Name (ARN). Valid values: EC2 actions: arn:aws:automate: region :ec2:stop arn:aws:automate: region :ec2:terminate arn:aws:automate: region :ec2:reboot arn:aws:automate:…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MetricName": {
+      "type": "string",
+      "description": "The name for the metric associated with the alarm. For each PutMetricAlarm operation, you must specify either MetricName, a Metrics array, or an EvaluationCriteria. If you are creating an alarm based on a math expression, you cannot specify this parameter, or any of the Namespace, Dimensions, Period, Unit, Statistic,…"
+     },
+     "Metrics": {
+      "type": "array",
+      "description": "An array of MetricDataQuery structures that enable you to create an alarm based on the result of a metric math expression. For each PutMetricAlarm operation, you must specify either MetricName, a Metrics array, or an EvaluationCriteria. Each item in the Metrics array either retrieves a metric or performs a math…",
+      "items": {
+       "$ref": "MetricDataQuery"
+      }
+     },
+     "Namespace": {
+      "type": "string",
+      "description": "The namespace for the metric associated specified in MetricName."
+     },
+     "OKActions": {
+      "type": "array",
+      "description": "The actions to execute when this alarm transitions to an OK state from any other state. Each action is specified as an Amazon Resource Name (ARN). Valid values: EC2 actions: arn:aws:automate: region :ec2:stop arn:aws:automate: region :ec2:terminate arn:aws:automate: region :ec2:reboot arn:aws:automate: region…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The length, in seconds, used each time the metric specified in MetricName is evaluated. Valid values are 10, 20, 30, and any multiple of 60. Period is required for alarms based on static thresholds. If you are creating an alarm based on a metric math expression, you specify the period for each metric within the…"
+     },
+     "Statistic": {
+      "type": "string",
+      "description": "The statistic for the metric specified in MetricName, other than percentile. For percentile statistics, use ExtendedStatistic. When you call PutMetricAlarm and specify a MetricName, you must specify either Statistic or ExtendedStatistic, but not both.",
+      "enum": [
+       "Average",
+       "Maximum",
+       "Minimum",
+       "SampleCount",
+       "Sum"
+      ]
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of key-value pairs to associate with the alarm. You can associate as many as 50 tags with an alarm. To be able to associate tags with the alarm when you create the alarm, you must have the cloudwatch:TagResource permission. Tags can help you organize and categorize your resources. You can also use them to scope…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "Threshold": {
+      "type": "number",
+      "description": "The value against which the specified statistic is compared. This parameter is required for alarms based on static thresholds, but should not be used for alarms based on anomaly detection models."
+     },
+     "ThresholdMetricId": {
+      "type": "string",
+      "description": "If this is an alarm based on an anomaly detection model, make this value match the ID of the ANOMALY_DETECTION_BAND function. For an example of how to use this parameter, see the Anomaly Detection Model Alarm example on this page. If your alarm uses this parameter, it cannot have Auto Scaling actions."
+     },
+     "TreatMissingData": {
+      "type": "string",
+      "description": "Sets how this alarm is to handle missing data points. If TreatMissingData is omitted, the default behavior of missing is used. For more information, see Configuring How CloudWatch Alarms Treats Missing Data. Valid Values: breaching | notBreaching | ignore | missing Alarms that evaluate metrics in the AWS/DynamoDB…"
+     },
+     "Unit": {
+      "type": "string",
+      "description": "The unit of measure for the statistic. For example, the units for the Amazon EC2 NetworkIn metric are Bytes because NetworkIn tracks the number of bytes that an instance receives on all network interfaces. You can also specify a unit when you create a custom metric. Units help provide conceptual meaning to your data.…",
+      "enum": [
+       "Bits",
+       "Bits/Second",
+       "Bytes",
+       "Bytes/Second",
+       "Count",
+       "Count/Second",
+       "Gigabits",
+       "Gigabits/Second",
+       "Gigabytes",
+       "Gigabytes/Second",
+       "Kilobits",
+       "Kilobits/Second",
+       "Kilobytes",
+       "Kilobytes/Second",
+       "Megabits",
+       "Megabits/Second",
+       "Megabytes",
+       "Megabytes/Second",
+       "Microseconds",
+       "Milliseconds",
+       "None",
+       "Percent",
+       "Seconds",
+       "Terabits",
+       "Terabits/Second",
+       "Terabytes",
+       "Terabytes/Second"
+      ]
+     },
+     "WarmUpConfiguration": {
+      "description": "The warm-up configuration for the alarm. A warm-up period delays alarm evaluation after you create or update the alarm. The warm-up period reduces alarm noise from missing data while a new resource or service starts publishing metrics. For more information, see Alarm warm-up periods in the Amazon CloudWatch User Guide.",
+      "$ref": "WarmUpConfiguration"
+     }
+    },
+    "required": [
+     "AlarmName"
+    ]
+   },
+   "SlidingWindow": {
+    "type": "object",
+    "description": "An evaluation window that advances each time the alarm is evaluated, forming a rolling time window. This is the default evaluation window. A sliding window has no additional configuration options. Choose a sliding window when you need the fastest detection and the calendar boundaries of the data don't matter, such as…"
+   },
+   "Tag": {
+    "type": "object",
+    "description": "A key-value pair associated with a CloudWatch resource.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "A string that you can use to assign a value. The combination of tag keys and values can help you organize and categorize your resources."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value for the specified tag key."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "WallClockWindow": {
+    "type": "object",
+    "description": "An evaluation window that aligns the evaluated range to fixed clock boundaries that match the alarm's period, such as the top of the hour, midnight, or the start of the calendar week, optionally in a specific time zone. When you use a wall clock window, the alarm's period must be 1 minute (60 seconds), 5 minutes (300…",
+    "properties": {
+     "Timezone": {
+      "type": "string",
+      "description": "The time zone to use when the alarm aligns the evaluation window to clock boundaries. You can specify an IANA time zone name (for example, America/New_York ), a fixed UTC offset (for example, +05:30 ), or an offset-prefixed identifier (for example, UTC+05:30 ). The offset must be aligned to a multiple of 5 minutes. If…"
+     }
+    }
+   },
+   "WarmUpConfiguration": {
+    "type": "object",
+    "description": "The configuration settings that define the warm-up behavior for an alarm. Use these settings to delay alarm evaluation after you create or update the alarm, which reduces alarm noise while a new resource or service starts publishing data. During the warm-up period, the alarm stays in INSUFFICIENT_DATA and does not…",
+    "properties": {
+     "OnlyStartEvaluatingAfterWarmUpPeriodEnds": {
+      "type": "boolean",
+      "description": "Specifies whether the alarm waits for the full warm-up period before it starts to evaluate. The default is false. If true, the alarm waits the entire WarmUpPeriodDurationInMinutes before it starts to evaluate, even if metric data arrives earlier. If false, the alarm ends the warm-up period early. Evaluation begins as…"
+     },
+     "WarmUpPeriodDurationInMinutes": {
+      "type": "integer",
+      "description": "The length of the warm-up period, in minutes. After you create or update the alarm, the alarm stays in INSUFFICIENT_DATA for this duration. During this time, the alarm does not perform alarm actions. You can change this value at any time, including after the warm-up period ends. If you change it after the warm-up…"
+     }
+    },
+    "required": [
+     "WarmUpPeriodDurationInMinutes"
+    ]
+   }
+  },
   "cognito-identity": {
    "CognitoIdentityProvider": {
     "type": "object",
@@ -4575,6 +5467,417 @@
       "description": "Represents the number of write operations your base table can instantaneously support."
      }
     }
+   }
+  },
+  "ecr": {
+   "CreateRepositoryRequest": {
+    "type": "object",
+    "properties": {
+     "encryptionConfiguration": {
+      "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "imageScanningConfiguration": {
+      "description": "The imageScanningConfiguration parameter is being deprecated, in favor of specifying the image scanning configuration at the registry level. For more information, see PutRegistryScanningConfiguration. The image scanning configuration for the repository. This determines whether images are scanned for known…",
+      "$ref": "ImageScanningConfiguration"
+     },
+     "imageTagMutability": {
+      "type": "string",
+      "description": "The tag mutability setting for the repository. If this parameter is omitted, the default setting of MUTABLE will be used which will allow image tags to be overwritten. If IMMUTABLE is specified, all image tags within the repository will be immutable which will prevent them from being overwritten.",
+      "enum": [
+       "IMMUTABLE",
+       "IMMUTABLE_WITH_EXCLUSION",
+       "MUTABLE",
+       "MUTABLE_WITH_EXCLUSION"
+      ]
+     },
+     "imageTagMutabilityExclusionFilters": {
+      "type": "array",
+      "description": "A list of filters that specify which image tags should be excluded from the repository's image tag mutability setting.",
+      "items": {
+       "$ref": "ImageTagMutabilityExclusionFilter"
+      }
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry to create the repository. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name to use for the repository. The repository name may be specified on its own (such as nginx-web-app ) or it can be prepended with a namespace to group the repository into a category (such as project-a/nginx-web-app ). The repository name must start with a letter and can only contain lowercase letters, numbers,…"
+     },
+     "tags": {
+      "type": "array",
+      "description": "The metadata that you apply to the repository to help you categorize and organize them. Each tag consists of a key and an optional value, both of which you define. Tag keys can have a maximum character length of 128 characters, and tag values can have a maximum length of 256 characters.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DeleteRepositoryRequest": {
+    "type": "object",
+    "properties": {
+     "force": {
+      "type": "boolean",
+      "description": "If true, deleting the repository force deletes the contents of the repository. If false, the repository must be empty before attempting to delete it."
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository to delete. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository to delete."
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DescribeImagesFilter": {
+    "type": "object",
+    "description": "An object representing a filter on a DescribeImages operation.",
+    "properties": {
+     "imageStatus": {
+      "type": "string",
+      "description": "The image status with which to filter your DescribeImages results. Valid values are ACTIVE, ARCHIVED, and ACTIVATING. If not specified, only images with ACTIVE status are returned.",
+      "enum": [
+       "ACTIVATING",
+       "ACTIVE",
+       "ANY",
+       "ARCHIVED"
+      ]
+     },
+     "tagStatus": {
+      "type": "string",
+      "description": "The tag status with which to filter your DescribeImages results. You can filter results based on whether they are TAGGED or UNTAGGED.",
+      "enum": [
+       "ANY",
+       "TAGGED",
+       "UNTAGGED"
+      ]
+     }
+    }
+   },
+   "DescribeImagesRequest": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "description": "The filter key and value with which to filter your DescribeImages results.",
+      "$ref": "DescribeImagesFilter"
+     },
+     "imageIds": {
+      "type": "array",
+      "description": "The list of image IDs for the requested repository.",
+      "items": {
+       "$ref": "ImageIdentifier"
+      }
+     },
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of repository results returned by DescribeImages in paginated output. When this parameter is used, DescribeImages only returns maxResults results in a single page along with a nextToken response element. The remaining results of the initial request can be seen by sending another DescribeImages…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated DescribeImages request where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return. This…"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository in which to describe images. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The repository that contains the images to describe."
+     }
+    },
+    "required": [
+     "repositoryName"
+    ]
+   },
+   "DescribeRepositoriesRequest": {
+    "type": "object",
+    "properties": {
+     "maxResults": {
+      "type": "integer",
+      "description": "The maximum number of repository results returned by DescribeRepositories in paginated output. When this parameter is used, DescribeRepositories only returns maxResults results in a single page along with a nextToken response element. The remaining results of the initial request can be seen by sending another…"
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The nextToken value returned from a previous paginated DescribeRepositories request where maxResults was used and the results exceeded the value of that parameter. Pagination continues from the end of the previous results that returned the nextToken value. This value is null when there are no more results to return.…"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repositories to be described. If you do not specify a registry, the default registry is assumed."
+     },
+     "repositoryNames": {
+      "type": "array",
+      "description": "A list of repositories to describe. If this parameter is omitted, then all repositories in a registry are described.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "EncryptionConfiguration": {
+    "type": "object",
+    "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest. By default, when no encryption configuration is set or the AES256 encryption type is used, Amazon ECR uses server-side encryption with Amazon S3-managed encryption keys which encrypts your data…",
+    "properties": {
+     "encryptionType": {
+      "type": "string",
+      "description": "The encryption type to use. If you use the KMS encryption type, the contents of the repository will be encrypted using server-side encryption with Key Management Service key stored in KMS. When you use KMS to encrypt your data, you can either use the default Amazon Web Services managed KMS key for Amazon ECR, or…",
+      "enum": [
+       "AES256",
+       "KMS",
+       "KMS_DSSE"
+      ]
+     },
+     "kmsKey": {
+      "type": "string",
+      "description": "If you use the KMS encryption type, specify the KMS key to use for encryption. The alias, key ID, or full ARN of the KMS key can be specified. The key must exist in the same Region as the repository. If no key is specified, the default Amazon Web Services managed KMS key for Amazon ECR will be used."
+     }
+    },
+    "required": [
+     "encryptionType"
+    ]
+   },
+   "ImageDetail": {
+    "type": "object",
+    "description": "An object that describes an image returned by a DescribeImages operation.",
+    "properties": {
+     "artifactMediaType": {
+      "type": "string",
+      "description": "The artifact media type of the image."
+     },
+     "imageDigest": {
+      "type": "string",
+      "description": "The sha256 digest of the image manifest."
+     },
+     "imageManifestMediaType": {
+      "type": "string",
+      "description": "The media type of the image manifest."
+     },
+     "imagePushedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, at which the current image was pushed to the repository.",
+      "format": "timestamp"
+     },
+     "imageScanFindingsSummary": {
+      "description": "A summary of the last completed image scan.",
+      "$ref": "ImageScanFindingsSummary"
+     },
+     "imageScanStatus": {
+      "description": "The current state of the scan.",
+      "$ref": "ImageScanStatus"
+     },
+     "imageSizeInBytes": {
+      "type": "integer",
+      "description": "The size, in bytes, of the image in the repository. If the image is a manifest list, this will be the max size of all manifests in the list. Starting with Docker version 1.9, the Docker client compresses image layers before pushing them to a V2 Docker registry. The output of the docker images command shows the…"
+     },
+     "imageStatus": {
+      "type": "string",
+      "description": "The current status of the image.",
+      "enum": [
+       "ACTIVATING",
+       "ACTIVE",
+       "ARCHIVED"
+      ]
+     },
+     "imageTags": {
+      "type": "array",
+      "description": "The list of tags associated with this image.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "lastActivatedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, when the image was last restored from Amazon ECR archive to Amazon ECR standard.",
+      "format": "timestamp"
+     },
+     "lastArchivedAt": {
+      "description": "The date and time, expressed in standard JavaScript date format, when the image was last transitioned to Amazon ECR archive.",
+      "format": "timestamp"
+     },
+     "lastRecordedPullTime": {
+      "description": "The date and time, expressed in standard JavaScript date format, when Amazon ECR recorded the last image pull. Amazon ECR refreshes the last image pull timestamp at least once every 24 hours. For example, if you pull an image once a day then the lastRecordedPullTime timestamp will indicate the exact time that the…",
+      "format": "timestamp"
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry to which this image belongs."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository to which this image belongs."
+     },
+     "subjectManifestDigest": {
+      "type": "string",
+      "description": "The digest of the subject manifest for images that are referrers."
+     }
+    }
+   },
+   "ImageIdentifier": {
+    "type": "object",
+    "description": "An object with identifying information for an image in an Amazon ECR repository.",
+    "properties": {
+     "imageDigest": {
+      "type": "string",
+      "description": "The sha256 digest of the image manifest."
+     },
+     "imageTag": {
+      "type": "string",
+      "description": "The tag used for the image."
+     }
+    }
+   },
+   "ImageScanFindingsSummary": {
+    "type": "object",
+    "description": "A summary of the last completed image scan.",
+    "properties": {
+     "findingSeverityCounts": {
+      "type": "object",
+      "description": "The image vulnerability counts, sorted by severity.",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "imageScanCompletedAt": {
+      "description": "The time of the last completed image scan.",
+      "format": "timestamp"
+     },
+     "vulnerabilitySourceUpdatedAt": {
+      "description": "The time when the vulnerability data was last scanned.",
+      "format": "timestamp"
+     }
+    }
+   },
+   "ImageScanStatus": {
+    "type": "object",
+    "description": "The current status of an image scan.",
+    "properties": {
+     "description": {
+      "type": "string",
+      "description": "The description of the image scan status."
+     },
+     "status": {
+      "type": "string",
+      "description": "The current state of an image scan.",
+      "enum": [
+       "ACTIVE",
+       "COMPLETE",
+       "FAILED",
+       "FINDINGS_UNAVAILABLE",
+       "IMAGE_ARCHIVED",
+       "IMAGE_SIZE_EXCEEDED",
+       "IN_PROGRESS",
+       "LIMIT_EXCEEDED",
+       "PENDING",
+       "SCAN_ELIGIBILITY_EXPIRED",
+       "UNSUPPORTED_IMAGE"
+      ]
+     }
+    }
+   },
+   "ImageScanningConfiguration": {
+    "type": "object",
+    "description": "The image scanning configuration for a repository.",
+    "properties": {
+     "scanOnPush": {
+      "type": "boolean",
+      "description": "The setting that determines whether images are scanned after being pushed to a repository. If set to true, images will be scanned after being pushed. If this parameter is not specified, it will default to false and images will not be scanned unless a scan is manually started with the API_StartImageScan API."
+     }
+    }
+   },
+   "ImageTagMutabilityExclusionFilter": {
+    "type": "object",
+    "description": "A filter that specifies which image tags should be excluded from the repository's image tag mutability setting.",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "description": "The filter value used to match image tags for exclusion from mutability settings."
+     },
+     "filterType": {
+      "type": "string",
+      "description": "The type of filter to apply for excluding image tags from mutability settings.",
+      "enum": [
+       "WILDCARD"
+      ]
+     }
+    },
+    "required": [
+     "filter",
+     "filterType"
+    ]
+   },
+   "Repository": {
+    "type": "object",
+    "description": "An object representing a repository.",
+    "properties": {
+     "createdAt": {
+      "description": "The date and time, in JavaScript date format, when the repository was created.",
+      "format": "timestamp"
+     },
+     "encryptionConfiguration": {
+      "description": "The encryption configuration for the repository. This determines how the contents of your repository are encrypted at rest.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "imageScanningConfiguration": {
+      "$ref": "ImageScanningConfiguration"
+     },
+     "imageTagMutability": {
+      "type": "string",
+      "description": "The tag mutability setting for the repository.",
+      "enum": [
+       "IMMUTABLE",
+       "IMMUTABLE_WITH_EXCLUSION",
+       "MUTABLE",
+       "MUTABLE_WITH_EXCLUSION"
+      ]
+     },
+     "imageTagMutabilityExclusionFilters": {
+      "type": "array",
+      "description": "A list of filters that specify which image tags are excluded from the repository's image tag mutability setting.",
+      "items": {
+       "$ref": "ImageTagMutabilityExclusionFilter"
+      }
+     },
+     "registryId": {
+      "type": "string",
+      "description": "The Amazon Web Services account ID associated with the registry that contains the repository."
+     },
+     "repositoryArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) that identifies the repository. The ARN contains the arn:aws:ecr namespace, followed by the region of the repository, Amazon Web Services account ID of the repository owner, and repository name. For example, arn:aws:ecr:region:012345678910:repository/repository-name."
+     },
+     "repositoryName": {
+      "type": "string",
+      "description": "The name of the repository."
+     },
+     "repositoryUri": {
+      "type": "string",
+      "description": "The URI for the repository. You can use this URI for container image push and pull operations."
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "The metadata to apply to a resource to help you categorize and organize them. Each tag consists of a key and a value, both of which you define. Tag keys can have a maximum character length of 128 characters, and tag values can have a maximum length of 256 characters.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "One part of a key-value pair that make up a tag. A key is a general label that acts like a category for more specific tag values."
+     },
+     "Value": {
+      "type": "string",
+      "description": "A value acts as a descriptor within a tag category (key)."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
    }
   },
   "events": {

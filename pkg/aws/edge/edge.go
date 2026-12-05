@@ -6,7 +6,8 @@
 //  2. Otherwise, the SigV4 credential scope names the service it was signed for.
 //  3. An unsigned form with an Action (STS AssumeRoleWithWebIdentity, which
 //     needs no credentials) goes to the service that has that action.
-//  4. Anything else is S3: path-style or virtual-hosted requests, presigned
+//  4. Unsigned Docker Registry requests go to ECR.
+//  5. Anything else is S3: path-style or virtual-hosted requests, presigned
 //     URLs, and unsigned reads of public objects.
 package edge
 
@@ -19,6 +20,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
+	"gcp-local/pkg/registry"
 )
 
 // Edge routes requests to services.
@@ -30,6 +32,7 @@ type Edge struct {
 	services map[string]http.Handler
 	actions  map[string]string // unsigned awsQuery action -> service
 	console  http.Handler
+	registry http.Handler
 	disabled []string
 	hosts    []hostRoute
 	paths    []pathRoute
@@ -103,6 +106,20 @@ func (e *Edge) Disable(service string) { e.disabled = append(e.disabled, service
 // built files under awslocal.AssetPrefix.
 func (e *Edge) Console(h http.Handler) { e.console = h }
 
+// Registry serves unsigned Docker Registry requests with ECR.
+func (e *Edge) Registry(h http.Handler) { e.registry = h }
+
+func isRegistryRequest(r *http.Request) bool {
+	if strings.HasPrefix(strings.ToUpper(r.Header.Get("Authorization")), "AWS") || r.URL.Query().Has("X-Amz-Credential") {
+		return false
+	}
+	if r.URL.Path == "/v2/" {
+		return true
+	}
+	_, ok := registry.ParsePath(r.URL.Path)
+	return ok
+}
+
 // Route names the service a request is for, and whether it came from a JSON
 // target (which decides the shape of a "not emulated" error).
 func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
@@ -120,6 +137,9 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		if s, ok := e.actions[action]; ok {
 			return s, false
 		}
+	}
+	if e.registry != nil && isRegistryRequest(r) {
+		return "ecr", false
 	}
 	return "s3", false
 }
@@ -215,6 +235,9 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			protocol.WriteQueryError(w, "", err)
 		}
 		return
+	}
+	if service == "ecr" && !viaTarget && e.registry != nil && isRegistryRequest(r) {
+		h = e.registry
 	}
 	h.ServeHTTP(w, r.WithContext(protocol.WithCaller(r.Context(), e.Caller(r))))
 }

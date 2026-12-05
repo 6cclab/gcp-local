@@ -23,7 +23,7 @@ import (
 )
 
 // pages are the reference pages, one per service.
-var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager"}
+var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager", "container"}
 
 // keep are the permission prefixes gcp-local can check.
 var keep = []string{"storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
@@ -120,6 +120,10 @@ func Parse(page string) map[string][]string {
 func Keep(ps []string) []string {
 	var out []string
 	for _, p := range ps {
+		if p == "container.clusters.get" {
+			out = append(out, p)
+			continue
+		}
 		for _, k := range keep {
 			if strings.HasPrefix(p, k) {
 				out = append(out, p)
