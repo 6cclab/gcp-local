@@ -264,7 +264,7 @@ func (s *Service) deleteUserPoolDomain(ctx context.Context, in *domainInput) (*s
 	return &struct{}{}, delObj(ctx, sc.db, p.Pool.Id, "domain", in.Domain)
 }
 
-// Identity providers are stored; aws-local doesn't federate sign-in.
+// Identity providers configure the hosted sign-in redirects and claim mappings.
 
 type identityProvider struct {
 	UserPoolId       string            `json:"UserPoolId"`

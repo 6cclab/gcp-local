@@ -171,7 +171,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
-| Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
+| Cognito | User pools support sign-up, confirmation, password and SRP sign-in, custom challenges, refresh and revoke, password resets, SMS and TOTP MFA, remembered devices, WebAuthn passkeys in `USER_AUTH`, groups, clients, resource servers, domains, user filters, and Lambda triggers. The hosted UI serves sign-in, sign-up, confirmation, password recovery and logout under `<endpoint>/<poolId>`. It supports authorization code with S256 or plain PKCE, implicit sign-in, OIDC, OIDC-compatible social providers and signed SAML responses. The issuer serves OpenID discovery, JWKS, token, revocation and userInfo endpoints. User pools enforce password history and pending email or phone verification, accept CSV import jobs, and support audit and enforced threat protection. Identity pools exchange user pool ID tokens for STS credentials using the configured role mapping. | Hosted pages use local issuer paths. Classic CSS and image branding and a subset of managed login styling are applied. WebAuthn uses the configured relying party and the edge or an app callback origin. SAML supports service-provider-initiated sign-in, and social providers need an OIDC issuer that returns a verifiable ID token. Import jobs complete on a stack tick and create users in `RESET_REQUIRED`. Credential-hash imports are outside the emulation. Threat protection uses a local rule and a small password list. Notification templates are stored. External identity pool logins and Cognito Sync are outside the emulation. Email and SMS use the outbox. |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
@@ -278,6 +278,26 @@ back up each batch. Lambda processing failures go under `processing-failed/`.
 An S3 `ErrorOutputPrefix` can override these prefixes. Redshift stages records using
 its `S3Configuration`. For the other stored destinations, S3 is used only for
 Lambda processing failures when a backup configuration is available.
+
+### Cognito hosted sign-in and threat protection
+
+Open `<endpoint>/<poolId>/oauth2/authorize` with the app client's ID, a registered callback URL,
+a response type of `code` or `token`, and the requested scopes. Authorization codes expire after
+five minutes and can be exchanged once. Logout clears the hosted session and can redirect to a
+registered sign-out URL. The provider callbacks are `<issuer>/oauth2/idpresponse` for OIDC and
+`<issuer>/saml2/idpresponse` for SAML. Provider endpoints use HTTPS or plain HTTP on loopback and
+private addresses. For browser passkeys on the loopback edge, use `localhost` as the relying party
+and browser origin. SAML signature and assertion validation use the BSD-2-Clause
+[crewjam/saml library](https://github.com/crewjam/saml).
+
+A sign-in is high risk when its IP has no prior successful sign-in for the user and the sign-in
+doesn't prove possession of a registered device. Threat protection uses the IP in Cognito's
+request context data when supplied and the connection IP otherwise. Audit mode records the result.
+Enforced mode applies the configured high-risk action and IP exceptions. The local
+compromised-password list is checked for password sign-in, sign-up and password changes. Risk
+notifications, verification codes, temporary passwords and MFA codes are recorded in the Cognito
+outbox. Verification messages carry the code in `Attributes.Code`. Risk notifications carry
+`Attributes.EventId` and `Attributes.FeedbackToken`.
 
 ## Configuration
 

@@ -65,7 +65,7 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				return nil
 			}
 		}
-		if service == "cognito-idp" && (strings.HasPrefix(operation, "InitiateAuth") || strings.HasPrefix(operation, "RespondToAuthChallenge")) {
+		if service == "cognito-idp" && authorization.CognitoTokenOperation(operation) {
 			return nil
 		}
 		principal, err := a.principal(ctx, caller)
