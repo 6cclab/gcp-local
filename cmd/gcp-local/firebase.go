@@ -38,7 +38,7 @@ var firebaseEndpoints = map[string]string{
 	"FIRESTORE_URL":                "firestore",
 	"FIREBASE_SERVICE_USAGE_URL":   "gateway/service_usage",
 	"FIREBASE_RESOURCEMANAGER_URL": "gateway/resource_manager",
-	"FIREBASE_CLOUDBILLING_URL":    "gateway/cloud_billing",
+	"FIREBASE_CLOUDBILLING_URL":    "gateway/firebase_billing",
 	"FIREBASE_API_URL":             "gateway/firebase",
 	"FIREBASE_TOKEN_URL":           "gateway/oauth_refresh",
 	"FIREBASE_EXT_URL":             "gateway/firebase_extensions",

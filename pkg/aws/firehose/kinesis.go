@@ -137,7 +137,7 @@ func pollKinesis(ctx context.Context, reader KinesisReader, db *sql.DB, region, 
 	if err != nil || !ok || rec.Type != kinesisSource {
 		return err
 	}
-	if _, ok := rec.s3Dest(); !ok {
+	if len(rec.activeDestinations()) == 0 {
 		return nil
 	}
 	ctx, source, err := kinesisContext(ctx, reader, rec)
@@ -222,7 +222,7 @@ func pollKinesisShard(ctx context.Context, source kinesisSourceReader, db *sql.D
 		if err != nil {
 			return err
 		}
-		if err := bufferRecord(ctx, tx, region, name, record.Arrival.UnixMilli(), record.Data); err != nil {
+		if err := bufferRecord(ctx, tx, region, name, record.Arrival.UnixMilli(), record.Data, recordID()); err != nil {
 			return err
 		}
 		sequence = record.SequenceNumber
@@ -245,8 +245,8 @@ func decodeKinesisRecord(raw []byte) (kinesisRecord, error) {
 	return rec, err
 }
 
-func bufferRecord(ctx context.Context, tx *sql.Tx, region, name string, ts int64, data []byte) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO firehose_buffer (region, stream, ts, data) VALUES (?, ?, ?, ?)`, region, name, ts, data)
+func bufferRecord(ctx context.Context, tx *sql.Tx, region, name string, ts int64, data []byte, id string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO firehose_buffer (region, stream, ts, data, record_id) VALUES (?, ?, ?, COALESCE(?, zeroblob(0)), ?)`, region, name, ts, data, id)
 	return err
 }
 

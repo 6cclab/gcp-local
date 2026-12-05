@@ -72,6 +72,28 @@ func (s *Service) invoke(ctx context.Context, c protocol.Caller, in doc) (doc, e
 	}
 }
 
+// InvokeTarget calls a function synchronously for another local service.
+func (s *Service) InvokeTarget(ctx context.Context, arn string, payload []byte) ([]byte, error) {
+	if !s.begin() {
+		return nil, fmt.Errorf("Lambda is closing")
+	}
+	defer s.active.Done()
+	a, err := awslocal.ParseARN(arn)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.invoke(ctx, protocol.Caller{Account: a.Account, Region: a.Region}, doc{
+		"FunctionName": arn, "Payload": json.RawMessage(payload),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if failure := out.str("FunctionError"); failure != "" {
+		return nil, fmt.Errorf("Lambda %s returned %s", arn, failure)
+	}
+	return payloadOf(out["Payload"]), nil
+}
+
 func (s *Service) Receive(ctx context.Context, arn string, msg awslocal.Message) error {
 	if !s.begin() {
 		return fmt.Errorf("Lambda is closing")

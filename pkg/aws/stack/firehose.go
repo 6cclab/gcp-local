@@ -13,6 +13,7 @@ func init() {
 		if source := Get[*kinesis.Service](s, "kinesis"); source != nil {
 			svc.SetKinesisReader(source)
 		}
+		svc.SetTargets(s.Targets)
 		svc.SetObjectWriter(Get[*s3.Service](s, "s3"))
 		s.OnClose(svc.Close)
 		s.OnTick(svc)
