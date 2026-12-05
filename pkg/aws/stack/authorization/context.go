@@ -3,6 +3,7 @@ package authorization
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 )
 
 var conditionFields = map[string]string{
@@ -24,6 +25,9 @@ var conditionFields = map[string]string{
 // ConditionInputs supplies modeled request parameters for condition keys
 // listed in the service authorization reference.
 func ConditionInputs(action string, fields map[string]any, context map[string][]string) {
+	if strings.HasPrefix(action, "route53:") {
+		route53Conditions(action, fields, context)
+	}
 	for _, key := range Conditions(action) {
 		field, ok := conditionFields[key]
 		if !ok {

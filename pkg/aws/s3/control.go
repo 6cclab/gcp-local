@@ -27,6 +27,12 @@ type listTagsResult struct {
 
 func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), controlPrefix)
+	if rest == "accesspoint" || strings.HasPrefix(rest, "accesspoint/") {
+		if err := s.controlAccessPoint(w, r, rest); err != nil {
+			writeControlError(w, err)
+		}
+		return
+	}
 	escapedArn, ok := strings.CutPrefix(rest, "tags/")
 	if !ok {
 		writeControlError(w, s3Errorf(501, "NotImplemented", "aws-local doesn't emulate S3 Control %s %s yet.", r.Method, r.URL.Path))
@@ -37,9 +43,18 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, invalidArgument("The resource ARN isn't URL-encoded correctly."))
 		return
 	}
+	if ap, err := s.resolveAccessPoint(r.Context(), arn, ""); err != nil || ap != nil {
+		if err == nil {
+			err = s.controlAccessPointTags(w, r, ap)
+		}
+		if err != nil {
+			writeControlError(w, err)
+		}
+		return
+	}
 	bucketName, ok := strings.CutPrefix(arn, "arn:aws:s3:::")
 	if !ok || strings.Contains(bucketName, "/") {
-		writeControlError(w, invalidArgument("aws-local tags only buckets through S3 Control, not %s.", arn))
+		writeControlError(w, invalidArgument("Invalid S3 resource ARN: %s", arn))
 		return
 	}
 	rq := &req{r: r, ctx: r.Context(), bucket: bucketName, q: r.URL.Query()}

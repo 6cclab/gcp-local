@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
+
+	wa "github.com/go-webauthn/webauthn/webauthn"
 
 	"gcp-local/pkg/aws/protocol"
 )
@@ -28,6 +31,8 @@ const (
 )
 
 type authOutput struct {
+	AvailableChallenges  []string `json:"AvailableChallenges,omitempty"`
+	hosted               *signIn
 	ChallengeName        string            `json:"ChallengeName,omitempty"`
 	Session              string            `json:"Session,omitempty"`
 	ChallengeParameters  map[string]string `json:"ChallengeParameters,omitempty"`
@@ -51,12 +56,20 @@ type srpSession struct {
 
 // session is the state between a challenge and its response.
 type session struct {
-	Kind     string `json:"kind"`
-	Pool     string `json:"pool"`
-	Client   string `json:"client"`
-	Username string `json:"username"` // as stored; the name the client typed when the user is unknown
-	AuthTime int64  `json:"authTime"`
-	Expires  int64  `json:"expires"` // unix milliseconds
+	Available         []string        `json:"available,omitempty"`
+	Passkey           *wa.SessionData `json:"passkey,omitempty"`
+	RiskEvent, RiskIP string
+	RiskCompromised   bool
+	RiskMFA           bool
+	DeviceKey         string         `json:"deviceKey,omitempty"`
+	DeviceVerified    bool           `json:"deviceVerified,omitempty"`
+	Hosted            *authorization `json:"hosted,omitempty"`
+	Kind              string         `json:"kind"`
+	Pool              string         `json:"pool"`
+	Client            string         `json:"client"`
+	Username          string         `json:"username"` // as stored; the name the client typed when the user is unknown
+	AuthTime          int64          `json:"authTime"`
+	Expires           int64          `json:"expires"` // unix milliseconds
 
 	SRP             *srpSession       `json:"srp,omitempty"`
 	Code            string            `json:"code,omitempty"`
@@ -146,11 +159,12 @@ type authState struct {
 }
 
 type initiateAuthInput struct {
-	UserPoolId     string            `json:"UserPoolId"`
-	AuthFlow       string            `json:"AuthFlow"`
-	ClientId       string            `json:"ClientId"`
-	AuthParameters map[string]string `json:"AuthParameters"`
-	ClientMetadata map[string]string `json:"ClientMetadata"`
+	UserContextData, ContextData *contextData
+	UserPoolId                   string            `json:"UserPoolId"`
+	AuthFlow                     string            `json:"AuthFlow"`
+	ClientId                     string            `json:"ClientId"`
+	AuthParameters               map[string]string `json:"AuthParameters"`
+	ClientMetadata               map[string]string `json:"ClientMetadata"`
 }
 
 func (s *Service) initiateAuth(ctx context.Context, in *initiateAuthInput) (*authOutput, error) {
@@ -182,7 +196,7 @@ func (s *Service) startAuth(ctx context.Context, sc scope, p *poolRecord, c *use
 		flow = "ADMIN_USER_PASSWORD_AUTH"
 	case "REFRESH_TOKEN":
 		flow = "REFRESH_TOKEN_AUTH"
-	case "USER_PASSWORD_AUTH", "ADMIN_USER_PASSWORD_AUTH", "USER_SRP_AUTH", "CUSTOM_AUTH", "REFRESH_TOKEN_AUTH":
+	case "USER_PASSWORD_AUTH", "ADMIN_USER_PASSWORD_AUTH", "USER_SRP_AUTH", "CUSTOM_AUTH", "REFRESH_TOKEN_AUTH", "USER_AUTH":
 	default:
 		return nil, invalidParam("1 validation error detected: Value '%s' at 'authFlow' failed to satisfy constraint: Member must satisfy enum value set: [ADMIN_NO_SRP_AUTH, USER_PASSWORD_AUTH, ADMIN_USER_PASSWORD_AUTH, USER_SRP_AUTH, REFRESH_TOKEN, REFRESH_TOKEN_AUTH, CUSTOM_AUTH]", in.AuthFlow)
 	}
@@ -210,7 +224,7 @@ func (s *Service) startAuth(ctx context.Context, sc scope, p *poolRecord, c *use
 		return nil, err
 	}
 	st := &authState{sc: sc, p: p, c: c, u: u, meta: in.ClientMetadata,
-		sess: &session{Username: name, AuthTime: s.now().Unix()}}
+		sess: &session{Username: name, DeviceKey: params["DEVICE_KEY"], RiskIP: requestIP(ctx, in.UserContextData, in.ContextData), AuthTime: s.now().Unix()}}
 	if u == nil && (flow == "USER_PASSWORD_AUTH" || flow == "ADMIN_USER_PASSWORD_AUTH") {
 		if u, err = s.migrate(ctx, st, name, params["PASSWORD"], "UserMigration_Authentication"); err != nil {
 			return nil, err
@@ -226,6 +240,8 @@ func (s *Service) startAuth(ctx context.Context, sc scope, p *poolRecord, c *use
 		st.sess.Username = u.Username
 	}
 	switch flow {
+	case "USER_AUTH":
+		return s.choiceAuth(ctx, st, params)
 	case "USER_PASSWORD_AUTH", "ADMIN_USER_PASSWORD_AUTH":
 		return s.passwordAuth(ctx, st, params["PASSWORD"])
 	case "USER_SRP_AUTH":
@@ -300,7 +316,11 @@ func (s *Service) passwordAuth(ctx context.Context, st *authState, password stri
 	if st.u.Disabled {
 		return nil, notAuthorized("User is disabled.")
 	}
+	st.sess.RiskCompromised = compromised(password)
 	if !st.u.passwordMatches(password) {
+		if err := s.evaluateRisk(ctx, st, false); err != nil {
+			return nil, err
+		}
 		return nil, wrongPassword()
 	}
 	if err := s.checkSignInState(st); err != nil {
@@ -313,23 +333,31 @@ func (s *Service) passwordAuth(ctx context.Context, st *authState, password stri
 // challenge. An unknown user gets a challenge too (when the client hides
 // whether users exist), which no answer can satisfy.
 func (s *Service) srpStart(ctx context.Context, st *authState, srpA string) (*authOutput, error) {
+	var salt, verifier string
+	if st.u != nil {
+		salt, verifier = st.u.SRPSalt, st.u.SRPVerifier
+	}
+	return s.srpChallenge(ctx, st, srpA, chPassword, st.sess.Username, salt, verifier)
+}
+
+func (s *Service) srpChallenge(ctx context.Context, st *authState, srpA, kind, userID, saltHex, verifier string) (*authOutput, error) {
 	A, ok := new(big.Int).SetString(srpA, 16)
 	if !ok || new(big.Int).Mod(A, srpN).Sign() == 0 {
 		return nil, invalidParam("SRP_A is invalid")
 	}
 	block := base64.StdEncoding.EncodeToString(s.read(64))
 	sess := st.sess
-	sess.Kind = chPassword
-	sess.SRP = &srpSession{SecretBlock: block, UserID: sess.Username}
+	sess.Kind = kind
+	sess.SRP = &srpSession{SecretBlock: block, UserID: userID}
 	var salt, B *big.Int
 	b := new(big.Int).SetBytes(s.read(64))
-	if st.u == nil || st.u.SRPVerifier == "" {
+	if verifier == "" {
 		sess.SRP.Fake = true
 		salt = new(big.Int).SetBytes(s.read(16))
 		B = srpServerB(new(big.Int).SetBytes(s.read(64)), b)
 	} else {
-		salt = hexToBig(st.u.SRPSalt)
-		v := hexToBig(st.u.SRPVerifier)
+		salt = hexToBig(saltHex)
+		v := hexToBig(verifier)
 		B = srpServerB(v, b)
 		key, err := srpServerKey(v, A, b, B)
 		if err != nil {
@@ -341,14 +369,17 @@ func (s *Service) srpStart(ctx context.Context, st *authState, srpA string) (*au
 	if err != nil {
 		return nil, err
 	}
-	return &authOutput{ChallengeName: chPassword, Session: id, ChallengeParameters: map[string]string{
-		"USER_ID_FOR_SRP": sess.Username, "USERNAME": sess.Username, "SALT": salt.Text(16), "SRP_B": B.Text(16), "SECRET_BLOCK": block}}, nil
+	return &authOutput{ChallengeName: kind, Session: id, ChallengeParameters: map[string]string{
+		"USER_ID_FOR_SRP": userID, "USERNAME": sess.Username, "SALT": salt.Text(16), "SRP_B": B.Text(16), "SECRET_BLOCK": block}}, nil
 }
 
 // verifyPasswordClaim checks the PASSWORD_VERIFIER response against the
 // session's SRP key.
 func (s *Service) verifyPasswordClaim(st *authState, resp map[string]string) error {
-	sp := st.sess.SRP
+	return verifySRPClaim(st.sess.SRP, poolName(st.p.Pool.Id), resp)
+}
+
+func verifySRPClaim(sp *srpSession, group string, resp map[string]string) error {
 	if sp == nil || sp.Fake || resp["PASSWORD_CLAIM_SECRET_BLOCK"] != sp.SecretBlock || resp["TIMESTAMP"] == "" {
 		return wrongPassword()
 	}
@@ -360,7 +391,7 @@ func (s *Service) verifyPasswordClaim(st *authState, resp map[string]string) err
 	if err != nil {
 		return wrongPassword()
 	}
-	want := srpSignature(key, poolName(st.p.Pool.Id), sp.UserID, block, resp["TIMESTAMP"])
+	want := srpSignature(key, group, sp.UserID, block, resp["TIMESTAMP"])
 	if subtle.ConstantTimeCompare([]byte(want), []byte(resp["PASSWORD_CLAIM_SIGNATURE"])) != 1 {
 		return wrongPassword()
 	}
@@ -423,6 +454,9 @@ func (s *Service) respond(ctx context.Context, sc scope, p *poolRecord, c *userP
 	switch sess.Kind {
 	case chPassword:
 		if err := s.verifyPasswordClaim(st, resp); err != nil {
+			if riskErr := s.evaluateRisk(ctx, st, false); riskErr != nil {
+				return nil, riskErr
+			}
 			return nil, err
 		}
 		if err := s.preAuthentication(ctx, st); err != nil {
@@ -432,6 +466,19 @@ func (s *Service) respond(ctx context.Context, sc scope, p *poolRecord, c *userP
 			return nil, err
 		}
 		out, err = s.nextStep(ctx, st)
+	case chSelect:
+		if !slices.Contains(sess.Available, resp["ANSWER"]) {
+			return nil, invalidParam("Invalid authentication method.")
+		}
+		out, err = s.selectAuth(ctx, st, resp["ANSWER"], resp)
+	case chChoicePassword:
+		out, err = s.passwordAuth(ctx, st, resp["PASSWORD"])
+	case chChoiceSRP:
+		out, err = s.srpStart(ctx, st, resp["SRP_A"])
+	case chPasskey:
+		out, err = s.finishPasskey(ctx, st, resp["CREDENTIAL"])
+	case chDeviceSRP, chDeviceVerifier:
+		out, err = s.deviceChallenge(ctx, st, resp)
 	case chNewPass:
 		out, err = s.newPassword(ctx, st, resp)
 	case chSMS:
@@ -450,7 +497,7 @@ func (s *Service) respond(ctx context.Context, sc scope, p *poolRecord, c *userP
 	if err != nil {
 		return nil, err
 	}
-	if out.AuthenticationResult != nil || out.Session != in.Session {
+	if out.hosted != nil || out.AuthenticationResult != nil || out.Session != in.Session {
 		s.dropSession(ctx, sc, in.Session)
 	}
 	return out, nil
@@ -488,7 +535,16 @@ func (s *Service) nextStep(ctx context.Context, st *authState) (*authOutput, err
 		return s.challenge(ctx, st, chNewPass, map[string]string{"USER_ID_FOR_SRP": u.Username, "USERNAME": u.Username,
 			"requiredAttributes": string(reqRaw), "userAttributes": string(raw)})
 	}
-	if !st.sess.MFADone {
+	cfg, tracking := st.p.devices()
+	d, known := u.Devices[st.sess.DeviceKey]
+	if tracking && known && !st.sess.DeviceVerified {
+		return s.challenge(ctx, st, chDeviceSRP, map[string]string{"USERNAME": u.Username, "DEVICE_KEY": d.DeviceKey})
+	}
+	if err := s.evaluateRisk(ctx, st, true); err != nil {
+		return nil, err
+	}
+	skipMFA := !st.sess.RiskMFA && tracking && cfg.ChallengeRequiredOnNewDevice && known && d.Remembered && st.sess.DeviceVerified
+	if !st.sess.MFADone && !skipMFA {
 		out, err := s.mfaStep(ctx, st)
 		if out != nil || err != nil {
 			return out, err
@@ -499,10 +555,17 @@ func (s *Service) nextStep(ctx context.Context, st *authState) (*authOutput, err
 
 // finish runs the PostAuthentication trigger and makes the tokens.
 func (s *Service) finish(ctx context.Context, st *authState) (*authOutput, error) {
+	_, tracking := st.p.devices()
 	ev := s.event(st.p, st.c.ClientId, "PostAuthentication_Authentication", st.u.Username,
-		object{"newDeviceUsed": false, "userAttributes": userAttrs(st.u), "clientMetadata": st.meta})
+		object{"newDeviceUsed": tracking && !st.sess.DeviceVerified, "userAttributes": userAttrs(st.u), "clientMetadata": st.meta})
 	if _, _, err := s.trigger(ctx, st.p, "PostAuthentication", ev); err != nil {
 		return nil, err
+	}
+	if err := s.riskPassed(ctx, st); err != nil {
+		return nil, err
+	}
+	if a := st.sess.Hosted; a != nil {
+		return &authOutput{hosted: oauthSignIn(st.sc, st.p, st.c, st.u, *a, st.sess.AuthTime)}, nil
 	}
 	source := "TokenGeneration_Authentication"
 	if st.sess.PasswordChanged {
@@ -510,6 +573,10 @@ func (s *Service) finish(ctx context.Context, st *authState) (*authOutput, error
 	}
 	res, err := s.complete(ctx, &signIn{sc: st.sc, p: st.p, c: st.c, u: st.u, source: source,
 		authTime: time.Unix(st.sess.AuthTime, 0), meta: st.meta})
+	if err != nil {
+		return nil, err
+	}
+	res.NewDeviceMetadata, err = s.newDevice(ctx, st)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +612,9 @@ func (s *Service) newPassword(ctx context.Context, st *authState, resp map[strin
 		}
 	}
 	u, err := s.updateUser(ctx, st.sc, st.p, st.u.Username, func(u *user) error {
+		if err := checkPasswordHistory(st.p, u, pw); err != nil {
+			return err
+		}
 		s.setPassword(st.p, u, pw)
 		u.Status = statusConfirmed
 		for k, v := range set {
@@ -572,6 +642,9 @@ func totpReady(u *user) bool { return u.TOTPEnabled && u.TOTPVerified && len(u.T
 func (s *Service) mfaStep(ctx context.Context, st *authState) (*authOutput, error) {
 	u := st.u
 	mode := st.p.mfa()
+	if st.sess.RiskMFA {
+		mode = "ON"
+	}
 	if mode == "OFF" {
 		return nil, nil
 	}

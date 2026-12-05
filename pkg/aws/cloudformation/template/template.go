@@ -41,7 +41,8 @@ type Output struct {
 	Export      Object
 }
 
-func Parse(body string) (*Template, error) {
+// readRoot parses the single YAML or JSON document in a template body.
+func readRoot(body string) (*yaml.Node, error) {
 	var root yaml.Node
 	decoder := yaml.NewDecoder(strings.NewReader(body))
 	if err := decoder.Decode(&root); err != nil {
@@ -51,10 +52,21 @@ func Parse(body string) (*Template, error) {
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("template must contain one document")
 	}
-	if len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
+	if len(root.Content) != 1 {
 		return nil, fmt.Errorf("template must be an object")
 	}
-	if err := normalize(root.Content[0], 0); err != nil {
+	return &root, nil
+}
+
+func Parse(body string) (*Template, error) {
+	root, err := readRoot(body)
+	if err != nil {
+		return nil, err
+	}
+	if root.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("template must be an object")
+	}
+	if err := normalize(root.Content[0], 0, false); err != nil {
 		return nil, err
 	}
 	var raw map[string]yaml.Node
@@ -114,13 +126,13 @@ func Parse(body string) (*Template, error) {
 	for id, o := range outputs {
 		t.Outputs[id] = Output(o)
 	}
-	_, err := t.Levels()
+	_, err = t.Levels()
 	return &t, err
 }
 
-var shortForms = strings.Fields("Ref GetAtt Sub Join Select Split If Equals And Or Not FindInMap Base64 Cidr GetAZs ImportValue Condition")
+var shortForms = strings.Fields("Ref GetAtt Sub Join Select Split If Equals And Or Not FindInMap Base64 Cidr GetAZs ImportValue Condition Length ToJsonString")
 
-func normalize(n *yaml.Node, depth int) error {
+func normalize(n *yaml.Node, depth int, allowTransform bool) error {
 	if depth > 128 {
 		return fmt.Errorf("template nesting exceeds 128 levels")
 	}
@@ -132,7 +144,7 @@ func normalize(n *yaml.Node, depth int) error {
 		return fmt.Errorf("YAML aliases are unsupported")
 	}
 	for _, child := range n.Content {
-		if err := normalize(child, depth+1); err != nil {
+		if err := normalize(child, depth+1, allowTransform); err != nil {
 			return err
 		}
 	}
@@ -164,7 +176,7 @@ func normalize(n *yaml.Node, depth int) error {
 			if key.Kind != yaml.ScalarNode {
 				return fmt.Errorf("template keys must be scalars")
 			}
-			if key.Value == "Fn::Transform" {
+			if key.Value == "Fn::Transform" && !allowTransform {
 				return fmt.Errorf("aws-local doesn't run transforms")
 			}
 			key.Tag = "!!str"

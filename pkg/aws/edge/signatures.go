@@ -78,6 +78,10 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, service string, f
 		protocol.WriteEC2Error(w, failure)
 		return
 	}
+	if service == "route53" {
+		protocol.WriteRestXMLError(w, "https://route53.amazonaws.com/doc/2013-04-01/", failure)
+		return
+	}
 	if r.Header.Get("Smithy-Protocol") == "rpc-v2-cbor" {
 		protocol.WriteCBORError(w, r, failure)
 		return

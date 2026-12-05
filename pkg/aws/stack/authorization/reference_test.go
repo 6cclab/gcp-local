@@ -141,3 +141,17 @@ func TestEC2Resources(t *testing.T) {
 		t.Errorf("AuthorizeSecurityGroupIngress resources = %v", got)
 	}
 }
+
+// Route 53 IDs arrive with a "/hostedzone/" style prefix, and tag operations
+// name the resource type, so only that type's ARN is checked.
+func TestRoute53Resources(t *testing.T) {
+	caller := protocol.Caller{Account: "000000000000", Region: "us-east-1"}
+	in := map[string]any{"Id": "/hostedzone/Z123"}
+	if got := Resources("route53:GetHostedZone", caller, resourceFields("route53", "GetHostedZone", in)); !reflect.DeepEqual(got, []string{"arn:aws:route53:::hostedzone/Z123"}) {
+		t.Errorf("GetHostedZone resources = %v", got)
+	}
+	tags := map[string]any{"ResourceType": "healthcheck", "ResourceId": "hc-1"}
+	if got := Resources("route53:ChangeTagsForResource", caller, resourceFields("route53", "ChangeTagsForResource", tags)); !reflect.DeepEqual(got, []string{"arn:aws:route53:::healthcheck/hc-1"}) {
+		t.Errorf("ChangeTagsForResource resources = %v", got)
+	}
+}

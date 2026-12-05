@@ -47,13 +47,20 @@ type codeRecord struct {
 
 // user is a pool user as stored. The password is a salted hash, and the SRP
 // verifier is what USER_SRP_AUTH checks.
+type passwordRecord struct{ Salt, Hash []byte }
+
 type user struct {
-	Username string            `json:"username"`
-	Attrs    map[string]string `json:"attrs"`
-	Status   string            `json:"status"`
-	Disabled bool              `json:"disabled,omitempty"`
-	Created  int64             `json:"created"`
-	Modified int64             `json:"modified"`
+	Passkeys          []passkey          `json:"passkeys,omitempty"`
+	Devices           map[string]device  `json:"devices,omitempty"`
+	PasswordHistory   []passwordRecord   `json:"passwordHistory,omitempty"`
+	PendingAttributes map[string]string  `json:"pendingAttributes,omitempty"`
+	Identities        []externalIdentity `json:"identities,omitempty"`
+	Username          string             `json:"username"`
+	Attrs             map[string]string  `json:"attrs"`
+	Status            string             `json:"status"`
+	Disabled          bool               `json:"disabled,omitempty"`
+	Created           int64              `json:"created"`
+	Modified          int64              `json:"modified"`
 
 	PassSalt    []byte `json:"passSalt,omitempty"`
 	PassHash    []byte `json:"passHash,omitempty"`
@@ -93,6 +100,15 @@ func (s *Service) saveUser(ctx context.Context, sc scope, p *poolRecord, u *user
 	}
 	_, err = sc.db.ExecContext(ctx, `INSERT INTO cognito_users (pool_id, username, data) VALUES (?, ?, ?)
 		ON CONFLICT (pool_id, username) DO UPDATE SET data = excluded.data`, p.Pool.Id, p.ukey(u.Username), data)
+	return err
+}
+
+func insertUser(ctx context.Context, db queryer, p *poolRecord, u *user) error {
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO cognito_users (pool_id, username, data) VALUES (?, ?, ?)`, p.Pool.Id, p.ukey(u.Username), data)
 	return err
 }
 
@@ -203,12 +219,30 @@ func (s *Service) updateUser(ctx context.Context, sc scope, p *poolRecord, usern
 
 // setPassword stores a password's hash and SRP verifier.
 func (s *Service) setPassword(p *poolRecord, u *user, password string) {
+	if n := p.policy().PasswordHistorySize; n != nil && *n > 0 && len(u.PassHash) > 0 {
+		u.PasswordHistory = append([]passwordRecord{{Salt: u.PassSalt, Hash: u.PassHash}}, u.PasswordHistory...)
+		u.PasswordHistory = u.PasswordHistory[:min(len(u.PasswordHistory), *n-1)]
+	} else {
+		u.PasswordHistory = nil
+	}
 	u.PassSalt = s.read(16)
 	u.PassHash = hashPassword(password, u.PassSalt)
 	salt := new(big.Int).SetBytes(s.read(16))
 	u.SRPSalt = salt.Text(16)
 	u.SRPVerifier = srpVerifier(poolName(p.Pool.Id), u.Username, password, salt).Text(16)
 	u.PassSet = s.now().UnixMilli()
+}
+
+func checkPasswordHistory(p *poolRecord, u *user, password string) error {
+	n := p.policy().PasswordHistorySize
+	if n == nil || *n <= 0 {
+		return nil
+	}
+	history := u.PasswordHistory[:min(len(u.PasswordHistory), *n-1)]
+	if u.passwordMatches(password) || slices.ContainsFunc(history, func(old passwordRecord) bool { return samePassword(password, old.Salt, old.Hash) }) {
+		return fail("PasswordHistoryPolicyViolationException", "Password was used previously.")
+	}
+	return nil
 }
 
 func (u *user) passwordMatches(password string) bool {

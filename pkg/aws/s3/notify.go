@@ -145,7 +145,7 @@ func sequencer(t time.Time) string { return fmt.Sprintf("%016X", t.UnixNano()) }
 // s3Event is the notification S3 sends to queues, topics and functions.
 func s3Event(b *bucket, event string, o *object, configID, principal string, now time.Time) []byte {
 	obj := map[string]any{"key": strings.ReplaceAll(url.QueryEscape(o.Key), "%2F", "/"), "sequencer": sequencer(now)}
-	if strings.HasPrefix(event, "ObjectCreated") {
+	if strings.HasPrefix(event, "ObjectCreated") || event == "LifecycleTransition" {
 		obj["size"] = o.Size
 		obj["eTag"] = strings.Trim(o.ETag, `"`)
 	}
@@ -168,6 +168,8 @@ func s3Event(b *bucket, event string, o *object, configID, principal string, now
 }
 
 var eventBridgeTypes = map[string]string{
+	"LifecycleExpiration":  "Object Deleted",
+	"LifecycleTransition":  "Object Storage Class Changed",
 	"ObjectCreated":        "Object Created",
 	"ObjectRemoved":        "Object Deleted",
 	"ObjectTagging:Put":    "Object Tags Added",
@@ -175,7 +177,9 @@ var eventBridgeTypes = map[string]string{
 }
 
 var eventBridgeReasons = map[string]string{
-	"ObjectCreated:Put": "PutObject", "ObjectCreated:Copy": "CopyObject",
+	"LifecycleExpiration:Delete":              "Lifecycle Expiration",
+	"LifecycleExpiration:DeleteMarkerCreated": "Lifecycle Expiration",
+	"ObjectCreated:Put":                       "PutObject", "ObjectCreated:Copy": "CopyObject",
 	"ObjectCreated:CompleteMultipartUpload": "CompleteMultipartUpload",
 	"ObjectRemoved:Delete":                  "DeleteObject", "ObjectRemoved:DeleteMarkerCreated": "DeleteObject",
 }
@@ -189,7 +193,7 @@ func eventBridgeEvent(b *bucket, event string, o *object, principal string, now 
 		detailType = eventBridgeTypes[kind]
 	}
 	obj := map[string]any{"key": o.Key, "sequencer": sequencer(now)}
-	if kind == "ObjectCreated" {
+	if kind == "ObjectCreated" || kind == "LifecycleTransition" {
 		obj["size"] = o.Size
 		obj["etag"] = strings.Trim(o.ETag, `"`)
 	}
@@ -201,9 +205,12 @@ func eventBridgeEvent(b *bucket, event string, o *object, principal string, now 
 	if r := eventBridgeReasons[event]; r != "" {
 		detail["reason"] = r
 	}
-	if event == "ObjectRemoved:DeleteMarkerCreated" {
+	if kind == "LifecycleTransition" {
+		detail["destination-storage-class"] = o.StorageClass
+	}
+	if strings.HasSuffix(event, ":DeleteMarkerCreated") {
 		detail["deletion-type"] = "Delete Marker Created"
-	} else if kind == "ObjectRemoved" {
+	} else if kind == "ObjectRemoved" || kind == "LifecycleExpiration" {
 		detail["deletion-type"] = "Permanently Deleted"
 	}
 	data, _ := json.Marshal(map[string]any{

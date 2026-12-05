@@ -1,7 +1,9 @@
 package template
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"net/netip"
@@ -287,7 +289,7 @@ func (e Environment) intrinsic(name string, arg any) (any, error) {
 		}
 		return result, nil
 	case "Fn::FindInMap":
-		if len(a) != 3 {
+		if len(a) != 3 && len(a) != 4 {
 			return invalid()
 		}
 		m, _ := e.Template.Mappings[String(a[0])].(Object)
@@ -295,7 +297,34 @@ func (e Environment) intrinsic(name string, arg any) (any, error) {
 		if result, exists := row[String(a[2])]; exists {
 			return result, nil
 		}
+		if len(a) == 4 {
+			// AWS::LanguageExtensions: a fourth argument supplies DefaultValue.
+			if options, ok := a[3].(Object); ok {
+				if fallback, ok := options["DefaultValue"]; ok {
+					return fallback, nil
+				}
+			}
+			return invalid()
+		}
 		return nil, fmt.Errorf("mapping %s::%s::%s not found", a[0], a[1], a[2])
+	case "Fn::Length":
+		if _, ok := value.([]any); !ok {
+			return invalid()
+		}
+		return len(a), nil
+	case "Fn::ToJsonString":
+		switch value.(type) {
+		case Object, []any:
+		default:
+			return invalid()
+		}
+		var buf bytes.Buffer
+		encoder := json.NewEncoder(&buf)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(value); err != nil {
+			return nil, err
+		}
+		return strings.TrimSuffix(buf.String(), "\n"), nil
 	case "Fn::Base64":
 		return base64.StdEncoding.EncodeToString([]byte(String(value))), nil
 	case "Fn::Cidr":
