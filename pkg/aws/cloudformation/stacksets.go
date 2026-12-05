@@ -389,7 +389,7 @@ func (s *Service) listStackSets(ctx context.Context, in *listInputPaged) (*stack
 	return &stackSetsResult{items, next}, err
 }
 
-func (s *Service) deleteStackSet(ctx context.Context, in *stackSetInput) (*struct{}, error) {
+func (s *Service) deleteStackSet(ctx context.Context, in *stackSetInput) (*emptyResult, error) {
 	c := protocol.CallerFrom(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -745,7 +745,7 @@ func (s *Service) runOperation(c protocol.Caller, setID, opID string, targets []
 
 // root is the identity a stack instance deploys as: the root of its account.
 func root(account string) *OperationIdentity {
-	return &OperationIdentity{PrincipalARN: "arn:aws:iam::" + account + ":root", UserID: account}
+	return &OperationIdentity{PrincipalARN: "arn:aws:iam::" + account + ":root", UserID: account, Authenticated: true}
 }
 
 // deploy runs one operation on a stack inline, as the worker would, and
@@ -1031,7 +1031,7 @@ func (s *Service) listOperationResults(ctx context.Context, in *listInputPaged) 
 	return &outcomesResult{items, next}, err
 }
 
-func (s *Service) stopOperation(ctx context.Context, in *listInputPaged) (*struct{}, error) {
+func (s *Service) stopOperation(ctx context.Context, in *listInputPaged) (*emptyResult, error) {
 	c := protocol.CallerFrom(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()

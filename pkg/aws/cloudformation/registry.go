@@ -250,6 +250,10 @@ func (s *Service) describeType(ctx context.Context, in *typeIdentifier) (*descri
 	return out, nil
 }
 
+// emptyResult is an output shape with no members, which awsQuery clients
+// expect an empty result element for.
+type emptyResult struct{}
+
 type registerTypeInput struct {
 	Type, TypeName, SchemaHandlerPackage, ExecutionRoleArn, ClientRequestToken string
 	LoggingConfig                                                              *loggingConfig
@@ -411,7 +415,7 @@ func (s *Service) mutableType(c protocol.Caller, doc *registryDoc, id typeIdenti
 	return t, nil
 }
 
-func (s *Service) setDefaultVersion(ctx context.Context, in *typeIdentifier) (*struct{}, error) {
+func (s *Service) setDefaultVersion(ctx context.Context, in *typeIdentifier) (*emptyResult, error) {
 	c := protocol.CallerFrom(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -430,7 +434,7 @@ func (s *Service) setDefaultVersion(ctx context.Context, in *typeIdentifier) (*s
 	return nil, s.saveRegistry(c, doc)
 }
 
-func (s *Service) deregisterType(ctx context.Context, in *typeIdentifier) (*struct{}, error) {
+func (s *Service) deregisterType(ctx context.Context, in *typeIdentifier) (*emptyResult, error) {
 	c := protocol.CallerFrom(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -495,7 +499,7 @@ func (s *Service) activateType(ctx context.Context, in *activateTypeInput) (*act
 	return &activateTypeResult{t.Arn}, s.saveRegistry(c, doc)
 }
 
-func (s *Service) deactivateType(ctx context.Context, in *typeIdentifier) (*struct{}, error) {
+func (s *Service) deactivateType(ctx context.Context, in *typeIdentifier) (*emptyResult, error) {
 	c := protocol.CallerFrom(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
