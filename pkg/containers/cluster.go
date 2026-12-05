@@ -1,0 +1,65 @@
+package containers
+
+import (
+	"bytes"
+	"context"
+	"strings"
+)
+
+// Exec runs a command inside a running container.
+func (d *Docker) Exec(ctx context.Context, name string, command ...string) ([]byte, error) {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, append([]string{"exec", name}, command...)...)
+	return out.Bytes(), err
+}
+
+// Running lists the names of running containers with the given labels.
+func (d *Docker) Running(ctx context.Context, labels map[string]string) ([]string, error) {
+	return d.names(ctx, []string{"ps", "--format", "{{.Names}}"}, labels)
+}
+
+func (d *Docker) names(ctx context.Context, args []string, labels map[string]string) ([]string, error) {
+	for _, key := range SortedKeys(labels) {
+		args = append(args, "--filter", "label="+key+"="+labels[key])
+	}
+	var out bytes.Buffer
+	err := d.run(ctx, &out, args...)
+	return strings.Fields(out.String()), err
+}
+
+// EnsureNetwork gives a cluster a private bridge with Docker name resolution.
+func (d *Docker) EnsureNetwork(ctx context.Context, name string, labels map[string]string) error {
+	if d.run(ctx, nil, "network", "inspect", "--format", "{{.Name}}", name) == nil {
+		return nil
+	}
+	args := []string{"network", "create"}
+	for _, key := range SortedKeys(labels) {
+		args = append(args, "--label", key+"="+labels[key])
+	}
+	return d.run(ctx, nil, append(args, name)...)
+}
+
+func (d *Docker) RemoveNetwork(ctx context.Context, name string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "network", "rm", name)
+	if err != nil && strings.Contains(out.String(), "not found") {
+		return nil
+	}
+	return err
+}
+
+func (d *Docker) EnsureVolume(ctx context.Context, name string, labels map[string]string) error {
+	args := []string{"volume", "create"}
+	for _, key := range SortedKeys(labels) {
+		args = append(args, "--label", key+"="+labels[key])
+	}
+	return d.run(ctx, nil, append(args, name)...)
+}
+
+func (d *Docker) Volumes(ctx context.Context, labels map[string]string) ([]string, error) {
+	return d.names(ctx, []string{"volume", "ls", "--format", "{{.Name}}"}, labels)
+}
+
+func (d *Docker) Networks(ctx context.Context, labels map[string]string) ([]string, error) {
+	return d.names(ctx, []string{"network", "ls", "--format", "{{.Name}}"}, labels)
+}

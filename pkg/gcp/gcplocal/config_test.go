@@ -31,6 +31,9 @@ func TestDefaultsWhenFileMissing(t *testing.T) {
 	}
 	for i, name := range ServiceNames {
 		sc := cfg.Services[name]
+		if name == "gke" {
+			i = 26
+		}
 		if sc.Port != 9000+i || sc.Listen != "localhost" || !sc.Enabled {
 			t.Errorf("%s: got %+v", name, sc)
 		}

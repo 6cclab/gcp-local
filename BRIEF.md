@@ -1316,6 +1316,19 @@ default. Configured Ollama and OpenAI-compatible backends receive translated
 messages, tools and JSON output settings. Safety settings are accepted without
 enforcement. Inference has no persistent state or Terraform-managed resources.
 
+### Phase 37: GKE
+
+Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
+a pinned k3s server and agent containers in Docker. Autopilot runs on the server. Cluster
+and pool operations are persisted, report progress from Kubernetes readiness checks, and
+survive emulator restarts. Docker volumes retain Kubernetes state until cluster deletion
+or reset. The Kubernetes bearer-token webhook checks project IAM when enforcement is enabled.
+The Terraform example creates and imports a cluster and a node pool, creates Kubernetes
+resources through the cluster endpoint, and destroys them again.
+
+GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
+settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1334,7 +1347,7 @@ enforcement. Inference has no persistent state or Terraform-managed resources.
 ## Future (Post-MVP)
 - [x] **Vertex AI** (Phase 35).
 - Compute Engine (minimal VM/instance management)
-- **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
+- [x] **GKE**: k3s clusters and node pools in Docker, with kubeconfig support (Phase 37).
 - **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
 
 ## Notes

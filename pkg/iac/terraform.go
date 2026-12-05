@@ -49,6 +49,7 @@ var emulated = map[string]struct{ service, path string }{
 	"redis_custom_endpoint":                  {"redis", "/v1/"},
 	"sql_custom_endpoint":                    {"sql", "/sql/v1beta4/"},
 	"vertex_ai_custom_endpoint":              {"vertexai", "/v1/"},
+	"container_custom_endpoint":              {"gke", "/v1/"}, // shared by google and google-beta
 	"alloydb_custom_endpoint":                {"alloydb", "/v1/"},
 	"spanner_custom_endpoint":                {"spanner", "/v1/"},
 	"big_query_custom_endpoint":              {"bigquery", "/bigquery/v2/"},

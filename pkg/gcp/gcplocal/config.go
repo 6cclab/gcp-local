@@ -17,7 +17,7 @@ import (
 // ServiceNames lists every service in port order: service i listens on
 // PortBase+i unless the config file gives it an explicit port. The gateway, on
 // PortBase itself, answers APIs gcp-local doesn't emulate (see pkg/gcp/gateway).
-var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai"}
+var ServiceNames = []string{"gateway", "storage", "pubsub", "functions", "iam", "secretmanager", "run", "firestore", "compute", "tasks", "scheduler", "kms", "artifactregistry", "eventarc", "logging", "monitoring", "dns", "redis", "sql", "spanner", "bigtable", "datastore", "bigquery", "workflows", "alloydb", "vertexai", "gke"}
 
 // Environment variables that override the config file.
 const (
@@ -58,9 +58,15 @@ type Config struct {
 	StateDir       string                   `json:"state_dir"`
 	Services       map[string]ServiceConfig `json:"services"`
 	VertexAI       VertexAIConfig           `json:"vertex_ai"`
+	GKE            GKEConfig                `json:"gke"`
 	IAM            IAMConfig                `json:"iam"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
+}
+
+// GKEConfig configures the local cluster runtime.
+type GKEConfig struct {
+	MaxNodesPerPool int32 `json:"max_nodes_per_pool"`
 }
 
 // ProjectConfig holds one project's settings.
@@ -96,6 +102,7 @@ func DefaultConfig() *Config {
 		PortBase:       9000,
 		StateDir:       Home(),
 		VertexAI:       VertexAIConfig{Backend: "stub", OllamaURL: "http://localhost:11434"},
+		GKE:            GKEConfig{MaxNodesPerPool: 3},
 		Services:       make(map[string]ServiceConfig, len(ServiceNames)),
 	}
 	for _, name := range ServiceNames {
@@ -112,6 +119,7 @@ type fileConfig struct {
 	PortBase       *int                         `json:"port_base"`
 	StateDir       *string                      `json:"state_dir"`
 	Services       map[string]fileServiceConfig `json:"services"`
+	GKE            *GKEConfig                   `json:"gke"`
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
@@ -161,6 +169,9 @@ func LoadFile(path string) (*Config, error) {
 		if err := json.Unmarshal(fc.VertexAI, &cfg.VertexAI); err != nil {
 			return nil, fmt.Errorf("config %s: vertex_ai: %w", path, err)
 		}
+	}
+	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
+		cfg.GKE = *fc.GKE
 	}
 	cfg.Projects = fc.Projects
 	for name, fsc := range fc.Services {
@@ -230,6 +241,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.VertexAI.Validate(); err != nil {
 		return err
+	}
+	if c.GKE.MaxNodesPerPool < 0 {
+		return errors.New("gke.max_nodes_per_pool must be positive")
 	}
 	owner := map[string]string{} // number → project
 	for id, pc := range c.Projects {
