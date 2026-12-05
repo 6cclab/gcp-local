@@ -6,27 +6,14 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"gcp-local/pkg/aws/apigateway/internal/gateway"
 )
 
 // parseOpenAPI reads an OpenAPI 3 or Swagger 2 document, as JSON or YAML.
 func parseOpenAPI(body []byte) (doc, error) {
-	var spec doc
-	if err := json.Unmarshal(body, &spec); err != nil {
-		var y any
-		if yerr := yaml.Unmarshal(body, &y); yerr != nil {
-			return nil, badRequest("Failed to parse the uploaded OpenAPI document: %v", err)
-		}
-		data, merr := json.Marshal(y)
-		if merr != nil {
-			return nil, badRequest("Failed to parse the uploaded OpenAPI document: %v", merr)
-		}
-		if err := json.Unmarshal(data, &spec); err != nil {
-			return nil, badRequest("Failed to parse the uploaded OpenAPI document: %v", err)
-		}
-	}
-	if spec == nil {
-		return nil, badRequest("Failed to parse the uploaded OpenAPI document: it is empty.")
+	spec, err := gateway.DecodeOpenAPI(body)
+	if err != nil {
+		return nil, badRequest("%v", err)
 	}
 	if v := str(spec, "swagger"); v != "" {
 		if !strings.HasPrefix(v, "2") {

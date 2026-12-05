@@ -1,7 +1,6 @@
 package apigateway
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -12,12 +11,14 @@ import (
 	"sync"
 	"time"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 )
 
 // authResult is what a Lambda authorizer answered, kept for its cache TTL.
 type authResult struct {
 	policy      any
+	simple      *bool
 	context     doc
 	principalID string
 	usageKey    string
@@ -48,6 +49,16 @@ func (c *authCache) put(key string, r authResult) {
 		c.results = map[string]authResult{}
 	}
 	c.results[key] = r
+}
+
+func (c *authCache) expire(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, r := range c.results {
+		if !now.Before(r.expires) {
+			delete(c.results, k)
+		}
+	}
 }
 
 func (c *authCache) forgetAPI(apiID string) {
@@ -249,14 +260,7 @@ func (inv *invocation) authorizeCognito(a doc) bool {
 	if len(token) > 7 && strings.EqualFold(token[:7], "bearer ") {
 		token = token[7:]
 	}
-	var verifier interface {
-		VerifyToken(ctx context.Context, poolARN, token string) (map[string]any, error)
-	}
-	if v := inv.s.opts.Verifier; v != nil {
-		if tv := v(); tv != nil {
-			verifier = tv
-		}
-	}
+	verifier := inv.s.cognitoVerifier()
 	if verifier == nil {
 		log.Printf("apigateway: %s %s on %s/%s needs a Cognito user pool authorizer, but Cognito isn't available in this aws-local", inv.httpMethod, inv.path, inv.apiID, inv.stageName)
 		inv.fail("AUTHORIZER_CONFIGURATION_ERROR", "")
@@ -490,3 +494,10 @@ func (inv *invocation) validate() bool {
 }
 
 var _ = http.StatusOK
+
+func (s *Service) cognitoVerifier() awslocal.TokenVerifier {
+	if s.opts.Verifier == nil {
+		return nil
+	}
+	return s.opts.Verifier()
+}

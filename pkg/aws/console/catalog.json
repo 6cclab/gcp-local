@@ -1520,6 +1520,120 @@
      }
     }
    ]
+  },
+  {
+   "name": "apigatewayv2",
+   "title": "API Gateway HTTP APIs",
+   "types": [
+    {
+     "key": "apis",
+     "name": "apis",
+     "parent": "",
+     "schema": "GetApiResponse",
+     "items": "items",
+     "id": "apiId",
+     "methods": {
+      "create": {
+       "op": "CreateApi",
+       "body": "CreateApiRequest",
+       "output": "CreateApiResponse"
+      },
+      "delete": {
+       "op": "DeleteApi",
+       "body": "DeleteApiRequest"
+      },
+      "get": {
+       "op": "GetApi",
+       "body": "GetApiRequest",
+       "output": "GetApiResponse"
+      },
+      "list": {
+       "op": "GetApis",
+       "body": "GetApisRequest",
+       "output": "GetApisResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateApi",
+       "body": "UpdateApiRequest",
+       "output": "UpdateApiResponse"
+      }
+     }
+    },
+    {
+     "key": "routes",
+     "name": "routes",
+     "parent": "apis",
+     "schema": "GetRouteResult",
+     "items": "items",
+     "id": "routeId",
+     "methods": {
+      "create": {
+       "op": "CreateRoute",
+       "body": "CreateRouteRequest",
+       "output": "CreateRouteResult"
+      },
+      "delete": {
+       "op": "DeleteRoute",
+       "body": "DeleteRouteRequest"
+      },
+      "get": {
+       "op": "GetRoute",
+       "body": "GetRouteRequest",
+       "output": "GetRouteResult"
+      },
+      "list": {
+       "op": "GetRoutes",
+       "body": "GetRoutesRequest",
+       "output": "GetRoutesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateRoute",
+       "body": "UpdateRouteRequest",
+       "output": "UpdateRouteResult"
+      }
+     }
+    },
+    {
+     "key": "stages",
+     "name": "stages",
+     "parent": "apis",
+     "schema": "GetStageResponse",
+     "items": "items",
+     "id": "stageName",
+     "methods": {
+      "create": {
+       "op": "CreateStage",
+       "body": "CreateStageRequest",
+       "output": "CreateStageResponse"
+      },
+      "delete": {
+       "op": "DeleteStage",
+       "body": "DeleteStageRequest"
+      },
+      "get": {
+       "op": "GetStage",
+       "body": "GetStageRequest",
+       "output": "GetStageResponse"
+      },
+      "list": {
+       "op": "GetStages",
+       "body": "GetStagesRequest",
+       "output": "GetStagesResponse",
+       "tokenIn": "nextToken",
+       "tokenOut": "nextToken"
+      },
+      "update": {
+       "op": "UpdateStage",
+       "body": "UpdateStageRequest",
+       "output": "UpdateStageResponse"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -2762,6 +2876,893 @@
     },
     "required": [
      "restApiId",
+     "stageName"
+    ]
+   }
+  },
+  "apigatewayv2": {
+   "AccessLogSettings": {
+    "type": "object",
+    "description": "Settings for logging access in a stage.",
+    "properties": {
+     "destinationArn": {
+      "type": "string",
+      "description": "The ARN of the CloudWatch Logs log group to receive access logs."
+     },
+     "format": {
+      "type": "string",
+      "description": "A single line format of the access logs of data, as specified by selected $context variables. The format must include at least $context.requestId."
+     }
+    }
+   },
+   "Cors": {
+    "type": "object",
+    "description": "Represents a CORS configuration. Supported only for HTTP APIs. See Configuring CORS for more information.",
+    "properties": {
+     "allowCredentials": {
+      "type": "boolean",
+      "description": "Specifies whether credentials are included in the CORS request. Supported only for HTTP APIs."
+     },
+     "allowHeaders": {
+      "type": "array",
+      "description": "Represents a collection of allowed headers. Supported only for HTTP APIs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "allowMethods": {
+      "type": "array",
+      "description": "Represents a collection of allowed HTTP methods. Supported only for HTTP APIs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "allowOrigins": {
+      "type": "array",
+      "description": "Represents a collection of allowed origins. Supported only for HTTP APIs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "exposeHeaders": {
+      "type": "array",
+      "description": "Represents a collection of exposed headers. Supported only for HTTP APIs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "maxAge": {
+      "type": "integer",
+      "description": "The number of seconds that the browser should cache preflight request results. Supported only for HTTP APIs."
+     }
+    }
+   },
+   "CreateApiRequest": {
+    "type": "object",
+    "description": "Creates a new Api resource to represent an API.",
+    "properties": {
+     "apiKeySelectionExpression": {
+      "type": "string",
+      "description": "An API key selection expression. Supported only for WebSocket APIs. See API Key Selection Expressions."
+     },
+     "corsConfiguration": {
+      "description": "A CORS configuration. Supported only for HTTP APIs. See Configuring CORS for more information.",
+      "$ref": "Cors"
+     },
+     "credentialsArn": {
+      "type": "string",
+      "description": "This property is part of quick create. It specifies the credentials required for the integration, if any. For a Lambda integration, three options are available. To specify an IAM Role for API Gateway to assume, use the role's Amazon Resource Name (ARN). To require that the caller's identity be passed through from the…"
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the API."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint."
+     },
+     "disableSchemaValidation": {
+      "type": "boolean",
+      "description": "Avoid validating models when creating a deployment. Supported only for WebSocket APIs."
+     },
+     "ipAddressType": {
+      "type": "string",
+      "description": "The IP address types that can invoke the API.",
+      "enum": [
+       "dualstack",
+       "ipv4"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the API."
+     },
+     "protocolType": {
+      "type": "string",
+      "description": "The API protocol.",
+      "enum": [
+       "HTTP",
+       "WEBSOCKET"
+      ]
+     },
+     "routeKey": {
+      "type": "string",
+      "description": "This property is part of quick create. If you don't specify a routeKey, a default route of $default is created. The $default route acts as a catch-all for any request made to your API, for a particular stage. The $default route key can't be modified. You can add routes after creating the API, and you can update the…"
+     },
+     "routeSelectionExpression": {
+      "type": "string",
+      "description": "The route selection expression for the API. For HTTP APIs, the routeSelectionExpression must be ${request.method} ${request.path}. If not provided, this will be the default for HTTP APIs. This property is required for WebSocket APIs."
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "target": {
+      "type": "string",
+      "description": "This property is part of quick create. Quick create produces an API with an integration, a default catch-all route, and a default stage which is configured to automatically deploy changes. For HTTP integrations, specify a fully qualified URL. For Lambda integrations, specify a function ARN. The type of the integration…"
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     }
+    },
+    "required": [
+     "name",
+     "protocolType"
+    ]
+   },
+   "CreateRouteRequest": {
+    "type": "object",
+    "description": "Creates a new Route resource to represent a route.",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "apiKeyRequired": {
+      "type": "boolean",
+      "description": "Specifies whether an API key is required for the route. Supported only for WebSocket APIs."
+     },
+     "authorizationScopes": {
+      "type": "array",
+      "description": "The authorization scopes supported by this route.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "authorizationType": {
+      "type": "string",
+      "description": "The authorization type for the route. For WebSocket APIs, valid values are NONE for open access, AWS_IAM for using AWS IAM permissions, and CUSTOM for using a Lambda authorizer For HTTP APIs, valid values are NONE for open access, JWT for using JSON Web Tokens, AWS_IAM for using AWS IAM permissions, and CUSTOM for…",
+      "enum": [
+       "AWS_IAM",
+       "CUSTOM",
+       "JWT",
+       "NONE"
+      ]
+     },
+     "authorizerId": {
+      "type": "string",
+      "description": "The identifier of the Authorizer resource to be associated with this route. The authorizer identifier is generated by API Gateway when you created the authorizer."
+     },
+     "modelSelectionExpression": {
+      "type": "string",
+      "description": "The model selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "operationName": {
+      "type": "string",
+      "description": "The operation name for the route."
+     },
+     "requestModels": {
+      "type": "object",
+      "description": "The request models for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "The request parameters for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "$ref": "ParameterConstraints"
+      }
+     },
+     "routeKey": {
+      "type": "string",
+      "description": "The route key for the route."
+     },
+     "routeResponseSelectionExpression": {
+      "type": "string",
+      "description": "The route response selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "target": {
+      "type": "string",
+      "description": "The target for the route."
+     }
+    },
+    "required": [
+     "apiId",
+     "routeKey"
+    ]
+   },
+   "CreateStageRequest": {
+    "type": "object",
+    "description": "Creates a new Stage resource to represent a stage.",
+    "properties": {
+     "accessLogSettings": {
+      "description": "Settings for logging access in this stage.",
+      "$ref": "AccessLogSettings"
+     },
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "autoDeploy": {
+      "type": "boolean",
+      "description": "Specifies whether updates to an API automatically trigger a new deployment. The default value is false."
+     },
+     "clientCertificateId": {
+      "type": "string",
+      "description": "The identifier of a client certificate for a Stage. Supported only for WebSocket APIs."
+     },
+     "defaultRouteSettings": {
+      "description": "The default route settings for the stage.",
+      "$ref": "RouteSettings"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The deployment identifier of the API stage."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description for the API stage."
+     },
+     "routeSettings": {
+      "type": "object",
+      "description": "Route settings for the stage, by routeKey.",
+      "additionalProperties": {
+       "$ref": "RouteSettings"
+      }
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the stage."
+     },
+     "stageVariables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for a Stage. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "apiId",
+     "stageName"
+    ]
+   },
+   "DeleteApiRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     }
+    },
+    "required": [
+     "apiId"
+    ]
+   },
+   "DeleteRouteRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "routeId": {
+      "type": "string",
+      "description": "The route ID."
+     }
+    },
+    "required": [
+     "apiId",
+     "routeId"
+    ]
+   },
+   "DeleteStageRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The stage name. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     }
+    },
+    "required": [
+     "apiId",
+     "stageName"
+    ]
+   },
+   "GetApiRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     }
+    },
+    "required": [
+     "apiId"
+    ]
+   },
+   "GetApiResponse": {
+    "type": "object",
+    "properties": {
+     "apiEndpoint": {
+      "type": "string",
+      "description": "The URI of the API, of the form {api-id}.execute-api.{region}.amazonaws.com. The stage name is typically appended to this URI to form a complete path to a deployed API stage."
+     },
+     "apiGatewayManaged": {
+      "type": "boolean",
+      "description": "Specifies whether an API is managed by API Gateway. You can't update or delete a managed API by using API Gateway. A managed API can be deleted only through the tooling or service that created it."
+     },
+     "apiId": {
+      "type": "string",
+      "description": "The API ID."
+     },
+     "apiKeySelectionExpression": {
+      "type": "string",
+      "description": "An API key selection expression. Supported only for WebSocket APIs. See API Key Selection Expressions."
+     },
+     "corsConfiguration": {
+      "description": "A CORS configuration. Supported only for HTTP APIs.",
+      "$ref": "Cors"
+     },
+     "createdDate": {
+      "description": "The timestamp when the API was created.",
+      "format": "timestamp"
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the API."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint."
+     },
+     "disableSchemaValidation": {
+      "type": "boolean",
+      "description": "Avoid validating models when creating a deployment. Supported only for WebSocket APIs."
+     },
+     "importInfo": {
+      "type": "array",
+      "description": "The validation information during API import. This may include particular properties of your OpenAPI definition which are ignored during import. Supported only for HTTP APIs.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ipAddressType": {
+      "type": "string",
+      "description": "The IP address types that can invoke the API.",
+      "enum": [
+       "dualstack",
+       "ipv4"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the API."
+     },
+     "protocolType": {
+      "type": "string",
+      "description": "The API protocol.",
+      "enum": [
+       "HTTP",
+       "WEBSOCKET"
+      ]
+     },
+     "routeSelectionExpression": {
+      "type": "string",
+      "description": "The route selection expression for the API. For HTTP APIs, the routeSelectionExpression must be ${request.method} ${request.path}. If not provided, this will be the default for HTTP APIs. This property is required for WebSocket APIs."
+     },
+     "tags": {
+      "type": "object",
+      "description": "A collection of tags associated with the API.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     },
+     "warnings": {
+      "type": "array",
+      "description": "The warning messages reported when failonwarnings is turned on during API import.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "GetApisRequest": {
+    "type": "object",
+    "properties": {
+     "maxResults": {
+      "type": "string",
+      "description": "The maximum number of elements to be returned for this resource."
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The next page of elements from this collection. Not valid for the last element of the collection."
+     }
+    }
+   },
+   "GetRouteRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "routeId": {
+      "type": "string",
+      "description": "The route ID."
+     }
+    },
+    "required": [
+     "apiId",
+     "routeId"
+    ]
+   },
+   "GetRouteResult": {
+    "type": "object",
+    "properties": {
+     "apiGatewayManaged": {
+      "type": "boolean",
+      "description": "Specifies whether a route is managed by API Gateway. If you created an API using quick create, the $default route is managed by API Gateway. You can't modify the $default route key."
+     },
+     "apiKeyRequired": {
+      "type": "boolean",
+      "description": "Specifies whether an API key is required for this route. Supported only for WebSocket APIs."
+     },
+     "authorizationScopes": {
+      "type": "array",
+      "description": "A list of authorization scopes configured on a route. The scopes are used with a JWT authorizer to authorize the method invocation. The authorization works by matching the route scopes against the scopes parsed from the access token in the incoming request. The method invocation is authorized if any route scope…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "authorizationType": {
+      "type": "string",
+      "description": "The authorization type for the route. For WebSocket APIs, valid values are NONE for open access, AWS_IAM for using AWS IAM permissions, and CUSTOM for using a Lambda authorizer For HTTP APIs, valid values are NONE for open access, JWT for using JSON Web Tokens, AWS_IAM for using AWS IAM permissions, and CUSTOM for…",
+      "enum": [
+       "AWS_IAM",
+       "CUSTOM",
+       "JWT",
+       "NONE"
+      ]
+     },
+     "authorizerId": {
+      "type": "string",
+      "description": "The identifier of the Authorizer resource to be associated with this route. The authorizer identifier is generated by API Gateway when you created the authorizer."
+     },
+     "modelSelectionExpression": {
+      "type": "string",
+      "description": "The model selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "operationName": {
+      "type": "string",
+      "description": "The operation name for the route."
+     },
+     "requestModels": {
+      "type": "object",
+      "description": "The request models for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "The request parameters for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "$ref": "ParameterConstraints"
+      }
+     },
+     "routeId": {
+      "type": "string",
+      "description": "The route ID."
+     },
+     "routeKey": {
+      "type": "string",
+      "description": "The route key for the route."
+     },
+     "routeResponseSelectionExpression": {
+      "type": "string",
+      "description": "The route response selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "target": {
+      "type": "string",
+      "description": "The target for the route."
+     }
+    }
+   },
+   "GetRoutesRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "maxResults": {
+      "type": "string",
+      "description": "The maximum number of elements to be returned for this resource."
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The next page of elements from this collection. Not valid for the last element of the collection."
+     }
+    },
+    "required": [
+     "apiId"
+    ]
+   },
+   "GetStageRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The stage name. Stage names can only contain alphanumeric characters, hyphens, and underscores. Maximum length is 128 characters."
+     }
+    },
+    "required": [
+     "apiId",
+     "stageName"
+    ]
+   },
+   "GetStageResponse": {
+    "type": "object",
+    "properties": {
+     "accessLogSettings": {
+      "description": "Settings for logging access in this stage.",
+      "$ref": "AccessLogSettings"
+     },
+     "apiGatewayManaged": {
+      "type": "boolean",
+      "description": "Specifies whether a stage is managed by API Gateway. If you created an API using quick create, the $default stage is managed by API Gateway. You can't modify the $default stage."
+     },
+     "autoDeploy": {
+      "type": "boolean",
+      "description": "Specifies whether updates to an API automatically trigger a new deployment. The default value is false."
+     },
+     "clientCertificateId": {
+      "type": "string",
+      "description": "The identifier of a client certificate for a Stage. Supported only for WebSocket APIs."
+     },
+     "createdDate": {
+      "description": "The timestamp when the stage was created.",
+      "format": "timestamp"
+     },
+     "defaultRouteSettings": {
+      "description": "Default route settings for the stage.",
+      "$ref": "RouteSettings"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The identifier of the Deployment that the Stage is associated with. Can't be updated if autoDeploy is enabled."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the stage."
+     },
+     "lastDeploymentStatusMessage": {
+      "type": "string",
+      "description": "Describes the status of the last deployment of a stage. Supported only for stages with autoDeploy enabled."
+     },
+     "lastUpdatedDate": {
+      "description": "The timestamp when the stage was last updated.",
+      "format": "timestamp"
+     },
+     "routeSettings": {
+      "type": "object",
+      "description": "Route settings for the stage, by routeKey.",
+      "additionalProperties": {
+       "$ref": "RouteSettings"
+      }
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The name of the stage."
+     },
+     "stageVariables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for a stage resource. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "object",
+      "description": "The collection of tags. Each tag element is associated with a given resource.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "GetStagesRequest": {
+    "type": "object",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "maxResults": {
+      "type": "string",
+      "description": "The maximum number of elements to be returned for this resource."
+     },
+     "nextToken": {
+      "type": "string",
+      "description": "The next page of elements from this collection. Not valid for the last element of the collection."
+     }
+    },
+    "required": [
+     "apiId"
+    ]
+   },
+   "ParameterConstraints": {
+    "type": "object",
+    "description": "Validation constraints imposed on parameters of a request (path, query string, headers).",
+    "properties": {
+     "required": {
+      "type": "boolean",
+      "description": "Whether or not the parameter is required."
+     }
+    }
+   },
+   "RouteSettings": {
+    "type": "object",
+    "description": "Represents a collection of route settings.",
+    "properties": {
+     "dataTraceEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether (true) or not (false) data trace logging is enabled for this route. This property affects the log entries pushed to Amazon CloudWatch Logs. Supported only for WebSocket APIs."
+     },
+     "detailedMetricsEnabled": {
+      "type": "boolean",
+      "description": "Specifies whether detailed metrics are enabled."
+     },
+     "loggingLevel": {
+      "type": "string",
+      "description": "Specifies the logging level for this route: INFO, ERROR, or OFF. This property affects the log entries pushed to Amazon CloudWatch Logs. Supported only for WebSocket APIs.",
+      "enum": [
+       "ERROR",
+       "INFO",
+       "OFF"
+      ]
+     },
+     "throttlingBurstLimit": {
+      "type": "integer",
+      "description": "Specifies the throttling burst limit."
+     },
+     "throttlingRateLimit": {
+      "type": "number",
+      "description": "Specifies the throttling rate limit."
+     }
+    }
+   },
+   "UpdateApiRequest": {
+    "type": "object",
+    "description": "Updates an Api.",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "apiKeySelectionExpression": {
+      "type": "string",
+      "description": "An API key selection expression. Supported only for WebSocket APIs. See API Key Selection Expressions."
+     },
+     "corsConfiguration": {
+      "description": "A CORS configuration. Supported only for HTTP APIs.",
+      "$ref": "Cors"
+     },
+     "credentialsArn": {
+      "type": "string",
+      "description": "This property is part of quick create. It specifies the credentials required for the integration, if any. For a Lambda integration, three options are available. To specify an IAM Role for API Gateway to assume, use the role's Amazon Resource Name (ARN). To require that the caller's identity be passed through from the…"
+     },
+     "description": {
+      "type": "string",
+      "description": "The description of the API."
+     },
+     "disableExecuteApiEndpoint": {
+      "type": "boolean",
+      "description": "Specifies whether clients can invoke your API by using the default execute-api endpoint. By default, clients can invoke your API with the default https://{api_id}.execute-api.{region}.amazonaws.com endpoint. To require that clients use a custom domain name to invoke your API, disable the default endpoint."
+     },
+     "disableSchemaValidation": {
+      "type": "boolean",
+      "description": "Avoid validating models when creating a deployment. Supported only for WebSocket APIs."
+     },
+     "ipAddressType": {
+      "type": "string",
+      "description": "The IP address types that can invoke your API or domain name.",
+      "enum": [
+       "dualstack",
+       "ipv4"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the API."
+     },
+     "routeKey": {
+      "type": "string",
+      "description": "This property is part of quick create. If not specified, the route created using quick create is kept. Otherwise, this value replaces the route key of the quick create route. Additional routes may still be added after the API is updated. Supported only for HTTP APIs."
+     },
+     "routeSelectionExpression": {
+      "type": "string",
+      "description": "The route selection expression for the API. For HTTP APIs, the routeSelectionExpression must be ${request.method} ${request.path}. If not provided, this will be the default for HTTP APIs. This property is required for WebSocket APIs."
+     },
+     "target": {
+      "type": "string",
+      "description": "This property is part of quick create. For HTTP integrations, specify a fully qualified URL. For Lambda integrations, specify a function ARN. The type of the integration will be HTTP_PROXY or AWS_PROXY, respectively. The value provided updates the integration URI and integration type. You can update a quick-created…"
+     },
+     "version": {
+      "type": "string",
+      "description": "A version identifier for the API."
+     }
+    },
+    "required": [
+     "apiId"
+    ]
+   },
+   "UpdateRouteRequest": {
+    "type": "object",
+    "description": "Updates a Route.",
+    "properties": {
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "apiKeyRequired": {
+      "type": "boolean",
+      "description": "Specifies whether an API key is required for the route. Supported only for WebSocket APIs."
+     },
+     "authorizationScopes": {
+      "type": "array",
+      "description": "The authorization scopes supported by this route.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "authorizationType": {
+      "type": "string",
+      "description": "The authorization type for the route. For WebSocket APIs, valid values are NONE for open access, AWS_IAM for using AWS IAM permissions, and CUSTOM for using a Lambda authorizer For HTTP APIs, valid values are NONE for open access, JWT for using JSON Web Tokens, AWS_IAM for using AWS IAM permissions, and CUSTOM for…",
+      "enum": [
+       "AWS_IAM",
+       "CUSTOM",
+       "JWT",
+       "NONE"
+      ]
+     },
+     "authorizerId": {
+      "type": "string",
+      "description": "The identifier of the Authorizer resource to be associated with this route. The authorizer identifier is generated by API Gateway when you created the authorizer."
+     },
+     "modelSelectionExpression": {
+      "type": "string",
+      "description": "The model selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "operationName": {
+      "type": "string",
+      "description": "The operation name for the route."
+     },
+     "requestModels": {
+      "type": "object",
+      "description": "The request models for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "requestParameters": {
+      "type": "object",
+      "description": "The request parameters for the route. Supported only for WebSocket APIs.",
+      "additionalProperties": {
+       "$ref": "ParameterConstraints"
+      }
+     },
+     "routeId": {
+      "type": "string",
+      "description": "The route ID."
+     },
+     "routeKey": {
+      "type": "string",
+      "description": "The route key for the route."
+     },
+     "routeResponseSelectionExpression": {
+      "type": "string",
+      "description": "The route response selection expression for the route. Supported only for WebSocket APIs."
+     },
+     "target": {
+      "type": "string",
+      "description": "The target for the route."
+     }
+    },
+    "required": [
+     "apiId",
+     "routeId"
+    ]
+   },
+   "UpdateStageRequest": {
+    "type": "object",
+    "description": "Updates a Stage.",
+    "properties": {
+     "accessLogSettings": {
+      "description": "Settings for logging access in this stage.",
+      "$ref": "AccessLogSettings"
+     },
+     "apiId": {
+      "type": "string",
+      "description": "The API identifier."
+     },
+     "autoDeploy": {
+      "type": "boolean",
+      "description": "Specifies whether updates to an API automatically trigger a new deployment. The default value is false."
+     },
+     "clientCertificateId": {
+      "type": "string",
+      "description": "The identifier of a client certificate for a Stage."
+     },
+     "defaultRouteSettings": {
+      "description": "The default route settings for the stage.",
+      "$ref": "RouteSettings"
+     },
+     "deploymentId": {
+      "type": "string",
+      "description": "The deployment identifier for the API stage. Can't be updated if autoDeploy is enabled."
+     },
+     "description": {
+      "type": "string",
+      "description": "The description for the API stage."
+     },
+     "routeSettings": {
+      "type": "object",
+      "description": "Route settings for the stage.",
+      "additionalProperties": {
+       "$ref": "RouteSettings"
+      }
+     },
+     "stageName": {
+      "type": "string",
+      "description": "The stage name. Stage names can contain only alphanumeric characters, hyphens, and underscores, or be $default. Maximum length is 128 characters."
+     },
+     "stageVariables": {
+      "type": "object",
+      "description": "A map that defines the stage variables for a Stage. Variable names can have alphanumeric and underscore characters, and the values must match [A-Za-z0-9-._~:/?#&=,]+.",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "apiId",
      "stageName"
     ]
    }

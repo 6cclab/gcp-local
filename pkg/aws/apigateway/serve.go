@@ -16,30 +16,41 @@ import (
 	"strings"
 	"time"
 
+	"gcp-local/pkg/aws/apigateway/internal/gateway"
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/edge"
 	"gcp-local/pkg/aws/protocol"
 )
 
-// Where deployed stages are served. The host form is what an API's invoke
-// URL names; the path forms are for clients that can't resolve *.localhost,
-// and for scripts written for LocalStack.
-const (
-	invokePath = "/_aws-local/execute-api/"
-	maxRequest = 10 << 20 // API Gateway's payload limit
-)
+const maxRequest = 10 << 20 // API Gateway's payload limit
 
-var (
-	invokeHost = regexp.MustCompile(`^([a-z0-9]{10})\.execute-api\.([a-z0-9-]+)\.localhost$`)
-	userPath   = regexp.MustCompile(`^/restapis/([a-z0-9]{10})/([^/]+)/_user_request_(/.*)?$`)
-)
+var userPath = regexp.MustCompile(`^/restapis/([a-z0-9]{10})/([^/]+)/_user_request_(/.*)?$`)
 
 // RegisterHTTP serves deployed stages on the edge.
 func (s *Service) RegisterHTTP(e *edge.Edge) {
-	h := http.HandlerFunc(s.serveStage)
-	e.HandleHost(invokeHost.MatchString, h)
-	e.HandlePathPrefix(invokePath, h)
-	e.HandlePath(userPath.MatchString, h)
+	s.RegisterGateways(e, true, false)
+}
+
+// RegisterGateways installs shared execute-api routing for both API protocols.
+func (s *Service) RegisterGateways(e *edge.Edge, rest, httpAPI bool) {
+	if !rest && !httpAPI {
+		return
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if httpAPI && s.serveHTTPAPI(w, r) {
+			return
+		}
+		if rest {
+			s.serveStage(w, r)
+			return
+		}
+		writeMessage(w, 404, "Not Found")
+	})
+	e.HandleHost(gateway.IsExecuteAPIHost, h)
+	e.HandlePathPrefix(gateway.ExecuteAPIPrefix, h)
+	if rest {
+		e.HandlePath(userPath.MatchString, http.HandlerFunc(s.serveStage))
+	}
 }
 
 // InvokeURL is where a stage is served, in the host form.
@@ -188,19 +199,10 @@ func (s *Service) serveStage(rw http.ResponseWriter, r *http.Request) {
 // parseInvoke reads the API, stage and path out of a request in any of the
 // three forms. region is only known from the host form.
 func parseInvoke(r *http.Request) (apiID, region, stage, path string, ok bool) {
-	host := strings.ToLower(r.Host)
-	host, _, _ = strings.Cut(host, ":")
 	p := r.URL.Path
-	if m := invokeHost.FindStringSubmatch(host); m != nil {
-		apiID, region = m[1], m[2]
-		rest := strings.TrimPrefix(p, "/")
-		stage, rest, _ = strings.Cut(rest, "/")
-		return apiID, region, stage, "/" + rest, stage != ""
-	}
-	if rest, found := strings.CutPrefix(p, invokePath); found {
-		apiID, rest, _ = strings.Cut(rest, "/")
-		stage, rest, _ = strings.Cut(rest, "/")
-		return apiID, "", stage, "/" + rest, apiID != "" && stage != ""
+	if api, region, remainder, found := gateway.ExecuteAPIPath(r.Host, p); found {
+		stage, rest, _ := strings.Cut(strings.TrimPrefix(remainder, "/"), "/")
+		return api, region, stage, "/" + rest, stage != ""
 	}
 	if m := userPath.FindStringSubmatch(p); m != nil {
 		rest := m[3]

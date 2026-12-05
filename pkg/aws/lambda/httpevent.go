@@ -19,6 +19,8 @@ import (
 type HTTPEventContext struct {
 	RawPath, RouteKey, Stage, AccountID, DomainName, DomainPrefix, APIID, RequestID string
 	Time                                                                            time.Time
+	PathParameters, StageVariables                                                  map[string]string
+	Authorizer                                                                      map[string]any
 }
 
 // BuildHTTPEvent returns an HTTP payload format 2.0 event without consuming the
@@ -70,6 +72,16 @@ func BuildHTTPEvent(r *http.Request, body []byte, meta HTTPEventContext) json.Ra
 			"http":      doc{"method": r.Method, "path": rawPath, "protocol": r.Proto, "sourceIp": sourceIP, "userAgent": r.UserAgent()},
 		},
 	}
+	if len(meta.PathParameters) > 0 {
+		event["pathParameters"] = meta.PathParameters
+	}
+	if len(meta.StageVariables) > 0 {
+		event["stageVariables"] = meta.StageVariables
+	}
+	if len(meta.Authorizer) > 0 {
+		event["requestContext"].(doc)["authorizer"] = meta.Authorizer
+	}
+
 	if len(cookies) > 0 {
 		event["cookies"] = cookies
 	}
