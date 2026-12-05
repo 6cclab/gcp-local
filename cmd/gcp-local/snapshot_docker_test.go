@@ -16,7 +16,7 @@ import (
 	"cloud.google.com/go/redis/apiv1/redispb"
 	"google.golang.org/api/option"
 
-	"gcp-local/pkg/redis"
+	"gcp-local/pkg/gcp/redis"
 )
 
 func TestSnapshotRestoresContainerData(t *testing.T) {

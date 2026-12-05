@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 

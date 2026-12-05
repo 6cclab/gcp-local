@@ -4,11 +4,11 @@ import (
 	"net/http"
 	"time"
 
-	"gcp-local/pkg/gateway"
-	"gcp-local/pkg/gcplocal"
-	"gcp-local/pkg/iam"
-	"gcp-local/pkg/iamcheck"
-	"gcp-local/pkg/storage"
+	"gcp-local/pkg/gcp/gateway"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iam"
+	"gcp-local/pkg/gcp/iamcheck"
+	"gcp-local/pkg/gcp/storage"
 )
 
 // enforcement is IAM enforcement ("iam": {"enforce": true}): the guard that

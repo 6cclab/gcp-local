@@ -22,8 +22,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/console"
-	"gcp-local/pkg/gcplocal"
-	"gcp-local/pkg/snapshot"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/snapshot"
 )
 
 func newMCPCmd(configPath *string) *cobra.Command {

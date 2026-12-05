@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 

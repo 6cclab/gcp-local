@@ -12,8 +12,8 @@ import (
 	"golang.org/x/term"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/functions"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/functions"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 

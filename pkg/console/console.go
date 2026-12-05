@@ -3,7 +3,7 @@
 // /_console/, the health probe and metrics behind the overview, the
 // Terraform directories the consoles read state from, the proxy to a
 // service's own API, and the cloud picker's API. Each binary adds its own
-// API: pkg/console/gcp and pkg/aws/console.
+// API: pkg/gcp/console and pkg/aws/console.
 package console
 
 import (

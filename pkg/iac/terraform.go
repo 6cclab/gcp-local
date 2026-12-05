@@ -45,7 +45,7 @@ var emulated = map[string]struct{ service, path string }{
 	"eventarc_custom_endpoint":               {"eventarc", "/v1/"},
 	"logging_custom_endpoint":                {"logging", "/v2/"},
 	"monitoring_custom_endpoint":             {"monitoring", "/"},
-	"dns_custom_endpoint":                    {"dns", "/v1/dns/"}, // not /dns/v1/: see pkg/dns Handler
+	"dns_custom_endpoint":                    {"dns", "/v1/dns/"}, // not /dns/v1/: see pkg/gcp/dns Handler
 	"redis_custom_endpoint":                  {"redis", "/v1/"},
 	"sql_custom_endpoint":                    {"sql", "/sql/v1beta4/"},
 	"alloydb_custom_endpoint":                {"alloydb", "/v1/"},

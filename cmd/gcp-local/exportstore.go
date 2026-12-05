@@ -4,8 +4,8 @@ import (
 	"errors"
 	"io"
 
-	"gcp-local/pkg/pubsub"
-	"gcp-local/pkg/storage"
+	"gcp-local/pkg/gcp/pubsub"
+	"gcp-local/pkg/gcp/storage"
 )
 
 // exportStore gives Pub/Sub's Cloud Storage subscriptions the missing-bucket

@@ -139,7 +139,7 @@ sm, err := secretmanager.NewRESTClient(ctx,
 	option.WithoutAuthentication())
 ```
 
-In Go, `pkg/client` does both. It finds the running gcp-local, sets the emulator variables in
+In Go, `pkg/gcp/client` does both. It finds the running gcp-local, sets the emulator variables in
 your process and gives you the options for the rest:
 
 ```go
@@ -563,7 +563,7 @@ delivered since gcp-local started, and what the last one got back.
 
 Deploy a workflow, start an execution, read its result. One port serves the Workflows API and the
 Workflow Executions API, over gRPC and REST. Use Google's `cloud.google.com/go/workflows` clients
-with `ep.GRPC("workflows")` or `ep.REST("workflows")` from `pkg/client`, or Terraform:
+with `ep.GRPC("workflows")` or `ep.REST("workflows")` from `pkg/gcp/client`, or Terraform:
 `workflows_custom_endpoint` is set for you by `gcp-local terraform`, and
 [`examples/terraform/workflows`](examples/terraform/workflows) deploys a workflow that archives an
 order over HTTP and publishes it to Pub/Sub. `eval "$(gcp-local env)"` sets gcloud's endpoints for
@@ -964,7 +964,7 @@ Callers say who they are with a bearer token:
 - A service account key file made while enforcement is on: its `token_uri` points at gcp-local, so
   Google's libraries sign in with it unchanged. Key files made before keep Google's URL.
 
-From Go, `pkg/client` sends the token for you:
+From Go, `pkg/gcp/client` sends the token for you:
 
 ```go
 sm, err := secretmanager.NewClient(ctx, ep.GRPCAs("secretmanager", "gcp-local:user:ana@example.com")...)
@@ -994,7 +994,7 @@ by gcp-local's APIs, which, like Google's, take only access tokens.
 
 Not emulated: conditions (a conditional binding grants nothing), custom roles, deny policies, groups,
 organization and folder policies, and `actAs`. Predefined roles are generated from Google's role
-reference (110 roles of these services, fetched 2026-12-04; `go run ./pkg/iamcheck/genroles` fetches
+reference (110 roles of these services, fetched 2026-12-04; `go run ./pkg/gcp/iamcheck/genroles` fetches
 them again), and a role that isn't there grants nothing. Google publishes no permission list for the
 basic roles: `roles/owner` grants everything, `roles/viewer` what each service's viewer role grants
 plus reading the project, and `roles/editor` everything except setting IAM policies and changing the

@@ -41,9 +41,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/redis"
 	"gcp-local/pkg/iac"
-	"gcp-local/pkg/redis"
 )
 
 func TestIaCAcceptance(t *testing.T) {

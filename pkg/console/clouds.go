@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 

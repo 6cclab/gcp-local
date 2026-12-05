@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/compute"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/compute"
+	"gcp-local/pkg/gcp/gcplocal"
 )
 
 func newStatusCmd(configPath *string) *cobra.Command {

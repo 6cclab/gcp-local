@@ -2,7 +2,7 @@ package main
 
 // One end-to-end flow through the real binary: config, start, status, a
 // request, stop, reset. The rules behind each command are tested in
-// pkg/gcplocal and pkg/storage.
+// pkg/gcp/gcplocal and pkg/gcp/storage.
 
 import (
 	"errors"

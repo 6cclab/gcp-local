@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../../pkg/console/gcp/catalog.json";
+import raw from "../../../pkg/gcp/console/catalog.json";
 import {
   type Catalog, type HttpMethod, type Type, apiRoot, cellText, columns, createNeeds, createURL, displayName, fillPath, findType, idParam, isOutputOnly, itemParams, listNeeds,
   listURL, placeholders, referenceId, singular, countOf, referenceStart, resolve, typeLabel, typeTitle,

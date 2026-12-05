@@ -68,7 +68,7 @@ second `plan` reports no changes, `import` works for the resources the provider 
 - **HTTP Server**: Standard library `net/http`, custom middleware. Unencrypted HTTP/2 is on, so gRPC
   clients connect to the same ports as REST clients
 - **gRPC**: `google.golang.org/grpc`, for APIs whose client libraries use gRPC (Pub/Sub). Their REST
-  API is transcoded from the `google.api.http` annotations in the API's protos (`pkg/rest`), so one
+  API is transcoded from the `google.api.http` annotations in the API's protos (`pkg/gcp/rest`), so one
   implementation answers both
 - **Serialization**: `encoding/json`, `golang.org/x/net/html/charset` for text
 
@@ -94,7 +94,7 @@ Each service shares a persistent state directory (`~/.gcp-local/projects/<projec
 - **Secret values**: encrypted with AES-256-GCM, with a key generated on first start and kept in the
   state directory (`secretmanager.key`, mode 0600). It keeps values out of the database file, not away
   from anyone who can read your home directory. `reset` leaves the key in place
-- **IAM policies**: one table per project database (`pkg/iampolicy`), shared by every service that has
+- **IAM policies**: one table per project database (`pkg/gcp/iampolicy`), shared by every service that has
   resources with policies: buckets, topics, subscriptions, secrets, service accounts, projects
 - **Functions**: specs and long-running operations in SQLite; each build is a Docker image
   (`gcp-local-fn/<state key>/<project>/<region>/<function>`), and the last build's log is under
@@ -121,20 +121,20 @@ Tests sit next to the code they test (`*_test.go`), so unit tests can reach unex
 gcp-local/
 ├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu/firebase wrappers
 │                          # (plus the CLI and IaC acceptance tests)
-├── pkg/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
-├── pkg/gateway/           # Project lookups and IAM, "not emulated" for every other API
+├── pkg/gcp/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
+├── pkg/gcp/gateway/           # Project lookups and IAM, "not emulated" for every other API
 ├── pkg/console/           # Management console: its API, the proxy, the embedded app (dist/)
 │   └── gencatalog/        # Writes catalog.json from Google's discovery documents
 ├── web/                   # The console's React app (Vite, Vitest, Playwright)
-├── pkg/client/            # SetEndpoints: points google-cloud-go at a running gcp-local
+├── pkg/gcp/client/            # SetEndpoints: points google-cloud-go at a running gcp-local
 ├── pkg/iac/               # Renders the Terraform override from the provider schema
-├── pkg/rest/              # REST → gRPC transcoding from google.api.http annotations
-├── pkg/iampolicy/         # IAM policies for every service's resources (etags, masks, validation)
-├── pkg/storage/           # Cloud Storage: buckets, objects, uploads, ACLs, signed URLs, IAM
-├── pkg/pubsub/            # Pub/Sub: topics, subscriptions, delivery, push, dead letters
-├── pkg/secretmanager/     # Secret Manager: secrets, versions, encryption
-├── pkg/iam/               # IAM: service accounts, keys
-├── pkg/functions/         # Cloud Run functions
+├── pkg/gcp/rest/              # REST → gRPC transcoding from google.api.http annotations
+├── pkg/gcp/iampolicy/         # IAM policies for every service's resources (etags, masks, validation)
+├── pkg/gcp/storage/           # Cloud Storage: buckets, objects, uploads, ACLs, signed URLs, IAM
+├── pkg/gcp/pubsub/            # Pub/Sub: topics, subscriptions, delivery, push, dead letters
+├── pkg/gcp/secretmanager/     # Secret Manager: secrets, versions, encryption
+├── pkg/gcp/iam/               # IAM: service accounts, keys
+├── pkg/gcp/functions/         # Cloud Run functions
 │   ├── service.go         # Functions API, operations, deploys
 │   ├── invoke.go          # Function URLs, cold starts, Pub/Sub events as CloudEvents
 │   ├── runtime.go         # Docker: buildpacks builds and containers
@@ -148,7 +148,7 @@ gcp-local/
 ## Phase Plan
 ### Phase 1: Foundation + Cloud Storage
 - Project scaffold, cobra CLI, package structure
-- Server lifecycle manager (`pkg/gcplocal/server.go`)
+- Server lifecycle manager (`pkg/gcp/gcplocal/server.go`)
 - Config loader (`~/.gcp-local/config.json`)
 - **Cloud Storage** — full bucket CRUD, object CRUD, presigned URLs, ACLs
 
@@ -171,11 +171,11 @@ detach, and a deleted topic's subscriptions moving to `_deleted-topic_`. Push re
 10s to 600s even without a retry policy; real Pub/Sub's push backoff isn't documented in the API, so
 this is a guess. Stopping the stack ends open streams with UNAVAILABLE, which clients retry.
 Topics, subscriptions and dead-letter topics can be in different projects (each is stored in its own
-project's state; `pkg/pubsub/crossproject_test.go`, `examples/terraform/pubsub-cross-project`).
+project's state; `pkg/gcp/pubsub/crossproject_test.go`, `examples/terraform/pubsub-cross-project`).
 
-BigQuery and Cloud Storage subscriptions: built in wave 2 (`pkg/pubsub/export.go`, `exportrules.go`).
+BigQuery and Cloud Storage subscriptions: built in wave 2 (`pkg/gcp/pubsub/export.go`, `exportrules.go`).
 An export loop beside the push loop leases messages, writes them, acks what was written and nacks the
-rest with the retry backoff. BigQuery through `pkg/bigquery/insert.go` (`TableColumns`, `InsertRows`:
+rest with the retry backoff. BigQuery through `pkg/gcp/bigquery/insert.go` (`TableColumns`, `InsertRows`:
 into an existing table, never creating or widening it): `data`, `write_metadata`, `use_table_schema`,
 `use_topic_schema` (Avro and proto), `drop_unknown_fields` (top level). Cloud Storage: batches by
 `max_duration`, `max_bytes` and `max_messages` on the service clock, kept in memory and flushed on stop;
@@ -245,7 +245,7 @@ Built:
 - **IaC**: `google_cloudfunctions2_function` and its IAM resources, through
   `cloudfunctions2_custom_endpoint`. The functions example runs in the acceptance test with
   `GCP_LOCAL_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
-- **Client helper**: `pkg/client.SetEndpoints(project)` finds the running gcp-local, sets
+- **Client helper**: `pkg/gcp/client.SetEndpoints(project)` finds the running gcp-local, sets
   `STORAGE_EMULATOR_HOST`, `PUBSUB_EMULATOR_HOST` and `GOOGLE_CLOUD_PROJECT`, and returns gRPC and REST
   client options for the other services. It returns an `*Endpoints` as well as the error, since
   those services have no emulator variable.
@@ -314,7 +314,7 @@ Built:
   `/PROJECT/REGION/SERVICE/…` and at the root of `SERVICE.REGION.PROJECT.localhost`, with the
   template's timeout.
 - **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
-  proxy) moved to `pkg/containers`, and long-running operations to `pkg/lro`. Every container is
+  proxy) moved to `pkg/containers`, and long-running operations to `pkg/gcp/lro`. Every container is
   labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
   killed stack left behind.
 - **IaC**: `examples/terraform/run`: a service with a service account, a plain and a secret
@@ -358,7 +358,7 @@ Built:
   for each new order, and (Phase 27) an Eventarc trigger on the same collection.
 
 TTL (wave 2): `ttlConfig` fields are swept every minute (`Options.TTLInterval`, injected clock) once
-the emulator runs; expired documents are deleted through its REST API (`pkg/firestore/ttl.go`), so
+the emulator runs; expired documents are deleted through its REST API (`pkg/gcp/firestore/ttl.go`), so
 delete triggers fire. Field paths with backticks or dots weren't tried.
 
 Not emulated: index requirements (queries run without them), removing a trigger from a
@@ -382,7 +382,7 @@ Built:
   Run and functions proxies. Each global forwarding rule listens on its own port from
   `port_base + 100`, kept in `compute_ports` so it survives restarts. Every request reads the rule,
   proxy and URL map, so changes apply at once.
-- **Routing** (`pkg/compute/urlmap.go`, unit tested as a pure function): host rules (exact, then the
+- **Routing** (`pkg/gcp/compute/urlmap.go`, unit tested as a pure function): host rules (exact, then the
   longest wildcard, then `*`; a `.localhost` suffix is ignored), route rules by priority (prefix,
   full path, regex, header and query matches, `invert_match`, `ignore_case`), path rules by longest
   match, weighted backend services, redirects (`https_redirect`, host, path, prefix, `strip_query`,
@@ -446,7 +446,7 @@ Built:
   (create, with a name or a generated ID; get and list in BASIC or FULL view; delete; run).
   Defaults Cloud Tasks fills in come back the same (500/s, burst 100, 1000 concurrent, 100 attempts,
   0.1s to 1h backoff, 16 doublings), so plans after apply show nothing.
-- **Dispatching** (`pkg/tasks/dispatch.go`): one loop sends due tasks while each running queue has
+- **Dispatching** (`pkg/gcp/tasks/dispatch.go`): one loop sends due tasks while each running queue has
   a token (a token bucket at `max_dispatches_per_second`) and room under
   `max_concurrent_dispatches`. A 2xx answer finishes the task; anything else, or no answer by the
   dispatch deadline, retries it after Cloud Tasks' documented backoff (doubling `max_doublings`
@@ -482,7 +482,7 @@ Built:
 - **Targets**: Pub/Sub, published in-process to gcp-local's Pub/Sub; HTTP, with
   `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
   `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
-  (shared with Cloud Tasks in `pkg/delivery`) and never run into the next scheduled run.
+  (shared with Cloud Tasks in `pkg/gcp/delivery`) and never run into the next scheduled run.
 - **IaC**: `examples/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
   token and retries, and a paused job.
 
@@ -566,7 +566,7 @@ Built:
   providers. Operations finish at once.
 - **Routing**: `google.cloud.pubsub.topic.v1.messagePublished` (the trigger's topic, or one made for
   it) and `google.cloud.storage.object.v1.*` (a bucket notification feeding a topic made for it),
-  through a push subscription, the same plumbing (`pkg/events`) event-triggered functions use.
+  through a push subscription, the same plumbing (`pkg/gcp/events`) event-triggered functions use.
   Events go to a Cloud Run service's URL plus the trigger's path, or an HTTP endpoint, in binary
   CloudEvents mode with an ID token for the trigger's service account. Non-2xx answers and
   unreachable destinations go back to Pub/Sub, which redelivers with backoff; a retry policy of one
@@ -589,7 +589,7 @@ Built:
   insert ID, request labels, partial success, dry run), `entries:list` (projects and log views,
   ordering, paging, each entry once), `entries:tail` (gRPC), logs (list, delete), monitored resource
   descriptors.
-- **Query language** (`pkg/logging/filter.go`): comparisons on any field, case-insensitive except
+- **Query language** (`pkg/gcp/logging/filter.go`): comparisons on any field, case-insensitive except
   regular expressions, severities and timestamps compared by order, value lists, AND/OR/NOT/-,
   bare words, `log_id`, `SEARCH` and `source`.
 - **Routing**: the `_Default` and `_Required` sinks and buckets, user sinks to log buckets, Pub/Sub
@@ -620,7 +620,7 @@ Built:
   prometheus): one point per series per request, GAUGE and CUMULATIVE, points in order and at least
   5 seconds apart, partial success. The first write creates the descriptor, with its labels; a
   declared descriptor fixes them. Points are kept six weeks on the injected clock.
-- **Reading** (`pkg/monitoring/rules.go`): `ListTimeSeries` filters with the Logging query language
+- **Reading** (`pkg/gcp/monitoring/rules.go`): `ListTimeSeries` filters with the Logging query language
   plus Cloud Monitoring's value functions (`starts_with`, `one_of`, `monitoring.regex.full_match` and
   so on); aligners DELTA, RATE, MIN, MAX, MEAN, COUNT, SUM and NEXT_OLDER, with cumulative resets;
   reducers SUM, MEAN, MIN, MAX and COUNT with `group_by_fields`; distributions merged bucket by
@@ -662,7 +662,7 @@ MONEY custom metrics, and synthetic monitors.
   DNS query
 
 Built:
-- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/dns`): managed
+- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/gcp/dns`): managed
   zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
   private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
   moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
@@ -672,7 +672,7 @@ Built:
   a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
   without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
   response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/dns/server.go`): UDP on the API's port number, on every address the listen
+- **DNS server** (`pkg/gcp/dns/server.go`): UDP on the API's port number, on every address the listen
   host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
   of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
   with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
@@ -738,7 +738,7 @@ container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the ful
   `google_sql_user` create a server, database and user in Docker that you can log in to
 
 Built:
-- **Cloud SQL Admin API v1beta4** (a discovery REST API, port 9018, `pkg/cloudsql`): instances
+- **Cloud SQL Admin API v1beta4** (a discovery REST API, port 9018, `pkg/gcp/cloudsql`): instances
   (insert, get, list, patch, update, delete, restart), databases (insert, get, list, delete), users
   (insert, get, list, update, delete), operations (get, list), tiers and flags lists.
 - **Servers**: `POSTGRES_14`, `15`, `16` and `MYSQL_8_0` run `postgres:<v>` and `mysql:8.0`. A new
@@ -781,7 +781,7 @@ reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
   and the clients need added
 
 Built:
-- **Emulator in Docker** (`pkg/spanner`), pinned image, started with the first request and stopped
+- **Emulator in Docker** (`pkg/gcp/spanner`), pinned image, started with the first request and stopped
   with gcp-local. One port (9019) serves gRPC (h2c, proxied to the emulator's 9010) and REST
   (proxied to its 9020): data, queries and transactions, and the instance and database admin APIs,
   are the emulator's. `containers.Container.ExtraPorts` and `Runtime.HostPort` publish and find the
@@ -801,7 +801,7 @@ Built:
 - **IaC**: `examples/terraform/spanner`: an instance with labels, a database with DDL and an index,
   IAM members on both; the e2e writes and reads rows (through the index) with Google's Go client.
 
-Rows that last (wave 2): `pkg/spanner/rows.go` saves each database's rows to
+Rows that last (wave 2): `pkg/gcp/spanner/rows.go` saves each database's rows to
 `projects/P/spanner/INSTANCE.DATABASE.rows` (JSON lines: a header per table with its columns and Spanner
 types, then one array of wire-format values per row) from one read-only transaction through Google's
 client library, tables in load order (`tableOrder`: interleave parents and foreign-key targets first),
@@ -844,7 +844,7 @@ Built (Bigtable, port 9020):
   deletion protection) in the project's database, before the client sees the call end. When the
   emulator starts, gcp-local creates the recorded tables again. A CreateTable in an instance that
   doesn't exist fails with NOT_FOUND, as in Bigtable. Deleting an instance deletes its tables, protected
-  or not. Rows (wave 2): `pkg/bigtable/rows.go` saves each instance's tables to
+  or not. Rows (wave 2): `pkg/gcp/bigtable/rows.go` saves each instance's tables to
   `projects/P/bigtable/INSTANCE.rows` (JSON lines, every cell with its microsecond timestamp, bytes as
   base64) through ReadRows, 5 s after the first unsaved write (MutateRow, MutateRows,
   CheckAndMutateRow, ReadModifyWriteRow, DropRowRange and the table calls) and on stop, and loads it
@@ -932,7 +932,7 @@ maps only a bucket's `lifecycle` to `lifecycle_rule` among API fields Terraform 
   the client libraries and Logging's sinks need added
 
 Built:
-- **An emulator per project** (`pkg/bigquery`), started by the project's first request, its SQLite
+- **An emulator per project** (`pkg/gcp/bigquery`), started by the project's first request, its SQLite
   database under `projects/P/bigquery` so data lasts. Port 9022 serves the REST API with or
   without `/bigquery/v2` (the Node.js client leaves it out) and uploads under
   `/upload/bigquery/v2`. `BIGQUERY_EMULATOR_HOST` for Python and Node.js, `big_query_custom_endpoint`
@@ -973,7 +973,7 @@ a placeholder token (the client crashes without one). A crash while a sink's tab
 again loses its rows.
 
 ### Phase 25: Pub/Sub snapshots, schemas and exactly-once delivery
-- **Seek and snapshots**, **schemas** and **exactly-once delivery** for `pkg/pubsub`, the parts of the
+- **Seek and snapshots**, **schemas** and **exactly-once delivery** for `pkg/gcp/pubsub`, the parts of the
   Pub/Sub API Phase 2 left at 501
 
 Built:
@@ -1004,7 +1004,7 @@ the 7-day cap on `UpdateSnapshot`'s expire time. Stored and returned but without
 expiration, message storage policy, KMS keys, push authentication.
 
 ### Phase 26: Cloud Storage data protection
-- **Retention, holds, soft delete and encryption keys** for `pkg/storage`, the way buckets that need
+- **Retention, holds, soft delete and encryption keys** for `pkg/gcp/storage`, the way buckets that need
   protecting use them
 
 Built:
@@ -1019,7 +1019,7 @@ Built:
   purge by the injected clock (when the bucket is next used), `softDeleteTime` and `hardDeleteTime`.
   Local writes that replace an object in place (Logging's sink files) skip it.
 - **Customer-managed keys (CMEK)**: through `storage.Keys`, an interface Cloud Storage takes from Cloud KMS
-  (`storage.Service.SetKeys`, the way notifications get Pub/Sub; `pkg/kms/storage_keys.go`). The key must
+  (`storage.Service.SetKeys`, the way notifications get Pub/Sub; `pkg/gcp/kms/storage_keys.go`). The key must
   exist, be usable and be shared with the Cloud Storage service agent
   (`roles/cloudkms.cryptoKeyEncrypterDecrypter`); reads fail when the version is disabled or destroyed.
 - **Customer-supplied keys (CSEK)**: the key's hash is recorded, and required on reads and on copy sources.
@@ -1030,7 +1030,7 @@ buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and a
 
 ### Phase 27: Firestore triggers through Eventarc
 - **Eventarc triggers on Firestore documents**, retries and update masks, with event routing moved into
-  the Firestore service (`pkg/firestore/events.go`)
+  the Firestore service (`pkg/gcp/firestore/events.go`)
 
 Built:
 - **Triggers**: functions and Eventarc triggers take `google.cloud.firestore.document.v1.{created,
@@ -1058,7 +1058,7 @@ none), retries that survive a restart, and removing a trigger from a running emu
 than `(default)` haven't been tried.
 
 ### Phase 28: Cloud Workflows
-- **Cloud Workflows** (`pkg/workflows`, service `workflows`, port index 23): deploy a workflow, run it,
+- **Cloud Workflows** (`pkg/gcp/workflows`, service `workflows`, port index 23): deploy a workflow, run it,
   read the result
 
 Built:
@@ -1097,10 +1097,10 @@ Not emulated: list filters, execution history levels, `navigationInfo`, step ent
 callback auth (any caller is accepted), CMEK (accepted, not used) and quotas.
 
 ### Phase 29: AlloyDB
-- **AlloyDB** (`pkg/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
+- **AlloyDB** (`pkg/gcp/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
 
 Built:
-- **Admin API v1** over gRPC and REST (`pkg/rest` transcoding from the proto's `google.api.http`
+- **Admin API v1** over gRPC and REST (`pkg/gcp/rest` transcoding from the proto's `google.api.http`
   annotations; operations under `/v1/projects/*/locations/*/operations/*`). Clusters, instances, users
   and backups, as LROs or calls on one `Service`, stored per project in SQLite (`alloydb_clusters`,
   `alloydb_instances`, `alloydb_backups`, `alloydb_operations`).
@@ -1108,7 +1108,7 @@ Built:
   `database_version` is empty), labelled `gcp-local.kind=alloydb`. Data lives in
   `projects/<p>/alloydb/<location>/<cluster>/data` and outlives the primary. The setup script on first
   start creates the `alloydbsuperuser` role (owner of the `postgres` database) and the initial user.
-  `pkg/cloudsql` exports `DialPostgres`, `ExecFormat`, `PostgresErr` and `AdminUser`, which the package
+  `pkg/gcp/cloudsql` exports `DialPostgres`, `ExecFormat`, `PostgresErr` and `AdminUser`, which the package
   shares with Cloud SQL.
 - **Address**: `getConnectionInfo` and `Instance.ipAddress` carry `127.0.0.1:port`, as the API has no
   field for a port. The cluster asks for 5432 first and keeps the port it gets.
@@ -1136,7 +1136,7 @@ sizes; PostgreSQL 13, 17 and 18.
   clients from reaching Google Cloud
 
 Built:
-- **Project snapshots**: `gcp-local snapshot save|restore|list|delete`. `pkg/snapshot` copies a project
+- **Project snapshots**: `gcp-local snapshot save|restore|list|delete`. `pkg/gcp/snapshot` copies a project
   directory under `$GCP_LOCAL_HOME/snapshots/NAME/` (manifest plus `data/`), replaces the target
   atomically (rename), and refuses a restore into another project.
 - **Live save and restore**: the gateway serves `POST /_gcp-local/admin/ops` and `GET .../ops/N`; the
@@ -1146,7 +1146,7 @@ Built:
   scheduler timers) and emulators keep data in containers, so swapping files under a running service
   would be wrong.
 - **The admin API** takes only JSON requests whose Host is localhost, so a web page can't call it.
-- **Env guard**: `RunState.CheckLocal` (`pkg/gcplocal/guard.go`) refuses a run state with a service whose
+- **Env guard**: `RunState.CheckLocal` (`pkg/gcp/gcplocal/guard.go`) refuses a run state with a service whose
   URL is empty or isn't http on localhost, 127.x, ::1 or 0.0.0.0. `gcp-local env` and
   `client.SetEndpoints` call it. `gcp-local env` also warns on stderr about emulator variables set to
   another address.
@@ -1163,8 +1163,8 @@ container may write files the host user can't read (reported as a copy error nam
 
 ### Phase 31: IAM enforcement (opt-in)
 
-Built: `iam.enforce` / `GCP_LOCAL_IAM_ENFORCE` (shown by `status`). `pkg/iamcheck`: a `Guard` per service
-port (HTTP middleware, gRPC first-message peek, the `pkg/rest` `Authorizer` hook), method-to-permission
+Built: `iam.enforce` / `GCP_LOCAL_IAM_ENFORCE` (shown by `status`). `pkg/gcp/iamcheck`: a `Guard` per service
+port (HTTP middleware, gRPC first-message peek, the `pkg/gcp/rest` `Authorizer` hook), method-to-permission
 tables for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM, predefined roles to
 permissions, and the evaluator (union over the resource's ancestors; `allUsers`, `allAuthenticatedUsers`,
 `domain:`, legacy project members; conditional bindings grant nothing). Callers: `Bearer
@@ -1194,7 +1194,7 @@ through IAM and Storage).
 Not emulated: conditions, custom roles, deny policies, groups, organization and folder hierarchy, VPC
 Service Controls, `actAs`, the dead-letter publishing identity, Workflows connectors calling as the
 workflow's service account, and enforcement on other services. Roles:
-`pkg/iamcheck/roles.json`, generated by `pkg/iamcheck/genroles` from
+`pkg/gcp/iamcheck/roles.json`, generated by `pkg/gcp/iamcheck/genroles` from
 cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager},
 kept to those services' permissions. The hand-written table it replaced had 20 roles wrong (comparison
 2026-12-04: e.g. taskRunner listing tasks, serviceAccountAdmin with actAs, cloudkms.viewer without
@@ -1275,11 +1275,11 @@ checked here):
   Google: refs stay in their region, an internal rule needs an active proxy-only subnetwork and
   takes its IP from its subnetwork, serverless backend services take no health checks, SSL policy
   profile and minimum TLS combinations, and `enabledFeatures` from Google's cipher table.
-- **Certificate Manager** (`pkg/certmanager`), **Serverless VPC Access** (`pkg/vpcaccess`) and
-  **Network Connectivity** service connection policies (`pkg/netconnectivity`): proto services on
+- **Certificate Manager** (`pkg/gcp/certmanager`), **Serverless VPC Access** (`pkg/gcp/vpcaccess`) and
+  **Network Connectivity** service connection policies (`pkg/gcp/netconnectivity`): proto services on
   `rest.Handler` with `lro.Store` operations, mounted on the gateway (`network_connectivity` and
   `network_connectivityv1`, the provider's two settings). The vpcaccess Go module (v1.16.1, the
-  latest) has no `UpdateConnector`, so `pkg/vpcaccess/patch.go` adds that method's descriptor.
+  latest) has no `UpdateConnector`, so `pkg/gcp/vpcaccess/patch.go` adds that method's descriptor.
 
 Tests: unit and client tests per package; `examples/terraform/internal-lb` (16 resources) and
 `examples/terraform/network-apis` (8) in the acceptance test with Terraform and OpenTofu, and by hand
@@ -1288,7 +1288,7 @@ with provider 6.x (apply, no-change plan, destroy) and an in-place connector upd
 Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID": {"number": "…"}}`,
 `Config.UseProjectNumbers`, read by `ProjectNumber` and `ResolveProject`). The report's missing
 **default service account** (a 404 on `371272199218-compute@developer.gserviceaccount.com`) came
-from the number: default accounts were already created on first use (`pkg/iam` `defaultAccount`),
+from the number: default accounts were already created on first use (`pkg/gcp/iam` `defaultAccount`),
 but only for gcp-local's derived number.
 
 ## Key Design Decisions

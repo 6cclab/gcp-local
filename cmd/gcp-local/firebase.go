@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 )
 
 // firebaseEndpoints are the variables firebase-tools reads each Google API's

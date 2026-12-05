@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 
