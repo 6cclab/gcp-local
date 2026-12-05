@@ -44,18 +44,9 @@ func (s *Service) setCode(ctx context.Context, ref functionRef, cfg, code doc) e
 		cfg["CodeSha256"] = base64.StdEncoding.EncodeToString(sum[:])
 		return nil
 	}
-	var data []byte
-	var err error
-	switch {
-	case code.str("ZipFile") != "":
-		data, err = base64.StdEncoding.DecodeString(code.str("ZipFile"))
-	case code.str("S3Bucket") != "" && code.str("S3Key") != "" && s.opts.Objects != nil:
-		data, err = s.opts.Objects.GetObject(ctx, ref.account, ref.region, code.str("S3Bucket"), code.str("S3Key"), code.str("S3ObjectVersion"))
-	default:
-		return invalid("Provide ZipFile or S3Bucket and S3Key for a Zip function.")
-	}
+	data, err := s.readZip(ctx, ref.account, ref.region, code)
 	if err != nil {
-		return invalid("Could not read deployment package: %v", err)
+		return err
 	}
 	sum := sha256.Sum256(data)
 	dir := filepath.Join(s.stateDir, "lambda", ref.account, ref.region, ref.name, fmt.Sprintf("%x", sum))
@@ -70,6 +61,23 @@ func (s *Service) setCode(ctx context.Context, ref functionRef, cfg, code doc) e
 	cfg["CodeSha256"] = base64.StdEncoding.EncodeToString(sum[:])
 	cfg["CodeSize"] = len(data)
 	return nil
+}
+
+func (s *Service) readZip(ctx context.Context, account, region string, code doc) ([]byte, error) {
+	var data []byte
+	var err error
+	switch {
+	case code.str("ZipFile") != "":
+		data, err = base64.StdEncoding.DecodeString(code.str("ZipFile"))
+	case code.str("S3Bucket") != "" && code.str("S3Key") != "" && s.opts.Objects != nil:
+		data, err = s.opts.Objects.GetObject(ctx, account, region, code.str("S3Bucket"), code.str("S3Key"), code.str("S3ObjectVersion"))
+	default:
+		return nil, invalid("Provide ZipFile or S3Bucket and S3Key.")
+	}
+	if err != nil {
+		return nil, invalid("Could not read deployment package: %v", err)
+	}
+	return data, nil
 }
 
 func saveZip(dir string, data []byte) error {
@@ -95,6 +103,10 @@ func saveZip(dir string, data []byte) error {
 }
 
 func extractZip(dir string, data []byte) error {
+	return unpackZip(dir, data, false)
+}
+
+func unpackZip(dir string, data []byte, overlay bool) error {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return invalid("Could not unzip the uploaded file: %v", err)
@@ -111,6 +123,11 @@ func extractZip(dir string, data []byte) error {
 		}
 		total += entry.UncompressedSize64
 		file := filepath.Join(dir, cleaned)
+		if overlay {
+			if err := prepareOverlay(dir, cleaned, entry.FileInfo().IsDir()); err != nil {
+				return err
+			}
+		}
 		if entry.FileInfo().IsDir() {
 			if err := os.MkdirAll(file, 0755); err != nil {
 				return err
@@ -143,4 +160,30 @@ func extractFile(file string, entry *zip.File) error {
 		return err
 	}
 	return closeErr
+}
+
+// prepareOverlay replaces file/directory conflicts inside a private staging tree.
+func prepareOverlay(dir, name string, directory bool) error {
+	for _, part := range strings.Split(path.Dir(name), "/") {
+		dir = filepath.Join(dir, part)
+		info, err := os.Stat(dir)
+		if err == nil && !info.IsDir() {
+			if err := os.Remove(dir); err != nil {
+				return err
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	base := filepath.Join(dir, path.Base(name))
+	if directory {
+		info, err := os.Stat(base)
+		if os.IsNotExist(err) || err == nil && info.IsDir() {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(base)
 }

@@ -3,10 +3,12 @@ package lambda
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -44,6 +46,7 @@ type Options struct {
 	Runtime  containers.Runtime
 	Now      func() time.Time
 	Endpoint func() string
+	Random   io.Reader // nil uses crypto/rand
 	Logs     LogWriter
 	Queues   QueueSource
 	Streams  StreamSource
@@ -74,11 +77,15 @@ var steps = []string{
   data TEXT NOT NULL,
   PRIMARY KEY(region, kind, owner, id)
  )`,
+	`CREATE INDEX lambda_url_targets ON lambda_resources(id) WHERE kind='url-target'`,
 }
 
 func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.Random == nil {
+		opts.Random = rand.Reader
 	}
 	if opts.Runtime == nil {
 		opts.Runtime = &containers.Docker{}
@@ -206,6 +213,11 @@ func (s store) transaction(ctx context.Context, write func(store) (doc, error)) 
 		return nil, err
 	}
 	return out, tx.Commit()
+}
+
+func (s store) transactionOnly(ctx context.Context, write func(store) error) error {
+	_, err := s.transaction(ctx, func(tx store) (doc, error) { return nil, write(tx) })
+	return err
 }
 
 func (s store) get(kind, owner, id string) (doc, error) {

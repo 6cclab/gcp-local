@@ -166,7 +166,14 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, tags, on-demand and provisioned modes | `SubscribeToShard`; encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis-sourced streams delivering to S3, buffered by size and interval | Other destinations are stored, not delivered |
-| Lambda | Zip and image functions, versions, aliases, permissions, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Layers are stored, not applied; function URLs aren't emulated |
+| Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
+
+Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
+If your client can't resolve subdomains of `localhost`, call
+`http://localhost:<edge-port>/_aws-local/lambda-url/<id>/<path>`. Both forms
+invoke the same function or alias. URLs configured with `AWS_IAM` require a
+SigV4 Authorization header. aws-local accepts the credential scope without
+verifying the signature.
 
 Lambda runs each function in AWS's public base image for its runtime
 (`public.ecr.aws/lambda/<runtime>`), which includes the Runtime Interface Emulator. Inside the
