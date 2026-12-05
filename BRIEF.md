@@ -457,15 +457,39 @@ Built:
   body without one; Cloud Tasks' headers (`User-Agent: Google-Cloud-Tasks`, `X-CloudTasks-QueueName`,
   `TaskName`, `TaskRetryCount`, `TaskExecutionCount`, `TaskETA`, `TaskPreviousResponse`,
   `TaskRetryReason`); the queue's HTTP target overrides (URI, method, headers, tokens); and for OIDC,
-  an ID token with Google's claims (audience defaulting to the URL), not signed by Google.
-- **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks.
+  an ID token with Google's claims (audience defaulting to the URL), signed (see Signed OIDC tokens).
+- **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks. A deleted
+  queue's name stays taken for seven days, on the service clock (`FAILED_PRECONDITION`, as Cloud Tasks
+  answers); the wait survives a restart.
+- **Signed OIDC tokens** (`pkg/gcp/oidc`, shared with Cloud Scheduler): one RSA key gcp-local keeps as
+  `oidc.key` in the state directory signs every task and job ID token (RS256, `iss`
+  `https://accounts.google.com`, Google's claims). The gateway serves its public half as a JWKS at
+  `/oauth2/v3/certs`, the path Google's libraries read. Google's Go validator
+  (`google.golang.org/api/idtoken`) takes no certs-URL option: its URL is fixed, so point its HTTP
+  client at the gateway (a transport that rewrites the host; the tests do). `Signer.VerifyOIDC(token,
+  audience)` checks a token in-process, for Cloud Run services and functions that check invokers.
+  One key signs for every service account (Google signs with its own keys, not per account); a token
+  from before `oidc.key` was deleted stops verifying. Eventarc's tokens are still unsigned.
+- **Batch operations**: `BatchCreateTasks` and `BatchDeleteTasks` return operations that are done when
+  the request returns (`projects/P/locations/L/operations/ID`, readable through the Operations API,
+  gRPC and REST). Each request is tried on its own: metadata lists failures by position
+  (`PARTIALLY_SUCCEEDED`), and when all fail the operation ends with the first error. `request_id` is
+  accepted and not used to deduplicate.
+- **Task log**: a queue with `stackdriver_logging_config.sampling_ratio` writes an `attemptDispatchLog`
+  entry when an attempt is sent and an `attemptResponseLog` entry when it ends (status, retry time) to
+  `cloudtasks.googleapis.com/task_operations_log` in Cloud Logging, resource `cloud_tasks_queue`,
+  with the `google.cloud.tasks.logging.v1.TaskActivityLog` payload. An attempt is logged when a roll
+  (injectable) is under the ratio; 1 logs all, 0 none. Written only when Cloud Logging runs.
+- **CMEK**: `GetCmekConfig` and `UpdateCmekConfig` on `projects/P/locations/L/cmekConfig`. The key must
+  exist in gcp-local's Cloud KMS and be an encryption key with an enabled primary version
+  (`kms.Service.CheckKey`); an empty key turns CMEK off. Stored and returned, not applied: stored
+  tasks aren't encrypted with it.
 - **IaC**: `examples/gcp/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
   enqueuer IAM member. Its acceptance check sends a task to gcp-local's Cloud Storage upload URL
   and waits for the object.
 
-Not emulated: App Engine tasks and routing, the seven-day wait before a deleted queue's name can be
-reused (it's free at once), signed OIDC tokens, `BatchCreateTasks` and `BatchDeleteTasks`, CMEK, and
-task logging.
+Not emulated: App Engine tasks and routing, encrypting stored tasks with the CMEK key (the config is
+stored and the key checked), and deduplicating batches by `request_id`.
 
 ### Phase 11: Cloud Scheduler
 - **Cron jobs** — HTTP and Pub/Sub targets on a schedule
@@ -478,16 +502,28 @@ Built:
 - **Scheduling**: unix-cron (five fields, names, ranges, lists, steps; day of month and day of week
   match either, as in cron) through `robfig/cron`, in the job's IANA time zone (`time/tzdata` is
   embedded). One loop runs due jobs on an injected clock; a paused job skips its runs; `RunJob` runs
-  any job now. Runs missed while gcp-local is stopped are skipped.
+  any job now. Runs missed while gcp-local is stopped are skipped: Google doesn't catch up either
+  (its schedule docs describe one exception, re-enabling the Cloud Scheduler API itself, where a job
+  that failed to run in the interim runs at once; gcp-local has no such state). Decided on the docs,
+  not on a running service.
+- **App Engine cron.yaml syntax** (`pkg/gcp/scheduler/legacy.go`), every form the App Engine
+  reference lists: `every N minutes|mins|hours`, with `from HH:MM to HH:MM` or `synchronized`;
+  `every day HH:MM`, `every monday,friday HH:MM`; ordinals with weekdays (`1st,3rd tuesday`,
+  `2nd,third wednesday of month 09:00`, `1st mon,wednesday,thu of sep,oct,nov 17:00`); and day lists
+  (`1,8,15,22 of month 09:00`, `1 of jan,april,july,oct 00:00`). Times default to 00:00; ordinals
+  are `1st` to `5th` or `first` to `fifth`. Unix-cron is tried first. An interval counts from the
+  start of the day (or its `from` time), so one that doesn't divide the day restarts at midnight;
+  Google's unsynchronized intervals count from the last run, which gcp-local doesn't.
+  The schedule is stored as written.
 - **Targets**: Pub/Sub, published in-process to gcp-local's Pub/Sub; HTTP, with
   `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
   `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
   (shared with Cloud Tasks in `pkg/gcp/delivery`) and never run into the next scheduled run.
+  OIDC tokens are signed with gcp-local's key, as for Cloud Tasks (see Phase 10).
 - **IaC**: `examples/gcp/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
-  token and retries, and a paused job.
+  token and retries, a paused job, and a job on the `2nd monday of month 09:00` schedule.
 
-Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
-catching up on runs missed while gcp-local was stopped.
+Not emulated: App Engine targets, and catching up on missed runs (Google doesn't do it either).
 
 ### Phase 12: Cloud KMS
 - **Keys** with real cryptography, for envelope encryption, signing and MACs
@@ -502,16 +538,47 @@ Built:
   decrypt finds it after rotation), RSA-PSS and PKCS#1 signing (2048 to 4096), EC P-256/P-384 and
   Ed25519 signing, RSA-OAEP decryption (SHA-1/256/512), HMAC (SHA-1/224/256/384/512). CRC32C
   checksums are checked and returned as Cloud KMS does.
+- **Raw encryption**: keys with purpose `RAW_ENCRYPT_DECRYPT` and `AES_128_GCM`, `AES_256_GCM`,
+  `AES_128_CBC`, `AES_256_CBC`, `AES_128_CTR`, `AES_256_CTR`; `RawEncrypt` and `RawDecrypt` return
+  and take the bare AES output plus the IV (12 bytes for GCM, 16 for CBC and CTR; made when not
+  given), so another AES implementation decrypts it. GCM takes additional data and a 12 to 16 byte
+  tag (default 16, appended to the ciphertext); CBC has no padding, so the plaintext must be a
+  multiple of 16 bytes.
+- **Post-quantum signing** (`pq.go`, Cloudflare CIRCL v1.6.5, BSD-3-Clause): `PQ_SIGN_ML_DSA_44`,
+  `_65`, `_87` and `PQ_SIGN_SLH_DSA_SHA2_128S`. `AsymmetricSign` signs `data` (not a digest, empty
+  context); `GetPublicKey` returns the raw NIST encoding in `public_key` with format `NIST_PQC`, no
+  PEM. Not built: the `_EXTERNAL_MU` variants and `PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256`.
+- **Import jobs** (`importjob.go`): `CreateImportJob`, `GetImportJob`, `ListImportJobs` with the RSA
+  methods (`RSA_OAEP_3072_SHA1_AES_256`, `RSA_OAEP_4096_SHA1_AES_256`, the SHA-256 forms, and direct
+  `RSA_OAEP_3072_SHA256`, `RSA_OAEP_4096_SHA256`), SOFTWARE and HSM. A job is `ACTIVE` at once with an
+  RSA wrapping key (PEM; the private half sealed) and expires three days later, on the service clock
+  (`EXPIRED`, key dropped). `ImportCryptoKeyVersion` unwraps (RSA-OAEP, then AES-KWP, RFC 5649, for
+  the AES methods), checks the material fits the algorithm (key length, PKCS #8 type and size), and
+  adds an enabled version with `import_job` and `import_time`; a symmetric key's first version
+  becomes primary. Import-only keys need `skip_initial_version_creation`. Not built: the HPKE methods
+  (ML-KEM, X-Wing), importing into an existing version (`crypto_key_version`), post-quantum imports.
+  `DELETE` on an import job answers 404, as Google does, so Terraform's destroy goes through.
+- **Autokey** (`autokey.go`): `AutokeyAdmin` (`GetAutokeyConfig`, `UpdateAutokeyConfig`,
+  `ShowEffectiveAutokeyConfig`) on `folders/F/autokeyConfig` and `projects/P/autokeyConfig`, and
+  `Autokey` (`CreateKeyHandle`, `GetKeyHandle`, `ListKeyHandles` with a `resource_type_selector`
+  filter). A project's own config wins, then its folder's (the project's folder is read from the
+  Resource Manager parent kept in its state). `CreateKeyHandle` is an operation, done when it
+  returns: it creates the key ring `autokey` in the handle's location of the key project, and in it an
+  HSM `GOOGLE_SYMMETRIC_ENCRYPTION` key named after the handle with a one-year rotation. Not built:
+  granting the resource's service agent access to the key, and IAM checks on the Autokey methods under
+  `iam.enforce`.
 - **Time**: on an injected clock, versions scheduled for destruction are destroyed (material erased)
   once `destroy_scheduled_duration` passes, and keys with a `rotation_period` rotate, both applied
   when a key is next read.
 - **Storage**: key material sealed with AES-256-GCM under `kms.key` in the state directory
   (`pkg/seal`, shared with Secret Manager).
 - **IaC**: `examples/gcp/terraform/kms`: a rotating key, a signing key, an IAM binding and
-  `google_kms_secret_ciphertext`.
+  `google_kms_secret_ciphertext`, plus a raw AES-GCM key, an import job with an import-only key, and
+  an Autokey config with a key handle for a project in a folder.
 
-Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection levels, key handles
-and Autokey. Ciphertexts aren't compatible with Google's.
+Not emulated: EXTERNAL and EXTERNAL_VPC protection levels (they need an external key manager; the
+level is rejected on create), the items listed under import jobs, post-quantum signing and Autokey
+above. Ciphertexts aren't compatible with Google's.
 
 ### Phase 13: Artifact Registry
 - **Repositories** and a Docker registry, so images built locally deploy to Cloud Run; the package

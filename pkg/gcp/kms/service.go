@@ -39,6 +39,7 @@ import (
 
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
+	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
 	"gcp-local/pkg/seal"
@@ -65,7 +66,21 @@ CREATE TABLE kms_versions (
 	spec     TEXT NOT NULL,
 	material BLOB
 );
-`}
+`, `
+CREATE TABLE kms_import_jobs (
+	name     TEXT PRIMARY KEY,
+	spec     TEXT NOT NULL,
+	material BLOB
+);
+CREATE TABLE kms_key_handles (
+	name TEXT PRIMARY KEY,
+	spec TEXT NOT NULL
+);
+CREATE TABLE kms_autokey_configs (
+	name TEXT PRIMARY KEY,
+	spec TEXT NOT NULL
+);
+` + lro.Schema("kms_operations")}
 
 // defaultDestroyDelay is how long a version waits between destroy and its
 // destruction, unless its key says otherwise.
@@ -83,13 +98,15 @@ var (
 type Service struct {
 	kmspb.UnimplementedKeyManagementServiceServer
 	iampb.UnimplementedIAMPolicyServer
+	*lro.Store
 
 	stateDir string
 	now      func() time.Time
 	sealer   *seal.Sealer
 
-	mu  sync.Mutex
-	dbs map[string]*sql.DB
+	mu      sync.Mutex
+	dbs     map[string]*sql.DB
+	folders *sql.DB // folders' Autokey configs
 }
 
 // Open opens the service. now is the clock; nil means time.Now.
@@ -101,7 +118,9 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{stateDir: stateDir, now: now, sealer: sl, dbs: map[string]*sql.DB{}}, nil
+	s := &Service{stateDir: stateDir, now: now, sealer: sl, dbs: map[string]*sql.DB{}}
+	s.Store = &lro.Store{Table: "kms_operations", Lock: &s.mu, DB: s.db}
+	return s, nil
 }
 
 // Close closes the databases.
@@ -113,6 +132,10 @@ func (s *Service) Close() error {
 		errs = append(errs, db.Close())
 	}
 	s.dbs = map[string]*sql.DB{}
+	if s.folders != nil {
+		errs = append(errs, s.folders.Close())
+		s.folders = nil
+	}
 	return errors.Join(errs...)
 }
 
@@ -122,8 +145,29 @@ func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	kmspb.RegisterKeyManagementServiceServer(g, s)
 	iampb.RegisterIAMPolicyServer(g, s)
+	autokey, admin := autokeyServer{s: s}, autokeyAdminServer{s: s}
+	kmspb.RegisterAutokeyServer(g, autokey)
+	kmspb.RegisterAutokeyAdminServer(g, admin)
+	longrunningpb.RegisterOperationsServer(g, s.Store)
 	r := &rest.Handler{}
 	if err := r.Register(kmspb.File_google_cloud_kms_v1_service_proto.Services().ByName("KeyManagementService"), s); err != nil {
+		return nil, err
+	}
+	if err := r.Register(kmspb.File_google_cloud_kms_v1_autokey_proto.Services().ByName("Autokey"), autokey); err != nil {
+		return nil, err
+	}
+	if err := r.Register(kmspb.File_google_cloud_kms_v1_autokey_admin_proto.Services().ByName("AutokeyAdmin"), admin); err != nil {
+		return nil, err
+	}
+	if err := s.Store.RegisterRegionalREST(r, false); err != nil {
+		return nil, err
+	}
+	// Cloud KMS has no way to delete an import job (they expire), so Google
+	// answers 404 to the DELETE Terraform sends on destroy, which Terraform
+	// takes as gone.
+	getJob := kmspb.File_google_cloud_kms_v1_service_proto.Services().ByName("KeyManagementService").Methods().ByName("GetImportJob")
+	del := &annotations.HttpRule{Pattern: &annotations.HttpRule_Delete{Delete: "/v1/{name=projects/*/locations/*/keyRings/*/importJobs/*}"}}
+	if err := r.AddRule(getJob, del, noImportJobDelete{}); err != nil {
 		return nil, err
 	}
 	iam := iampb.File_google_iam_v1_iam_policy_proto.Services().ByName("IAMPolicy").Methods()
@@ -502,6 +546,9 @@ func (s *Service) CreateCryptoKey(_ context.Context, r *kmspb.CreateCryptoKeyReq
 	if err := fillKeyDefaults(k); err != nil {
 		return nil, err
 	}
+	if k.ImportOnly && !r.GetSkipInitialVersionCreation() {
+		return nil, status.Error(codes.InvalidArgument, "An import-only key has no generated versions: set skip_initial_version_creation, then import a version.")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.db(ring.Project)
@@ -538,9 +585,9 @@ func (s *Service) CreateCryptoKey(_ context.Context, r *kmspb.CreateCryptoKeyReq
 // KMS's defaults.
 func fillKeyDefaults(k *kmspb.CryptoKey) error {
 	switch k.Purpose {
-	case encrypt, sign, decrypt, mac:
+	case encrypt, sign, decrypt, mac, rawEnc:
 	case kmspb.CryptoKey_CRYPTO_KEY_PURPOSE_UNSPECIFIED:
-		return status.Error(codes.InvalidArgument, "The key needs a purpose: ENCRYPT_DECRYPT, ASYMMETRIC_SIGN, ASYMMETRIC_DECRYPT or MAC.")
+		return status.Error(codes.InvalidArgument, "The key needs a purpose: ENCRYPT_DECRYPT, ASYMMETRIC_SIGN, ASYMMETRIC_DECRYPT, RAW_ENCRYPT_DECRYPT or MAC.")
 	default:
 		return status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s keys.", k.Purpose)
 	}
@@ -718,6 +765,9 @@ func (s *Service) CreateCryptoKeyVersion(_ context.Context, r *kmspb.CreateCrypt
 	db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM kms_versions WHERE key = ?`, k.Name).Scan(&n)
 	ver, err := s.newVersionLocked(db, k, n+1, s.now())
 	if err != nil {
+		return nil, err
+	}
+	if err := s.adoptPrimaryLocked(db, k, ver); err != nil {
 		return nil, err
 	}
 	return ver.v, nil
@@ -956,6 +1006,20 @@ func (s *Service) GetPublicKey(_ context.Context, r *kmspb.GetPublicKeyRequest) 
 	if ver.v.State != kmspb.CryptoKeyVersion_ENABLED {
 		return nil, status.Errorf(codes.FailedPrecondition, "%s is %s.", ver.v.Name, ver.v.State)
 	}
+	if pq := algorithms[ver.v.Algorithm].pq; pq != nil {
+		if f := r.GetPublicKeyFormat(); f != kmspb.PublicKey_PUBLIC_KEY_FORMAT_UNSPECIFIED && f != kmspb.PublicKey_NIST_PQC {
+			return nil, status.Errorf(codes.InvalidArgument, "%s is a post-quantum key: its public key is only available as NIST_PQC.", ver.v.Algorithm)
+		}
+		raw, err := pq.public(ver.material)
+		if err != nil {
+			return nil, err
+		}
+		return &kmspb.PublicKey{Algorithm: ver.v.Algorithm, Name: ver.v.Name, ProtectionLevel: ver.v.ProtectionLevel,
+			PublicKeyFormat: kmspb.PublicKey_NIST_PQC, PublicKey: &kmspb.ChecksummedData{Data: raw, Crc32CChecksum: wrapperspb.Int64(crc(raw))}}, nil
+	}
+	if r.GetPublicKeyFormat() == kmspb.PublicKey_NIST_PQC {
+		return nil, status.Errorf(codes.InvalidArgument, "%s isn't a post-quantum key: its public key is PEM.", ver.v.Algorithm)
+	}
 	p, err := publicPEM(ver.material)
 	if err != nil {
 		return nil, err
@@ -977,6 +1041,19 @@ func (s *Service) AsymmetricSign(_ context.Context, r *kmspb.AsymmetricSignReque
 	var input []byte
 	resp := &kmspb.AsymmetricSignResponse{Name: ver.v.Name, ProtectionLevel: ver.v.ProtectionLevel}
 	switch {
+	case a.pq != nil:
+		if r.GetData() == nil {
+			return nil, status.Errorf(codes.InvalidArgument, "%s signs data, not a digest.", ver.v.Algorithm)
+		}
+		if resp.VerifiedDataCrc32C, err = checkCRC(r.GetData(), r.GetDataCrc32C(), "data"); err != nil {
+			return nil, err
+		}
+		sig, err := a.pq.sign(ver.material, r.GetData())
+		if err != nil {
+			return nil, err
+		}
+		resp.Signature, resp.SignatureCrc32C = sig, wrapperspb.Int64(crc(sig))
+		return resp, nil
 	case ver.v.Algorithm == kmspb.CryptoKeyVersion_EC_SIGN_ED25519:
 		if input = r.GetData(); input == nil {
 			return nil, status.Error(codes.InvalidArgument, "An Ed25519 key signs data, not a digest.")
@@ -1185,4 +1262,11 @@ func (s *Service) Summaries(project string) []KeySummary {
 		out = append(out, sum)
 	}
 	return out
+}
+
+// noImportJobDelete answers DELETE on an import job the way Google does.
+type noImportJobDelete struct{}
+
+func (noImportJobDelete) GetImportJob(context.Context, *kmspb.GetImportJobRequest) (*kmspb.ImportJob, error) {
+	return nil, status.Error(codes.NotFound, "Method not found.")
 }
