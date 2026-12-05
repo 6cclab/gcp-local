@@ -169,6 +169,8 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ses":
 		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
 		alias("ConfigurationSetName", "ConfigurationSet")
+	case "rds":
+		alias("ResourceArn", "ResourceName")
 	case "ecr":
 		alias("RepositoryName", "repositoryName", "repositoryNames")
 		alias("Account", "registryId")
