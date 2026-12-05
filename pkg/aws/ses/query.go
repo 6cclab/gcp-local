@@ -109,6 +109,22 @@ func (s *Service) registerQuery() {
 			}
 		})
 	})
+	queryOp(s, "SetIdentityHeadersInNotificationsEnabled", func(d dataStore, in *SetIdentityHeadersInNotificationsEnabledRequest, _ *SetIdentityHeadersInNotificationsEnabledResponse) error {
+		kind := strings.ToLower(in.NotificationType)
+		if kind != "bounce" && kind != "complaint" && kind != "delivery" {
+			return protocol.Invalid("Invalid notification type: %s", in.NotificationType)
+		}
+		return updateIdentity(d, in.Identity, "InvalidParameterValue", func(i *identity) {
+			switch kind {
+			case "bounce":
+				i.Notification.HeadersInBounceNotificationsEnabled = in.Enabled
+			case "complaint":
+				i.Notification.HeadersInComplaintNotificationsEnabled = in.Enabled
+			case "delivery":
+				i.Notification.HeadersInDeliveryNotificationsEnabled = in.Enabled
+			}
+		})
+	})
 	queryOp(s, "SetIdentityMailFromDomain", func(d dataStore, in *SetIdentityMailFromDomainRequest, _ *SetIdentityMailFromDomainResponse) error {
 		return updateIdentity(d, in.Identity, "InvalidParameterValue", func(i *identity) { setMailFrom(i, in.MailFromDomain, in.BehaviorOnMXFailure) })
 	})

@@ -80,6 +80,14 @@ type SetIdentityNotificationTopicRequest struct {
 
 type SetIdentityNotificationTopicResponse struct{}
 
+type SetIdentityHeadersInNotificationsEnabledRequest struct {
+	Identity         string
+	NotificationType string
+	Enabled          bool
+}
+
+type SetIdentityHeadersInNotificationsEnabledResponse struct{}
+
 type SetIdentityFeedbackForwardingEnabledRequest struct {
 	Identity          string
 	ForwardingEnabled bool
