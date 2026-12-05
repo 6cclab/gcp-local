@@ -30,7 +30,7 @@ func TestClientSubscribeToShard(t *testing.T) {
 			defer svc.Close()
 			handler := edge.New(nil, awslocal.DefaultRegion)
 			handler.Handle("kinesis", svc.Handler(), kinesis.TargetPrefix)
-			manager := local.NewServerManager(awslocal.HealthPath, local.WithUnencryptedHTTP2())
+			manager := local.NewServerManager(awslocal.HealthPath)
 			manager.Register("edge", "127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.ProtoMajor != tc.major {
 					t.Errorf("request protocol = %s, want HTTP/%d", r.Proto, tc.major)
