@@ -30,6 +30,25 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "ecs":
+		alias("ClusterName", "cluster", "clusters")
+		alias("ServiceName", "service", "services")
+		alias("TaskID", "task", "tasks")
+		alias("TaskDefinitionName", "taskDefinition", "taskDefinitions")
+		alias("ProviderName", "name", "capacityProvider", "capacityProviders")
+		cluster, _ := fields["ClusterName"].(string)
+		if operation != "DescribeClusters" {
+			switch {
+			case cluster == "":
+				fields["ClusterName"] = "default"
+			case strings.Contains(cluster, ":cluster/"):
+				// Both the cluster name and ARN can appear with short task and service IDs.
+				fields["ClusterName"] = cluster[strings.LastIndex(cluster, "/")+1:]
+			}
+		}
+		if name, ok := fields["TaskDefinitionName"].(string); ok && !strings.Contains(name, ":") {
+			fields["TaskDefinitionName"] = name + ":*"
+		}
 	case "iam":
 		alias("UserNameWithPath", "UserName", "PolicySourceArn")
 		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")

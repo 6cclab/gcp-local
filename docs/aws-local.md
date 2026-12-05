@@ -2,14 +2,14 @@
 
 AWS services on your machine, for development and tests. One binary serves IAM, STS, S3, SQS, SNS, SES,
 DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Data Streams,
-EventBridge, Data Firehose, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
+EventBridge, Data Firehose, ECR, ECS, Lambda, Step Functions, and CloudFormation, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
 It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB and Lambda also need Docker.
+You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, and ECS workloads use Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -141,7 +141,7 @@ without editing your configuration. For the length of the command they add
 with a placeholder key and sends every AWS API call to aws-local. Calls to any other host are
 blocked, except during `init`, which downloads providers and modules. Run `init` once first.
 
-The examples in `examples/aws/terraform/` (S3, messaging, DynamoDB, Lambda, Kinesis, IAM, secrets,
+The examples in `examples/aws/terraform/` (S3, messaging, DynamoDB, Lambda, ECS, Kinesis, IAM, secrets,
 events) each apply, show no changes on a second plan, import, and destroy cleanly with both tools;
 the acceptance tests in `cmd/aws-local` check that.
 
@@ -182,6 +182,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
+| ECS | Clusters, capacity providers, account settings, task definition revisions, EC2 and Fargate tasks, and replica services. Tasks share a Docker network namespace and publish mapped ports on loopback. Task definitions support environment variables, Secrets Manager and SSM parameters, volumes, container dependencies and health checks. Task roles use local STS, execution roles can pull from local ECR and write to CloudWatch Logs, and the service controller replaces stopped tasks and rolls out revisions with circuit-breaker rollback. Without Docker the control plane still advances tasks to RUNNING. | CPU and memory, load balancer associations, Cloud Map configuration, Service Connect, placement settings, and ExecuteCommand requests are stored without applying their effects. StartTask records the supplied instance IDs and runs on the local Docker host. The [Terraform example](../examples/aws/terraform/ecs/) runs two tasks and reads container output from CloudWatch Logs. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
 | Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 | API Gateway (REST and HTTP) | REST APIs (`apigateway` v1): resources, methods, integrations, deployments and stages, imported from and exported to OpenAPI 3 and Swagger 2, models, request validators (JSON Schema draft 4), gateway responses, Lambda (TOKEN, REQUEST) and Cognito authorizers, API keys, usage plans with throttle and quota. Stages are served with Lambda proxy, Lambda custom, HTTP, HTTP proxy, mock and AWS service integrations, and Velocity mapping templates (`$input`, `$util`, `$context`, `$stageVariables`, `#set`, `#if`, `#foreach`). Access logs and execution logs go to CloudWatch Logs. HTTP APIs (`apigatewayv2`): quick create, OpenAPI 3 import and export, routes, deployment snapshots, auto-deploy, CORS, tags, and stage access logs. Integrations include Lambda proxy (payload 1.0 and 2.0), HTTP proxy, SQS SendMessage, EventBridge PutEvents, Step Functions StartExecution and Kinesis PutRecord. HTTP APIs support parameter mapping, JWT authorizers with local Cognito or private-network JWKS, and Lambda REQUEST authorizers with simple responses or IAM policies | Domain names, base path mappings, documentation, client certificates settings, canary settings and cache settings are stored, not applied. Custom domains aren't served. WebSocket and private APIs, REST VPC links, response caching, SDK generation and WAF aren't emulated. HTTP integrations reach only local and private addresses. Velocity directives and methods outside the subset (`#macro`, `#parse`, `$util.hmac`) fail the request with a 500 that names them. A Cognito authorizer needs the Cognito service. Usage counters are kept in memory. HTTP API domain names, API mappings, VPC links and throttling settings are stored, not applied. Mutual TLS and private integrations are outside the HTTP API emulation. |

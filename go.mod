@@ -97,6 +97,8 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
+require github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+
 require (
 	cel.dev/expr v0.25.3 // indirect
 	cloud.google.com/go/auth v0.24.4 // indirect
