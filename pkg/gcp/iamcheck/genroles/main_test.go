@@ -22,7 +22,7 @@ func TestParse(t *testing.T) {
 
 func TestKeep(t *testing.T) {
 	got := Keep([]string{"storage.objects.get", "monitoring.timeSeries.list", "iam.serviceAccounts.actAs", "iam.roles.get", "resourcemanager.projects.get", "resourcemanager.folders.get"})
-	if !slices.Equal(got, []string{"iam.serviceAccounts.actAs", "resourcemanager.projects.get", "storage.objects.get"}) {
+	if !slices.Equal(got, []string{"iam.roles.get", "iam.serviceAccounts.actAs", "resourcemanager.projects.get", "storage.objects.get"}) {
 		t.Errorf("kept %v", got)
 	}
 }

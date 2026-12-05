@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ import (
 	smsvc "gcp-local/pkg/gcp/secretmanager"
 	"gcp-local/pkg/gcp/storage"
 	"gcp-local/pkg/gcp/tasks"
+	"gcp-local/pkg/local"
 )
 
 const (
@@ -71,7 +73,13 @@ type stack struct {
 
 func serve(t *testing.T, h http.Handler) string {
 	t.Helper()
-	srv := httptest.NewUnstartedServer(h)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == gcplocal.HealthPath {
+			json.NewEncoder(w).Encode(local.Health{Status: "ok", PID: os.Getpid()})
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
 	srv.Config.Protocols = new(http.Protocols)
 	srv.Config.Protocols.SetHTTP1(true)
 	srv.Config.Protocols.SetUnencryptedHTTP2(true)
@@ -99,7 +107,8 @@ func newStack(t *testing.T) *stack {
 	s.iam = accounts
 	s.tokens = iamcheck.NewTokens(func() time.Time { return s.now }, nil)
 	s.tokens.VerifyJWT = accounts.VerifyJWT
-	s.guard = iamcheck.New(iamcheck.Options{StateDir: dir, Tokens: s.tokens, Account: accounts.Account, Bucket: store.BucketPolicy})
+	s.guard = iamcheck.New(iamcheck.Options{StateDir: dir, Tokens: s.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
+		Now: func() time.Time { return s.now }, CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies})
 	t.Cleanup(func() { s.guard.Close() })
 
 	s.addr["storage"] = serve(t, s.guard.WrapStorage(store.Handler()))

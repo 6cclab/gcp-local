@@ -229,13 +229,6 @@ func TestStateSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestCustomRolesNotEmulated(t *testing.T) {
-	e := startEmulator(t, t.TempDir())
-	if code, _ := e.rest(t, "POST", "/v1/projects/my-project/roles", `{"roleId":"custom"}`); code != 501 {
-		t.Errorf("create role: %d", code)
-	}
-}
-
 // Google's default service accounts exist without being created, and keep
 // their unique ID once read.
 func TestDefaultAccounts(t *testing.T) {
