@@ -1,16 +1,7 @@
-// Package firehose emulates Amazon Data Firehose (awsJson 1.1). Records
-// collect per delivery stream and are written to S3 as one object when the
-// buffer reaches its size or interval, checked on the clock in Tick. Streams
-// with other destination types are stored and described but not delivered.
-//
-// The package doesn't depend on S3: whoever wires the stack gives it an
-// ObjectWriter. Until then a flush fails, the records stay buffered and the
-// stream's description reports the failure, as AWS reports delivery errors.
+// Package firehose emulates Amazon Data Firehose over awsJson 1.1.
 package firehose
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -63,6 +54,13 @@ var steps = []string{
 		drained BOOLEAN NOT NULL,
 		PRIMARY KEY (region, stream, shard)
 	)`,
+	`ALTER TABLE firehose_buffer ADD COLUMN record_id TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE firehose_delivery (
+		id TEXT PRIMARY KEY,
+		region TEXT NOT NULL,
+		stream TEXT NOT NULL,
+		data BLOB NOT NULL
+	)`,
 }
 
 type object = map[string]any
@@ -107,6 +105,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	writer  ObjectWriter
+	targets *awslocal.Targets
 	kinesis KinesisReader
 	tickMu  sync.Mutex
 }
@@ -214,16 +213,6 @@ func destKeyFor(configKey string) string {
 func str(o object, key string) string {
 	s, _ := o[key].(string)
 	return s
-}
-
-// s3Dest finds the destination this service delivers to.
-func (r streamRec) s3Dest() (destRec, bool) {
-	for _, d := range r.Dests {
-		if d.Key == "ExtendedS3DestinationDescription" || d.Key == "S3DestinationDescription" {
-			return d, true
-		}
-	}
-	return destRec{}, false
 }
 
 func hintsOf(cfg object) Hints {
@@ -385,7 +374,11 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 		cfg, isObj := (*in)[k].(object)
 		switch {
 		case strings.HasSuffix(k, "DestinationConfiguration") && isObj:
-			rec.Dests = append(rec.Dests, destRec{ID: fmt.Sprintf("destinationId-%09d", len(rec.Dests)+1), Key: destKeyFor(k), Config: cfg})
+			dest := destRec{ID: fmt.Sprintf("destinationId-%09d", len(rec.Dests)+1), Key: destKeyFor(k), Config: cfg}
+			if err := dest.validate(); err != nil {
+				return nil, err
+			}
+			rec.Dests = append(rec.Dests, dest)
 		case k == "KinesisStreamSourceConfiguration" && isObj:
 			rec.Source = object{"KinesisStreamSourceDescription": withTimestamp(cfg, now)}
 		case k == "MSKSourceConfiguration" && isObj:
@@ -602,6 +595,9 @@ func (s *Service) delete(ctx context.Context, in *deleteIn) (*empty, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_buffer WHERE region = ? AND stream = ?`, c.Region, in.DeliveryStreamName); err != nil {
 		return nil, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_delivery WHERE region = ? AND stream = ?`, c.Region, in.DeliveryStreamName); err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_kinesis_checkpoints WHERE region = ? AND stream = ?`, c.Region, in.DeliveryStreamName); err != nil {
 		return nil, err
 	}
@@ -657,6 +653,9 @@ func (s *Service) updateDestination(ctx context.Context, in *object) (*empty, er
 	if !merged {
 		return nil, invalidArg("An update for the destination is required, like ExtendedS3DestinationUpdate.")
 	}
+	if err := r.Dests[idx].validate(); err != nil {
+		return nil, err
+	}
 	r.Version++
 	r.Updated = s.now().UnixMilli()
 	if err := putStream(ctx, tx, c.Region, name, r); err != nil {
@@ -674,11 +673,12 @@ const (
 
 func (s *Service) putRecord(ctx context.Context, in *putRecordIn) (*putRecordOut, error) {
 	c := protocol.CallerFrom(ctx)
-	enc, err := s.add(ctx, c.Account, c.Region, in.DeliveryStreamName, [][]byte{in.Record.Data})
+	id := recordID()
+	enc, err := s.add(ctx, c.Account, c.Region, in.DeliveryStreamName, []bufferedRecord{{ID: id, Data: in.Record.Data}})
 	if err != nil {
 		return nil, err
 	}
-	return &putRecordOut{RecordID: recordID(), Encrypted: enc}, nil
+	return &putRecordOut{RecordID: id, Encrypted: enc}, nil
 }
 
 func (s *Service) putRecordBatch(ctx context.Context, in *putRecordBatchIn) (*putRecordBatchOut, error) {
@@ -686,9 +686,9 @@ func (s *Service) putRecordBatch(ctx context.Context, in *putRecordBatchIn) (*pu
 		return nil, invalidArg("1 validation error detected: Value at 'records' failed to satisfy constraint: Member must have length less than or equal to %d and greater than or equal to 1", maxBatchRecords)
 	}
 	c := protocol.CallerFrom(ctx)
-	data := make([][]byte, len(in.Records))
+	data := make([]bufferedRecord, len(in.Records))
 	for i, r := range in.Records {
-		data[i] = r.Data
+		data[i] = bufferedRecord{ID: recordID(), Data: r.Data}
 	}
 	enc, err := s.add(ctx, c.Account, c.Region, in.DeliveryStreamName, data)
 	if err != nil {
@@ -696,17 +696,17 @@ func (s *Service) putRecordBatch(ctx context.Context, in *putRecordBatchIn) (*pu
 	}
 	out := &putRecordBatchOut{Encrypted: enc, RequestResponses: make([]batchEntry, len(data))}
 	for i := range data {
-		out.RequestResponses[i] = batchEntry{recordID()}
+		out.RequestResponses[i] = batchEntry{data[i].ID}
 	}
 	return out, nil
 }
 
 func recordID() string { return strings.ReplaceAll(uuid.NewString()+uuid.NewString(), "-", "") }
 
-// add buffers records. A stream with no S3 destination takes the records and
-// drops them: nothing here can deliver them.
-func (s *Service) add(ctx context.Context, account, region, name string, records [][]byte) (encrypted bool, err error) {
-	for _, d := range records {
+// add buffers records for destinations with delivery or processing enabled.
+func (s *Service) add(ctx context.Context, account, region, name string, records []bufferedRecord) (encrypted bool, err error) {
+	for _, r := range records {
+		d := r.Data
 		if len(d) == 0 {
 			return false, invalidArg("1 validation error detected: Value at 'record.data' failed to satisfy constraint: Member must have length greater than or equal to 1")
 		}
@@ -730,10 +730,10 @@ func (s *Service) add(ctx context.Context, account, region, name string, records
 	if r.Type == kinesisSource {
 		return false, invalidArg("Direct puts are unavailable for a KinesisStreamAsSource delivery stream.")
 	}
-	if _, ok := r.s3Dest(); ok {
+	if len(r.activeDestinations()) > 0 {
 		now := s.now().UnixMilli()
-		for _, d := range records {
-			if err := bufferRecord(ctx, tx, region, name, now, d); err != nil {
+		for _, r := range records {
+			if err := bufferRecord(ctx, tx, region, name, now, r.Data, r.ID); err != nil {
 				return false, err
 			}
 		}
@@ -752,7 +752,7 @@ func (s *Service) Receive(ctx context.Context, arn string, m awslocal.Message) e
 	if !ok {
 		return fmt.Errorf("can't deliver to %s: it isn't a delivery stream ARN", arn)
 	}
-	_, err = s.add(ctx, a.Account, a.Region, name, [][]byte{m.Body})
+	_, err = s.add(ctx, a.Account, a.Region, name, []bufferedRecord{{ID: recordID(), Data: m.Body}})
 	return err
 }
 
@@ -892,89 +892,8 @@ func (s *Service) Tick(ctx context.Context) {
 			if err != nil || !ok {
 				continue
 			}
-			dest, ok := r.s3Dest()
-			if !ok || !FlushDue(b.Buffered, hintsOf(dest.Config), now) {
-				continue
-			}
-			s.flush(ctx, db, account, b.region, b.stream, r, dest)
+			logDeliveryError(enqueueBatches(ctx, db, b, r, now))
 		}
+		logDeliveryError(s.runDeliveries(ctx, db, account))
 	}
-}
-
-// flush writes every buffered record of a stream as one object. If that
-// fails, the records stay and the stream reports why.
-func (s *Service) flush(ctx context.Context, db *sql.DB, account, region, name string, r streamRec, dest destRec) {
-	rows, err := db.QueryContext(ctx, `SELECT id, data FROM firehose_buffer WHERE region = ? AND stream = ? ORDER BY id`, region, name)
-	if err != nil {
-		return
-	}
-	var body bytes.Buffer
-	var lastID int64
-	for rows.Next() {
-		var id int64
-		var data []byte
-		if rows.Scan(&id, &data) == nil {
-			body.Write(data)
-			lastID = id
-		}
-	}
-	rows.Close()
-	if lastID == 0 {
-		return
-	}
-
-	fail := s.deliver(ctx, account, region, name, r, dest, body.Bytes())
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return
-	}
-	defer tx.Rollback()
-	if fail == nil {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM firehose_buffer WHERE region = ? AND stream = ? AND id <= ?`, region, name, lastID); err != nil {
-			return
-		}
-	}
-	// Only the failure changes, so a concurrent UpdateDestination isn't lost.
-	cur, ok, err := getStream(ctx, tx, region, name)
-	if err != nil || !ok {
-		return
-	}
-	if (fail == nil) != (cur.Failure == nil) || (fail != nil && *fail != *cur.Failure) {
-		cur.Failure = fail
-		if putStream(ctx, tx, region, name, cur) != nil {
-			return
-		}
-	}
-	tx.Commit()
-}
-
-func (s *Service) deliver(ctx context.Context, account, region, name string, r streamRec, dest destRec, body []byte) *failure {
-	w := s.objectWriter()
-	if w == nil {
-		return &failure{failureType, "aws-local isn't serving S3 yet, so the records stay buffered until it does."}
-	}
-	bucket := bucketName(str(dest.Config, "BucketARN"))
-	if bucket == "" {
-		return &failure{failureType, fmt.Sprintf("BucketARN %q isn't a bucket ARN like arn:aws:s3:::my-bucket.", str(dest.Config, "BucketARN"))}
-	}
-	ext := str(dest.Config, "FileExtension")
-	switch str(dest.Config, "CompressionFormat") {
-	case "", "UNCOMPRESSED":
-	case "GZIP":
-		var z bytes.Buffer
-		zw := gzip.NewWriter(&z)
-		zw.Write(body)
-		zw.Close()
-		body = z.Bytes()
-		if ext == "" {
-			ext = ".gz"
-		}
-	default:
-		return &failure{failureType, fmt.Sprintf("aws-local can't write %s compression; use UNCOMPRESSED or GZIP.", str(dest.Config, "CompressionFormat"))}
-	}
-	key := ObjectKey(str(dest.Config, "Prefix"), name, r.Version, s.now(), uuid.NewString(), ext)
-	if err := w.PutObject(ctx, account, region, bucket, key, body); err != nil {
-		return &failure{failureType, err.Error()}
-	}
-	return nil
 }
