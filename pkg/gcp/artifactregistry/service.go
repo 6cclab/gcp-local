@@ -45,7 +45,7 @@ CREATE TABLE ar_repositories (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + registry.Schema + lro.Schema("ar_operations")}
+` + registry.Schema + lro.Schema("ar_operations"), genericSchema}
 
 // blobGrace is how long an unreferenced blob is kept: long enough for the
 // push that uploaded it to send its manifest.
@@ -90,11 +90,12 @@ func (s *Service) Close() error {
 // registry under /v2/.
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
-	artifactregistrypb.RegisterArtifactRegistryServer(g, s)
+	srv := api{s}
+	artifactregistrypb.RegisterArtifactRegistryServer(g, srv)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
 	iampb.RegisterIAMPolicyServer(g, s)
 	r := &rest.Handler{}
-	if err := r.Register(artifactregistrypb.File_google_devtools_artifactregistry_v1_service_proto.Services().Get(0), s); err != nil {
+	if err := r.Register(artifactregistrypb.File_google_devtools_artifactregistry_v1_service_proto.Services().Get(0), srv); err != nil {
 		return nil, err
 	}
 	// Artifact Registry's service config routes operations under /v1/; the
@@ -108,6 +109,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/v2" || strings.HasPrefix(req.URL.Path, "/v2/") {
 			docker.ServeHTTP(w, req)
+			return
+		}
+		if s.serveNative(w, req) {
 			return
 		}
 		api.ServeHTTP(w, req)
@@ -386,6 +390,12 @@ func (s *Service) DeleteRepository(_ context.Context, r *artifactregistrypb.Dele
 	}
 	for _, q := range []string{`DELETE FROM ar_manifests WHERE repo = ?`, `DELETE FROM ar_tags WHERE repo = ?`, `DELETE FROM ar_repositories WHERE name = ?`} {
 		if _, err := db.Exec(q, repo.Name); err != nil {
+			return nil, err
+		}
+	}
+	for _, table := range genericTables {
+		col := "repo"
+		if _, err := db.Exec(`DELETE FROM `+table+` WHERE `+col+` = ?`, repo.Name); err != nil {
 			return nil, err
 		}
 	}
