@@ -990,7 +990,13 @@ func (s *Service) Summaries(project, registryHost string) []RepositorySummary {
 		if repo.Format == artifactregistrypb.Repository_DOCKER && repo.Mode == artifactregistrypb.Repository_STANDARD_REPOSITORY {
 			sum.LocalURI = registryHost + "/" + n.Project + "/" + n.ID
 		}
-		db.QueryRow(`SELECT COUNT(DISTINCT image) FROM ar_manifests WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+		if repo.Format == artifactregistrypb.Repository_DOCKER {
+			db.QueryRow(`SELECT COUNT(DISTINCT image) FROM ar_manifests WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+		} else {
+			// Other formats count their packages, and have a prefix of their own.
+			db.QueryRow(`SELECT COUNT(*) FROM ar_packages WHERE repo = ?`, repo.Name).Scan(&sum.Images)
+			sum.LocalURI = nativeURL("http://"+registryHost, strings.ToLower(repo.Format.String()), n)
+		}
 		out = append(out, sum)
 	}
 	return out
@@ -999,4 +1005,18 @@ func (s *Service) Summaries(project, registryHost string) []RepositorySummary {
 // protojsonUnmarshal reads a stored repository.
 func protojsonUnmarshal(spec string, m proto.Message) error {
 	return protojson.Unmarshal([]byte(spec), m)
+}
+
+// nativeURL is where a tool reaches a repository of a native format on the
+// local registry, or "" for formats that have none.
+func nativeURL(host, kind string, n repoName) string {
+	switch kind {
+	case "npm", "maven", "python", "go":
+		return host + "/" + kind + "/" + n.Project + "/" + n.ID
+	case "yum":
+		return host + "/yum/projects/" + n.Project + "/" + n.ID
+	case "apt":
+		return host + "/apt/projects/" + n.Project + " " + n.ID + " main"
+	}
+	return ""
 }

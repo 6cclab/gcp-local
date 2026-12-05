@@ -31,9 +31,9 @@ import (
 // rpmInfo is what the primary index says about a package.
 type rpmInfo struct {
 	Name, Version, Release, Arch, Summary, Description, License, URL, SourceRPM, Packager, Vendor string
-	Epoch                                                                                        int
-	BuildTime                                                                                    int64
-	InstalledSize                                                                                int64
+	Epoch                                                                                         int
+	BuildTime                                                                                     int64
+	InstalledSize                                                                                 int64
 }
 
 const (
@@ -134,7 +134,9 @@ func rpmHeader(b []byte, pos int) (rpmTags, int, error) {
 	return tags, end, nil
 }
 
-func rpmFileName(i rpmInfo) string { return i.Name + "-" + i.Version + "-" + i.Release + "." + i.Arch + ".rpm" }
+func rpmFileName(i rpmInfo) string {
+	return i.Name + "-" + i.Version + "-" + i.Release + "." + i.Arch + ".rpm"
+}
 
 func rpmVersion(i rpmInfo) string {
 	v := i.Version + "-" + i.Release

@@ -160,7 +160,7 @@ func deb(name, version, arch string) []byte {
 	b.WriteString("!<arch>\n")
 	b.Write(arMember("debian-binary", []byte("2.0\n")))
 	b.Write(arMember("control.tar.gz", tarGz(map[string]string{"./control": control})))
-	b.Write(arMember("data.tar.gz", tarGz(map[string]string{"./usr/share/doc/"+name+"/README": "hello\n"})))
+	b.Write(arMember("data.tar.gz", tarGz(map[string]string{"./usr/share/doc/" + name + "/README": "hello\n"})))
 	return b.Bytes()
 }
 

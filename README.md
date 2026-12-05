@@ -82,7 +82,7 @@ State: /Users/you/.gcp-local
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
-| 9012 | Artifact Registry (gRPC and REST) and its Docker registry | endpoint option; `docker push localhost:9012/...` |
+| 9012 | Artifact Registry (gRPC and REST), its Docker registry and its npm, Maven, Python, apt, yum and Go repositories | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
@@ -214,7 +214,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 [load balancer](examples/gcp/terraform/loadbalancer), an [internal load balancer](examples/gcp/terraform/internal-lb),
 a [VPC network](examples/gcp/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/gcp/terraform/network-apis), a
 [Cloud Tasks queue](examples/gcp/terraform/tasks), [Cloud Scheduler jobs](examples/gcp/terraform/scheduler),
-[Cloud KMS keys](examples/gcp/terraform/kms), [Artifact Registry repositories](examples/gcp/terraform/artifactregistry),
+[Cloud KMS keys](examples/gcp/terraform/kms), [Artifact Registry repositories](examples/gcp/terraform/artifactregistry) and [package formats](examples/gcp/terraform/artifactregistry-formats),
 a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/gcp/terraform/eventarc),
 [Cloud Logging sinks, buckets and metrics](examples/gcp/terraform/logging),
 [Cloud Monitoring alerts, uptime checks, SLOs and a dashboard](examples/gcp/terraform/monitoring),
@@ -1044,10 +1044,52 @@ so configs that build image names from it don't change. A Cloud Run service or j
 `europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Images in
 repositories gcp-local doesn't have, like Google's public `us-docker.pkg.dev/cloudrun/...`, are
 pulled from Google as usual. Immutable
-tags are enforced. Other formats (npm, Maven, Python and so on), remote and virtual repositories,
-and cleanup policies are stored for Terraform but not served or applied. Since the location isn't in
-the local address, two repositories with the same ID in different locations of one project can't be
-told apart by the registry.
+tags are enforced. Since the location isn't in the local address, two repositories with the same ID
+in different locations of one project can't be told apart by the registry.
+
+### Other formats
+
+Each format has a host of its own in Google Cloud (`LOCATION-npm.pkg.dev`, `LOCATION-maven.pkg.dev`,
+and so on). Locally they share port 9012 under a prefix, and the API reports Google's URLs
+(`registry_uri`, file and package names). What a tool uploads is listed by the API as packages,
+versions, files and tags, and what the API deletes is gone for the tool.
+
+| Format | Address | Tool |
+| --- | --- | --- |
+| npm | `http://localhost:9012/npm/PROJECT/REPOSITORY/` | `npm publish`, `npm install`, `npm dist-tag` (registry URL; add an `_authToken` line to `.npmrc` for publish, any value works) |
+| Maven | `http://localhost:9012/maven/PROJECT/REPOSITORY` | `mvn deploy`, and builds that resolve from it; `maven-metadata.xml` and checksums are generated |
+| Python | `http://localhost:9012/python/PROJECT/REPOSITORY/` | `pip install --index-url .../simple/` (HTML and PEP 691 JSON), `twine upload --repository-url` |
+| apt | `deb [trusted=yes] http://localhost:9012/apt/projects/PROJECT REPOSITORY main` | `apt-get update`, `apt-get install` |
+| yum | `baseurl=http://localhost:9012/yum/projects/PROJECT/REPOSITORY` | `dnf`, `yum` |
+| Go | `GOPROXY=http://localhost:9012/go/PROJECT/REPOSITORY` | `go get`, `go mod download` |
+
+apt and yum packages, and Go modules, are uploaded through the REST API, as Google's are, with a
+media upload to `POST /upload/v1/REPOSITORY_NAME/aptArtifacts:create` (the `.deb` as the body),
+`yumArtifacts:create` (the `.rpm`) and `goModules:create` (the module zip, with `modulePath` and
+`version` as query parameters). gcp-local doesn't sign apt repositories: use `trusted=yes`. A `.deb`
+whose control archive is xz-compressed is named by its file name (`NAME_VERSION_ARCH.deb`) and
+listed without its dependencies.
+
+A **remote** repository (`remote_repository_config`) answers from what it has cached and fetches the
+rest from its upstream: npmjs, Maven Central and PyPI by name, or any URL as a custom repository.
+Files are cached for good and show up in the API with a fetch time; index documents (a packument, a
+simple page, `maven-metadata.xml`, `repomd.xml`) are fetched again after ten minutes. A remote yum
+repository needs a custom URI. A **virtual** repository (npm, Maven and Python) reads through its
+`upstream_policies`, highest priority first: the first upstream that has a file serves it, and
+indexes are merged. Neither takes uploads.
+
+**Cleanup policies** run once a day per repository, on the service clock, for every format
+including Docker: a version is deleted when a `DELETE` policy matches it and no `KEEP` policy does
+(`condition` with tag state, tag, version and package prefixes, `older_than` and `newer_than`;
+`most_recent_versions` keeps the newest versions of each package). With `cleanup_policy_dry_run`
+nothing is deleted; `Service.CleanupLog` records what would have been. **Rules** and **attachments**
+are stored and served through the API; a rule's condition isn't evaluated.
+
+Stored but not served: remote and virtual Docker repositories, remote apt repositories, virtual
+apt, yum and Go repositories, remote Go repositories (Google has none), the upstream credentials of
+remote repositories, `ImportAptArtifacts` and `ImportYumArtifacts` from Cloud Storage, and generic
+and KFP repositories (the API lists their files, but no tool reads them). Vulnerability scanning is
+not emulated.
 
 ## Cloud KMS
 

@@ -23,7 +23,9 @@ var (
 	pyAttr       = regexp.MustCompile(`(?is)([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
-func pyNormalize(name string) string { return strings.ToLower(pyNormalizer.ReplaceAllString(name, "-")) }
+func pyNormalize(name string) string {
+	return strings.ToLower(pyNormalizer.ReplaceAllString(name, "-"))
+}
 
 // pyVersion reads the version out of a distribution's file name:
 // name-1.0.tar.gz, name-1.0-py3-none-any.whl.
