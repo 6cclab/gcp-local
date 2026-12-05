@@ -13,6 +13,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/cognito"
+	"gcp-local/pkg/aws/ecr"
 	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
@@ -50,6 +51,7 @@ func (s *Stack) enableIAM() {
 	Get[*sfn.Service](s, "states").SetTaskAuthorization(a.task)
 	Get[*kms.Service](s, "kms").SetForwardedAuthorization(a.kmsForwarded)
 	Get[*lambda.Service](s, "lambda").SetDestinationTargets(s.Targets)
+	Get[*ecr.Service](s, "ecr").SetReplicationAuthorization(a.ecrReplication)
 	s.Targets.SetAuthorizer(a.delivery)
 }
 
