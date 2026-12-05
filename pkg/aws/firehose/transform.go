@@ -10,6 +10,7 @@ import (
 
 type lambdaProcessor struct {
 	arn      string
+	role     string
 	bytes    int64
 	interval int
 }
@@ -36,6 +37,8 @@ func processorOf(dest destRec) lambdaProcessor {
 			switch str(param, "ParameterName") {
 			case "LambdaArn":
 				out.arn = v
+			case "RoleArn":
+				out.role = v
 			case "BufferSizeInMBs":
 				if size, err := strconv.ParseFloat(v, 64); err == nil && size > 0 && size <= 3 {
 					out.bytes = int64(size * (1 << 20))
@@ -73,7 +76,7 @@ func (s *Service) SetTargets(targets *awslocal.Targets) {
 	s.targets = targets
 }
 
-func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, region, function string) {
+func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, region, function, role, destinationRole string) {
 	event := struct {
 		ID      string           `json:"invocationId"`
 		ARN     string           `json:"deliveryStreamArn"`
@@ -94,7 +97,14 @@ func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, regi
 	}
 	message := "Lambda target is unavailable."
 	if targets != nil {
-		body, err := targets.Invoke(ctx, function, payload)
+		if role == "" {
+			role = destinationRole
+		}
+		err := targets.Authorize(ctx, function, awslocal.Message{Source: arn, RoleARN: role})
+		var body []byte
+		if err == nil {
+			body, err = targets.Invoke(ctx, function, payload)
+		}
 		switch {
 		case err != nil:
 			message = err.Error()

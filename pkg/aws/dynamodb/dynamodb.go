@@ -60,13 +60,16 @@ type Options struct {
 
 // Service is DynamoDB Local and the operations aws-local adds to it.
 type Service struct {
-	opts     Options
-	stateDir string
-	stateKey string
-	dbs      *awslocal.DBs
-	local    *protocol.Table // the operations served here, not by DynamoDB Local
-	table    *protocol.Table // the console's: local ones plus forwarded ones
-	client   *http.Client
+	iteratorMu      sync.Mutex
+	iterators       map[string]iteratorResource
+	iteratorCleanup time.Time
+	opts            Options
+	stateDir        string
+	stateKey        string
+	dbs             *awslocal.DBs
+	local           *protocol.Table // the operations served here, not by DynamoDB Local
+	table           *protocol.Table // the console's: local ones plus forwarded ones
+	client          *http.Client
 
 	// DynamoDB Local: ready closes once it answers (addr set) or fails to
 	// start (startErr set).
@@ -269,10 +272,28 @@ func (s *Service) Handler() http.Handler {
 			protocol.WriteJSONError(w, jsonType, protocol.Errorf(http.StatusBadRequest, "SerializationException", "Couldn't read the request: %v", err))
 			return
 		}
+		var fields map[string]any
+		if protocol.HasAuthorizer(r.Context()) {
+			if err := json.Unmarshal(body, &fields); err != nil {
+				protocol.WriteJSONError(w, jsonType, protocol.Errorf(http.StatusBadRequest, "SerializationException", "Couldn't decode %s: %v", op, err))
+				return
+			}
+			if err := s.authorizeForwarded(prefix, op, fields); err != nil {
+				protocol.WriteJSONError(w, jsonType, protocol.AsError(err))
+				return
+			}
+			if err := protocol.Authorize(r.Context(), op, fields); err != nil {
+				protocol.WriteJSONError(w, jsonType, protocol.AsError(err))
+				return
+			}
+		}
 		data, status, err := s.serveForwarded(r.Context(), prefix, op, target, body)
 		if err != nil {
 			protocol.WriteJSONError(w, jsonType, protocol.AsError(err))
 			return
+		}
+		if fields != nil && status == http.StatusOK {
+			s.recordIterator(prefix, op, fields, data)
 		}
 		w.Header().Set("Content-Type", jsonType)
 		w.Header().Set("X-Amzn-Requestid", protocol.RequestID())

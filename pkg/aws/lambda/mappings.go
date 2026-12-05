@@ -303,6 +303,12 @@ func (s *Service) pollQueue(ctx context.Context, ref functionRef, cfg, m doc) er
 		return nil
 	}
 	arn := m.str("EventSourceArn")
+	if s.opts.MappingAuthorization != nil {
+		actions := []string{"sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"}
+		if err := s.opts.MappingAuthorization(ctx, cfg.str("Role"), ref.arn(), ref.account, arn, actions); err != nil {
+			return err
+		}
+	}
 	visibility := time.Duration(cfg.integer("Timeout")) * time.Second
 	batch, err := s.opts.Queues.ReceiveBatch(ctx, arn, m.integer("BatchSize"), visibility)
 	if err != nil || len(batch) == 0 {
@@ -441,6 +447,17 @@ func (state *streamCursor) addShard(shard streamShard, child, kinesis bool) {
 func (s *Service) pollStream(ctx context.Context, ref functionRef, cfg, m doc) error {
 	arn := m.str("EventSourceArn")
 	source, _ := awslocal.ParseARN(arn)
+	if s.opts.MappingAuthorization != nil {
+		actions := []string{source.Service + ":GetRecords", source.Service + ":GetShardIterator"}
+		if source.Service == "kinesis" {
+			actions = append(actions, "kinesis:ListShards")
+		} else {
+			actions = append(actions, "dynamodb:DescribeStream")
+		}
+		if err := s.opts.MappingAuthorization(ctx, cfg.str("Role"), ref.arn(), ref.account, arn, actions); err != nil {
+			return err
+		}
+	}
 	var api streamAPI
 	if source.Service == "kinesis" {
 		if s.opts.Kinesis == nil {

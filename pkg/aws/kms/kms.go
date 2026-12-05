@@ -51,11 +51,12 @@ var steps = []string{
 
 // Service is KMS.
 type Service struct {
-	dbs      *awslocal.DBs
-	stateDir string
-	sealer   *seal.Sealer
-	now      func() time.Time
-	table    *protocol.Table
+	authorizeForwarded func(context.Context, string, string, string, string) error
+	dbs                *awslocal.DBs
+	stateDir           string
+	sealer             *seal.Sealer
+	now                func() time.Time
+	table              *protocol.Table
 }
 
 // Open opens KMS's state. The seal key sits in the state directory's global

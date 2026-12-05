@@ -1,8 +1,7 @@
 // Package sts emulates AWS STS (awsQuery). Every SDK and the Terraform
 // provider ask GetCallerIdentity first; AssumeRole and its siblings issue
 // session credentials that later requests act as: the role's account and an
-// assumed-role identity. Nothing is checked: any role can be assumed by
-// anyone, as with IAM policies, which aws-local stores but doesn't enforce.
+// assumed-role identity. The stack can install an IAM trust authorizer.
 package sts
 
 import (
@@ -10,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
@@ -19,15 +19,26 @@ import (
 // XMLNS is STS's awsQuery namespace.
 const XMLNS = "https://sts.amazonaws.com/doc/2011-06-15/"
 
+// TrustRequest describes a role assumption and its additional permission checks.
+type TrustRequest struct {
+	Action, RoleARN, Principal, PrincipalType string
+	Context                                   map[string][]string
+}
+
+type TrustAuthorizer func(context.Context, TrustRequest) error
+
 // RoleLookup returns an IAM role's id, if the role exists.
 type RoleLookup func(ctx context.Context, account, roleName string) (roleID string, ok bool)
 
 // Service is STS.
 type Service struct {
-	creds *awslocal.Credentials
-	roles RoleLookup
-	now   func() time.Time
-	table *protocol.Table
+	creds             *awslocal.Credentials
+	roles             RoleLookup
+	trust             TrustAuthorizer
+	now               func() time.Time
+	table             *protocol.Table
+	serviceSessionsMu sync.Mutex
+	serviceSessions   map[[4]string]Credentials
 }
 
 // New returns STS. roles may be nil; then assumed roles get a made-up id.
@@ -45,6 +56,8 @@ func New(creds *awslocal.Credentials, roles RoleLookup, now func() time.Time) *S
 	protocol.Register(s.table, "GetAccessKeyInfo", s.getAccessKeyInfo)
 	return s
 }
+
+func (s *Service) SetTrustAuthorizer(authorize TrustAuthorizer) { s.trust = authorize }
 
 // Table is STS's operations.
 func (s *Service) Table() *protocol.Table { return s.table }
@@ -107,7 +120,45 @@ type assumeRoleOutput struct {
 }
 
 func (s *Service) assumeRole(ctx context.Context, in *assumeRoleInput) (*assumeRoleOutput, error) {
-	user, creds, err := s.assume(ctx, in.RoleArn, in.RoleSessionName, in.DurationSeconds)
+	session := awslocal.Session{SessionPolicy: in.Policy, Tags: map[string]string{}}
+	for _, p := range in.PolicyArns {
+		session.PolicyARNs = append(session.PolicyARNs, p.Arn)
+	}
+	trust := TrustRequest{Action: "sts:AssumeRole", RoleARN: in.RoleArn, Context: map[string][]string{
+		"sts:RoleSessionName": {in.RoleSessionName},
+	}}
+	for _, tag := range in.Tags {
+		session.Tags[tag.Key] = tag.Value
+		trust.Context["aws:RequestTag/"+tag.Key] = []string{tag.Value}
+		trust.Context["aws:TagKeys"] = append(trust.Context["aws:TagKeys"], tag.Key)
+	}
+	if in.ExternalId != "" {
+		trust.Context["sts:ExternalId"] = []string{in.ExternalId}
+	}
+	if in.SourceIdentity != "" {
+		trust.Context["sts:SourceIdentity"] = []string{in.SourceIdentity}
+	}
+	if len(in.TransitiveTagKeys) != 0 {
+		trust.Context["sts:TransitiveTagKeys"] = in.TransitiveTagKeys
+	}
+	if s.trust != nil {
+		if err := s.trust(ctx, trust); err != nil {
+			return nil, err
+		}
+		if len(in.Tags) > 0 {
+			trust.Action = "sts:TagSession"
+			if err := s.trust(ctx, trust); err != nil {
+				return nil, err
+			}
+		}
+		if in.SourceIdentity != "" {
+			trust.Action = "sts:SetSourceIdentity"
+			if err := s.trust(ctx, trust); err != nil {
+				return nil, err
+			}
+		}
+	}
+	user, creds, err := s.assume(ctx, in.RoleArn, in.RoleSessionName, in.DurationSeconds, session)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +172,9 @@ type assumeRoleWithWebIdentityInput struct {
 	ProviderId       string `json:"ProviderId"`
 	DurationSeconds  int    `json:"DurationSeconds"`
 	Policy           string `json:"Policy"`
+	PolicyArns       []struct {
+		Arn string `json:"arn"`
+	} `json:"PolicyArns"`
 }
 
 type assumeRoleWithWebIdentityOutput struct {
@@ -132,18 +186,32 @@ type assumeRoleWithWebIdentityOutput struct {
 	Audience                    string          `json:"Audience,omitempty"`
 }
 
-// assumeRoleWithWebIdentity takes any token: aws-local doesn't verify OIDC
-// tokens, so CI configs that federate (GitHub Actions, EKS IRSA) run as is.
+// assumeRoleWithWebIdentity uses token claims to evaluate a configured role trust policy.
 func (s *Service) assumeRoleWithWebIdentity(ctx context.Context, in *assumeRoleWithWebIdentityInput) (*assumeRoleWithWebIdentityOutput, error) {
 	if in.WebIdentityToken == "" {
 		return nil, protocol.Invalid("WebIdentityToken is required.")
 	}
-	user, creds, err := s.assume(ctx, in.RoleArn, in.RoleSessionName, in.DurationSeconds)
+	session := awslocal.Session{SessionPolicy: in.Policy}
+	for _, entry := range in.PolicyArns {
+		session.PolicyARNs = append(session.PolicyARNs, entry.Arn)
+	}
+	subject, provider, audience := in.RoleSessionName, in.ProviderId, ""
+	if s.trust != nil {
+		trust, sub, iss, aud, err := webIdentityTrust(in)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.trust(ctx, trust); err != nil {
+			return nil, err
+		}
+		subject, provider, audience = sub, iss, aud
+	}
+	user, creds, err := s.assume(ctx, in.RoleArn, in.RoleSessionName, in.DurationSeconds, session)
 	if err != nil {
 		return nil, err
 	}
 	return &assumeRoleWithWebIdentityOutput{Credentials: creds, AssumedRoleUser: user,
-		SubjectFromWebIdentityToken: in.RoleSessionName, Provider: in.ProviderId}, nil
+		SubjectFromWebIdentityToken: subject, Provider: provider, Audience: audience}, nil
 }
 
 type assumeRoleWithSAMLInput struct {
@@ -161,7 +229,12 @@ type assumeRoleWithSAMLOutput struct {
 }
 
 func (s *Service) assumeRoleWithSAML(ctx context.Context, in *assumeRoleWithSAMLInput) (*assumeRoleWithSAMLOutput, error) {
-	user, creds, err := s.assume(ctx, in.RoleArn, "saml-session", in.DurationSeconds)
+	if s.trust != nil {
+		if err := s.trust(ctx, TrustRequest{Action: "sts:AssumeRoleWithSAML", RoleARN: in.RoleArn, Principal: in.PrincipalArn, PrincipalType: "Federated"}); err != nil {
+			return nil, err
+		}
+	}
+	user, creds, err := s.assume(ctx, in.RoleArn, "saml-session", in.DurationSeconds, awslocal.Session{})
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +245,15 @@ func (s *Service) assumeRoleWithSAML(ctx context.Context, in *assumeRoleWithSAML
 // session, as AssumeRoleWithWebIdentity does. Cognito identity pools use it
 // to give an identity the role its pool maps it to.
 func (s *Service) IssueRoleCredentials(ctx context.Context, roleARN, sessionName string, d time.Duration) (accessKey, secretKey, sessionToken string, expires time.Time, err error) {
-	_, creds, err := s.assume(ctx, roleARN, sessionName, int(d/time.Second))
+	if s.trust != nil {
+		keys, _ := ctx.Value(cognitoTrustKey{}).(map[string][]string)
+		request := TrustRequest{Action: "sts:AssumeRoleWithWebIdentity", RoleARN: roleARN,
+			Principal: "cognito-identity.amazonaws.com", PrincipalType: "Federated", Context: keys}
+		if err := s.trust(ctx, request); err != nil {
+			return "", "", "", time.Time{}, err
+		}
+	}
+	_, creds, err := s.assume(ctx, roleARN, sessionName, int(d/time.Second), awslocal.Session{})
 	if err != nil {
 		return "", "", "", time.Time{}, err
 	}
@@ -180,7 +261,7 @@ func (s *Service) IssueRoleCredentials(ctx context.Context, roleARN, sessionName
 }
 
 // assume issues session credentials for a role.
-func (s *Service) assume(ctx context.Context, roleArn, session string, duration int) (AssumedRoleUser, Credentials, error) {
+func (s *Service) assume(ctx context.Context, roleArn, session string, duration int, sessionData awslocal.Session) (AssumedRoleUser, Credentials, error) {
 	account, roleName, ok := ParseRoleArn(roleArn)
 	if !ok {
 		return AssumedRoleUser{}, Credentials{}, protocol.Invalid("%q isn't a role ARN, like arn:aws:iam::000000000000:role/name.", roleArn)
@@ -203,7 +284,7 @@ func (s *Service) assume(ctx context.Context, roleArn, session string, duration 
 		AssumedRoleId: roleID + ":" + session,
 		Arn:           fmt.Sprintf("arn:aws:sts::%s:assumed-role/%s/%s", account, roleName, session),
 	}
-	creds, err := s.issue(account, user.Arn, user.AssumedRoleId, d)
+	creds, err := s.issue(account, user.Arn, user.AssumedRoleId, d, sessionData)
 	return user, creds, err
 }
 
@@ -224,7 +305,7 @@ func (s *Service) getSessionToken(ctx context.Context, in *getSessionTokenInput)
 		return nil, err
 	}
 	c := protocol.CallerFrom(ctx)
-	creds, err := s.issue(c.Account, c.Arn, c.UserID, d)
+	creds, err := s.issue(c.Account, c.Arn, c.UserID, d, awslocal.Session{MFA: in.TokenCode != ""})
 	return &getSessionTokenOutput{Credentials: creds}, err
 }
 
@@ -256,7 +337,7 @@ func (s *Service) getFederationToken(ctx context.Context, in *getFederationToken
 	}
 	c := protocol.CallerFrom(ctx)
 	fu := federatedUser{FederatedUserId: c.Account + ":" + in.Name, Arn: fmt.Sprintf("arn:aws:sts::%s:federated-user/%s", c.Account, in.Name)}
-	creds, err := s.issue(c.Account, fu.Arn, fu.FederatedUserId, d)
+	creds, err := s.issue(c.Account, fu.Arn, fu.FederatedUserId, d, awslocal.Session{SessionPolicy: in.Policy})
 	return &getFederationTokenOutput{Credentials: creds, FederatedUser: fu}, err
 }
 
@@ -279,14 +360,14 @@ func (s *Service) getAccessKeyInfo(_ context.Context, in *getAccessKeyInfoInput)
 }
 
 // issue records new session credentials for an identity.
-func (s *Service) issue(account, arn, userID string, d time.Duration) (Credentials, error) {
+func (s *Service) issue(account, arn, userID string, d time.Duration, session awslocal.Session) (Credentials, error) {
 	c := Credentials{
 		AccessKeyId:     awslocal.NewID("ASIA"),
 		SecretAccessKey: awslocal.RandomSecret(40),
 		SessionToken:    awslocal.RandomSecret(200),
 		Expiration:      protocol.At(s.now().Add(d).Truncate(time.Second)),
 	}
-	err := s.creds.Put(awslocal.Identity{AccessKey: c.AccessKeyId, Secret: c.SecretAccessKey, SessionToken: c.SessionToken,
+	err := s.creds.Put(awslocal.Identity{Session: session, AccessKey: c.AccessKeyId, Secret: c.SecretAccessKey, SessionToken: c.SessionToken,
 		Account: account, Arn: arn, UserID: userID, Expires: c.Expiration.Time})
 	return c, err
 }

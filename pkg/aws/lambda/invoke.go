@@ -131,6 +131,9 @@ func (s *Service) async(ctx context.Context, ref functionRef, cfg doc, payload [
 		if err != nil || out.str("FunctionError") != "" {
 			log.Printf("lambda: %s request %s failed: %v %s", ref.arn(), id, err, out["Payload"])
 		}
+		if s.destinationTargets != nil {
+			s.deliverInvocation(context.WithoutCancel(ctx), ref, id, payload, out, err)
+		}
 	}()
 	return nil
 }
@@ -202,6 +205,16 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 	for _, field := range []string{"_instance", "Layers", "CodeSha256", "Handler", "Runtime", "Environment", "ImageConfig", "MemorySize", "Timeout"} {
 		identity[field] = cfg[field]
 	}
+	var credentials executionCredentials
+	if s.opts.ExecutionCredentials != nil {
+		var err error
+		credentials.key, credentials.secret, credentials.token, _, err = s.opts.ExecutionCredentials(ctx, cfg.str("Role"), ref.arn(), ref.account)
+		if err != nil {
+			return nil, err
+		}
+		identity["Role"] = cfg["Role"]
+		identity["AccessKeyID"] = credentials.key
+	}
 	data, _ := json.Marshal(identity)
 	revision := fmt.Sprintf("%x", sha256.Sum256(data))
 	if r.version != revision {
@@ -219,7 +232,7 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 		Header: http.Header{"Content-Type": []string{"application/json"}}, Body: payload, Timeout: time.Duration(cfg.integer("Timeout")) * time.Second,
 		Container: func(ctx context.Context) (containers.Container, error) {
 			capture := newCapture()
-			c, err := s.container(ctx, ref, cfg, key, endpoint, capture)
+			c, err := s.container(ctx, ref, cfg, key, endpoint, credentials, capture)
 			if err == nil {
 				r.logs = capture
 			}
@@ -286,7 +299,9 @@ func logStream(now time.Time, version string, id uuid.UUID) string {
 	return fmt.Sprintf("%s/[%s]%x", now.UTC().Format("2006/01/02"), version, id[:])
 }
 
-func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, endpoint string, buffer *capture) (containers.Container, error) {
+type executionCredentials struct{ key, secret, token string }
+
+func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, endpoint string, credentials executionCredentials, buffer *capture) (containers.Container, error) {
 	version := cfg.str("Version")
 	group, stream := "/aws/lambda/"+ref.name, logStream(s.opts.Now(), version, uuid.New())
 	env := map[string]string{}
@@ -305,6 +320,11 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		"AWS_ACCESS_KEY_ID": ref.account, "AWS_SECRET_ACCESS_KEY": "test",
 	} {
 		env[k] = v
+	}
+	if credentials.key != "" {
+		env["AWS_ACCESS_KEY_ID"] = credentials.key
+		env["AWS_SECRET_ACCESS_KEY"] = credentials.secret
+		env["AWS_SESSION_TOKEN"] = credentials.token
 	}
 	emit := func(line string) {
 		if s.opts.Logs != nil {

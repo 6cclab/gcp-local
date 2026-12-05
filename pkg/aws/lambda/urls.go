@@ -26,8 +26,9 @@ var functionURLID = regexp.MustCompile(`^[a-z0-9]{32}$`)
 var numericQualifier = regexp.MustCompile(`^[0-9]+$`)
 
 func (s *Service) RegisterHTTP(e *edge.Edge) {
-	e.HandleHost(functionURLHost.MatchString, http.HandlerFunc(s.serveFunctionURL))
-	e.HandlePathPrefix(functionURLPath, http.HandlerFunc(s.serveFunctionURL))
+	handler := e.ServiceHTTP("lambda", http.HandlerFunc(s.serveFunctionURL))
+	e.HandleHost(functionURLHost.MatchString, handler)
+	e.HandlePathPrefix(functionURLPath, handler)
 	e.HandlePathPrefix(layerDownloadPath, http.HandlerFunc(s.serveLayerDownload))
 }
 
@@ -268,6 +269,14 @@ func (s *Service) serveFunctionURL(w http.ResponseWriter, r *http.Request) {
 	if config.str("AuthType") == "AWS_IAM" && !hasSigV4Authorization(r) {
 		writeURLMessage(w, 403, "Forbidden")
 		return
+	}
+	input := map[string]any{"FunctionName": ref.arn()}
+	authCtx := context.WithValue(r.Context(), functionURLContextKey{}, config.str("AuthType"))
+	for _, operation := range []string{"InvokeFunctionUrl", "Invoke"} {
+		if err := protocol.Authorize(authCtx, operation, input); err != nil {
+			writeURLMessage(w, protocol.AsError(err).Status, "Forbidden")
+			return
+		}
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20))
 	if err != nil {

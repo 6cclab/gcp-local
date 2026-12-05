@@ -1,7 +1,6 @@
 // Package iam emulates AWS IAM (awsQuery): users, groups, roles, managed and
 // inline policies, instance profiles, access keys and OIDC providers. IAM is
-// global, so it's per account with no region. Policies are stored and
-// returned, not enforced.
+// global, with an independent store per account.
 //
 // Each entity is one row holding a JSON record of the entity and its
 // relations (a role's attached and inline policies, a user's groups and
@@ -72,6 +71,7 @@ func Open(stateDir string, creds *awslocal.Credentials, now func() time.Time) *S
 	s.registerProfiles()
 	s.registerOIDC()
 	s.registerAccount()
+	s.registerSimulation()
 	return s
 }
 

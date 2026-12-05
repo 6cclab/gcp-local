@@ -8,6 +8,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
+	"gcp-local/pkg/aws/sts"
 )
 
 type mappingRule struct {
@@ -217,6 +218,7 @@ func (i *Identity) getCredentialsForIdentity(ctx context.Context, in *credential
 	if role == "" {
 		return nil, fail("InvalidIdentityPoolConfigurationException", "Invalid identity pool configuration. Check assigned IAM roles for this pool.")
 	}
+	ctx = sts.WithCognitoIdentity(ctx, p.IdentityPoolId, rec.IdentityId, len(in.Logins) > 0)
 	key, secret, token, expires, err := i.creds.IssueRoleCredentials(ctx, role, "CognitoIdentityCredentials", time.Hour)
 	if err != nil {
 		return nil, err

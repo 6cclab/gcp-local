@@ -72,7 +72,7 @@ func (t *task) Cancel() {
 	}
 }
 
-func (s *Service) startTask(d store, resource, token string, input any, timeout, heartbeat time.Duration, now time.Time, emit func(string, document)) asl.Task {
+func (s *Service) startTask(d store, role, source, resource, token string, input any, timeout, heartbeat time.Duration, now time.Time, emit func(string, document)) asl.Task {
 	ctx, cancel := context.WithCancel(callerContext(d.caller))
 	t := &task{owner: s, caller: d.caller, input: input, cancel: cancel, heartbeat: heartbeat, completion: make(chan taskCompletion, 1), queued: now, emit: emit}
 	if timeout > 0 {
@@ -102,7 +102,7 @@ func (s *Service) startTask(d store, resource, token string, input any, timeout,
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		result := s.integrate(ctx, resource, input, func(details document) {
+		result := s.integrate(ctx, role, source, resource, input, func(details document) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if ctx.Err() == nil {
@@ -124,7 +124,7 @@ func (s *Service) startTask(d store, resource, token string, input any, timeout,
 	return t
 }
 
-func (s *Service) integrate(ctx context.Context, resource string, input any, submitted func(document)) asl.Result {
+func (s *Service) integrate(ctx context.Context, role, source, resource string, input any, submitted func(document)) asl.Result {
 	service, action, pattern := "", "", ""
 	directLambda := false
 	if arn, err := awslocal.ParseARN(resource); err == nil && arn.Service == "lambda" {
@@ -167,6 +167,13 @@ func (s *Service) integrate(ctx context.Context, resource string, input any, sub
 			}
 			input = mapped
 		}
+	}
+	if s.taskAuthorization != nil {
+		roleCtx, authorize, err := s.taskAuthorization(ctx, role, source, table.Service)
+		if err != nil {
+			return failed("States.Permissions", protocol.AsError(err).Message)
+		}
+		ctx = protocol.WithAuthorizer(roleCtx, authorize)
 	}
 	raw, err := table.CallJSON(ctx, upperFirst(action), []byte(jsonString(input)))
 	if err != nil {

@@ -85,6 +85,10 @@ func (s *Service) subscribe(w http.ResponseWriter, r *http.Request) {
 			protocol.AsError(apiError("SerializationException", "Could not parse SubscribeToShard request.")))
 		return
 	}
+	if err := protocol.Authorize(ctx, "SubscribeToShard", &in); err != nil {
+		protocol.WriteJSONError(w, "application/x-amz-json-1.1", protocol.AsError(err))
+		return
+	}
 	c, err := s.subscriptionCursor(ctx, &in)
 	if err != nil {
 		protocol.WriteJSONError(w, "application/x-amz-json-1.1", protocol.AsError(err))

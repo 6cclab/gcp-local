@@ -329,7 +329,7 @@ func (r *secretRec) sealName(versionID string) string {
 func (s *Service) protect(ctx context.Context, r *secretRec, versionID string, plain []byte) (*versionRec, error) {
 	v := &versionRec{KeyID: r.KmsKeyId, Created: protocol.At(s.now())}
 	if r.KmsKeyId != "" && s.kms != nil {
-		blob, err := s.kms.EncryptFor(ctx, r.account(), r.region(), r.KmsKeyId, plain)
+		blob, err := s.kms.EncryptFor(kmsContext(ctx, r), r.account(), r.region(), r.KmsKeyId, plain)
 		if err != nil {
 			return nil, kmsErr(err)
 		}
@@ -347,7 +347,7 @@ func (s *Service) reveal(ctx context.Context, r *secretRec, versionID string) ([
 		return nil, err
 	}
 	if v.KeyID != "" && s.kms != nil {
-		if plain, err = s.kms.DecryptFor(ctx, r.account(), r.region(), v.KeyID, plain); err != nil {
+		if plain, err = s.kms.DecryptFor(kmsContext(ctx, r), r.account(), r.region(), v.KeyID, plain); err != nil {
 			return nil, kmsErr(err)
 		}
 	}
@@ -1029,4 +1029,9 @@ func moveStage(vers map[string]*versionRec, in *moveStageIn) error {
 	}
 	attach(vers, in.VersionStage, in.MoveToVersionId)
 	return nil
+}
+
+func kmsContext(ctx context.Context, secret *secretRec) context.Context {
+	return awslocal.WithForwardedCall(ctx, awslocal.ForwardedCall{Service: "secretsmanager", SourceARN: secret.ARN,
+		EncryptionContext: map[string]string{"SecretARN": secret.ARN}})
 }

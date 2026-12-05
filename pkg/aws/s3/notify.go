@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/protocol"
 )
 
 // notificationConfiguration is the part of a bucket's notification settings
@@ -79,12 +80,22 @@ func (s *Service) checkNotification(rq *req, b *bucket, data []byte) error {
 	if s.targets == nil {
 		return nil
 	}
+	if protocol.HasAuthorizer(rq.ctx) {
+		if strings.EqualFold(rq.r.Header.Get("X-Amz-Skip-Destination-Validation"), "true") {
+			return nil
+		}
+		for _, destination := range append(cfg.Topics, cfg.Lambdas...) {
+			if err := s.targets.Authorize(rq.ctx, destination.arn(), awslocal.Message{Source: "arn:aws:s3:::" + b.Name, SourceAccount: b.Account}); err != nil {
+				return invalidArgument("Unable to validate the following destination configurations: %s (%v)", destination.arn(), err)
+			}
+		}
+	}
 	for _, q := range cfg.Queues {
 		test, _ := json.Marshal(map[string]any{
 			"Service": "Amazon S3", "Event": "s3:TestEvent", "Time": iso(s.now()),
 			"Bucket": b.Name, "RequestId": strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))[:16], "HostId": "aws-local",
 		})
-		if err := s.targets.Send(context.WithoutCancel(rq.ctx), q.Queue, awslocal.Message{Body: test, Source: "arn:aws:s3:::" + b.Name}); err != nil {
+		if err := s.targets.Send(context.WithoutCancel(rq.ctx), q.Queue, awslocal.Message{Body: test, Source: "arn:aws:s3:::" + b.Name, SourceAccount: b.Account}); err != nil {
 			return invalidArgument("Unable to validate the following destination configurations: %s (%v)", q.Queue, err)
 		}
 	}
@@ -117,13 +128,13 @@ func (s *Service) notify(rq *req, b *bucket, event string, o *object) {
 			continue
 		}
 		body := s3Event(b, event, o, d.ID, rq.caller.Arn, now)
-		if err := s.targets.Send(ctx, d.arn(), awslocal.Message{Body: body, Source: "arn:aws:s3:::" + b.Name}); err != nil {
+		if err := s.targets.Send(ctx, d.arn(), awslocal.Message{Body: body, Source: "arn:aws:s3:::" + b.Name, SourceAccount: b.Account}); err != nil {
 			log.Printf("s3: couldn't deliver %s on s3://%s/%s to %s: %v", event, b.Name, o.Key, d.arn(), err)
 		}
 	}
 	if cfg.EventBridge != nil {
 		bus := awslocal.MakeARN("events", b.Region, b.Account, "event-bus/default")
-		if err := s.targets.Send(ctx, bus, awslocal.Message{Body: eventBridgeEvent(b, event, o, rq.caller.Arn, now), Source: "arn:aws:s3:::" + b.Name}); err != nil {
+		if err := s.targets.Send(ctx, bus, awslocal.Message{Body: eventBridgeEvent(b, event, o, rq.caller.Arn, now), Source: "arn:aws:s3:::" + b.Name, SourceAccount: b.Account}); err != nil {
 			log.Printf("s3: couldn't send %s on s3://%s/%s to EventBridge: %v", event, b.Name, o.Key, err)
 		}
 	}

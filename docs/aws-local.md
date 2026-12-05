@@ -5,8 +5,7 @@ DynamoDB, KMS, Secrets Manager, SSM Parameter Store, CloudWatch Logs, Kinesis Da
 EventBridge, Data Firehose, Lambda and Step Functions, all on one port. The AWS SDKs, the AWS CLI, Terraform and
 OpenTofu work against it unchanged.
 
-It's a development tool. Signatures aren't checked, and IAM policies, KMS key policies and resource
-policies are stored and returned but not enforced.
+It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
@@ -86,7 +85,7 @@ client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
 There's no sign-up: the access key you sign with picks the account.
 
 - A 12-digit access key acts as the root of that account: `AWS_ACCESS_KEY_ID=111111111111`.
-- Any other key, or none, acts as account `000000000000`.
+- Other placeholder keys select account `000000000000`. An unsigned request defaults to that account for routing.
 - Keys issued by aws-local (STS `AssumeRole` and its siblings, IAM `CreateAccessKey`) act as the
   identity they were issued for. Assuming a role in another account switches to that account.
 - The region is the one in the request's signature, or `default_region` (`us-east-1`) if there's
@@ -167,14 +166,14 @@ isn't running and how to start it. The account and region pickers set the scope.
 
 | Service | What works | What doesn't |
 |---|---|---|
-| IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policies aren't enforced; any role can be assumed |
+| IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
 | S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, notifications to SQS, SNS, Lambda and EventBridge; other bucket settings stored as sent | Lifecycle rules are stored, not run |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
 | SNS | Standard and FIFO topics, filter policies, delivery to SQS, Lambda, Firehose and HTTP(S) with retries. Email and email-json confirmation and delivery, SMS, and mobile push use the outbox | SMS settings and mobile platform credentials are stored. The SMS sandbox is disabled |
 | SES | SES v1 and v2 share identities, templates, configuration sets and the email outbox. Identities verify immediately. Sends require a verified sender address or domain. Configuration sets publish Send and Delivery events to SNS, Firehose and EventBridge | Receipt rules, identity notification settings and configuration options are stored without applying them. There is no SMTP listener or recipient sandbox |
 | Cognito | User pools: sign-up, confirmation, `USER_PASSWORD_AUTH`, `ADMIN_USER_PASSWORD_AUTH`, `USER_SRP_AUTH` (Cognito's SRP-6a, so Amplify and `amazon-cognito-identity-js` work), `CUSTOM_AUTH`, refresh and revoke, `NEW_PASSWORD_REQUIRED`, TOTP, SMS and `MFA_SETUP` challenges, groups, clients, resource servers, domains, `ListUsers` filters, and all ten Lambda triggers. Tokens are RS256 JWTs signed with a key made per pool. The issuer is `<endpoint>/<poolId>` (for example `http://localhost:4566/us-east-1_AbCdEfGhI`), and the keys are at `<issuer>/.well-known/jwks.json` with `/.well-known/openid-configuration` beside it. `POST <issuer>/oauth2/token` takes `client_credentials` and `refresh_token`, and `GET <issuer>/oauth2/userInfo` takes an access token. Verification codes, temporary passwords and MFA codes go to the outbox as email or SMS records (`service=cognito`); the code is in `Attributes.Code`. Identity pools: `GetId` from a user pool ID token (checked against the pool's key), `GetOpenIdToken`, and `GetCredentialsForIdentity`, which issues credentials from aws-local's STS for the authenticated or unauthenticated role, the group's role, or a `Rules` mapping | The hosted UI, `authorization_code` and implicit flows, SAML, OIDC and social sign-in (providers are stored, not federated), device tracking, WebAuthn, advanced security, user import jobs, UI customization, password history and `AttributesRequireVerificationBeforeUpdate` (stored, not applied). Identity pool logins other than Cognito user pools are refused. Messages aren't sent to real email or SMS. Codes last 24 hours (an hour for a password reset) and sessions three minutes, which may differ slightly from AWS. Some validation messages are written from the API's shape, not copied from AWS |
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
-| KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policies and grants aren't enforced |
+| KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, grants, data keys | Key policy checks depend on the IAM mode. Grants are stored without enforcement |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given | Rotation is stored, not run |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
 | CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
@@ -182,9 +181,9 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
-| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Policies, replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Scans report COMPLETE with empty findings. |
+| ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis | Function URLs with `RESPONSE_STREAM` are stored and served buffered |
-| Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Execution-role permissions are not enforced. The Step Functions Local mock configuration is unsupported. |
+| Step Functions | Standard and Express workflows with JSONPath, variables, inline Map and Parallel, retries, callbacks and activities. Tasks call local AWS services, including nested executions. Includes versions, aliases, history, redrive, tags, TestState and CloudWatch Logs delivery. | JSONata and distributed Map are rejected. Tracing and encryption configuration are stored without applying X-Ray tracing or customer-managed encryption. Tasks use execution-role permissions with IAM enforcement enabled. The Step Functions Local mock configuration is unsupported. |
 
 CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
 Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
@@ -222,6 +221,42 @@ Lambda processing failures when a backup configuration is available.
 | `state_dir` | `~/.aws-local` | `AWS_LOCAL_HOME` sets the whole home |
 | `default_region` | `us-east-1` | `AWS_LOCAL_DEFAULT_REGION` |
 | `disabled_services` | none | |
+| `iam_enforcement` | `off` | `AWS_LOCAL_IAM_ENFORCEMENT` |
+| `verify_signatures` | `false` | `AWS_LOCAL_VERIFY_SIGNATURES` |
+
+## IAM and signatures
+
+Set `AWS_LOCAL_VERIFY_SIGNATURES=true` to check SigV4 headers, presigned URLs, and signed
+payloads against the service clock. S3 also checks SigV2 and aws-chunked uploads, including
+signed chunks and trailing checksums. Use the issued secret and session token for IAM and STS
+credentials. Local placeholder keys use the secret `test`.
+
+A placeholder access key acts as root, in the account named by a 12-digit key or in
+`000000000000` for other placeholder keys. Unknown keys in IAM or STS's issued-key format
+fail verification. The console is the local administrator and runs operations as the selected
+account root. Root bypasses identity policy checks and is subject to resource policy denies.
+
+`AWS_LOCAL_IAM_ENFORCEMENT` controls authorization independently of signature verification.
+
+- `off` stores and returns policies and uses root credentials inside Lambda containers.
+- `log` evaluates policies and writes denials to the server log while allowing the request to proceed.
+- `enforce` evaluates policies and returns the service's access-denied response.
+
+In `log` and `enforce` modes, Lambda uses STS credentials for its execution role. Its event source
+mappings check that role's polling permissions. Step Functions tasks, Firehose deliveries to S3
+and Lambda, and EventBridge targets configured with a role use the corresponding role.
+Delivery checks use target policies and source conditions for SNS, S3, EventBridge, and
+CloudWatch alarms. API calls check bucket, queue, topic, function, key, secret, repository,
+event bus, log and role trust policies. DynamoDB requests are authorized before forwarding to DynamoDB Local. KMS evaluates delegation from the key policy before
+using IAM identity permissions. IAM users and role sessions can use inline and local managed
+policies, permissions boundaries and STS session policies. IAM exposes `SimulatePrincipalPolicy`
+and `SimulateCustomPolicy`.
+
+The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
+SigV4A, S3 access points and ACL grants. AWS-managed policy ARNs are accepted as placeholders,
+with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
+a token code on `GetSessionToken`. It accepts that code without validating it. Web identity trust
+conditions use the JWT's claims without verifying its issuer signature. Step Functions exposes execution-role policies through IAM. API Gateway and CloudFormation are outside this build.
 
 ## Reset
 

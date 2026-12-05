@@ -1,0 +1,177 @@
+package authorization
+
+import (
+	"maps"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"gcp-local/pkg/aws/awslocal"
+)
+
+func resourceFields(service, operation string, input map[string]any) map[string]any {
+	fields := make(map[string]any, len(input))
+	maps.Copy(fields, input)
+	alias := func(dest string, sources ...string) {
+		if _, ok := fields[dest]; ok {
+			return
+		}
+		for _, key := range append([]string{dest}, sources...) {
+			if value, ok := fields[key]; ok {
+				fields[dest] = value
+				return
+			}
+			for inputKey, value := range fields {
+				if strings.EqualFold(key, inputKey) {
+					fields[dest] = value
+					return
+				}
+			}
+		}
+	}
+	switch service {
+	case "iam":
+		alias("UserNameWithPath", "UserName", "PolicySourceArn")
+		alias("RoleNameWithPath", "RoleName", "PolicySourceArn")
+		alias("GroupNameWithPath", "GroupName", "PolicySourceArn")
+		alias("PolicyNameWithPath", "PolicyName", "PolicyArn")
+		alias("OidcProviderName", "OpenIDConnectProviderArn", "Url")
+		if value, ok := fields["OidcProviderName"].(string); ok {
+			fields["OidcProviderName"] = strings.TrimPrefix(value, "https://")
+		}
+		alias("InstanceProfileNameWithPath", "InstanceProfileName")
+		if path, ok := fields["Path"].(string); ok && path != "" {
+			for _, key := range []string{"UserNameWithPath", "RoleNameWithPath", "GroupNameWithPath", "PolicyNameWithPath", "InstanceProfileNameWithPath"} {
+				if name, ok := fields[key].(string); ok && !strings.HasPrefix(name, "arn:") {
+					fields[key] = strings.Trim(path, "/") + "/" + name
+					fields[key] = strings.TrimPrefix(fields[key].(string), "/")
+				}
+			}
+		}
+	case "s3":
+		alias("BucketName", "Bucket")
+		alias("ObjectName", "Key")
+	case "sqs":
+		alias("QueueName", "SourceArn")
+		if raw, ok := fields["QueueUrl"].(string); ok {
+			if parsed, err := url.Parse(raw); err == nil {
+				account, name, ok := strings.Cut(strings.Trim(parsed.Path, "/"), "/")
+				if ok && awslocal.ValidAccount(account) && name != "" {
+					fields["Account"] = account
+					fields["QueueName"] = name
+				}
+			}
+		}
+		if owner, ok := fields["QueueOwnerAWSAccountId"].(string); ok && awslocal.ValidAccount(owner) {
+			fields["Account"] = owner
+		}
+	case "sns":
+		alias("TopicName", "Name", "TopicArn", "TargetArn", "ResourceArn")
+		if sub, ok := fields["SubscriptionArn"].(string); ok {
+			if i := strings.LastIndex(sub, ":"); i >= 0 {
+				fields["TopicName"] = sub[:i]
+			}
+		}
+	case "ssm":
+		alias("ParameterNameWithoutLeadingSlash", "Name", "Names", "Path")
+		for _, name := range stringsFrom(fields["ParameterNameWithoutLeadingSlash"]) {
+			if operation == "GetParametersByPath" {
+				name = strings.TrimSuffix(name, "/") + "/*"
+			}
+			values, _ := fields["ParameterPaths"].([]string)
+			fields["ParameterPaths"] = append(values, strings.TrimPrefix(name, "/"))
+		}
+		fields["ParameterNameWithoutLeadingSlash"] = fields["ParameterPaths"]
+	case "lambda":
+		alias("LayerVersion", "VersionNumber")
+		alias("LayerName", "Arn")
+		alias("FunctionName", "Resource")
+		alias("CodeSigningConfigId", "CodeSigningConfigArn")
+		if value, ok := fields["VersionNumber"].(float64); ok {
+			fields["LayerVersion"] = strconv.FormatInt(int64(value), 10)
+		}
+		if f, ok := fields["FunctionName"].(string); ok {
+			if q, ok := fields["Qualifier"].(string); ok && q != "" {
+				fields["FunctionName"] = f + ":" + q
+			}
+		}
+	case "events":
+		if arn, ok := fields["EventBusName"].(string); ok {
+			if bus, err := awslocal.ParseARN(arn); err == nil && bus.Service == "events" {
+				fields["EventBusName"] = strings.TrimPrefix(bus.Resource, "event-bus/")
+				fields["Account"], fields["Region"] = bus.Account, bus.Region
+			}
+		}
+		alias("RuleName", "Rule", "Name")
+		if operation != "PutRule" && !strings.Contains(operation, "Rule") && !strings.Contains(operation, "Targets") {
+			alias("EventBusName", "Name")
+		}
+		if entries, ok := fields["Entries"].([]any); ok {
+			var names []string
+			for _, entry := range entries {
+				m, _ := entry.(map[string]any)
+				name, _ := m["EventBusName"].(string)
+				if name == "" {
+					name = "default"
+				}
+				names = append(names, name)
+			}
+			fields["EventBusName"] = names
+		}
+	case "cloudwatch":
+		alias("AlarmName", "AlarmNames", "ResourceARN")
+		alias("DashboardName", "DashboardNames", "ResourceARN")
+	case "states":
+		alias("StateMachineName", "StateMachineArn", "Name", "ExecutionArn")
+		alias("ActivityName", "ActivityArn", "Name")
+		alias("ExecutionId", "ExecutionArn")
+		alias("MapRunId", "MapRunArn")
+	case "logs":
+		alias("LogGroupName", "LogGroupIdentifier")
+		alias("LogStreamName")
+		alias("DestinationName")
+	case "kinesis":
+		alias("StreamName", "StreamARN")
+		alias("ConsumerName", "ConsumerARN")
+		alias("ConsumerCreationTimpstamp", "ConsumerARN")
+	case "kms":
+		alias("Alias", "AliasName")
+		if value, ok := fields["Alias"].(string); ok {
+			fields["Alias"] = strings.TrimPrefix(value, "alias/")
+		}
+		alias("KeyId", "TargetKeyId")
+	case "secretsmanager":
+		alias("SecretId", "Name")
+	case "dynamodb":
+		alias("TableName", "TableArn", "ResourceArn", "StreamArn")
+		alias("StreamLabel", "StreamArn", "ResourceArn")
+		alias("BackupName", "BackupArn")
+		alias("ExportName", "ExportArn")
+		alias("ImportName", "ImportArn")
+		if nested, ok := fields["RequestItems"].(map[string]any); ok {
+			var names []string
+			for table := range nested {
+				names = append(names, table)
+			}
+			fields["TableName"] = names
+		}
+		if entries, ok := fields["TransactItems"].([]any); ok {
+			var names []string
+			for _, entry := range entries {
+				m, _ := entry.(map[string]any)
+				for _, value := range m {
+					item, _ := value.(map[string]any)
+					names = append(names, stringsFrom(item["TableName"])...)
+				}
+			}
+			fields["TableName"] = names
+		}
+	case "ses":
+		alias("IdentityName", "Identity", "Source", "EmailAddress", "Domain", "Identities")
+		alias("ConfigurationSetName", "ConfigurationSet")
+	case "ecr":
+		alias("RepositoryName", "repositoryName", "repositoryNames")
+		alias("Account", "registryId")
+	}
+	return fields
+}

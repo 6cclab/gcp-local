@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"gcp-local/pkg/aws/awslocal"
 	"log/slog"
 	"strings"
 	"time"
@@ -232,7 +233,7 @@ func (s *Service) runDeliveries(ctx context.Context, db *sql.DB, account string)
 	for i := range jobs {
 		job := &jobs[i]
 		if job.Transform {
-			s.transform(ctx, &job.deliveryBatch, streamARN(job.region, account, job.stream), job.region, processorOf(job.Dest).arn)
+			s.transform(ctx, &job.deliveryBatch, streamARN(job.region, account, job.stream), job.region, processorOf(job.Dest).arn, processorOf(job.Dest).role, str(job.Dest.Config, "RoleARN"))
 			job.Transform = false
 			job.Waiting = true
 			if err := saveDelivery(ctx, db, job); err != nil {
@@ -476,6 +477,15 @@ func (s *Service) writeS3(ctx context.Context, account string, job *pendingDeliv
 		return &failure{failureType, fmt.Sprintf("aws-local can't write %s compression; use UNCOMPRESSED or GZIP.", str(cfg, "CompressionFormat"))}
 	}
 	key := ObjectKey(prefix, job.stream, job.Version, time.UnixMilli(job.Created), job.ID, ext)
+	s.mu.Lock()
+	targets := s.targets
+	s.mu.Unlock()
+	if targets != nil {
+		message := awslocal.Message{Source: streamARN(job.region, account, job.stream), RoleARN: str(cfg, "RoleARN")}
+		if err := targets.Authorize(ctx, "arn:aws:s3:::"+bucket+"/"+key, message); err != nil {
+			return &failure{failureType, err.Error()}
+		}
+	}
 	if err := w.PutObject(ctx, account, job.region, bucket, key, body); err != nil {
 		return &failure{failureType, err.Error()}
 	}

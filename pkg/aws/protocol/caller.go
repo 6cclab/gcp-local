@@ -69,3 +69,8 @@ func CallerFrom(ctx context.Context) Caller {
 	}
 	return c
 }
+
+func LookupCaller(ctx context.Context) (Caller, bool) {
+	c, ok := ctx.Value(callerKey{}).(Caller)
+	return c, ok
+}

@@ -295,7 +295,7 @@ func customKey(keyID string) bool { return keyID != "" && keyID != DefaultKeyID 
 func (s *Service) protect(ctx context.Context, c protocol.Caller, name string, ver int64, keyID, plain string) ([]byte, error) {
 	data := []byte(plain)
 	if customKey(keyID) && s.kms != nil {
-		blob, err := s.kms.EncryptFor(ctx, c.Account, c.Region, keyID, data)
+		blob, err := s.kms.EncryptFor(kmsContext(ctx, c, name), c.Account, c.Region, keyID, data)
 		if err != nil {
 			return nil, kmsErr(err)
 		}
@@ -318,7 +318,7 @@ func (s *Service) value(ctx context.Context, c protocol.Caller, name string, v *
 		return "", err
 	}
 	if customKey(v.KeyID) && s.kms != nil {
-		if data, err = s.kms.DecryptFor(ctx, c.Account, c.Region, v.KeyID, data); err != nil {
+		if data, err = s.kms.DecryptFor(kmsContext(ctx, c, name), c.Account, c.Region, v.KeyID, data); err != nil {
 			return "", kmsErr(err)
 		}
 	}
@@ -1081,4 +1081,10 @@ func (s *Service) registerLabelsAndTags() {
 		sort.Slice(out.TagList, func(i, j int) bool { return out.TagList[i].Key < out.TagList[j].Key })
 		return out, nil
 	})
+}
+
+func kmsContext(ctx context.Context, caller protocol.Caller, name string) context.Context {
+	arn := awslocal.MakeARN("ssm", caller.Region, caller.Account, "parameter/"+strings.TrimPrefix(name, "/"))
+	return awslocal.WithForwardedCall(ctx, awslocal.ForwardedCall{Service: "ssm", SourceARN: arn,
+		EncryptionContext: map[string]string{"PARAMETER_ARN": arn}})
 }

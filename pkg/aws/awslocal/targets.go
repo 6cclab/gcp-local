@@ -17,7 +17,10 @@ type Message struct {
 	Attributes map[string]string
 	// Source is the ARN of the sender, for targets that record it
 	// (SQS's SenderId, an SNS subscription's topic).
-	Source string
+	Source        string
+	SourceAccount string
+	RoleARN       string
+	Action        string
 	// GroupID and DeduplicationID are for FIFO queues and topics.
 	GroupID         string
 	DeduplicationID string
@@ -35,6 +38,7 @@ type Receiver interface {
 type Targets struct {
 	mu        sync.RWMutex
 	receivers map[string]Receiver
+	authorize func(context.Context, string, Message) error
 }
 
 // NewTargets returns an empty router.
@@ -45,6 +49,24 @@ func (t *Targets) Register(service string, r Receiver) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.receivers[service] = r
+}
+
+// SetAuthorizer installs the delivery authorization hook.
+func (t *Targets) SetAuthorizer(authorize func(context.Context, string, Message) error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.authorize = authorize
+}
+
+// Authorize checks a delivery without invoking the target.
+func (t *Targets) Authorize(ctx context.Context, arn string, m Message) error {
+	t.mu.RLock()
+	authorize := t.authorize
+	t.mu.RUnlock()
+	if authorize == nil {
+		return nil
+	}
+	return authorize(ctx, arn, m)
 }
 
 // Send delivers m to the resource arn names.
@@ -58,6 +80,9 @@ func (t *Targets) Send(ctx context.Context, arn string, m Message) error {
 	t.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("can't deliver to %s: aws-local doesn't run %s", arn, a.Service)
+	}
+	if err := t.Authorize(ctx, arn, m); err != nil {
+		return err
 	}
 	return r.Receive(ctx, arn, m)
 }

@@ -72,3 +72,24 @@ func RPCv2CBORHandler(t *Table, serviceShape string) http.Handler {
 		write(http.StatusOK, out)
 	})
 }
+
+// WriteCBORError serves a failure detected before RPC dispatch.
+func WriteCBORError(w http.ResponseWriter, r *http.Request, e *Error) {
+	w.Header().Set("Smithy-Protocol", "rpc-v2-cbor")
+	w.Header().Set("X-Amzn-RequestId", RequestID())
+	if r.Header.Get("X-Amzn-Query-Mode") == "true" {
+		code := e.QueryCode
+		if code == "" {
+			code = e.Code
+		}
+		w.Header().Set("X-Amzn-Query-Error", code+";"+e.Fault())
+	}
+	data, err := cbor.Marshal(e.wireDocument())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/cbor")
+	w.WriteHeader(e.Status)
+	w.Write(data)
+}

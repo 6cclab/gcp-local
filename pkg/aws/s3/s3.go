@@ -387,6 +387,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s3Errorf(501, "NotImplemented", "aws-local doesn't emulate S3 %s yet.", name))
 		return
 	}
+	if err := authorizeRequest(op, rq); err != nil {
+		writeError(w, r, err)
+		return
+	}
 	s.addCORS(w, rq)
 	w.Header().Set("x-amz-request-id", protocol.RequestID())
 	w.Header().Set("x-amz-id-2", "aws-local")
@@ -413,8 +417,7 @@ func (s *Service) checkPresigned(rq *req) error {
 	return nil
 }
 
-// ownedBucket loads a bucket. Buckets of any account are reachable, as with
-// a bucket policy that grants access: aws-local doesn't enforce policies.
+// ownedBucket loads the bucket from the global S3 namespace.
 func (s *Service) ownedBucket(rq *req) (*bucket, error) {
 	return s.st.bucket(rq.ctx, s.st.db, rq.bucket)
 }

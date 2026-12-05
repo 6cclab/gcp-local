@@ -36,12 +36,24 @@ type kinesisSourceReader struct {
 	arn    string
 }
 
-func kinesisContext(ctx context.Context, reader KinesisReader, rec streamRec) (context.Context, kinesisSourceReader, error) {
+func (s *Service) kinesisContext(ctx context.Context, reader KinesisReader, rec streamRec, account, region, name string) (context.Context, kinesisSourceReader, error) {
 	source, _ := rec.Source["KinesisStreamSourceDescription"].(object)
 	arn := str(source, "KinesisStreamARN")
 	a, err := awslocal.ParseARN(arn)
 	if err != nil || a.Service != "kinesis" {
 		return ctx, kinesisSourceReader{}, invalidArg("Invalid Kinesis stream ARN %q.", arn)
+	}
+	s.mu.Lock()
+	targets := s.targets
+	s.mu.Unlock()
+	if targets != nil {
+		message := awslocal.Message{Source: streamARN(region, account, name), RoleARN: str(source, "RoleARN")}
+		for _, action := range []string{"kinesis:ListShards", "kinesis:GetShardIterator", "kinesis:GetRecords"} {
+			message.Action = action
+			if err := targets.Authorize(ctx, arn, message); err != nil {
+				return ctx, kinesisSourceReader{}, err
+			}
+		}
 	}
 	ctx = protocol.WithCaller(ctx, protocol.Caller{Account: a.Account, Region: a.Region, AccessKey: a.Account})
 	return ctx, kinesisSourceReader{reader, arn}, nil
@@ -80,8 +92,8 @@ func (s kinesisSourceReader) shards(ctx context.Context) ([]string, error) {
 	}
 }
 
-func latestKinesisCheckpoints(ctx context.Context, reader KinesisReader, rec streamRec) (map[string]string, error) {
-	ctx, source, err := kinesisContext(ctx, reader, rec)
+func (s *Service) latestKinesisCheckpoints(ctx context.Context, reader KinesisReader, rec streamRec, account, region, name string) (map[string]string, error) {
+	ctx, source, err := s.kinesisContext(ctx, reader, rec, account, region, name)
 	if err != nil {
 		return nil, err
 	}
@@ -100,14 +112,14 @@ func latestKinesisCheckpoints(ctx context.Context, reader KinesisReader, rec str
 	return checkpoints, nil
 }
 
-func pollKinesisSources(ctx context.Context, reader KinesisReader, db *sql.DB) {
+func (s *Service) pollKinesisSources(ctx context.Context, reader KinesisReader, db *sql.DB, account string) {
 	streams, err := kinesisStreams(ctx, db)
 	if err != nil {
 		log.Printf("firehose: list Kinesis sources: %v", err)
 		return
 	}
 	for _, stream := range streams {
-		if err := pollKinesis(ctx, reader, db, stream.region, stream.name); err != nil {
+		if err := s.pollKinesis(ctx, reader, db, account, stream.region, stream.name); err != nil {
 			log.Printf("firehose: poll Kinesis source for %s/%s: %v", stream.region, stream.name, err)
 		}
 	}
@@ -132,7 +144,7 @@ func kinesisStreams(ctx context.Context, db *sql.DB) ([]deliveryStreamKey, error
 	return streams, rows.Err()
 }
 
-func pollKinesis(ctx context.Context, reader KinesisReader, db *sql.DB, region, name string) error {
+func (s *Service) pollKinesis(ctx context.Context, reader KinesisReader, db *sql.DB, account, region, name string) error {
 	rec, ok, err := getStream(ctx, db, region, name)
 	if err != nil || !ok || rec.Type != kinesisSource {
 		return err
@@ -140,7 +152,7 @@ func pollKinesis(ctx context.Context, reader KinesisReader, db *sql.DB, region, 
 	if len(rec.activeDestinations()) == 0 {
 		return nil
 	}
-	ctx, source, err := kinesisContext(ctx, reader, rec)
+	ctx, source, err := s.kinesisContext(ctx, reader, rec, account, region, name)
 	if err != nil {
 		return err
 	}
