@@ -9,15 +9,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/alloydb"
-	"gcp-local/pkg/bigquery"
-	"gcp-local/pkg/bigtable"
-	"gcp-local/pkg/cloudsql"
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/datastore"
-	"gcp-local/pkg/firestore"
-	"gcp-local/pkg/redis"
-	"gcp-local/pkg/spanner"
+	"gcp-local/pkg/gcp/alloydb"
+	"gcp-local/pkg/gcp/bigquery"
+	"gcp-local/pkg/gcp/bigtable"
+	"gcp-local/pkg/gcp/cloudsql"
+	"gcp-local/pkg/gcp/datastore"
+	"gcp-local/pkg/gcp/firestore"
+	"gcp-local/pkg/gcp/redis"
+	"gcp-local/pkg/gcp/spanner"
 )
 
 // pullItem is an image and the services that use it.

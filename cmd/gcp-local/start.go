@@ -15,41 +15,42 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/alloydb"
-	"gcp-local/pkg/artifactregistry"
-	"gcp-local/pkg/bigquery"
-	"gcp-local/pkg/bigtable"
-	"gcp-local/pkg/certmanager"
-	"gcp-local/pkg/cloudsql"
-	"gcp-local/pkg/compute"
 	"gcp-local/pkg/console"
-	gcpconsole "gcp-local/pkg/console/gcp"
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/datastore"
-	"gcp-local/pkg/dns"
-	"gcp-local/pkg/eventarc"
-	"gcp-local/pkg/events"
-	"gcp-local/pkg/firestore"
-	"gcp-local/pkg/functions"
-	"gcp-local/pkg/gateway"
-	"gcp-local/pkg/gcplocal"
-	"gcp-local/pkg/iam"
-	"gcp-local/pkg/iamcheck"
-	"gcp-local/pkg/kms"
-	"gcp-local/pkg/logging"
-	"gcp-local/pkg/monitoring"
-	"gcp-local/pkg/netconnectivity"
-	"gcp-local/pkg/pubsub"
-	"gcp-local/pkg/redis"
-	"gcp-local/pkg/run"
-	"gcp-local/pkg/scheduler"
-	"gcp-local/pkg/secretmanager"
-	"gcp-local/pkg/serviceusage"
-	"gcp-local/pkg/spanner"
-	"gcp-local/pkg/storage"
-	"gcp-local/pkg/tasks"
-	"gcp-local/pkg/vpcaccess"
-	"gcp-local/pkg/workflows"
+	"gcp-local/pkg/gcp/alloydb"
+	"gcp-local/pkg/gcp/artifactregistry"
+	"gcp-local/pkg/gcp/bigquery"
+	"gcp-local/pkg/gcp/bigtable"
+	"gcp-local/pkg/gcp/certmanager"
+	"gcp-local/pkg/gcp/cloudsql"
+	"gcp-local/pkg/gcp/compute"
+	gcpconsole "gcp-local/pkg/gcp/console"
+	"gcp-local/pkg/gcp/datastore"
+	"gcp-local/pkg/gcp/dns"
+	"gcp-local/pkg/gcp/eventarc"
+	"gcp-local/pkg/gcp/events"
+	"gcp-local/pkg/gcp/firestore"
+	"gcp-local/pkg/gcp/functions"
+	"gcp-local/pkg/gcp/gateway"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iam"
+	"gcp-local/pkg/gcp/iamcheck"
+	"gcp-local/pkg/gcp/kms"
+	"gcp-local/pkg/gcp/logging"
+	"gcp-local/pkg/gcp/monitoring"
+	"gcp-local/pkg/gcp/netconnectivity"
+	"gcp-local/pkg/gcp/pubsub"
+	"gcp-local/pkg/gcp/redis"
+	"gcp-local/pkg/gcp/run"
+	"gcp-local/pkg/gcp/scheduler"
+	"gcp-local/pkg/gcp/secretmanager"
+	"gcp-local/pkg/gcp/serviceusage"
+	"gcp-local/pkg/gcp/spanner"
+	"gcp-local/pkg/gcp/storage"
+	"gcp-local/pkg/gcp/tasks"
+	"gcp-local/pkg/gcp/vpcaccess"
+	"gcp-local/pkg/gcp/workflows"
+	"gcp-local/pkg/local"
 )
 
 // lbPortOffset puts load balancers above the service ports: from
@@ -252,7 +253,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	// Created before the services: Cloud Run asks it where the registry
 	// listens when it deploys.
-	sm := gcplocal.NewServerManager()
+	sm := local.NewServerManager(gcplocal.HealthPath)
 	registryHost := func() string {
 		if !cfg.Services["artifactregistry"].Enabled {
 			return ""
@@ -614,11 +615,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 
-	rs := runState{gcplocal.RunState{PID: os.Getpid()}}
+	rs := runState{local.RunState{PID: os.Getpid()}}
 	for _, name := range started {
 		// Show the configured host with the bound port (they differ when port is 0).
 		_, port, _ := net.SplitHostPort(sm.Addr(name))
-		rs.Services = append(rs.Services, gcplocal.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
+		rs.Services = append(rs.Services, local.RunningService{Name: name, URL: "http://" + net.JoinHostPort(cfg.Services[name].Listen, port)})
 	}
 	ui.URLs = map[string]string{}
 	for _, s := range rs.Services {
@@ -659,7 +660,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	ops.arm(cfg, cancel)
 	// The overview's containers and state size, sampled every 15 seconds,
 	// so a container that just started shows soon.
-	labels := map[string]string{containers.LabelState: gcplocal.StateKey(cfg.StateDir)}
+	labels := map[string]string{containers.LabelState: local.StateKey(cfg.StateDir)}
 	ui.Metrics = console.NewMetrics(cfg.StateDir, func(ctx context.Context) ([]containers.Stat, error) {
 		return docker.Stats(ctx, labels)
 	}, time.Now)

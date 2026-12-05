@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func newEnvCmd(configPath *string) *cobra.Command {
@@ -79,7 +79,7 @@ eval "$(aws-local env --unset)" undoes it.`,
 // envVars are the variables `aws-local env` sets for an edge at url. It
 // refuses a url that would send clients anywhere but this machine.
 func envVars(cfg *awslocal.Config, url string) ([][2]string, error) {
-	if !gcplocal.IsLocalURL(url) {
+	if !local.IsLocalURL(url) {
 		return nil, fmt.Errorf("aws-local's address %q isn't on this machine. Refusing to set up clients: they could reach AWS. Check \"listen\" in the config file, then stop aws-local and start it again", url)
 	}
 	return [][2]string{

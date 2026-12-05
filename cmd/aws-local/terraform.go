@@ -15,8 +15,8 @@ import (
 	"gcp-local/pkg/aws/awslocal"
 	awsiac "gcp-local/pkg/aws/iac"
 	"gcp-local/pkg/console"
-	"gcp-local/pkg/gcplocal"
 	"gcp-local/pkg/iac"
+	"gcp-local/pkg/local"
 )
 
 // terraformDataDir keeps aws-local's `init` (backend, providers) apart from
@@ -64,7 +64,7 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 	edgeURL := ""
 	if up {
 		edgeURL = rs.URL(edgeName)
-		if !gcplocal.IsLocalURL(edgeURL) {
+		if !local.IsLocalURL(edgeURL) {
 			return fmt.Errorf("the run state puts aws-local at %q, which isn't on this machine. Stop aws-local and start it again", edgeURL)
 		}
 	}

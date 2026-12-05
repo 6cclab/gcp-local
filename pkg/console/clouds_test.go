@@ -11,7 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // Both consoles serve the app's files under /_console/, and their own
@@ -49,31 +49,31 @@ func TestMount(t *testing.T) {
 // endpoint answers with the recorded pid.
 func TestClouds(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(gcplocal.Health{Service: "edge", Status: "ok", PID: 77})
+		json.NewEncoder(w).Encode(local.Health{Service: "edge", Status: "ok", PID: 77})
 	}))
 	defer up.Close()
-	state := func(rs *gcplocal.RunState) func() (*gcplocal.RunState, error) {
-		return func() (*gcplocal.RunState, error) { return rs, nil }
+	state := func(rs *local.RunState) func() (*local.RunState, error) {
+		return func() (*local.RunState, error) { return rs, nil }
 	}
-	run := func(other func() (*gcplocal.RunState, error)) []Cloud {
+	run := func(other func() (*local.RunState, error)) []Cloud {
 		known := []Cloud{
 			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", state: state(nil), service: "gateway", health: "/health"},
 			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", state: other, service: "edge", health: "/health"},
 		}
 		return (&Clouds{Self: "gcp", known: known}).List(context.Background(), "http", "localhost:9000")
 	}
-	rs := &gcplocal.RunState{PID: 77, Services: []gcplocal.RunningService{{Name: "edge", URL: up.URL}}}
+	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}
 
 	got := run(state(rs))
 	if g, a := got[0], got[1]; !g.Current || !g.Running || g.URL != "http://localhost:9000/_gcp-local/" || a.Current || !a.Running || a.URL != up.URL+"/_aws-local/" || a.Command != "aws-local start" {
 		t.Errorf("both running: %+v", got)
 	}
-	stale := &gcplocal.RunState{PID: 78, Services: rs.Services} // another process has the port, or the pid was reused
-	for name, other := range map[string]func() (*gcplocal.RunState, error){
+	stale := &local.RunState{PID: 78, Services: rs.Services} // another process has the port, or the pid was reused
+	for name, other := range map[string]func() (*local.RunState, error){
 		"no run state":  state(nil),
 		"a stale pid":   state(stale),
-		"unreadable":    func() (*gcplocal.RunState, error) { return nil, errors.New("unreadable") },
-		"nothing there": state(&gcplocal.RunState{PID: 77, Services: []gcplocal.RunningService{{Name: "edge", URL: "http://127.0.0.1:1"}}}),
+		"unreadable":    func() (*local.RunState, error) { return nil, errors.New("unreadable") },
+		"nothing there": state(&local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: "http://127.0.0.1:1"}}}),
 	} {
 		if a := run(other)[1]; a.Running || a.URL != "" || a.Command != "aws-local start" {
 			t.Errorf("%s: %+v", name, a)

@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/gcplocal"
-	"gcp-local/pkg/snapshot"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/snapshot"
 )
 
 func newSnapshotCmd(configPath *string) *cobra.Command {

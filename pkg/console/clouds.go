@@ -6,7 +6,8 @@ import (
 	"sync"
 
 	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // Cloud is one of the two consoles, as the picker in the top bar lists it.
@@ -18,7 +19,7 @@ type Cloud struct {
 	URL     string `json:"url,omitempty"` // its console, when it's up
 	Command string `json:"command"`       // what starts it
 	Prefix  string `json:"-"`             // where its console is served
-	state   func() (*gcplocal.RunState, error)
+	state   func() (*local.RunState, error)
 	service string // the run state's service that serves the console
 	health  string // that service's health path
 }
@@ -27,8 +28,8 @@ type Cloud struct {
 func knownClouds() []Cloud {
 	return []Cloud{
 		{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
-		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, state: func() (*gcplocal.RunState, error) {
-			return gcplocal.ReadRunStateFile(awslocal.RunStatePath())
+		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, state: func() (*local.RunState, error) {
+			return local.ReadRunState(awslocal.RunStatePath())
 		}, service: "edge", health: awslocal.HealthPath},
 	}
 }

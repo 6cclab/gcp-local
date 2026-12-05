@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 )
 
 // spannerPort is the Spanner service's port in a stack that starts at base.

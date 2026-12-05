@@ -20,14 +20,14 @@ import (
 	"gcp-local/pkg/aws/stack"
 	"gcp-local/pkg/console"
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // edgeName is the run state's one service: every AWS service is on the edge.
 const edgeName = "edge"
 
-func readRunState() (*gcplocal.RunState, error) {
-	return gcplocal.ReadRunStateFile(awslocal.RunStatePath())
+func readRunState() (*local.RunState, error) {
+	return local.ReadRunState(awslocal.RunStatePath())
 }
 
 var healthClient = &http.Client{Timeout: time.Second}
@@ -35,7 +35,7 @@ var healthClient = &http.Client{Timeout: time.Second}
 // running reports whether rs belongs to a live aws-local: its edge answers
 // health checks with the recorded pid. A pid alone isn't enough, since the
 // OS may have reused it.
-func running(rs *gcplocal.RunState) bool {
+func running(rs *local.RunState) bool {
 	if rs == nil {
 		return false
 	}
@@ -44,7 +44,7 @@ func running(rs *gcplocal.RunState) bool {
 		return false
 	}
 	defer res.Body.Close()
-	var h gcplocal.Health
+	var h local.Health
 	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil && h.PID == rs.PID
 }
 
@@ -90,7 +90,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	st.Edge.Console(ui.Handler())
 
-	sm := gcplocal.NewServerManagerWithHealth(awslocal.HealthPath)
+	sm := local.NewServerManager(awslocal.HealthPath)
 	sm.Register(edgeName, cfg.Addr(), st.Edge)
 	if err := sm.Listen(); err != nil {
 		return fmt.Errorf("%w\nAnother program is using port %d. Stop it, or set \"port\" in %s or %s", err, cfg.Port, configPath, awslocal.EnvPort)
@@ -98,8 +98,8 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	_, port, _ := net.SplitHostPort(sm.Addr(edgeName))
 	url := "http://" + net.JoinHostPort(cfg.Listen, port)
 	st.SetEndpoint(url)
-	rs := gcplocal.RunState{PID: os.Getpid(), Services: []gcplocal.RunningService{{Name: edgeName, URL: url}}}
-	if err := gcplocal.WriteRunStateFile(awslocal.RunStatePath(), rs); err != nil {
+	rs := local.RunState{PID: os.Getpid(), Services: []local.RunningService{{Name: edgeName, URL: url}}}
+	if err := local.WriteRunState(awslocal.RunStatePath(), rs); err != nil {
 		return fmt.Errorf("write %s: %w", awslocal.RunStatePath(), err)
 	}
 	ownsRunState = true
@@ -117,7 +117,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	go st.Run(ctx)
 	// The overview's containers and state size, sampled every 15 seconds.
 	docker := &containers.Docker{}
-	labels := map[string]string{containers.LabelState: gcplocal.StateKey(cfg.StateDir)}
+	labels := map[string]string{containers.LabelState: local.StateKey(cfg.StateDir)}
 	ui.Metrics = console.NewMetrics(cfg.StateDir, func(ctx context.Context) ([]containers.Stat, error) {
 		return docker.Stats(ctx, labels)
 	}, time.Now)
@@ -144,7 +144,7 @@ func enabledServices(cfg *awslocal.Config) []string {
 
 // stopWait is how long stop waits: the server shutdown timeout plus time
 // to close state.
-const stopWait = gcplocal.ShutdownTimeout + 5*time.Second
+const stopWait = local.ShutdownTimeout + 5*time.Second
 
 func newStopCmd() *cobra.Command {
 	return &cobra.Command{

@@ -12,8 +12,9 @@ import (
 	"golang.org/x/term"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/functions"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/functions"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func newResetCmd(configPath *string) *cobra.Command {
@@ -135,11 +136,11 @@ func removeFunctionImages(ctx context.Context, stateDir, project string) int {
 	if d.Available(ctx) != nil {
 		return 0
 	}
-	d.StopAll(ctx, map[string]string{containers.LabelState: gcplocal.StateKey(stateDir)})
+	d.StopAll(ctx, map[string]string{containers.LabelState: local.StateKey(stateDir)})
 	if project == "" {
 		// Every project's Cloud SQL sockets; a one-project reset leaves
 		// the others'.
-		d.RemoveVolume(ctx, containers.CloudSQLVolume(gcplocal.StateKey(stateDir)))
+		d.RemoveVolume(ctx, containers.CloudSQLVolume(local.StateKey(stateDir)))
 	}
 	n, _ := functions.RemoveImages(ctx, d, stateDir, project)
 	return n

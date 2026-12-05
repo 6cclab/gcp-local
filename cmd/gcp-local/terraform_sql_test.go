@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 )
 
 // sqlBase is the port of the Cloud SQL service. Tests don't hard-code it: it

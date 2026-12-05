@@ -5,12 +5,13 @@ import (
 	"net/http"
 	"time"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/local"
 )
 
-// runState is the run state (see gcplocal.RunState), with the checks the
+// runState is the run state (see local.RunState), with the checks the
 // CLI makes on it.
-type runState struct{ gcplocal.RunState }
+type runState struct{ local.RunState }
 
 func runStatePath() string { return gcplocal.RunStatePath() }
 
@@ -30,8 +31,8 @@ func readRunState() (*runState, error) {
 var healthClient = &http.Client{Timeout: time.Second}
 
 // probe fetches a service's health. ok is false when it doesn't answer.
-func probe(baseURL string) (gcplocal.Health, bool) {
-	var h gcplocal.Health
+func probe(baseURL string) (local.Health, bool) {
+	var h local.Health
 	res, err := healthClient.Get(baseURL + gcplocal.HealthPath)
 	if err != nil {
 		return h, false

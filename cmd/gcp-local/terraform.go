@@ -13,9 +13,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/console"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/iac"
-	"gcp-local/pkg/iamcheck"
 )
 
 // terraformDataDir keeps gcp-local's `init` (backend, providers) apart from

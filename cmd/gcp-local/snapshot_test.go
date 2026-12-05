@@ -2,7 +2,7 @@ package main
 
 // Snapshots through the real binary: save and restore while the stack runs
 // (it stops its services, copies, and starts again in the same process) and
-// while it doesn't. The copying is tested in pkg/snapshot, the request rules
+// while it doesn't. The copying is tested in pkg/gcp/snapshot, the request rules
 // below it, and the loopback check in TestLoopbackHost.
 
 import (

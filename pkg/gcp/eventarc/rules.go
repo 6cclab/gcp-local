@@ -1,0 +1,178 @@
+package eventarc
+
+// The rules Eventarc applies to triggers, as pure functions.
+
+import (
+	"net/url"
+	"regexp"
+	"strings"
+
+	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"gcp-local/pkg/gcp/events"
+	"gcp-local/pkg/gcp/firestore"
+	"gcp-local/pkg/gcp/gcplocal"
+)
+
+var (
+	locationPattern  = regexp.MustCompile(`^[a-z]+(-[a-z]+)*[0-9]*$`)
+	triggerIDPattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	topicPattern     = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/topics/[A-Za-z][A-Za-z0-9._~%+-]{2,254}$`)
+)
+
+// triggerName is projects/{project}/locations/{location}/triggers/{id}.
+type triggerName struct{ Project, Location, ID string }
+
+func (n triggerName) String() string {
+	return "projects/" + n.Project + "/locations/" + n.Location + "/triggers/" + n.ID
+}
+
+func parseLocation(parent string) (project, location string, err error) {
+	p := strings.Split(parent, "/")
+	if len(p) != 4 || p[0] != "projects" || p[2] != "locations" || gcplocal.ValidateProjectID(p[1]) != nil || !locationPattern.MatchString(p[3]) {
+		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
+	}
+	return p[1], p[3], nil
+}
+
+func parseTriggerName(name string) (triggerName, error) {
+	p := strings.Split(name, "/")
+	if len(p) != 6 || p[4] != "triggers" {
+		return triggerName{}, status.Errorf(codes.InvalidArgument, "Invalid trigger name %q: use projects/PROJECT_ID/locations/LOCATION/triggers/TRIGGER_ID.", name)
+	}
+	project, location, err := parseLocation(strings.Join(p[:4], "/"))
+	if err != nil {
+		return triggerName{}, err
+	}
+	if !triggerIDPattern.MatchString(p[5]) {
+		return triggerName{}, status.Errorf(codes.InvalidArgument, "Invalid trigger ID %q: use lowercase letters, digits and hyphens, starting with a letter.", p[5])
+	}
+	return triggerName{project, location, p[5]}, nil
+}
+
+// source is what a trigger listens to: its event type, the bucket of a
+// Cloud Storage trigger, and a Firestore trigger's documents (with whether
+// failed events are retried, which the emulator's trigger records).
+type source struct {
+	EventType, Bucket, Topic string
+	Firestore                firestore.Trigger
+}
+
+// sourceOf reads and checks a trigger's event filters and transport.
+func sourceOf(t *eventarcpb.Trigger) (source, error) {
+	var src source
+	other := map[string]string{}
+	var rest []firestore.Filter // for a Firestore trigger
+	for _, f := range t.EventFilters {
+		switch f.Attribute {
+		case "type":
+			src.EventType = f.Value
+		case "bucket":
+			src.Bucket = f.Value
+		default:
+			other[f.Attribute] = f.Value
+			rest = append(rest, firestore.Filter{Attribute: f.Attribute, Value: f.Value, Operator: f.Operator})
+			continue
+		}
+		if f.Operator != "" {
+			return src, status.Errorf(codes.Unimplemented, "gcp-local matches the %s event filter exactly; the %s operator isn't emulated.", f.Attribute, f.Operator)
+		}
+	}
+	isFirestore := firestore.EventType(src.EventType)
+	if !isFirestore {
+		for _, f := range rest {
+			if f.Operator != "" {
+				return src, status.Errorf(codes.Unimplemented, "gcp-local matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
+			}
+		}
+	}
+	src.Topic = t.GetTransport().GetPubsub().GetTopic()
+	_, isStorage := events.StorageNotifications[src.EventType]
+	switch {
+	case src.EventType == "":
+		return src, status.Error(codes.InvalidArgument, "The trigger needs an event filter on type, like google.cloud.pubsub.topic.v1.messagePublished.")
+	case src.EventType == events.PubSubPublished:
+		if src.Bucket != "" || len(other) > 0 {
+			return src, status.Error(codes.InvalidArgument, "A Pub/Sub trigger filters on type only; its topic goes in transport.pubsub.topic.")
+		}
+		if src.Topic != "" && !topicPattern.MatchString(src.Topic) {
+			return src, status.Errorf(codes.InvalidArgument, "Invalid topic %q: use projects/PROJECT_ID/topics/TOPIC_ID.", src.Topic)
+		}
+	case isFirestore:
+		if src.Bucket != "" || src.Topic != "" {
+			return src, status.Error(codes.InvalidArgument, "A Firestore trigger filters on type, database, namespace and document; it takes no bucket or transport topic.")
+		}
+		ft, err := firestore.NewTrigger(src.EventType, rest)
+		if err != nil {
+			return src, err
+		}
+		ft.Retry = t.GetRetryPolicy().GetMaxAttempts() != 1
+		src.Firestore = ft
+	case isStorage:
+		if src.Bucket == "" || len(other) > 0 {
+			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger filters on type and bucket.")
+		}
+		if src.Topic != "" {
+			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger can't take a transport topic: Eventarc makes its own.")
+		}
+	default:
+		return src, status.Errorf(codes.Unimplemented, "gcp-local routes Pub/Sub messages, Cloud Storage object events and Firestore document events; %s triggers aren't emulated.", src.EventType)
+	}
+	return src, nil
+}
+
+// checkDestination checks where a trigger delivers, and fills the Cloud Run
+// region.
+func checkDestination(t *eventarcpb.Trigger, location string) error {
+	d := t.GetDestination()
+	switch {
+	case d.GetCloudRun() != nil:
+		cr := d.GetCloudRun()
+		if cr.Service == "" {
+			return status.Error(codes.InvalidArgument, "destination.cloud_run needs a service.")
+		}
+		if cr.Region == "" {
+			cr.Region = location
+		}
+		if cr.Path != "" && !strings.HasPrefix(cr.Path, "/") {
+			return status.Errorf(codes.InvalidArgument, "destination.cloud_run.path %q must start with /.", cr.Path)
+		}
+	case d.GetHttpEndpoint() != nil:
+		u, err := url.Parse(d.GetHttpEndpoint().Uri)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return status.Errorf(codes.InvalidArgument, "Invalid destination.http_endpoint.uri %q: use an http or https URL.", d.GetHttpEndpoint().Uri)
+		}
+	case d == nil:
+		return status.Error(codes.InvalidArgument, "The trigger needs a destination.")
+	default:
+		return status.Error(codes.Unimplemented, "gcp-local delivers to Cloud Run services and HTTP endpoints; Workflows, GKE and function destinations aren't emulated.")
+	}
+	return nil
+}
+
+// providers are the event providers gcp-local routes.
+var providers = []*eventarcpb.Provider{
+	{Name: "pubsub.googleapis.com", DisplayName: "Cloud Pub/Sub", EventTypes: []*eventarcpb.EventType{
+		{Type: events.PubSubPublished, Description: "A message is published to the specified Pub/Sub topic.",
+			FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}}},
+	}},
+	{Name: "firestore.googleapis.com", DisplayName: "Cloud Firestore", EventTypes: func() []*eventarcpb.EventType {
+		var out []*eventarcpb.EventType
+		for _, t := range []string{"created", "updated", "deleted", "written"} {
+			out = append(out, &eventarcpb.EventType{Type: "google.cloud.firestore.document.v1." + t,
+				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "database", Required: true},
+					{Attribute: "document", Required: true, PathPatternSupported: true}}})
+		}
+		return out
+	}()},
+	{Name: "storage.googleapis.com", DisplayName: "Cloud Storage", EventTypes: func() []*eventarcpb.EventType {
+		var out []*eventarcpb.EventType
+		for _, t := range []string{"finalized", "deleted", "archived", "metadataUpdated"} {
+			out = append(out, &eventarcpb.EventType{Type: "google.cloud.storage.object.v1." + t,
+				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "bucket", Required: true}}})
+		}
+		return out
+	}()},
+}

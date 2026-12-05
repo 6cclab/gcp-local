@@ -28,7 +28,7 @@ import (
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 // DefaultImage is DynamoDB Local, pinned so every run uses the same one.
@@ -93,7 +93,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: gcplocal.StateKey(stateDir),
+		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs:    awslocal.NewDBs(stateDir, "dynamodb", migrations),
 		client: &http.Client{Timeout: 5 * time.Minute},
 		ready:  make(chan struct{}), ctx: ctx, cancel: cancel,

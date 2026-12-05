@@ -1,7 +1,7 @@
 package main
 
 // The IaC acceptance bar from BRIEF.md, run against each config under
-// examples/terraform with every IaC tool installed (Terraform, OpenTofu): apply creates the
+// examples/gcp/terraform with every IaC tool installed (Terraform, OpenTofu): apply creates the
 // resources, a second plan reports no changes, import works, destroy removes
 // everything, and the user's directory is left as it was.
 //
@@ -41,9 +41,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/redis"
 	"gcp-local/pkg/iac"
-	"gcp-local/pkg/redis"
 )
 
 func TestIaCAcceptance(t *testing.T) {
@@ -59,7 +59,7 @@ func TestIaCAcceptance(t *testing.T) {
 	}
 }
 
-// example is one config under examples/terraform and what its acceptance
+// example is one config under examples/gcp/terraform and what its acceptance
 // run checks.
 type example struct {
 	dir       string
@@ -212,7 +212,7 @@ var examples = []example{
 	},
 	{
 		// The regional chain of an internal Application Load Balancer, with
-		// health checks and SSL policies (examples/terraform/internal-lb).
+		// health checks and SSL policies (examples/gcp/terraform/internal-lb).
 		dir: "internal-lb", files: []string{"main.tf"}, resources: 16,
 		imports: []importCheck{
 			{"google_compute_region_backend_service.api", "projects/my-project/regions/europe-west1/backendServices/internal-api", []string{`"INTERNAL_MANAGED"`}},
@@ -231,7 +231,7 @@ var examples = []example{
 	},
 	{
 		// Certificate Manager, Serverless VPC Access and Network Connectivity,
-		// served by the gateway (examples/terraform/network-apis).
+		// served by the gateway (examples/gcp/terraform/network-apis).
 		dir: "network-apis", files: []string{"main.tf"}, resources: 8,
 		imports: []importCheck{
 			{"google_certificate_manager_certificate.wildcard", "projects/my-project/locations/global/certificates/shop-wildcard", []string{`"*.shop.example.com"`}},
@@ -364,7 +364,7 @@ var examples = []example{
 	},
 	{
 		// The provider pinned to 6.x: paths with the version twice, and the
-		// DNS record set that crashed it (examples/terraform/provider-6).
+		// DNS record set that crashed it (examples/gcp/terraform/provider-6).
 		dir: "provider-6", files: []string{"main.tf", "README.md"}, resources: 9,
 		imports: []importCheck{{"google_service_account.legacy", "projects/my-project/serviceAccounts/legacy-worker@my-project.iam.gserviceaccount.com",
 			[]string{`"legacy-worker"`}}},
@@ -1361,7 +1361,7 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	for _, ex := range active {
 		dir := t.TempDir()
 		for _, f := range ex.files {
-			data, err := os.ReadFile(filepath.Join("..", "..", "examples", "terraform", ex.dir, f))
+			data, err := os.ReadFile(filepath.Join("..", "..", "examples", "gcp", "terraform", ex.dir, f))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -45,8 +45,8 @@ browser ── /_gcp-local/            SPA (static files embedded in the binary)
   - `GET catalog`: every resource type the UI can manage, per service: its list, get, create,
     patch, update and delete methods with their HTTP bindings, its parent type, and the schemas of
     its fields with their docs. Generated from Google's discovery documents (`go run
-    ./pkg/console/gcp/gencatalog`, which ship with `google.golang.org/api`) for every service, kept to
-    the collections in `pkg/console/gcp/collections.txt`: the ones gcp-local serves, checked by
+    ./pkg/gcp/console/gencatalog`, which ship with `google.golang.org/api`) for every service, kept to
+    the collections in `pkg/gcp/console/collections.txt`: the ones gcp-local serves, checked by
     `TestConsoleCatalogListsAreServed` against a running stack. The discovery documents have the
     field docs the proto descriptors lack, and one source serves every API, hand-written or not.
   - `GET terraform`: which resources Terraform manages, with their address

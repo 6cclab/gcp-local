@@ -48,7 +48,7 @@ func forbiddenBecause(t *testing.T, what string, err error, contains string) {
 	}
 }
 
-// checkStorageProtect uses what examples/terraform/storage-protect made,
+// checkStorageProtect uses what examples/gcp/terraform/storage-protect made,
 // through Google's Go client: a delete before the retention policy expires
 // fails, a held object can't be deleted, objects are encrypted with the KMS
 // key, and a soft-deleted object restores.

@@ -2,7 +2,7 @@ package main
 
 // The MCP server through the SDK's client over an in-memory transport,
 // against a real stack started as `gcp-local start`. What each tool reads
-// is tested where it lives (pkg/console, pkg/logging, pkg/snapshot); this
+// is tested where it lives (pkg/console, pkg/gcp/logging, pkg/gcp/snapshot); this
 // checks that the tools are wired to a running stack and answer an agent.
 
 import (
@@ -18,7 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"gcp-local/pkg/gcplocal"
+	"gcp-local/pkg/gcp/gcplocal"
 )
 
 // callTool calls a tool and returns its text, and whether it reported an error.
