@@ -1306,6 +1306,16 @@ The billing Terraform example covers project creation with a link, unlinking on 
 subaccounts, account IAM, separate billing associations and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
+### Phase 35: Vertex AI
+
+Built: Port 9025 serves publisher-model generation, streaming, token counting and
+computation, text embeddings and model discovery over v1 and v1beta1 REST.
+Prediction and token utility RPCs also support gRPC. The Vertex OpenAI-compatible
+chat route supports unary and streamed completions. A deterministic stub is the
+default. Configured Ollama and OpenAI-compatible backends receive translated
+messages, tools and JSON output settings. Safety settings are accepted without
+enforcement. Inference has no persistent state or Terraform-managed resources.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1322,9 +1332,7 @@ Subaccounts persist after Terraform destroy, matching the provider's behavior.
    Google Cloud, dependencies and all
 
 ## Future (Post-MVP)
-- **Vertex AI**: `generateContent` (and streaming), `countTokens` and embeddings, answered by a local
-  model (Ollama) or another provider's API, with a deterministic stub for tests. localgcp
-  (github.com/slokam-ai/localgcp) does this; their `internal/vertexai` is a reference.
+- [x] **Vertex AI** (Phase 35).
 - Compute Engine (minimal VM/instance management)
 - **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
 - **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
