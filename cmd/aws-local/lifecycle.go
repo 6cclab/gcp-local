@@ -19,6 +19,7 @@ import (
 	"gcp-local/pkg/aws/awslocal"
 	awsconsole "gcp-local/pkg/aws/console"
 	"gcp-local/pkg/aws/kinesis"
+	"gcp-local/pkg/aws/ses"
 	"gcp-local/pkg/aws/stack"
 	"gcp-local/pkg/console"
 	"gcp-local/pkg/containers"
@@ -110,6 +111,12 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	url := "http://" + net.JoinHostPort(cfg.Listen, port)
 	st.SetEndpoint(url)
 	rs := local.RunState{PID: os.Getpid(), Services: []local.RunningService{{Name: edgeName, URL: url}}}
+	smtpAddr, err := startSMTP(cfg, stack.Get[*ses.Service](st, "ses"))
+	if err != nil {
+		fmt.Fprintf(out, "SES won't receive mail: %v\n\n", err)
+	} else if smtpAddr != "" {
+		rs.Services = append(rs.Services, local.RunningService{Name: smtpName, URL: "smtp://" + smtpAddr})
+	}
 	if dnsPort != "" {
 		rs.Services = append(rs.Services, local.RunningService{Name: dnsName, URL: "udp://" + net.JoinHostPort(cfg.Listen, dnsPort)})
 	}
@@ -125,6 +132,9 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		fmt.Fprintf(out, "  DNS       %s\n", rs.URL(dnsName))
 	}
 	fmt.Fprintf(out, "  Services  %s\n", strings.Join(enabledServices(cfg), ", "))
+	if smtpAddr != "" {
+		fmt.Fprintf(out, "  SMTP      %s    SES receives mail here for verified domains with an active receipt rule set\n", smtpAddr)
+	}
 	fmt.Fprintf(out, "  Account   %s (or the 12-digit access key you sign with)\n", awslocal.DefaultAccount)
 	fmt.Fprintf(out, "  Region    %s (or the one you sign for)\n", cfg.DefaultRegion)
 	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
@@ -153,6 +163,35 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	}
 	fmt.Fprintln(out, "Stopped.")
 	return nil
+}
+
+// smtpName is the run state's name for the SMTP listener SES receives mail on.
+const smtpName = "smtp"
+
+// smtpTries is how many ports startSMTP tries from the configured one.
+const smtpTries = 50
+
+// startSMTP opens the listener SES receives mail on, and returns its
+// address. It tries the configured port, then the ones after it. A port of 0
+// takes any free port, and -1 starts no listener.
+func startSMTP(cfg *awslocal.Config, mail *ses.Service) (string, error) {
+	if cfg.SMTPPort < 0 || !cfg.Enabled("ses") {
+		return "", nil
+	}
+	tries := smtpTries
+	if cfg.SMTPPort == 0 {
+		tries = 1
+	}
+	var err error
+	for i := range tries {
+		var ln net.Listener
+		ln, err = net.Listen("tcp", net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.SMTPPort+i)))
+		if err == nil {
+			mail.ServeSMTP(ln)
+			return ln.Addr().String(), nil
+		}
+	}
+	return "", fmt.Errorf("%w\nSet \"smtp_port\" in the config to a free port, or to -1 to turn the SMTP listener off", err)
 }
 
 // enabledServices lists what the edge serves, in the order Services lists them.
@@ -244,6 +283,11 @@ when it isn't running, so scripts can wait for it:
 				fmt.Fprint(out, "aws-local isn't running. Start it with `aws-local start`.\n\n")
 			}
 			fmt.Fprintf(out, "Services:       %s\n", strings.Join(enabledServices(cfg), ", "))
+			if up {
+				if addr := strings.TrimPrefix(rs.URL(smtpName), "smtp://"); addr != "" {
+					fmt.Fprintf(out, "SMTP:           %s\n", addr)
+				}
+			}
 			if cfg.Enabled("route53") {
 				fmt.Fprintf(out, "DNS port:      %s (UDP)\n", dnsPortFor(cfg, rs, up))
 			}

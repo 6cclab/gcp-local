@@ -8,6 +8,7 @@ func init() {
 	register("sns", 31, func(s *Stack) error {
 		svc := sns.Open(s.StateDir(), s.Targets, s.Clock(), nil)
 		svc.SetEndpoint(s.Endpoint)
+		svc.SetSandbox(s.cfg.Sandbox)
 		s.OnClose(svc.Close)
 		s.Add("sns", svc.Table(), svc.Handler())
 		// The links in a confirmation or notification carry no credentials.
