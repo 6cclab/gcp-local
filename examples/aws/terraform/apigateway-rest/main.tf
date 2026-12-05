@@ -360,7 +360,8 @@ resource "aws_api_gateway_usage_plan_key" "client" {
   usage_plan_id = aws_api_gateway_usage_plan.standard.id
 }
 
-# A custom domain name and mapping are stored; aws-local doesn't serve them.
+# A custom domain name and mapping. aws-local serves them over plain HTTP by Host header
+# (see ../apigateway-advanced).
 resource "aws_api_gateway_domain_name" "shop" {
   domain_name              = "shop.example.com"
   regional_certificate_arn = "arn:aws:acm:eu-west-1:000000000000:certificate/00000000-0000-0000-0000-000000000000"

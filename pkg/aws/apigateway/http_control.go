@@ -798,6 +798,7 @@ func httpDomainEndpoint(domain doc) {
 		if config, ok := item.(doc); ok {
 			config["apiGatewayDomainName"] = domain["_regionalDomainName"]
 			config["hostedZoneId"] = "Z1UJRXOUMOOFQ8"
+			config["domainNameStatus"] = "AVAILABLE"
 		}
 	}
 }
