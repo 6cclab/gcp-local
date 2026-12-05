@@ -55,6 +55,9 @@ type Options struct {
 }
 
 type Service struct {
+	metricSink         awslocal.MetricSink
+	concurrencyMu      sync.Mutex
+	running            map[functionRef]int
 	opts               Options
 	stateDir, stateKey string
 	dbs                *awslocal.DBs

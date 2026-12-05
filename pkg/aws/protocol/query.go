@@ -367,7 +367,16 @@ func WriteQueryError(w http.ResponseWriter, xmlns string, e *Error) {
 	xml.EscapeText(&b, []byte(code))
 	b.WriteString("</Code><Message>")
 	xml.EscapeText(&b, []byte(e.Message))
-	fmt.Fprintf(&b, "</Message></Error><RequestId>%s</RequestId></ErrorResponse>", RequestID())
+	b.WriteString("</Message>")
+	keys := make([]string, 0, len(e.Details))
+	for key := range e.Details {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		encodeXMLField(&b, key, fieldInfo{member: "member", key: "key", value: "value"}, reflect.ValueOf(e.Details[key]))
+	}
+	fmt.Fprintf(&b, "</Error><RequestId>%s</RequestId></ErrorResponse>", RequestID())
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(e.Status)
 	w.Write(b.Bytes())
