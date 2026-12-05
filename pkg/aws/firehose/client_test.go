@@ -373,30 +373,30 @@ func TestReceiveAndOtherDestinations(t *testing.T) {
 		t.Errorf("delivered = %+v", got)
 	}
 
-	// A destination that isn't S3 is stored as sent and never delivered.
+	// OpenSearch configuration round-trips without an external delivery.
 	_, err := e.c.CreateDeliveryStream(ctx, &fh.CreateDeliveryStreamInput{
-		DeliveryStreamName: aws.String("splunk"),
-		SplunkDestinationConfiguration: &types.SplunkDestinationConfiguration{
-			HECEndpoint: aws.String("https://splunk.example.com:8088"), HECEndpointType: types.HECEndpointTypeRaw, HECToken: aws.String("token"),
+		DeliveryStreamName: aws.String("search"),
+		AmazonopensearchserviceDestinationConfiguration: &types.AmazonopensearchserviceDestinationConfiguration{
+			IndexName: aws.String("events"), RoleARN: aws.String("arn:aws:iam::000000000000:role/r"),
 			S3Configuration: &types.S3DestinationConfiguration{BucketARN: aws.String("arn:aws:s3:::backup"), RoleARN: aws.String("arn:aws:iam::000000000000:role/r")},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.record(t, "splunk", "x")
+	e.record(t, "search", "x")
 	e.clock.Advance(time.Hour)
 	e.Tick(ctx)
 	if n := len(e.s3.take()); n != 0 {
-		t.Errorf("delivered a Splunk stream's records to S3: %d", n)
+		t.Errorf("delivered OpenSearch records to S3: %d", n)
 	}
-	d, err := e.c.DescribeDeliveryStream(ctx, &fh.DescribeDeliveryStreamInput{DeliveryStreamName: aws.String("splunk")})
+	d, err := e.c.DescribeDeliveryStream(ctx, &fh.DescribeDeliveryStreamInput{DeliveryStreamName: aws.String("search")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sp := d.DeliveryStreamDescription.Destinations[0].SplunkDestinationDescription
-	if sp == nil || aws.ToString(sp.HECEndpoint) != "https://splunk.example.com:8088" || sp.HECEndpointType != types.HECEndpointTypeRaw || sp.S3DestinationDescription == nil {
-		t.Errorf("splunk destination = %+v", sp)
+	search := d.DeliveryStreamDescription.Destinations[0].AmazonopensearchserviceDestinationDescription
+	if search == nil || aws.ToString(search.IndexName) != "events" || search.S3DestinationDescription == nil {
+		t.Errorf("OpenSearch destination = %+v", search)
 	}
 }
 

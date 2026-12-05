@@ -36,6 +36,7 @@ const gcpMeta: ServiceMeta[] = [
   { name: "datastore", title: "Datastore", api: "datastore", icon: "archive", group: "storage & data" },
   { name: "bigquery", title: "BigQuery", api: "bigquery", icon: "chart-column", group: "storage & data" },
   { name: "alloydb", title: "AlloyDB", api: "alloydb", icon: "database", group: "storage & data" },
+  { name: "billing", title: "Cloud Billing", api: "cloudbilling", icon: "chart-column", group: "operations" },
   { name: "workflows", title: "Workflows", api: "workflows", icon: "workflow", group: "compute" },
 ];
 
