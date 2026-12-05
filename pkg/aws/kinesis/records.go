@@ -145,7 +145,7 @@ func iteratorPosition(sh shard, in *iteratorInput) (int64, *int64, error) {
 	}
 }
 
-func (s *Service) getIterator(ctx context.Context, _ *sql.Tx, l location, st *stream, in *iteratorInput) (*object, error) {
+func (s *Service) getIterator(_ context.Context, _ *sql.Tx, l location, st *stream, in *iteratorInput) (*object, error) {
 	i := shardIndex(st.Shards, in.ShardId)
 	if i < 0 {
 		return nil, apiError("ResourceNotFoundException", "Shard %s in stream %s under account %s does not exist.", in.ShardId, l.Name, l.Account)
@@ -155,12 +155,7 @@ func (s *Service) getIterator(ctx context.Context, _ *sql.Tx, l location, st *st
 		return nil, err
 	}
 	c := cursor{Kind: "ShardIterator", Location: l, StreamID: st.ID, After: in.ShardId, Seq: seq, Timestamp: ts}
-	out := object{"ShardIterator": s.next(c, iteratorLifetime)}
-	// Local consumers can persist the LATEST position beyond the iterator's lifetime.
-	if in.ShardIteratorType == "LATEST" && ctx.Value(internalCallKey{}) == true {
-		out["LatestSequenceNumber"] = sequence(seq)
-	}
-	return result(out), nil
+	return result(object{"ShardIterator": s.next(c, iteratorLifetime)}), nil
 }
 
 func (s *Service) getRecords(ctx context.Context, in *recordsInput) (*object, error) {

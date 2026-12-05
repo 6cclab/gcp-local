@@ -361,6 +361,9 @@ type streamAPI struct {
 	call                    func(context.Context, string, []byte) ([]byte, error)
 	kinesis                 bool
 	arnField, sequenceField string
+	// latest is a Kinesis shard's newest sequence number (nil for DynamoDB
+	// Streams, whose shards a LATEST iterator opens directly).
+	latest func(ctx context.Context, streamARN, shardID string) (string, error)
 }
 
 func (api streamAPI) request(ctx context.Context, op string, req doc, out any) error {
@@ -443,12 +446,12 @@ func (s *Service) pollStream(ctx context.Context, ref functionRef, cfg, m doc) e
 		if s.opts.Kinesis == nil {
 			return nil
 		}
-		api = streamAPI{s.opts.Kinesis.Call, true, "StreamARN", "StartingSequenceNumber"}
+		api = streamAPI{call: s.opts.Kinesis.Call, kinesis: true, arnField: "StreamARN", sequenceField: "StartingSequenceNumber", latest: s.opts.Kinesis.LatestSequence}
 	} else {
 		if s.opts.Streams == nil {
 			return nil
 		}
-		api = streamAPI{s.opts.Streams.CallStreams, false, "StreamArn", "SequenceNumber"}
+		api = streamAPI{call: s.opts.Streams.CallStreams, arnField: "StreamArn", sequenceField: "SequenceNumber"}
 	}
 	ctx = protocol.WithCaller(ctx, protocol.Caller{Account: source.Account, Region: source.Region, AccessKey: source.Account})
 	state := s.cursors[m.str("UUID")]
@@ -484,6 +487,16 @@ func (s *Service) pollStream(ctx context.Context, ref functionRef, cfg, m doc) e
 }
 
 func (api streamAPI) openShard(ctx context.Context, m doc, id string, shard *shardCursor) error {
+	// A Kinesis LATEST start is "after the shard's newest record". Recording
+	// that sequence lets an expired iterator, or a child shard opened while
+	// its parent drains, resume exactly there.
+	if api.latest != nil && shard.sequence == "" && !shard.child && m.str("StartingPosition") == "LATEST" {
+		seq, err := api.latest(ctx, m.str("EventSourceArn"), id)
+		if err != nil {
+			return err
+		}
+		shard.sequence = seq
+	}
 	req := doc{api.arnField: m.str("EventSourceArn"), "ShardId": id, "ShardIteratorType": m.str("StartingPosition")}
 	switch {
 	case shard.sequence == "0" && api.kinesis:
@@ -495,14 +508,11 @@ func (api streamAPI) openShard(ctx context.Context, m doc, id string, shard *sha
 	case m.str("StartingPosition") == "AT_TIMESTAMP":
 		req["Timestamp"] = m["StartingPositionTimestamp"]
 	}
-	var response struct{ ShardIterator, LatestSequenceNumber string }
+	var response struct{ ShardIterator string }
 	if err := api.request(ctx, "GetShardIterator", req, &response); err != nil {
 		return err
 	}
 	shard.iterator = response.ShardIterator
-	if response.LatestSequenceNumber != "" {
-		shard.sequence = response.LatestSequenceNumber
-	}
 	return nil
 }
 

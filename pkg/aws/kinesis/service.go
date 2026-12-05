@@ -102,11 +102,37 @@ func Open(stateDir string, now func() time.Time) *Service {
 
 func (s *Service) Close() error { return s.dbs.Close() }
 
-type internalCallKey struct{}
-
 // Call invokes a Kinesis operation for another local service.
 func (s *Service) Call(ctx context.Context, op string, body []byte) ([]byte, error) {
-	return s.table.CallJSON(context.WithValue(ctx, internalCallKey{}, true), op, body)
+	return s.table.CallJSON(ctx, op, body)
+}
+
+// LatestSequence is the sequence number of a shard's newest record, or "0"
+// when it has none. Firehose and Lambda record it as where a LATEST start
+// begins: reading after it later misses nothing that arrived since, which a
+// fresh LATEST iterator (or a timestamp, within one millisecond) can't do.
+func (s *Service) LatestSequence(ctx context.Context, streamARN, shardID string) (string, error) {
+	l, suffix, err := arnLocation(streamARN)
+	if err != nil {
+		return "", err
+	}
+	if suffix != "" {
+		return "", invalid("Invalid stream ARN: %s", streamARN)
+	}
+	var seq string
+	err = s.transaction(ctx, l.Account, func(tx *sql.Tx) error {
+		st, err := load(ctx, tx, l)
+		if err != nil {
+			return err
+		}
+		i := shardIndex(st.Shards, shardID)
+		if i < 0 {
+			return apiError("ResourceNotFoundException", "Shard %s in stream %s under account %s does not exist.", shardID, l.Name, l.Account)
+		}
+		seq = sequence(st.Shards[i].Last)
+		return nil
+	})
+	return seq, err
 }
 
 func (s *Service) Table() *protocol.Table { return s.table }
