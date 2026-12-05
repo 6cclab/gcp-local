@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -95,11 +96,61 @@ func splunkRequest(ctx context.Context, batch *deliveryBatch) (*http.Request, er
 	}
 	req.Header.Set("Authorization", "Splunk "+str(cfg, "HECToken"))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Splunk-Request-Channel", batch.ID)
 	if kind == "raw" {
 		req.Header.Set("Content-Type", "text/plain")
-		req.Header.Set("X-Splunk-Request-Channel", batch.ID)
 	}
 	return req, nil
+}
+
+// ackTimeout is HECAcknowledgmentTimeoutInSeconds, 180 seconds by default.
+func ackTimeout(cfg object) time.Duration {
+	if seconds, ok := cfg["HECAcknowledgmentTimeoutInSeconds"].(float64); ok && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	return 180 * time.Second
+}
+
+// pollSplunkAck asks the HEC whether the batch's ack id is indexed, on the
+// batch's channel.
+func pollSplunkAck(ctx context.Context, batch *deliveryBatch) (bool, error) {
+	cfg := batch.Dest.Config
+	u, err := url.Parse(str(cfg, "HECEndpoint"))
+	if err != nil {
+		return false, err
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/services/collector/ack"
+	u.RawQuery = url.Values{"channel": {batch.ID}}.Encode()
+	body, err := json.Marshal(object{"acks": []int64{*batch.AckID}})
+	if err != nil {
+		return false, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Splunk "+str(cfg, "HECToken"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Splunk-Request-Channel", batch.ID)
+	resp, err := endpointClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("Splunk HEC acknowledgment check returned HTTP %d", resp.StatusCode)
+	}
+	var response struct {
+		Acks map[string]bool `json:"acks"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil {
+		return false, err
+	}
+	return response.Acks[strconv.FormatInt(*batch.AckID, 10)], nil
 }
 
 func verifyEndpointResponse(status int, body []byte, id string) error {
@@ -144,11 +195,15 @@ func sendEndpoint(ctx context.Context, arn string, batch *deliveryBatch) error {
 		return verifyEndpointResponse(resp.StatusCode, body, batch.ID)
 	}
 	var hec struct {
-		Code *int `json:"code"`
+		Code  *int   `json:"code"`
+		AckID *int64 `json:"ackId"`
 	}
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &hec) != nil || hec.Code == nil || *hec.Code != 0 {
 		return fmt.Errorf("Splunk HEC rejected the batch (HTTP %d)", resp.StatusCode)
 	}
+	// A HEC token with indexer acknowledgment on answers with an ack id; the
+	// batch isn't delivered until it is acked.
+	batch.AckID = hec.AckID
 	return nil
 }
 

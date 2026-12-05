@@ -49,6 +49,14 @@ func ObjectKey(prefix, stream string, version int, now time.Time, id, ext string
 	return prefix + now.Format("2006/01/02/15/") + name
 }
 
+// PartitionedObjectKey is the S3 key of a dynamically partitioned batch. The
+// prefix is a full custom prefix, so it gets no date folders.
+func PartitionedObjectKey(prefix, stream string, version int, now time.Time, id, ext string) string {
+	now = now.UTC()
+	name := fmt.Sprintf("%s-%d-%s-%s%s", stream, version, now.Format("2006-01-02-15-04-05"), id, ext)
+	return expandPrefix(prefix, now, id) + name
+}
+
 var prefixExpr = regexp.MustCompile(`!\{(timestamp|firehose):([^}]*)\}`)
 
 // javaLayout turns the date-time pattern letters Firehose accepts into Go's.
