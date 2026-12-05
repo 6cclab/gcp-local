@@ -1,7 +1,6 @@
 // Package iam emulates the IAM API's service accounts: accounts, their keys
 // and the IAM policies on them. One implementation of the google.iam.admin.v1
 // IAM gRPC service answers both gRPC and REST (Terraform), on one port.
-// Custom roles aren't emulated.
 package iam
 
 import (
@@ -46,7 +45,7 @@ CREATE TABLE iam_service_account_keys (
 	account TEXT NOT NULL,
 	spec    TEXT NOT NULL
 );
-`}
+`, roleSchema, denySchema}
 
 // Service is the IAM emulator.
 type Service struct {
@@ -87,6 +86,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	adminpb.RegisterIAMServer(g, s)
 	r := &rest.Handler{}
 	if err := r.Register(adminpb.File_google_iam_admin_v1_iam_proto.Services().ByName("IAM"), s); err != nil {
+		return nil, err
+	}
+	if err := s.registerDeny(g, r); err != nil {
 		return nil, err
 	}
 	return rest.Mux(g, r), nil
@@ -429,14 +431,14 @@ func (s *Service) GetIamPolicy(_ context.Context, r *iampb.GetIamPolicyRequest) 
 	return iampolicy.Get(db, sa.Email, nil)
 }
 
-func (s *Service) SetIamPolicy(_ context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
+func (s *Service) SetIamPolicy(ctx context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, sa, err := s.findAccount(r.GetResource())
 	if err != nil {
 		return nil, err
 	}
-	return iampolicy.Set(db, sa.Email, r.GetPolicy(), r.GetUpdateMask(), nil)
+	return iampolicy.SetChecked(ctx, db, sa.Email, r.GetPolicy(), r.GetUpdateMask(), nil)
 }
 
 func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {

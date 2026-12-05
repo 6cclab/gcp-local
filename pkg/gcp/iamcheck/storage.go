@@ -11,6 +11,7 @@ import (
 type storageCheck struct {
 	perm    string
 	bucket  string
+	object  string
 	project string // when bucket is empty
 }
 
@@ -31,13 +32,13 @@ func storageRoute(r *http.Request) (checks []storageCheck, covered bool) {
 	case hasPrefix(path, "/upload/storage/v1/", &rest):
 		segs := splitEscaped(rest)
 		if len(segs) == 3 && segs[0] == "b" && segs[2] == "o" && q.Get("upload_id") == "" && r.Method == http.MethodPost {
-			return []storageCheck{{perm: "storage.objects.create", bucket: segs[1]}}, true
+			return []storageCheck{{perm: "storage.objects.create", bucket: segs[1], object: q.Get("name")}}, true
 		}
 		return nil, false // a resumable session already started
 	case hasPrefix(path, "/download/storage/v1/", &rest):
 		segs := splitEscaped(rest)
 		if len(segs) == 4 && segs[0] == "b" && segs[2] == "o" {
-			return []storageCheck{{perm: "storage.objects.get", bucket: segs[1]}}, true
+			return []storageCheck{{perm: "storage.objects.get", bucket: segs[1], object: segs[3]}}, true
 		}
 		return nil, false
 	}
@@ -61,7 +62,7 @@ func storageRoute(r *http.Request) (checks []storageCheck, covered bool) {
 			http.MethodDelete: "storage.objects.delete",
 		}[r.Method]
 		if perm != "" && strings.Join(segs[1:], "") != "" {
-			return []storageCheck{{perm: perm, bucket: segs[0]}}, true
+			return []storageCheck{{perm: perm, bucket: segs[0], object: strings.Join(segs[1:], "/")}}, true
 		}
 	}
 	return nil, false
@@ -98,6 +99,9 @@ func jsonRoute(r *http.Request, segs []string, q url.Values) ([]storageCheck, bo
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead
 	one := func(perm, bucket string) ([]storageCheck, bool) {
 		return []storageCheck{{perm: perm, bucket: bucket}}, true
+	}
+	object := func(perm string) ([]storageCheck, bool) {
+		return []storageCheck{{perm: perm, bucket: segs[1], object: segs[3]}}, true
 	}
 	pick := func(read, other string) string {
 		if write {
@@ -136,21 +140,21 @@ func jsonRoute(r *http.Request, segs []string, q url.Values) ([]storageCheck, bo
 	case n == 4 && segs[0] == "b" && segs[2] == "o":
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
-			return one("storage.objects.get", segs[1])
+			return object("storage.objects.get")
 		case http.MethodDelete:
-			return one("storage.objects.delete", segs[1])
+			return object("storage.objects.delete")
 		}
-		return one("storage.objects.update", segs[1])
+		return object("storage.objects.update")
 	case n == 5 && segs[0] == "b" && segs[2] == "o" && segs[4] == "restore":
-		return one("storage.objects.restore", segs[1])
+		return object("storage.objects.restore")
 	case n >= 5 && segs[0] == "b" && segs[2] == "o" && segs[4] == "acl":
-		return one(pick("storage.objects.getIamPolicy", "storage.objects.setIamPolicy"), segs[1])
+		return object(pick("storage.objects.getIamPolicy", "storage.objects.setIamPolicy"))
 	case n == 5 && segs[0] == "b" && segs[2] == "o" && segs[4] == "compose":
-		return one("storage.objects.create", segs[1])
+		return object("storage.objects.create")
 	case n == 9 && segs[0] == "b" && segs[2] == "o" && (segs[4] == "rewriteTo" || segs[4] == "copyTo"):
 		return []storageCheck{
-			{perm: "storage.objects.get", bucket: segs[1]},
-			{perm: "storage.objects.create", bucket: segs[6]},
+			{perm: "storage.objects.get", bucket: segs[1], object: segs[3]},
+			{perm: "storage.objects.create", bucket: segs[6], object: segs[8]},
 		}, true
 	}
 	return nil, false

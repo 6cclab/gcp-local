@@ -32,6 +32,7 @@ func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.
 	e.tokens.VerifyJWT = accounts.VerifyJWT
 	e.guard = iamcheck.New(iamcheck.Options{
 		StateDir: cfg.StateDir, Tokens: e.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
+		CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies,
 	})
 	e.iam = accounts
 	for _, sc := range cfg.Services {
