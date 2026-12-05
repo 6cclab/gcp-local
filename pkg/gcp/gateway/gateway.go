@@ -1,13 +1,9 @@
 // Package gateway answers the Google APIs gcp-local doesn't run as a full
 // service. `gcp-local terraform` points every such API at
 // http://<gateway>/<api>/v1/, where <api> is the provider setting's name
-// without "_custom_endpoint". The gateway serves read-only project lookups
-// (Resource Manager projects.get and Cloud Billing billingInfo, which
-// data "google_project" reads and most Terraform configs use), and answers
-// everything else with 501 naming the API, so a local run never falls through
-// to real Google Cloud. It also stores project IAM policies (Resource
-// Manager getIamPolicy/setIamPolicy), which google_project_iam_* resources
-// manage.
+// without "_custom_endpoint". The gateway serves Resource Manager projects,
+// project IAM policies and mounted APIs. Unsupported calls return 501, so a
+// local run never falls through to Google Cloud.
 package gateway
 
 import (
@@ -35,11 +31,13 @@ import (
 
 // Gateway serves the gateway port.
 type Gateway struct {
-	stateDir string
-	mu       sync.Mutex
-	dbs      map[string]*sql.DB
-	mounted  map[string]http.Handler
-	guard    *iamcheck.Guard
+	stateDir      string
+	mu            sync.Mutex
+	dbs           map[string]*sql.DB
+	mounted       map[string]http.Handler
+	guard         *iamcheck.Guard
+	billing       http.Handler
+	unlinkProject func(string) error
 }
 
 // SetGuard makes the gateway check callers of the project IAM policy calls
@@ -52,6 +50,14 @@ func (g *Gateway) SetGuard(guard *iamcheck.Guard) { g.guard = guard }
 // enough not to need a port of its own.
 func (g *Gateway) Mount(api string, h http.Handler) {
 	g.mounted[api] = http.StripPrefix("/"+api, h)
+}
+
+// MountBilling serves the provider's endpoints and the unprefixed REST API.
+func (g *Gateway) MountBilling(h http.Handler, unlink func(string) error) {
+	g.billing = gcplocal.OneVersion(h)
+	g.unlinkProject = unlink
+	g.Mount("cloud_billing", g.billing)
+	g.Mount("billing_budgets", g.billing)
 }
 
 // New returns the gateway. stateDir is where project state lives; project
@@ -88,22 +94,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if strings.Contains(api, "resource_manager") && r.Method == http.MethodGet {
-		if version, id, ok := projectPath(rest); ok {
-			// The path's version can be the placeholder from the endpoint
-			// URL, so a v3 setting's name decides the response shape.
-			if strings.HasSuffix(api, "3") {
-				version = "v3"
-			}
-			serveProject(w, g.stateDir, version, id)
-			return
-		}
+	if strings.Contains(api, "resource_manager") && g.serveProjectRequest(w, r, api, rest) {
+		return
 	}
-	if api == "cloud_billing" && r.Method == http.MethodGet {
-		if id, ok := billingInfoPath(rest); ok {
-			serveBillingInfo(w, g.stateDir, id)
-			return
-		}
+	if api == "v1" && g.billing != nil && isBillingPath(rest) {
+		g.billing.ServeHTTP(w, r)
+		return
 	}
 	setting := "unknown endpoint setting"
 	if api != "" && !versionSegment.MatchString(api) {
@@ -279,31 +275,15 @@ func projectPath(rest string) (version, id string, ok bool) {
 	return parts[0], parts[2], true
 }
 
-func serveProject(w http.ResponseWriter, stateDir, version, idOrNumber string) {
-	id, ok := gcplocal.ResolveProject(stateDir, idOrNumber)
-	if !ok {
-		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-			fmt.Sprintf("Project %q not found or permission denied.", idOrNumber))
-		return
+func isBillingPath(path string) bool {
+	root, _, _ := strings.Cut(path, "/")
+	if root == "billingAccounts" || root == "services" {
+		return true
 	}
-	number := gcplocal.ProjectNumber(id)
-	var body any
-	if version != "v3" {
-		body = map[string]any{
-			"projectId":      id,
-			"projectNumber":  number,
-			"name":           id,
-			"lifecycleState": "ACTIVE",
-		}
-	} else {
-		body = map[string]any{
-			"name":        "projects/" + number,
-			"projectId":   id,
-			"displayName": id,
-			"state":       "ACTIVE",
-		}
+	if _, ok := billingInfoPath("v1/" + path); ok {
+		return true
 	}
-	writeJSON(w, http.StatusOK, body)
+	return root == "organizations" && strings.Contains(path, "/billingAccounts")
 }
 
 // billingInfoPath matches "<version>/projects/{id}/billingInfo".
@@ -315,11 +295,18 @@ func billingInfoPath(rest string) (string, bool) {
 	return parts[2], true
 }
 
-// serveBillingInfo answers a project's billing lookup (data "google_project"
-// reads it). Local projects have no billing account, but billing counts as
-// enabled: nothing is charged, and every API works, as on a paid project.
-// firebase-tools refuses to deploy functions to a project without it.
-func serveBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
+// FirebaseBillingHandler answers the paid-plan check used by firebase-tools.
+func (g *Gateway) FirebaseBillingHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := billingInfoPath(strings.TrimPrefix(r.URL.Path, "/")); ok && r.Method == http.MethodGet {
+			serveFirebaseBillingInfo(w, g.stateDir, id)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+func serveFirebaseBillingInfo(w http.ResponseWriter, stateDir, idOrNumber string) {
 	id, ok := gcplocal.ResolveProject(stateDir, idOrNumber)
 	if !ok {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",

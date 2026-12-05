@@ -8,6 +8,7 @@ require (
 	cloud.google.com/go/artifactregistry v1.28.1
 	cloud.google.com/go/bigquery v1.86.4
 	cloud.google.com/go/bigtable v1.58.2
+	cloud.google.com/go/billing v1.28.1
 	cloud.google.com/go/certificatemanager v1.17.1
 	cloud.google.com/go/cloudtasks v1.21.1
 	cloud.google.com/go/compute v1.76.0
