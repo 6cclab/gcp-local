@@ -160,12 +160,13 @@ func writeXML(w http.ResponseWriter, status int, v any) {
 
 // req is one S3 request, routed.
 type req struct {
-	r      *http.Request
-	ctx    context.Context
-	caller protocol.Caller
-	bucket string
-	key    string
-	q      url.Values
+	r           *http.Request
+	ctx         context.Context
+	caller      protocol.Caller
+	bucket      string
+	key         string
+	q           url.Values
+	accessPoint *accessPoint
 }
 
 func (rq *req) has(sub string) bool { _, ok := rq.q[sub]; return ok }
@@ -179,7 +180,9 @@ func target(r *http.Request) (bucket, key string) {
 	}
 	host = strings.ToLower(host)
 	vhost := ""
-	if i := strings.Index(host, ".s3."); i > 0 {
+	if ap := accessPointHost(host); ap != "" {
+		vhost = ap
+	} else if i := strings.Index(host, ".s3."); i > 0 {
 		vhost = host[:i]
 	} else if b, ok := strings.CutSuffix(host, ".s3"); ok && b != "" {
 		vhost = b
@@ -197,6 +200,9 @@ func target(r *http.Request) (bucket, key string) {
 		return vhost, unescape(strings.TrimPrefix(path, "/"))
 	}
 	rest := strings.TrimPrefix(path, "/")
+	if arn, key, ok := accessPointPath(rest); ok {
+		return arn, key
+	}
 	b, k, _ := strings.Cut(rest, "/")
 	return unescape(b), unescape(k)
 }
@@ -220,6 +226,19 @@ func operation(method string, bucket, key string, q url.Values, h http.Header) s
 		return ""
 	}
 	if key == "" {
+		if has("intelligent-tiering") {
+			switch method {
+			case http.MethodGet:
+				if q.Get("id") == "" {
+					return "ListBucketIntelligentTieringConfigurations"
+				}
+				return "GetBucketIntelligentTieringConfiguration"
+			case http.MethodPut:
+				return "PutBucketIntelligentTieringConfiguration"
+			case http.MethodDelete:
+				return "DeleteBucketIntelligentTieringConfiguration"
+			}
+		}
 		for _, sub := range bucketSubresources {
 			if has(sub.query) {
 				switch method {
@@ -325,6 +344,10 @@ var handlers map[string]handler
 
 func init() {
 	handlers = map[string]handler{
+		"ListBucketIntelligentTieringConfigurations":  (*Service).intelligentTiering,
+		"GetBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
+		"PutBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
+		"DeleteBucketIntelligentTieringConfiguration": (*Service).intelligentTiering,
 		"ListBuckets":             (*Service).listBuckets,
 		"CreateBucket":            (*Service).createBucket,
 		"DeleteBucket":            (*Service).deleteBucket,
@@ -373,11 +396,27 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	ap, err := s.requestAccessPoint(rq)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if ap != nil {
+		rq.accessPoint, rq.bucket = ap, ap.Bucket
+	}
 	if r.Method == http.MethodOptions {
 		s.preflight(w, rq)
 		return
 	}
-	op := operation(r.Method, bucket, key, rq.q, r.Header)
+	op := operation(r.Method, rq.bucket, rq.key, rq.q, r.Header)
+	if ap != nil && rq.key == "" {
+		switch op {
+		case "HeadBucket", "ListObjects", "ListObjectsV2", "ListObjectVersions", "ListMultipartUploads", "DeleteObjects":
+		default:
+			writeError(w, r, s3Errorf(400, "InvalidRequest", "This operation is not supported on an access point."))
+			return
+		}
+	}
 	h, ok := handlers[op]
 	if !ok {
 		name := op

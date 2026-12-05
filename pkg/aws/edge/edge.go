@@ -136,6 +136,10 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		}
 		return scope.Service, false
 	}
+	if strings.HasPrefix(r.URL.Path, "/2013-04-01/") && e.services["route53"] != nil {
+		return "route53", false
+	}
+
 	if e.signatureClock != nil && r.URL.Query().Has("AWSAccessKeyId") {
 		return "s3", false
 	}
@@ -200,7 +204,7 @@ func (e *Edge) resolve(r *http.Request) (protocol.Caller, awslocal.Identity, boo
 }
 
 func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodConnect || r.URL.IsAbs() {
+	if r.Method == http.MethodConnect || (r.URL.IsAbs() && !localS3ControlProxy(r)) {
 		refuseProxy(w, r)
 		return
 	}

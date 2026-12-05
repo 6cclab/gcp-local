@@ -42,6 +42,7 @@ type Service struct {
 	wake    chan struct{}
 	closed  bool
 	active  map[string]*execution
+	mapRuns map[string]*mapRun
 	tokens  map[string]*task
 	workers sync.WaitGroup
 }
@@ -58,7 +59,7 @@ func Open(stateDir string, now func() time.Time) *Service {
    PRIMARY KEY(region,kind,arn)
   )`}),
 		now: now, random: rand.Float64, uuid: uuid.NewString, wake: make(chan struct{}),
-		active: map[string]*execution{}, tokens: map[string]*task{},
+		active: map[string]*execution{}, mapRuns: map[string]*mapRun{}, tokens: map[string]*task{},
 	}
 	s.register()
 	if err := s.recoverInterrupted(); err != nil {
@@ -82,6 +83,9 @@ func (s *Service) Close() error {
 	now := s.now()
 	var errs []error
 	for _, execution := range s.active {
+		if execution.data["status"] != "RUNNING" {
+			continue
+		}
 		s.finish(execution, now, "ABORTED", "ExecutionAborted", &asl.Failure{Cause: "aws-local stopped while the execution was running."}, nil)
 		if err := s.save(execution); err != nil {
 			errs = append(errs, err)
@@ -173,7 +177,7 @@ func (d store) get(kind, arn string) (document, error) {
 	var raw []byte
 	err := d.db.QueryRow(`SELECT data FROM sfn_resources WHERE region=? AND kind=? AND arn=?`, d.caller.Region, kind, arn).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		code := map[string]string{"machine": "StateMachineDoesNotExist", "alias": "StateMachineDoesNotExist", "version": "StateMachineDoesNotExist", "activity": "ActivityDoesNotExist", "execution": "ExecutionDoesNotExist"}[kind]
+		code := map[string]string{"machine": "StateMachineDoesNotExist", "alias": "StateMachineDoesNotExist", "version": "StateMachineDoesNotExist", "activity": "ActivityDoesNotExist", "execution": "ExecutionDoesNotExist", "maprun": "ResourceNotFound"}[kind]
 		return nil, problem(code, "%s does not exist.", arn)
 	}
 	if err != nil {
@@ -264,6 +268,7 @@ func (s *Service) register() {
 	s.registerVersions()
 	s.registerExecutions()
 	s.registerActivities()
+	s.registerMapRuns()
 	s.registerStored("ListTagsForResource", s.listTags)
 	s.registerStored("TagResource", s.tag)
 	s.registerStored("UntagResource", s.untag)

@@ -15,6 +15,7 @@ func init() {
 	register("cognito-idp", 72, func(s *Stack) error {
 		svc := cognito.Open(s.StateDir(), cognito.Options{Now: s.Clock(), Targets: s.Targets, Endpoint: s.Endpoint})
 		s.OnClose(svc.Close)
+		s.OnTick(svc)
 		s.Add("cognito-idp", svc.Table(), svc.Handler(), cognito.TargetPrefix)
 		if !slices.Contains(s.cfg.Disabled, "cognito-idp") {
 			s.Edge.HandlePath(cognito.HTTPMatch, svc.HTTPHandler())

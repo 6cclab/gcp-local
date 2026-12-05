@@ -1,0 +1,105 @@
+package stack
+
+import (
+	"context"
+	"maps"
+
+	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/iam/policy"
+	"gcp-local/pkg/aws/s3"
+)
+
+func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, policies policy.Policies, fields map[string]any, apARN string) error {
+	svc, ok := a.stack.services["s3"].(*s3.Service)
+	if !ok {
+		return a.check(ctx, "s3", req, policies)
+	}
+	bucket, _ := fields["Bucket"].(string)
+	key, _ := fields["Key"].(string)
+	version, _ := fields["VersionId"].(string)
+	if apARN == "" {
+		allowed, err := svc.ACLAllows(ctx, bucket, key, version, req.Action, req.Account)
+		if err != nil && !resourceMissing(err) {
+			return a.failure("s3", "aws-local couldn't evaluate the resource's ACL.")
+		}
+		if allowed {
+			// The ACL grants the resource side. Cross-account callers still need
+			// their identity-side permission and an explicit deny still wins.
+			policies.Resource = append(policies.Resource, aclAllow)
+		}
+		return a.check(ctx, "s3", req, policies)
+	}
+
+	ap, err := svc.AccessPointAuthorization(ctx, apARN)
+	if err != nil {
+		return a.failure("s3", "aws-local couldn't evaluate the access point policy.")
+	}
+	binding, err := svc.ResourcePolicy(ctx, req.Resource)
+	if err != nil {
+		return a.failure("s3", "aws-local couldn't evaluate the bucket policy.")
+	}
+	req.Context = maps.Clone(req.Context)
+	maps.Copy(req.Context, binding.Context)
+	for k, v := range binding.Tags {
+		req.Context["aws:ResourceTag/"+k] = []string{v}
+	}
+	req.Context["s3:DataAccessPointArn"] = []string{apARN}
+	req.Context["s3:DataAccessPointAccount"] = []string{ap.Account}
+	req.Context["s3:AccessPointNetworkOrigin"] = []string{ap.Origin}
+	req.ResourceAccount = binding.Account
+	req.Context["aws:ResourceAccount"] = []string{binding.Account}
+	if result := s3ResourceDecision(req, binding.Document); !result.Allowed {
+		return a.failure("s3", "Access denied by the bucket policy: "+result.Reason(req.Action))
+	}
+
+	req.Resource = apARN
+	if key != "" {
+		req.Resource += "/object/" + key
+	}
+	req.ResourceAccount = ap.Account
+	req.Context["aws:ResourceAccount"] = []string{ap.Account}
+	if ap.RestrictPublic && req.Account != ap.Account && req.PrincipalType != "Service" {
+		return a.failure("s3", "Access denied by the access point's public access block.")
+	}
+	doc, err := policy.Parse(ap.Policy)
+	if err != nil {
+		return a.failure("s3", "The access point policy does not allow this action.")
+	}
+	if result := s3ResourceDecision(req, ap.Policy); !result.Allowed {
+		return a.failure("s3", "Access denied by the access point policy: "+result.Reason(req.Action))
+	}
+	policies.Resource = append(policies.Resource, doc)
+	if result := policy.Evaluate(req, policies); !result.Allowed {
+		return a.failure("s3", "Access denied through the access point: "+result.Reason(req.Action))
+	}
+	return nil
+}
+
+func s3ResourceDecision(req policy.Request, document string) policy.Result {
+	doc, err := policy.Parse(document)
+	if err != nil {
+		return policy.Result{Policy: policy.Resource}
+	}
+	// Both resources must independently grant access to the caller.
+	req.RequireResource, req.Root = true, true
+	return policy.Evaluate(req, policy.Policies{Resource: []policy.Document{doc}})
+}
+
+var aclAllow, _ = policy.Parse(`{"Statement":{"Effect":"Allow","Principal":"*","Action":"s3:*","Resource":"*"}}`)
+
+func s3AuthorizationResource(fields map[string]any) string {
+	if raw, _ := fields["ResourceArn"].(string); raw != "" {
+		if arn, err := awslocal.ParseARN(raw); err == nil && arn.Service == "s3" {
+			return raw
+		}
+	}
+	bucket, _ := fields["Bucket"].(string)
+	if bucket == "" {
+		return ""
+	}
+	resource := "arn:aws:s3:::" + bucket
+	if key, _ := fields["Key"].(string); key != "" {
+		resource += "/" + key
+	}
+	return resource
+}

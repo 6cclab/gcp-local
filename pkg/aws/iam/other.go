@@ -507,3 +507,24 @@ func (s *Service) OIDCClientIDs(ctx context.Context, account, provider string) (
 	err = getIn(ctx, db, kindOIDC, provider, &rec)
 	return rec.ClientIDList, err
 }
+
+// ResolveInstanceProfile returns a profile and its current roles for EC2.
+func (s *Service) ResolveInstanceProfile(ctx context.Context, account, nameOrARN string) (InstanceProfile, error) {
+	name := nameOrARN
+	isARN := strings.HasPrefix(nameOrARN, "arn:")
+	if isARN {
+		name = nameOrARN[strings.LastIndex(nameOrARN, "/")+1:]
+	}
+	db, err := s.dbs.For(account)
+	if err != nil {
+		return InstanceProfile{}, err
+	}
+	var rec profileRec
+	if err := getIn(ctx, db, kindProfile, name, &rec); err != nil {
+		return InstanceProfile{}, err
+	}
+	if isARN && rec.Profile.Arn != nameOrARN {
+		return InstanceProfile{}, protocol.NotFound("NoSuchEntity", "Instance profile %s was not found.", nameOrARN)
+	}
+	return s.profileOut(ctx, db, rec)
+}
