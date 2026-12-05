@@ -100,3 +100,8 @@ ec2 securityGroups list=DescribeSecurityGroups items=SecurityGroups id=GroupId c
 ec2 instances list=DescribeInstances items=Instances id=InstanceId create=RunInstances update=ModifyInstanceAttribute
 ec2 volumes list=DescribeVolumes items=Volumes id=VolumeId create=CreateVolume update=ModifyVolume delete=DeleteVolume
 ec2 images list=DescribeImages items=Images id=ImageId create=RegisterImage delete=DeregisterImage
+
+ssm documents list=ListDocuments items=DocumentIdentifiers id=Name get=DescribeDocument unwrap=Document create=CreateDocument update=UpdateDocument updbody={"DocumentVersion":"$LATEST"} delete=DeleteDocument
+ssm commands list=ListCommands items=Commands id=CommandId create=SendCommand delete=CancelCommand
+ssm sessions list=DescribeSessions items=Sessions id=SessionId listbody={"State":"Active"} create=StartSession delete=TerminateSession
+ssm associations list=ListAssociations items=Associations id=AssociationId get=DescribeAssociation unwrap=AssociationDescription create=CreateAssociation update=UpdateAssociation delete=DeleteAssociation

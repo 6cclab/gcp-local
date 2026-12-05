@@ -48,6 +48,9 @@ type Runtime struct {
 	// servers accept unencrypted HTTP/2, so gRPC works too.
 	Handler func(c containers.Container) http.Handler
 
+	// ExecFunc supplies stdout, stderr and the exit error for a guest command.
+	ExecFunc func(context.Context, string, []string) ([]byte, []byte, error)
+
 	servers map[string]*server
 }
 
@@ -264,4 +267,23 @@ func (f *Runtime) Running() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// Exec runs the fake's configured exec hook.
+func (f *Runtime) Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
+	stdout, _, err := f.ExecOutput(ctx, name, args...)
+	return stdout, err
+}
+
+func (f *Runtime) ExecOutput(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+	f.Mu.Lock()
+	hook, running := f.ExecFunc, f.servers[name] != nil
+	f.Mu.Unlock()
+	if !running {
+		return nil, nil, fmt.Errorf("container %s is not running", name)
+	}
+	if hook == nil {
+		return nil, nil, nil
+	}
+	return hook(ctx, name, args)
 }
