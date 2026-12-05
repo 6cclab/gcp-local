@@ -1338,6 +1338,10 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 	pluginCache := filepath.Join(cache, "gcp-local-tests", "plugins-"+tool+"-"+firstNonEmptyEnv("TEST_PORT_OFFSET", "0"))
 	os.MkdirAll(pluginCache, 0o755)
 	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1",
+		// With no lock file, Terraform's init reinstalls the provider into
+		// the cache each time (1.2 s per example, measured); this reuses it.
+		// It's safe to share here because every init runs before any apply.
+		"TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true",
 		// Variables examples declare for local URLs; Terraform ignores the
 		// ones a config doesn't declare.
 		fmt.Sprintf("TF_VAR_report_url=http://localhost:%d/upload/storage/v1/b/my-project-reports/o?uploadType=media&name=hourly.json", s.base+1),
