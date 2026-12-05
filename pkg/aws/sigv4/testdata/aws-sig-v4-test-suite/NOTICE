@@ -1,0 +1,7 @@
+AWS Signature Version 4 Test Suite
+Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+
+The vectors in this directory come from the AWS Signature Version 4 test
+suite, as mirrored in anthropics/sandbox-runtime under
+test/fixtures/aws-sigv4-suite. The Apache 2.0 license is in LICENSE.

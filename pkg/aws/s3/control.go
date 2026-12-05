@@ -3,6 +3,7 @@ package s3
 import (
 	"bytes"
 	"encoding/xml"
+	"gcp-local/pkg/aws/protocol"
 	"net/http"
 	"net/url"
 	"strings"
@@ -51,8 +52,13 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 		writeControlError(w, err)
 		return
 	}
+	fields := map[string]any{"Bucket": bucketName}
 	switch r.Method {
 	case http.MethodGet:
+		if err := protocol.Authorize(r.Context(), "ListTagsForResource", fields); err != nil {
+			writeControlError(w, err)
+			return
+		}
 		writeXML(w, 200, listTagsResult{Tags: sortedTags(tags)})
 		return
 	case http.MethodPost:
@@ -61,10 +67,19 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 			writeControlError(w, err)
 			return
 		}
+		if err := authorizeTags(rq, "TagResource", in.Tags); err != nil {
+			writeControlError(w, err)
+			return
+		}
 		for _, t := range in.Tags {
 			tags[t.Key] = t.Value
 		}
 	case http.MethodDelete:
+		fields["TagKeys"] = rq.q["tagKeys"]
+		if err := protocol.Authorize(r.Context(), "UntagResource", fields); err != nil {
+			writeControlError(w, err)
+			return
+		}
 		for _, k := range rq.q["tagKeys"] {
 			delete(tags, k)
 		}
@@ -114,7 +129,8 @@ func (s *Service) setBucketTags(rq *req, tags map[string]string) error {
 func writeControlError(w http.ResponseWriter, err error) {
 	e, ok := err.(*s3Error)
 	if !ok {
-		e = s3Errorf(500, "InternalError", "%v", err)
+		api := protocol.AsError(err)
+		e = s3Errorf(api.Status, api.Code, "%s", api.Message)
 	}
 	var b bytes.Buffer
 	b.WriteString(xml.Header + "<ErrorResponse><Error><Code>")

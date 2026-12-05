@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gcp-local/pkg/aws/protocol"
 )
 
 // storedHeaders are the request headers kept with an object and sent back
@@ -634,6 +636,11 @@ func (s *Service) deleteObjects(w http.ResponseWriter, rq *req) error {
 	}
 	var out deleteResult
 	for _, o := range in.Objects {
+		if err := protocol.Authorize(rq.ctx, "DeleteObject", map[string]any{"Bucket": rq.bucket, "Key": o.Key, "VersionId": o.VersionId}); err != nil {
+			api := protocol.AsError(err)
+			out.Errors = append(out.Errors, deleteError{Key: o.Key, VersionId: o.VersionId, Code: api.Code, Message: api.Message})
+			continue
+		}
 		d, event, err := s.deleteKey(rq, b, o.Key, o.VersionId)
 		if err != nil {
 			out.Errors = append(out.Errors, deleteError{Key: o.Key, VersionId: o.VersionId, Code: "InternalError", Message: err.Error()})
@@ -724,6 +731,9 @@ func (s *Service) putObjectTagging(w http.ResponseWriter, rq *req) error {
 		tags[t.Key] = t.Value
 	}
 	if err := checkTags(tags); err != nil {
+		return err
+	}
+	if err := authorizeTags(rq, "PutObjectTagging", in.TagSet); err != nil {
 		return err
 	}
 	b, o, err := s.updateObject(rq, func(o *object) error { o.Tags = tags; return nil })

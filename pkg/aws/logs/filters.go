@@ -387,7 +387,7 @@ func (s *Service) deliver(ctx context.Context, account, region, group, stream st
 		if dest.Service == "lambda" {
 			body, _ = json.Marshal(map[string]map[string]string{"awslogs": {"data": base64.StdEncoding.EncodeToString(body)}})
 		}
-		s.targets.Send(ctx, sub.V.Destination, awslocal.Message{Body: body, Source: groupARN(region, account, group)})
+		s.targets.Send(ctx, sub.V.Destination, awslocal.Message{Body: body, Source: groupARN(region, account, group), RoleARN: sub.V.Role})
 	}
 }
 

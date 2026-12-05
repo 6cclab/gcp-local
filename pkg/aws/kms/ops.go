@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"slices"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 )
 
@@ -24,14 +25,26 @@ func keyUsageErr(r *keyRec, op string) error {
 // SecureString). keyID is a key id, key ARN, alias or alias ARN. The blob
 // names its key, so DecryptFor needs no key id.
 func (s *Service) EncryptFor(ctx context.Context, account, region, keyID string, plaintext []byte) ([]byte, error) {
-	blob, _, err := s.encrypt(ctx, protocol.Caller{Account: account, Region: region}, keyID, plaintext, nil, "")
+	caller := protocol.Caller{Account: account, Region: region}
+	action := "kms:GenerateDataKey"
+	if call, ok := awslocal.ForwardedCallFrom(ctx); ok && call.Service == "ssm" {
+		action = "kms:Encrypt"
+	}
+	if err := s.checkForwarded(ctx, caller, action, keyID, nil); err != nil {
+		return nil, err
+	}
+	blob, _, err := s.encrypt(ctx, caller, keyID, plaintext, nil, "")
 	return blob, err
 }
 
 // DecryptFor decrypts a blob EncryptFor made, failing as KMS does when the
 // key is disabled or gone.
 func (s *Service) DecryptFor(ctx context.Context, account, region, keyID string, blob []byte) ([]byte, error) {
-	plain, _, err := s.decrypt(ctx, protocol.Caller{Account: account, Region: region}, keyID, blob, nil, "")
+	caller := protocol.Caller{Account: account, Region: region}
+	if err := s.checkForwarded(ctx, caller, "kms:Decrypt", keyID, blob); err != nil {
+		return nil, err
+	}
+	plain, _, err := s.decrypt(ctx, caller, keyID, blob, nil, "")
 	return plain, err
 }
 

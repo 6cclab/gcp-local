@@ -603,8 +603,9 @@ func (inv *invocation) callService(i doc, uri, body string) (*upstream, error) {
 	if isJSON && action != "" {
 		req.Header.Set("X-Amz-Target", js.target+"."+action)
 	}
-	req.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s/%s/%s/aws4_request, SignedHeaders=host, Signature=00", inv.loc.account,
-		inv.s.now().Format("20060102"), inv.loc.region, service))
+	if err := signLocal(inv.r.Context(), req, []byte(body), inv.loc.account, inv.loc.region, service, inv.s.now()); err != nil {
+		return nil, err
+	}
 	rec := httptest.NewRecorder()
 	inv.s.opts.Edge().ServeHTTP(rec, req)
 	res := rec.Result()

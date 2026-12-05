@@ -98,6 +98,12 @@ func (o *Op) Call(ctx context.Context, in any) (out any, err error) {
 			err = fmt.Errorf("%s panicked: %v", o.Name, r)
 		}
 	}()
+	if err := Authorize(ctx, o.Name, in); err != nil {
+		return nil, err
+	}
+	if HasAuthorizer(ctx) {
+		ctx = WithAuthorizer(ctx, nil)
+	}
 	return o.call(ctx, in)
 }
 

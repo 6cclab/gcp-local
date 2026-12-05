@@ -179,7 +179,7 @@ func (s *Service) initRun(e *execution, input any, now time.Time) error {
 func (s *Service) hooks(e *execution) *asl.Hooks {
 	return &asl.Hooks{
 		StartTask: func(resource, token string, input any, timeout, heartbeat time.Duration, now time.Time, emit func(string, document)) asl.Task {
-			return s.startTask(e.store, resource, token, input, timeout, heartbeat, now, emit)
+			return s.startTask(e.store, asl.String(e.machine, "roleArn"), asl.String(e.data, "stateMachineArn"), resource, token, input, timeout, heartbeat, now, emit)
 		},
 		Event: func(kind string, details document) int { return e.event(s.now(), kind, details) },
 		Inspect: func(field string, value any) {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/protocol"
 )
 
 var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
@@ -394,6 +395,15 @@ func (s *Service) putBucketConfig(w http.ResponseWriter, rq *req, sub subresourc
 	default:
 		if err := xml.Unmarshal(data, new(struct{})); err != nil {
 			return malformedXML()
+		}
+	}
+	if sub.query == "tagging" && protocol.HasAuthorizer(rq.ctx) {
+		var input tagging
+		if err := xml.Unmarshal(data, &input); err != nil {
+			return malformedXML()
+		}
+		if err := authorizeTags(rq, "PutBucketTagging", input.TagSet); err != nil {
+			return err
 		}
 	}
 	if sub.query == "notification" {

@@ -202,7 +202,7 @@ func (s *Service) send(ctx context.Context, account, region, bus, rule string, r
 	arn := ruleARN(region, account, bus, rule)
 	body, err := s.targetInput(t, event, decoded, arn, rule)
 	if err == nil {
-		msg := awslocal.Message{Body: body, Source: arn}
+		msg := awslocal.Message{Body: body, Source: arn, RoleARN: t.RoleArn}
 		if t.SqsParameters != nil {
 			msg.GroupID = t.SqsParameters.MessageGroupID
 		}

@@ -404,7 +404,7 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 	var checkpoints map[string]string
 	if reader := s.kinesisReader(); typ == kinesisSource && reader != nil {
 		var err error
-		checkpoints, err = latestKinesisCheckpoints(ctx, reader, rec)
+		checkpoints, err = s.latestKinesisCheckpoints(ctx, reader, rec, c.Account, c.Region, name)
 		if err != nil {
 			return nil, err
 		}
@@ -871,7 +871,7 @@ func (s *Service) Tick(ctx context.Context) {
 			continue
 		}
 		if reader != nil {
-			pollKinesisSources(ctx, reader, db)
+			s.pollKinesisSources(ctx, reader, db, account)
 		}
 		rows, err := db.QueryContext(ctx, `SELECT region, stream, COUNT(*), SUM(LENGTH(data)), MIN(ts) FROM firehose_buffer GROUP BY region, stream`)
 		if err != nil {

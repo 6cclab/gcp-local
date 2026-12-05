@@ -43,18 +43,21 @@ type ObjectReader interface {
 }
 
 type Options struct {
-	Runtime  containers.Runtime
-	Now      func() time.Time
-	Endpoint func() string
-	Random   io.Reader // nil uses crypto/rand
-	Logs     LogWriter
-	Queues   QueueSource
-	Streams  StreamSource
-	Kinesis  KinesisSource
-	Objects  ObjectReader
+	ExecutionCredentials ExecutionCredentials
+	MappingAuthorization func(context.Context, string, string, string, string, []string) error
+	Runtime              containers.Runtime
+	Now                  func() time.Time
+	Endpoint             func() string
+	Random               io.Reader // nil uses crypto/rand
+	Logs                 LogWriter
+	Queues               QueueSource
+	Streams              StreamSource
+	Kinesis              KinesisSource
+	Objects              ObjectReader
 }
 
 type Service struct {
+	destinationTargets *awslocal.Targets
 	metricSink         awslocal.MetricSink
 	concurrencyMu      sync.Mutex
 	running            map[functionRef]int

@@ -596,8 +596,9 @@ func (inv *httpInvocation) httpServiceIntegration(subtype string, mappings doc) 
 	req := httptest.NewRequestWithContext(inv.r.Context(), "POST", "/", bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/x-amz-json-"+action.version)
 	req.Header.Set("X-Amz-Target", action.target+"."+action.operation)
-	req.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s/%s/%s/aws4_request, SignedHeaders=host, Signature=00",
-		inv.loc.account, inv.started.Format("20060102"), region, action.service))
+	if err := signLocal(inv.r.Context(), req, data, inv.loc.account, region, action.service, inv.started); err != nil {
+		return nil, err
+	}
 	rec := httptest.NewRecorder()
 	inv.s.opts.Edge().ServeHTTP(rec, req)
 	return &upstream{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}, nil

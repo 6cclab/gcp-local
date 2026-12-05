@@ -103,6 +103,9 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 	}
 	s.closers = append(s.closers, s.Creds.Close)
 	s.Edge = edge.New(s.Creds, cfg.DefaultRegion)
+	if cfg.VerifySignatures {
+		s.Edge.VerifySignatures(opts.Now)
+	}
 	for _, name := range cfg.Disabled {
 		s.Edge.Disable(name)
 	}
@@ -111,6 +114,7 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 			return nil, fmt.Errorf("open %s: %w", o.name, err)
 		}
 	}
+	s.enableIAM()
 	return s, nil
 }
 

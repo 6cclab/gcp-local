@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
@@ -25,8 +26,10 @@ import (
 
 // Edge routes requests to services.
 type Edge struct {
-	creds         *awslocal.Credentials
-	defaultRegion string
+	creds          *awslocal.Credentials
+	defaultRegion  string
+	signatureClock func() time.Time
+	authorizer     func(*http.Request, string) protocol.Authorizer
 
 	targets  map[string]string // X-Amz-Target prefix -> service
 	services map[string]http.Handler
@@ -133,6 +136,9 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		}
 		return scope.Service, false
 	}
+	if e.signatureClock != nil && r.URL.Query().Has("AWSAccessKeyId") {
+		return "s3", false
+	}
 	if action := formAction(r); action != "" {
 		if s, ok := e.actions[action]; ok {
 			return s, false
@@ -164,7 +170,15 @@ func formAction(r *http.Request) string {
 // access key acts as the root of that account; any other key, or none, as
 // the root of the default account.
 func (e *Edge) Caller(r *http.Request) protocol.Caller {
+	caller, _, _ := e.resolve(r)
+	return caller
+}
+
+func (e *Edge) resolve(r *http.Request) (protocol.Caller, awslocal.Identity, bool) {
 	scope, _ := protocol.SigningScope(r)
+	if e.signatureClock != nil && scope.AccessKey == "" {
+		scope.AccessKey = r.URL.Query().Get("AWSAccessKeyId")
+	}
 	region := scope.Region
 	if !awslocal.ValidRegion(region) {
 		region = e.defaultRegion
@@ -173,7 +187,7 @@ func (e *Edge) Caller(r *http.Request) protocol.Caller {
 	if e.creds != nil && scope.AccessKey != "" {
 		if id, ok := e.creds.Lookup(scope.AccessKey); ok {
 			c.Account, c.Arn, c.UserID = id.Account, id.Arn, id.UserID
-			return c
+			return c, id, true
 		}
 	}
 	c.Account = awslocal.DefaultAccount
@@ -182,7 +196,7 @@ func (e *Edge) Caller(r *http.Request) protocol.Caller {
 	}
 	c.Arn = "arn:aws:iam::" + c.Account + ":root"
 	c.UserID = c.Account
-	return c
+	return c, awslocal.Identity{AccessKey: scope.AccessKey}, false
 }
 
 func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +247,30 @@ func (e *Edge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if service == "ecr" && !viaTarget && e.registry != nil && isRegistryRequest(r) {
 		h = e.registry
 	}
-	h.ServeHTTP(w, r.WithContext(protocol.WithCaller(r.Context(), e.Caller(r))))
+	e.serveService(w, r, service, h)
+}
+
+// ServiceHTTP gives a service-specific route the same caller, signature and IAM checks as a routed API.
+func (e *Edge) ServiceHTTP(service string, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.serveService(w, r, service, h) })
+}
+
+func (e *Edge) serveService(w http.ResponseWriter, r *http.Request, service string, h http.Handler) {
+	caller, identity, issued := e.resolve(r)
+	if e.signatureClock != nil {
+		if failure := e.verify(r, service, identity, issued); failure != nil {
+			writeSignatureError(w, r, service, failure)
+			return
+		}
+	}
+	ctx := protocol.WithCaller(r.Context(), caller)
+	if e.authorizer != nil {
+		if issued {
+			ctx = awslocal.WithRequestSession(ctx, identity.AccessKey, identity.Session)
+		}
+		ctx = protocol.WithAuthorizer(ctx, e.authorizer(r.WithContext(ctx), service))
+	}
+	h.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // refuseProxy answers a request sent to the edge as an HTTP proxy.

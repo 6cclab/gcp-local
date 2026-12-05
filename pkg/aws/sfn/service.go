@@ -29,13 +29,14 @@ const TargetPrefix = "AWSStepFunctions"
 type document = asl.Object
 
 type Service struct {
-	stateDir string
-	table    *protocol.Table
-	dbs      *awslocal.DBs
-	now      func() time.Time
-	tables   map[string]*protocol.Table
-	random   func() float64
-	uuid     func() string
+	taskAuthorization func(context.Context, string, string, string) (context.Context, protocol.Authorizer, error)
+	stateDir          string
+	table             *protocol.Table
+	dbs               *awslocal.DBs
+	now               func() time.Time
+	tables            map[string]*protocol.Table
+	random            func() float64
+	uuid              func() string
 
 	mu      sync.Mutex
 	wake    chan struct{}
@@ -64,6 +65,10 @@ func Open(stateDir string, now func() time.Time) *Service {
 		log.Printf("step functions: recover executions: %v", err)
 	}
 	return s
+}
+
+func (s *Service) SetTaskAuthorization(authorize func(context.Context, string, string, string) (context.Context, protocol.Authorizer, error)) {
+	s.taskAuthorization = authorize
 }
 
 func (s *Service) SetTables(tables map[string]*protocol.Table)       { s.tables = tables }

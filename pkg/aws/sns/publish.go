@@ -332,6 +332,9 @@ func (s *Service) deliver(ctx context.Context, u *sub, p retryPayload) error {
 			return errors.New("no delivery targets are configured")
 		}
 		m := awslocal.Message{Body: []byte(p.Body), Attributes: p.Attrs, Source: p.TopicARN}
+		if u.protocol == "firehose" {
+			m.RoleARN = u.attrs["SubscriptionRoleArn"]
+		}
 		if u.protocol == "sqs" {
 			m.GroupID, m.DeduplicationID = p.Group, p.Dedup
 		}

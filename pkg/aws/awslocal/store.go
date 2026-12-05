@@ -2,6 +2,7 @@ package awslocal
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -57,7 +58,15 @@ func (d *DBs) Close() error {
 }
 
 // Identity is who an access key acts as.
+type Session struct {
+	SessionPolicy string
+	PolicyARNs    []string
+	Tags          map[string]string
+	MFA           bool
+}
+
 type Identity struct {
+	Session
 	AccessKey    string
 	Secret       string
 	SessionToken string
@@ -84,6 +93,7 @@ var credentialSteps = []string{
 		user_id TEXT NOT NULL,
 		expires INTEGER NOT NULL DEFAULT 0
 	)`,
+	`ALTER TABLE access_keys ADD COLUMN session TEXT NOT NULL DEFAULT '{}'`,
 }
 
 // OpenCredentials opens the global credentials table.
@@ -108,8 +118,12 @@ func (c *Credentials) Put(id Identity) error {
 	if !id.Expires.IsZero() {
 		exp = id.Expires.Unix()
 	}
-	_, err := c.db.Exec(`INSERT OR REPLACE INTO access_keys VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id.AccessKey, id.Secret, id.SessionToken, id.Account, id.Arn, id.UserID, exp)
+	session, err := json.Marshal(id.Session)
+	if err != nil {
+		return err
+	}
+	_, err = c.db.Exec(`INSERT OR REPLACE INTO access_keys (access_key_id, secret, session_token, account, arn, user_id, expires, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id.AccessKey, id.Secret, id.SessionToken, id.Account, id.Arn, id.UserID, exp, string(session))
 	return err
 }
 
@@ -119,15 +133,15 @@ func (c *Credentials) Delete(accessKey string) error {
 	return err
 }
 
-// Lookup finds an issued key. Expired session keys still resolve: aws-local
-// doesn't check signatures, and a long test run shouldn't switch accounts
-// halfway through.
+// Lookup finds an issued key, including expired session keys.
+// The edge applies expiry when verifying a signature.
 func (c *Credentials) Lookup(accessKey string) (Identity, bool) {
 	id := Identity{AccessKey: accessKey}
 	var exp int64
-	err := c.db.QueryRow(`SELECT secret, session_token, account, arn, user_id, expires FROM access_keys WHERE access_key_id = ?`, accessKey).
-		Scan(&id.Secret, &id.SessionToken, &id.Account, &id.Arn, &id.UserID, &exp)
-	if err != nil {
+	var session string
+	err := c.db.QueryRow(`SELECT secret, session_token, account, arn, user_id, expires, session FROM access_keys WHERE access_key_id = ?`, accessKey).
+		Scan(&id.Secret, &id.SessionToken, &id.Account, &id.Arn, &id.UserID, &exp, &session)
+	if err != nil || json.Unmarshal([]byte(session), &id.Session) != nil {
 		return Identity{}, false
 	}
 	if exp != 0 {

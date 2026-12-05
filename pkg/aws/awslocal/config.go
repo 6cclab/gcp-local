@@ -40,17 +40,21 @@ const (
 
 // Environment variables that override the config file.
 const (
-	EnvHome   = "AWS_LOCAL_HOME"
-	EnvPort   = "AWS_LOCAL_PORT"
-	EnvRegion = "AWS_LOCAL_DEFAULT_REGION"
+	EnvVerifySignatures = "AWS_LOCAL_VERIFY_SIGNATURES"
+	EnvIAMEnforcement   = "AWS_LOCAL_IAM_ENFORCEMENT"
+	EnvHome             = "AWS_LOCAL_HOME"
+	EnvPort             = "AWS_LOCAL_PORT"
+	EnvRegion           = "AWS_LOCAL_DEFAULT_REGION"
 )
 
 // Config is aws-local's configuration.
 type Config struct {
-	Listen        string `json:"listen"`
-	Port          int    `json:"port"`
-	StateDir      string `json:"state_dir"`
-	DefaultRegion string `json:"default_region"`
+	VerifySignatures bool   `json:"verify_signatures"`
+	IAMEnforcement   string `json:"iam_enforcement"`
+	Listen           string `json:"listen"`
+	Port             int    `json:"port"`
+	StateDir         string `json:"state_dir"`
+	DefaultRegion    string `json:"default_region"`
 	// Disabled lists services that answer as not emulated.
 	Disabled []string `json:"disabled_services,omitempty"`
 }
@@ -76,7 +80,7 @@ func RunStatePath() string { return filepath.Join(Home(), "aws-local.pid") }
 
 // DefaultConfig is the config with no file.
 func DefaultConfig() *Config {
-	return &Config{Listen: "localhost", Port: DefaultPort, StateDir: Home(), DefaultRegion: DefaultRegion}
+	return &Config{Listen: "localhost", Port: DefaultPort, StateDir: Home(), DefaultRegion: DefaultRegion, IAMEnforcement: "off"}
 }
 
 // LoadConfig reads the config file over the defaults, then the environment.
@@ -103,6 +107,16 @@ func LoadConfig(path string) (*Config, error) {
 	if r := os.Getenv(EnvRegion); r != "" {
 		cfg.DefaultRegion = r
 	}
+	if mode := os.Getenv(EnvIAMEnforcement); mode != "" {
+		cfg.IAMEnforcement = mode
+	}
+	if value := os.Getenv(EnvVerifySignatures); value != "" {
+		verify, err := strconv.ParseBool(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q: want true or false", EnvVerifySignatures, value)
+		}
+		cfg.VerifySignatures = verify
+	}
 	return cfg, cfg.Validate()
 }
 
@@ -113,6 +127,11 @@ func ValidRegion(s string) bool { return regionPattern.MatchString(s) }
 
 // Validate checks the values a user can set.
 func (c *Config) Validate() error {
+	switch c.IAMEnforcement {
+	case "", "off", "log", "enforce":
+	default:
+		return fmt.Errorf("iam_enforcement %q: want off, log or enforce", c.IAMEnforcement)
+	}
 	if c.Port < 0 || c.Port > 65535 {
 		return fmt.Errorf("port %d is out of range", c.Port)
 	}
