@@ -229,6 +229,63 @@ resource "aws_api_gateway_integration_response" "secure_ok" {
 
 # ---- deployment, stage, key and plan ----
 
+# /members: a Cognito user pool authorizer checks the ID token.
+resource "aws_cognito_user_pool" "users" {
+  name = "api-users"
+}
+
+resource "aws_api_gateway_authorizer" "cognito" {
+  name          = "cognito"
+  rest_api_id   = aws_api_gateway_rest_api.api.id
+  type          = "COGNITO_USER_POOLS"
+  provider_arns = [aws_cognito_user_pool.users.arn]
+}
+
+resource "aws_api_gateway_resource" "members" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  parent_id   = aws_api_gateway_rest_api.api.root_resource_id
+  path_part   = "members"
+}
+
+resource "aws_api_gateway_method" "members" {
+  rest_api_id   = aws_api_gateway_rest_api.api.id
+  resource_id   = aws_api_gateway_resource.members.id
+  http_method   = "GET"
+  authorization = "COGNITO_USER_POOLS"
+  authorizer_id = aws_api_gateway_authorizer.cognito.id
+}
+
+resource "aws_api_gateway_integration" "members" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = aws_api_gateway_resource.members.id
+  http_method = aws_api_gateway_method.members.http_method
+  type        = "MOCK"
+
+  request_templates = {
+    "application/json" = jsonencode({ statusCode = 200 })
+  }
+}
+
+resource "aws_api_gateway_method_response" "members_ok" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = aws_api_gateway_resource.members.id
+  http_method = aws_api_gateway_method.members.http_method
+  status_code = "200"
+}
+
+resource "aws_api_gateway_integration_response" "members_ok" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = aws_api_gateway_resource.members.id
+  http_method = aws_api_gateway_method.members.http_method
+  status_code = aws_api_gateway_method_response.members_ok.status_code
+
+  response_templates = {
+    "application/json" = "{\"email\": \"$context.authorizer.claims.email\"}"
+  }
+
+  depends_on = [aws_api_gateway_integration.members]
+}
+
 resource "aws_api_gateway_deployment" "api" {
   rest_api_id = aws_api_gateway_rest_api.api.id
 
@@ -242,6 +299,8 @@ resource "aws_api_gateway_deployment" "api" {
       aws_api_gateway_integration_response.ping_ok.id,
       aws_api_gateway_integration.secure.id,
       aws_api_gateway_integration_response.secure_ok.id,
+      aws_api_gateway_integration.members.id,
+      aws_api_gateway_integration_response.members_ok.id,
     ]))
   }
 
