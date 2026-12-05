@@ -1291,6 +1291,21 @@ Gaps closed afterwards: **project numbers** set in the config (`"projects": {"ID
 from the number: default accounts were already created on first use (`pkg/gcp/iam` `defaultAccount`),
 but only for gcp-local's derived number.
 
+### Phase 34: Cloud Billing
+
+Built: gateway-mounted Cloud Billing v1, Billing Catalog and Billing Budgets v1 on
+`rest.Handler`, with shared SQLite state in `pkg/gcp/billing`. Accounts include the default USD
+account, auto-created accounts on first project link, subaccounts and account IAM policies.
+Resource Manager serves the project lifecycle calls Terraform uses around linking, refresh and
+unlinking. The console catalog includes accounts and budgets. The fixed catalog includes
+Compute Engine and Cloud Storage SKUs. Budget amounts, thresholds, filters and notifications
+are stored. The emulator does not evaluate budgets, deliver notifications, export billing data
+or report spend.
+
+The billing Terraform example covers project creation with a link, unlinking on update,
+subaccounts, account IAM, separate billing associations and budget import and deletion.
+Subaccounts persist after Terraform destroy, matching the provider's behavior.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
@@ -1313,11 +1328,9 @@ but only for gcp-local's derived number.
 - Compute Engine (minimal VM/instance management)
 - **GKE**: clusters and node pools backed by k3d (k3s in Docker), with a kubeconfig for `kubectl`.
 - **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
-- **Cloud Billing**: billing accounts and project billing info, enough for Terraform's
-  `google_billing_*` and `google_project` with `billing_account`.
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability
 - GCP REST API contracts are the source of truth — endpoints must match real patterns
 - All data persists to disk; `gcp-local reset` wipes everything
-- No billing integration, no quota enforcement, no rate limiting
+- No real charges, no quota enforcement, no rate limiting

@@ -15,7 +15,7 @@ type route struct {
 	status                  int
 }
 
-var routes = []route{
+var routes = append([]route{
 	{"POST", "/2015-03-31/functions", "CreateFunction", 201},
 	{"GET", "/2015-03-31/functions/{FunctionName}", "GetFunction", 200},
 	{"GET", "/2020-06-30/functions/{FunctionName}/code-signing-config", "GetFunctionCodeSigningConfig", 200},
@@ -51,16 +51,23 @@ var routes = []route{
 	{"PUT", "/2015-03-31/event-source-mappings/{UUID}", "UpdateEventSourceMapping", 202},
 	{"DELETE", "/2015-03-31/event-source-mappings/{UUID}", "DeleteEventSourceMapping", 202},
 	{"POST", "/2015-03-31/functions/{FunctionName}/invocations", "Invoke", 200},
-}
+}, extraRoutes...)
 
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, route := range routes {
+		if route.operation == "GetLayerVersionByArn" {
+			continue
+		}
 		mux.HandleFunc(route.method+" "+route.path, func(w http.ResponseWriter, r *http.Request) {
 			s.serve(w, r, route)
 		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/2018-10-31/layers" && r.URL.Query().Get("find") == "LayerVersion" {
+			s.serve(w, r, layerByARNRoute)
+			return
+		}
 		_, pattern := mux.Handler(r)
 		if pattern == "" {
 			writeError(w, missing("Unknown operation: "+r.Method+" "+r.URL.Path))
@@ -107,16 +114,25 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, route route) {
 		case "tagkeys", "tagkey":
 			fields["TagKeys"] = values
 		default:
-			for _, key := range []string{"Qualifier", "Marker", "FunctionName", "FunctionVersion", "EventSourceArn", "RevisionId"} {
+			for _, key := range []string{"Qualifier", "Marker", "FunctionName", "FunctionVersion", "EventSourceArn", "RevisionId", "Arn", "CompatibleArchitecture", "CompatibleRuntime"} {
 				if strings.EqualFold(name, key) {
 					fields[key] = values[0]
 				}
 			}
 		}
 	}
-	for _, name := range []string{"FunctionName", "Resource", "Name", "UUID", "StatementId"} {
+	for _, name := range []string{"FunctionName", "Resource", "Name", "UUID", "StatementId", "LayerName", "VersionNumber"} {
 		if value := r.PathValue(name); value != "" {
-			fields[name] = value
+			if name == "VersionNumber" {
+				version, err := strconv.Atoi(value)
+				if err != nil || version < 1 {
+					writeError(w, invalid("VersionNumber must be a positive integer."))
+					return
+				}
+				fields[name] = version
+			} else {
+				fields[name] = value
+			}
 		}
 	}
 	result, err := op.Call(r.Context(), in)

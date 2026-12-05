@@ -21,6 +21,7 @@ import (
 	"gcp-local/pkg/gcp/artifactregistry"
 	"gcp-local/pkg/gcp/bigquery"
 	"gcp-local/pkg/gcp/bigtable"
+	"gcp-local/pkg/gcp/billing"
 	"gcp-local/pkg/gcp/certmanager"
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/compute"
@@ -444,6 +445,17 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
+	bill, err := billing.Open(cfg.StateDir)
+	if err != nil {
+		return fmt.Errorf("open Cloud Billing state: %w", err)
+	}
+	defer bill.Close()
+	billingHandler, err := bill.Handler()
+	if err != nil {
+		return err
+	}
+	gw.MountBilling(billingHandler, bill.UnlinkProject)
+	gw.Mount("firebase_billing", gw.FirebaseBillingHandler())
 	usage := serviceusage.Open(cfg.StateDir)
 	defer usage.Close()
 	usageHandler, err := usage.Handler()
@@ -625,6 +637,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	for _, s := range rs.Services {
 		ui.URLs[s.Name] = s.URL
 	}
+	ui.URLs["billing"] = ui.URLs["gateway"]
 	if bqSvc != nil {
 		bqSvc.SetStorageURL(ui.URLs["storage"])
 	}

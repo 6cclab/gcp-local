@@ -62,6 +62,12 @@ func TestEndpoint(t *testing.T) {
 	if got := Endpoint("compute_custom_endpoint", services); got != "http://localhost:9000/compute/v1/" {
 		t.Errorf("compute: %s", got)
 	}
+	if got := Endpoint("cloud_billing_custom_endpoint", services); got != "http://localhost:9000/cloud_billing/v1/" {
+		t.Errorf("cloud billing: %s", got)
+	}
+	if got := Endpoint("billing_budgets_custom_endpoint", services); got != "http://localhost:9000/billing_budgets/v1/" {
+		t.Errorf("billing budgets: %s", got)
+	}
 	// An emulated API whose service isn't running goes to the gateway too.
 	gatewayOnly := map[string]string{"gateway": "http://localhost:9000"}
 	if got := Endpoint("storage_custom_endpoint", gatewayOnly); got != "http://localhost:9000/storage/v1/" {

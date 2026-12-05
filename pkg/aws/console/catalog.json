@@ -771,6 +771,38 @@
        "output": "FunctionConfiguration"
       }
      }
+    },
+    {
+     "key": "layers",
+     "name": "layers",
+     "parent": "",
+     "schema": "GetLayerVersionResponse",
+     "items": "Layers",
+     "id": "Arn",
+     "itemId": "LayerVersionArn",
+     "methods": {
+      "create": {
+       "op": "PublishLayerVersion",
+       "body": "PublishLayerVersionRequest",
+       "output": "PublishLayerVersionResponse"
+      },
+      "delete": {
+       "op": "DeleteLayerVersion",
+       "body": "DeleteLayerVersionRequest"
+      },
+      "get": {
+       "op": "GetLayerVersionByArn",
+       "body": "GetLayerVersionByArnRequest",
+       "output": "GetLayerVersionResponse"
+      },
+      "list": {
+       "op": "ListLayers",
+       "body": "ListLayersRequest",
+       "output": "ListLayersResponse",
+       "tokenIn": "Marker",
+       "tokenOut": "NextMarker"
+      }
+     }
     }
    ]
   },
@@ -7488,6 +7520,23 @@
      "FunctionName"
     ]
    },
+   "DeleteLayerVersionRequest": {
+    "type": "object",
+    "properties": {
+     "LayerName": {
+      "type": "string",
+      "description": "The name or Amazon Resource Name (ARN) of the layer."
+     },
+     "VersionNumber": {
+      "type": "integer",
+      "description": "The version number."
+     }
+    },
+    "required": [
+     "LayerName",
+     "VersionNumber"
+    ]
+   },
    "DurableConfig": {
     "type": "object",
     "description": "Configuration settings for durable functions, including execution timeout, retention period for execution history, and an optional ARN of the Key Management Service (KMS) customer managed key that is used to encrypt your durable execution's payload data, including input, output, and error payloads.",
@@ -8000,6 +8049,123 @@
      "FunctionName"
     ]
    },
+   "GetLayerVersionByArnRequest": {
+    "type": "object",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The ARN of the layer version."
+     }
+    },
+    "required": [
+     "Arn"
+    ]
+   },
+   "GetLayerVersionResponse": {
+    "type": "object",
+    "properties": {
+     "CompatibleArchitectures": {
+      "type": "array",
+      "description": "A list of compatible instruction set architectures.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "arm64",
+        "x86_64"
+       ]
+      }
+     },
+     "CompatibleRuntimes": {
+      "type": "array",
+      "description": "The layer's compatible runtimes. The following list includes deprecated runtimes. For more information, see Runtime use after deprecation. For a list of all currently supported runtimes, see Supported runtimes.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "dotnet10",
+        "dotnet6",
+        "dotnet8",
+        "dotnetcore1.0",
+        "dotnetcore2.0",
+        "dotnetcore2.1",
+        "dotnetcore3.1",
+        "go1.x",
+        "java11",
+        "java11.al2023",
+        "java17",
+        "java17.al2023",
+        "java21",
+        "java25",
+        "java8",
+        "java8.al2",
+        "java8.al2023",
+        "nodejs",
+        "nodejs10.x",
+        "nodejs12.x",
+        "nodejs14.x",
+        "nodejs16.x",
+        "nodejs18.x",
+        "nodejs20.x",
+        "nodejs22.x",
+        "nodejs24.x",
+        "nodejs26.x",
+        "nodejs4.3",
+        "nodejs4.3-edge",
+        "nodejs6.10",
+        "nodejs8.10",
+        "provided",
+        "provided.al2",
+        "provided.al2023",
+        "python2.7",
+        "python3.10",
+        "python3.11",
+        "python3.12",
+        "python3.13",
+        "python3.14",
+        "python3.15",
+        "python3.6",
+        "python3.7",
+        "python3.8",
+        "python3.9",
+        "ruby2.5",
+        "ruby2.7",
+        "ruby3.2",
+        "ruby3.3",
+        "ruby3.4",
+        "ruby4.0"
+       ]
+      }
+     },
+     "Content": {
+      "description": "Details about the layer version.",
+      "$ref": "LayerVersionContentOutput"
+     },
+     "CreatedDate": {
+      "type": "string",
+      "description": "The date that the layer version was created, in ISO-8601 format (YYYY-MM-DDThh:mm:ss.sTZD)."
+     },
+     "Description": {
+      "type": "string",
+      "description": "The description of the version."
+     },
+     "LayerArn": {
+      "type": "string",
+      "description": "The ARN of the layer."
+     },
+     "LayerVersionArn": {
+      "type": "string",
+      "description": "The ARN of the layer version."
+     },
+     "LicenseInfo": {
+      "type": "string",
+      "description": "The layer's software license."
+     },
+     "Version": {
+      "type": "integer",
+      "description": "The version number."
+     }
+    }
+   },
    "ImageConfig": {
     "type": "object",
     "description": "Configuration values that override the container image Dockerfile settings. For more information, see Container image settings.",
@@ -8095,6 +8261,67 @@
      }
     }
    },
+   "LayerVersionContentInput": {
+    "type": "object",
+    "description": "A ZIP archive that contains the contents of an Lambda layer. You can specify either an Amazon S3 location, or upload a layer archive directly.",
+    "properties": {
+     "S3Bucket": {
+      "type": "string",
+      "description": "The Amazon S3 bucket of the layer archive."
+     },
+     "S3Key": {
+      "type": "string",
+      "description": "The Amazon S3 key of the layer archive."
+     },
+     "S3ObjectStorageMode": {
+      "type": "string",
+      "description": "Specifies how the layer archive is stored. Valid values: COPY (default) – Uploads a copy of your layer archive to Lambda. REFERENCE – Lambda references the layer archive from the specified Amazon S3 bucket.",
+      "enum": [
+       "COPY",
+       "REFERENCE"
+      ]
+     },
+     "S3ObjectVersion": {
+      "type": "string",
+      "description": "For versioned objects, the version of the layer archive object to use."
+     },
+     "ZipFile": {
+      "type": "string",
+      "description": "The base64-encoded contents of the layer archive. Amazon Web Services SDK and Amazon Web Services CLI clients handle the encoding for you.",
+      "format": "byte"
+     }
+    }
+   },
+   "LayerVersionContentOutput": {
+    "type": "object",
+    "description": "Details about a version of an Lambda layer.",
+    "properties": {
+     "CodeSha256": {
+      "type": "string",
+      "description": "The SHA-256 hash of the layer archive."
+     },
+     "CodeSize": {
+      "type": "integer",
+      "description": "The size of the layer archive in bytes."
+     },
+     "Location": {
+      "type": "string",
+      "description": "A link to the layer archive in Amazon S3 that is valid for 10 minutes."
+     },
+     "ResolvedS3Object": {
+      "description": "The resolved Amazon S3 object that contains the layer archive.",
+      "$ref": "ResolvedS3Object"
+     },
+     "SigningJobArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of a signing job."
+     },
+     "SigningProfileVersionArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) for a signing profile version."
+     }
+    }
+   },
    "ListFunctionsRequest": {
     "type": "object",
     "properties": {
@@ -8116,6 +8343,85 @@
      "MaxItems": {
       "type": "integer",
       "description": "The maximum number of functions to return in the response. Note that ListFunctions returns a maximum of 50 items in each response, even if you set the number higher."
+     }
+    }
+   },
+   "ListLayersRequest": {
+    "type": "object",
+    "properties": {
+     "CompatibleArchitecture": {
+      "type": "string",
+      "description": "The compatible instruction set architecture.",
+      "enum": [
+       "arm64",
+       "x86_64"
+      ]
+     },
+     "CompatibleRuntime": {
+      "type": "string",
+      "description": "A runtime identifier. The following list includes deprecated runtimes. For more information, see Runtime use after deprecation. For a list of all currently supported runtimes, see Supported runtimes.",
+      "enum": [
+       "custom",
+       "dotnet10",
+       "dotnet6",
+       "dotnet8",
+       "dotnetcore1.0",
+       "dotnetcore2.0",
+       "dotnetcore2.1",
+       "dotnetcore3.1",
+       "go1.x",
+       "java11",
+       "java11.al2023",
+       "java17",
+       "java17.al2023",
+       "java21",
+       "java25",
+       "java8",
+       "java8.al2",
+       "java8.al2023",
+       "nodejs",
+       "nodejs10.x",
+       "nodejs12.x",
+       "nodejs14.x",
+       "nodejs16.x",
+       "nodejs18.x",
+       "nodejs20.x",
+       "nodejs22.x",
+       "nodejs24.x",
+       "nodejs26.x",
+       "nodejs4.3",
+       "nodejs4.3-edge",
+       "nodejs6.10",
+       "nodejs8.10",
+       "provided",
+       "provided.al2",
+       "provided.al2023",
+       "python2.7",
+       "python3.10",
+       "python3.11",
+       "python3.12",
+       "python3.13",
+       "python3.14",
+       "python3.15",
+       "python3.6",
+       "python3.7",
+       "python3.8",
+       "python3.9",
+       "ruby2.5",
+       "ruby2.7",
+       "ruby3.2",
+       "ruby3.3",
+       "ruby3.4",
+       "ruby4.0"
+      ]
+     },
+     "Marker": {
+      "type": "string",
+      "description": "A pagination token returned by a previous call."
+     },
+     "MaxItems": {
+      "type": "integer",
+      "description": "The maximum number of layers to return."
      }
     }
    },
@@ -8155,6 +8461,121 @@
        "INFO",
        "WARN"
       ]
+     }
+    }
+   },
+   "PublishLayerVersionRequest": {
+    "type": "object",
+    "properties": {
+     "CompatibleArchitectures": {
+      "type": "array",
+      "description": "A list of compatible instruction set architectures.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "arm64",
+        "x86_64"
+       ]
+      }
+     },
+     "CompatibleRuntimes": {
+      "type": "array",
+      "description": "A list of compatible function runtimes. Used for filtering with ListLayers and ListLayerVersions. The following list includes deprecated runtimes. For more information, see Runtime deprecation policy.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "dotnet10",
+        "dotnet6",
+        "dotnet8",
+        "dotnetcore1.0",
+        "dotnetcore2.0",
+        "dotnetcore2.1",
+        "dotnetcore3.1",
+        "go1.x",
+        "java11",
+        "java11.al2023",
+        "java17",
+        "java17.al2023",
+        "java21",
+        "java25",
+        "java8",
+        "java8.al2",
+        "java8.al2023",
+        "nodejs",
+        "nodejs10.x",
+        "nodejs12.x",
+        "nodejs14.x",
+        "nodejs16.x",
+        "nodejs18.x",
+        "nodejs20.x",
+        "nodejs22.x",
+        "nodejs24.x",
+        "nodejs26.x",
+        "nodejs4.3",
+        "nodejs4.3-edge",
+        "nodejs6.10",
+        "nodejs8.10",
+        "provided",
+        "provided.al2",
+        "provided.al2023",
+        "python2.7",
+        "python3.10",
+        "python3.11",
+        "python3.12",
+        "python3.13",
+        "python3.14",
+        "python3.15",
+        "python3.6",
+        "python3.7",
+        "python3.8",
+        "python3.9",
+        "ruby2.5",
+        "ruby2.7",
+        "ruby3.2",
+        "ruby3.3",
+        "ruby3.4",
+        "ruby4.0"
+       ]
+      }
+     },
+     "Content": {
+      "description": "The function layer archive.",
+      "$ref": "LayerVersionContentInput"
+     },
+     "Description": {
+      "type": "string",
+      "description": "The description of the version."
+     },
+     "LayerName": {
+      "type": "string",
+      "description": "The name or Amazon Resource Name (ARN) of the layer."
+     },
+     "LicenseInfo": {
+      "type": "string",
+      "description": "The layer's software license. It can be any of the following: An SPDX license identifier. For example, MIT. The URL of a license hosted on the internet. For example, https://opensource.org/licenses/MIT. The full text of the license."
+     }
+    },
+    "required": [
+     "Content",
+     "LayerName"
+    ]
+   },
+   "ResolvedS3Object": {
+    "type": "object",
+    "description": "Details about the resolved Amazon S3 object that contains a function's deployment package.",
+    "properties": {
+     "S3Bucket": {
+      "type": "string",
+      "description": "The Amazon S3 bucket that contains the deployment package."
+     },
+     "S3Key": {
+      "type": "string",
+      "description": "The Amazon S3 key of the deployment package."
+     },
+     "S3ObjectVersion": {
+      "type": "string",
+      "description": "The version of the deployment package object."
      }
     }
    },

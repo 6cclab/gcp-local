@@ -181,10 +181,20 @@ func (c *Console) call(w http.ResponseWriter, r *http.Request, service, op strin
 		console.WriteError(w, http.StatusRequestEntityTooLarge, "The request is too large for the console: "+err.Error())
 		return
 	}
+	if service == "lambda" && op == "DeleteLayerVersion" {
+		body = layerDeleteForConsole(body)
+	}
 	out, perr := c.run(r.Context(), scope, service, op, body)
 	if perr != nil {
 		writeAWSError(w, perr)
 		return
+	}
+	if service == "lambda" && op == "ListLayers" {
+		out, err = layerListForConsole(out)
+		if err != nil {
+			console.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)

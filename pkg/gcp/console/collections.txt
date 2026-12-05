@@ -113,3 +113,5 @@ alloydb projects.locations.clusters
 alloydb projects.locations.clusters.instances
 alloydb projects.locations.clusters.users
 alloydb projects.locations.backups
+billing billingAccounts
+billing billingAccounts.budgets
