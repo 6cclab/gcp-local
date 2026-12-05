@@ -205,6 +205,13 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if rt.op == "PutIntegration" {
+		// The body names the integration's HTTP method "httpMethod", as the
+		// path names the method's: the model calls it integrationHttpMethod.
+		if v, ok := fields["httpMethod"]; ok {
+			fields["integrationHttpMethod"] = v
+		}
+	}
 	for name, values := range query {
 		switch name {
 		case "embed", "tagKeys":
@@ -217,6 +224,8 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 			fields[name] = list
 		case "limit":
 			fields[name] = num(doc{"v": values[0]}, "v")
+		case "name":
+			fields["nameQuery"] = values[0] // the model's nameQuery is sent as ?name=
 		case "includeValue", "includeValues", "failonwarnings":
 			fields[name] = values[0] == "true"
 		default:

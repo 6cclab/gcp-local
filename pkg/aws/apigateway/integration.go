@@ -296,7 +296,7 @@ type upstream struct {
 func (inv *invocation) httpURL(i doc, path map[string]string, query map[string]string, passQuery bool) (string, error) {
 	raw := inv.expandVars(str(i, "uri"))
 	for k, v := range path {
-		raw = strings.ReplaceAll(raw, "{"+k+"}", url.PathEscape(v))
+		raw = strings.ReplaceAll(raw, "{"+k+"}", strings.ReplaceAll(url.PathEscape(v), "%2F", "/"))
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
