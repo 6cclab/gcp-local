@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -59,7 +60,12 @@ type initiateResult struct {
 }
 
 func (s *Service) createMultipartUpload(w http.ResponseWriter, rq *req) error {
-	if _, err := s.ownedBucket(rq); err != nil {
+	b, err := s.ownedBucket(rq)
+	if err != nil {
+		return err
+	}
+	objectMetadata := objectMeta(rq.r)
+	if err := s.newObjectACL(rq, b, objectMetadata); err != nil {
 		return err
 	}
 	tags, err := parseTagging(rq.r.Header.Get("X-Amz-Tagging"))
@@ -81,7 +87,7 @@ func (s *Service) createMultipartUpload(w http.ResponseWriter, rq *req) error {
 		}
 	}
 	id := strings.ReplaceAll(uuid.NewString(), "-", "")
-	meta, _ := json.Marshal(objectMeta(rq.r))
+	meta, _ := json.Marshal(objectMetadata)
 	tagJSON, _ := json.Marshal(tags)
 	if _, err := s.st.db.ExecContext(rq.ctx, `INSERT INTO s3_uploads (upload_id, bucket, key, initiated, meta, tags, storage_class, checksum_alg, checksum_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, rq.bucket, rq.key, s.now().UnixMilli(), string(meta), string(tagJSON), storageClass(rq.r), alg, ctype); err != nil {
@@ -135,6 +141,10 @@ func (s *Service) uploadPart(w http.ResponseWriter, rq *req) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := s.loadUpload(rq, tx, u.ID); err != nil {
+		s.st.removeBlobs(wr.blob)
+		return err
+	}
 	tx.QueryRowContext(rq.ctx, `SELECT blob FROM s3_parts WHERE upload_id = ? AND part_number = ?`, u.ID, n).Scan(&oldBlob)
 	if _, err := tx.ExecContext(rq.ctx, `INSERT OR REPLACE INTO s3_parts (upload_id, part_number, size, etag, modified, blob, checksum) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		u.ID, n, wr.size, etag, s.now().UnixMilli(), wr.blob, wr.checksum); err != nil {
@@ -159,7 +169,7 @@ func (s *Service) uploadPart(w http.ResponseWriter, rq *req) error {
 }
 
 func (s *Service) copyPart(rq *req, u *upload) (written, error) {
-	srcBucket, srcKey, srcVersion, err := copySource(rq.r.Header.Get("X-Amz-Copy-Source"))
+	srcBucket, srcKey, srcVersion, err := s.copySource(rq)
 	if err != nil {
 		return written{}, err
 	}
@@ -320,6 +330,10 @@ func (s *Service) completeMultipartUpload(w http.ResponseWriter, rq *req) error 
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := s.loadUpload(rq, tx, u.ID); err != nil {
+		s.st.removeBlobs(wr.blob)
+		return err
+	}
 	old, err := s.st.putVersion(rq.ctx, tx, b, o)
 	if err == nil {
 		_, err = tx.ExecContext(rq.ctx, `DELETE FROM s3_parts WHERE upload_id = ?`, u.ID)
@@ -364,29 +378,42 @@ func compositeChecksum(alg string, parts []storedPart) string {
 }
 
 func (s *Service) abortMultipartUpload(w http.ResponseWriter, rq *req) error {
-	u, err := s.loadUpload(rq, s.st.db, rq.q.Get("uploadId"))
+	tx, err := s.st.db.BeginTx(rq.ctx, nil)
 	if err != nil {
 		return err
 	}
-	rows, err := s.st.db.QueryContext(rq.ctx, `SELECT blob FROM s3_parts WHERE upload_id = ?`, u.ID)
+	defer tx.Rollback()
+	u, err := s.loadUpload(rq, tx, rq.q.Get("uploadId"))
 	if err != nil {
 		return err
 	}
-	var blobs []string
-	for rows.Next() {
-		var b string
-		rows.Scan(&b)
-		blobs = append(blobs, b)
+	blobs, err := s.st.abortUpload(rq.ctx, tx, u.ID)
+	if err != nil {
+		return err
 	}
-	rows.Close()
-	for _, q := range []string{`DELETE FROM s3_parts WHERE upload_id = ?`, `DELETE FROM s3_uploads WHERE upload_id = ?`} {
-		if _, err := s.st.db.ExecContext(rq.ctx, q, u.ID); err != nil {
-			return err
-		}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	s.st.removeBlobs(blobs...)
 	w.WriteHeader(204)
 	return nil
+}
+
+func (s *store) abortUpload(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	blobs, err := queryRows(ctx, tx, `SELECT blob FROM s3_parts WHERE upload_id = ?`, func(rows *sql.Rows) (string, error) {
+		var blob string
+		err := rows.Scan(&blob)
+		return blob, err
+	}, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, query := range []string{`DELETE FROM s3_parts WHERE upload_id = ?`, `DELETE FROM s3_uploads WHERE upload_id = ?`} {
+		if _, err := tx.ExecContext(ctx, query, id); err != nil {
+			return nil, err
+		}
+	}
+	return blobs, nil
 }
 
 type partEntry struct {
