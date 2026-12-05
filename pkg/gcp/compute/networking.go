@@ -199,26 +199,40 @@ func (s *Service) freeIPLocked(project, scope string, a *computepb.Address) (str
 		return "", err
 	}
 	used := map[string]bool{subnet.GetGatewayAddress(): true}
+	if err := s.reserveNetworkIPsLocked(db, scope, used); err != nil {
+		return "", err
+	}
+	if err := s.reserveVMIPsLocked(db, scope, canonical(project, a.GetSubnetwork()), used); err != nil {
+		return "", err
+	}
+	return nextSubnetIP(prefix, used, sn.Name)
+}
+
+func (s *Service) reserveNetworkIPsLocked(db resourceReader, scope string, used map[string]bool) error {
 	others, err := s.regionAddrs.listLocked(db, scope)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, o := range others {
 		used[o.GetAddress()] = true
 	}
 	rules, err := s.rules.listLocked(db, scope)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, rule := range rules {
 		used[rule.GetIPAddress()] = true
 	}
+	return nil
+}
+
+func nextSubnetIP(prefix netip.Prefix, used map[string]bool, subnet string) (string, error) {
 	for ip := prefix.Addr().Next(); prefix.Contains(ip); ip = ip.Next() {
 		if !used[ip.String()] && prefix.Contains(ip.Next()) { // the last IP is the broadcast one
 			return ip.String(), nil
 		}
 	}
-	return "", status.Errorf(codes.ResourceExhausted, "The subnetwork %s has no free addresses.", sn.Name)
+	return "", status.Errorf(codes.ResourceExhausted, "The subnetwork %s has no free addresses.", subnet)
 }
 
 // peeringRange is the internal range a global address for VPC peering (the

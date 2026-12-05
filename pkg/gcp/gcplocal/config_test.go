@@ -30,6 +30,9 @@ func TestDefaultsWhenFileMissing(t *testing.T) {
 		t.Fatalf("got project %q state dir %q", cfg.DefaultProject, cfg.StateDir)
 	}
 	for i, name := range ServiceNames {
+		if name == "dataproc" {
+			i = 27
+		}
 		sc := cfg.Services[name]
 		if name == "gke" {
 			i = 26

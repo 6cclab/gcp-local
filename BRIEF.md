@@ -1316,6 +1316,25 @@ default. Configured Ollama and OpenAI-compatible backends receive translated
 messages, tools and JSON output settings. Safety settings are accepted without
 enforcement. Inference has no persistent state or Terraform-managed resources.
 
+### Phase 36: Compute Engine VMs
+
+**Built:** Compute serves zonal instances, zonal and regional persistent disks, public and custom
+images, snapshots, a machine-type catalog, global and regional templates, and zonal and regional
+managed instance groups. Zonal unmanaged groups have explicit membership. Instance lifecycle
+transitions advance on the service clock. Disk references track attachments, and instance IP
+allocations share the subnetwork allocator with internal addresses and forwarding rules.
+
+With Docker, a running VM uses its mapped container image and a named boot volume. Each start
+runs the startup script, with per-instance metadata and IAM access tokens available to the
+container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
+metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
+readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+
+The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
+REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
+token and serial output.
+
 ### Phase 37: GKE
 
 Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
@@ -1328,6 +1347,18 @@ resources through the cluster endpoint, and destroys them again.
 
 GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
 settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+
+### Phase 38: Dataproc
+
+Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
+long-running operations. Spark standalone clusters use Docker and check the master UI
+for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
+use the pinned Apache Spark Python image and Google Cloud Storage connector, with
+staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
+and workflow template CRUD persist their definitions. Workflow instantiation returns
+“not emulated.” Machine, disk, network, retry and graceful decommission settings are
+stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
+an autoscaling policy.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
@@ -1346,9 +1377,9 @@ settings are stored. GCE ingress, token exchange, and node auto-provisioning are
 
 ## Future (Post-MVP)
 - [x] **Vertex AI** (Phase 35).
-- Compute Engine (minimal VM/instance management)
+- [x] **Compute Engine VMs** (Phase 36).
 - [x] **GKE**: k3s clusters and node pools in Docker, with kubeconfig support (Phase 37).
-- **Dataproc**: clusters as Docker containers running Spark and Hadoop jobs.
+- [x] **Dataproc**: Spark clusters, jobs and serverless batches (Phase 38).
 
 ## Notes
 - This is a **development tool**, not meant for production use or high availability

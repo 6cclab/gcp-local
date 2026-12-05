@@ -26,6 +26,7 @@ import (
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/compute"
 	gcpconsole "gcp-local/pkg/gcp/console"
+	"gcp-local/pkg/gcp/dataproc"
 	"gcp-local/pkg/gcp/datastore"
 	"gcp-local/pkg/gcp/dns"
 	"gcp-local/pkg/gcp/eventarc"
@@ -303,7 +304,23 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var computeHandler http.Handler
 	var lbs *compute.Service
 	if cfg.Services["compute"].Enabled {
-		lbs, err = compute.Open(cfg.StateDir, compute.Options{Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase})
+		vm := compute.VMOptions{Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
+		if vm.Tokens == nil {
+			vm.Tokens = iamcheck.NewTokens(nil, nil)
+		}
+		if cfg.Services["storage"].Enabled {
+			vm.ReadObject = store.ReadObject
+		}
+		if cfg.Compute.VMContainers != "off" {
+			probe, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if docker.Available(probe) == nil {
+				vm.Runtime = docker
+			}
+			cancel()
+		}
+		lbs, err = compute.Open(cfg.StateDir, compute.Options{
+			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm,
+		})
 		if err != nil {
 			return fmt.Errorf("open load balancer state: %w", err)
 		}
@@ -567,7 +584,18 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		dash.ArtifactRegistry, dash.RegistryHost = registry, registryHost
 	}
 	ui := &gcpconsole.Console{StateDir: cfg.StateDir, DefaultProject: cfg.DefaultProject, Home: gcplocal.Home(), Services: dash}
+	var dataprocHandler http.Handler
+	if cfg.Services["dataproc"].Enabled {
+		runtime := dataproc.NewDockerRuntime(docker, store, cfg.StateDir, "http://host.docker.internal:"+strconv.Itoa(cfg.Services["storage"].Port))
+		svc := dataproc.Open(cfg.StateDir, dataproc.Options{Runtime: runtime, Storage: store, MaxWorkers: cfg.Dataproc.MaxWorkers})
+		defer svc.Close()
+		dataprocHandler, err = svc.Handler()
+		if err != nil {
+			return fmt.Errorf("serve Dataproc: %w", err)
+		}
+	}
 	handlers := map[string]http.Handler{
+		"dataproc":         dataprocHandler,
 		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          enforce.storage(store.Handler()),
 		"pubsub":           enforce.wrap(psHandler),
@@ -725,6 +753,22 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			}
 		}()
 		defer func() { stopWorker(); <-done }()
+	}
+	if lbs != nil {
+		vmTick := time.NewTicker(100 * time.Millisecond)
+		defer vmTick.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-vmTick.C:
+					if err := lbs.Tick(); err != nil {
+						fmt.Fprintf(os.Stderr, "advance Compute instances: %v\n", err)
+					}
+				}
+			}
+		}()
 	}
 	if err := sm.Serve(ctx); err != nil {
 		return err
