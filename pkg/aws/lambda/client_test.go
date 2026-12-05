@@ -73,6 +73,9 @@ func input(name string, code *types.FunctionCode) *sdk.CreateFunctionInput {
 func setup(t *testing.T, opts lambda.Options) (*awstest.Stack, *lambda.Service, *sdk.Client) {
 	t.Helper()
 	edge := awstest.New(t)
+	if opts.Endpoint == nil {
+		opts.Endpoint = func() string { return edge.URL }
+	}
 	svc := must[*lambda.Service](t)(lambda.Open(edge.StateDir, opts))
 	t.Cleanup(func() {
 		if err := svc.Close(); err != nil {
@@ -80,6 +83,7 @@ func setup(t *testing.T, opts lambda.Options) (*awstest.Stack, *lambda.Service, 
 		}
 	})
 	edge.Edge.Handle("lambda", svc.Handler())
+	svc.RegisterHTTP(edge.Edge)
 	return edge, svc, sdk.NewFromConfig(edge.Config())
 }
 

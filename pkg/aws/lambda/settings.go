@@ -231,3 +231,15 @@ func stringsOf(value any) []string {
 	}
 	return nil
 }
+
+// stringList validates list elements before accepting user configuration.
+func stringList(value any) ([]string, bool) {
+	switch list := value.(type) {
+	case []string:
+		return list, true
+	case []any:
+		out := stringsOf(list)
+		return out, len(out) == len(list)
+	}
+	return nil, false
+}
