@@ -13,9 +13,10 @@ import (
 func init() {
 	register("autoscaling", 71, func(s *Stack) error {
 		opts := autoscaling.Options{
-			EC2:        Get[*ec2.Service](s, "ec2"),
-			CloudWatch: Get[*cloudwatch.Service](s, "monitoring").Table(),
-			Targets:    s.Targets,
+			RegisterTargets: s.registerTargets,
+			EC2:             Get[*ec2.Service](s, "ec2"),
+			CloudWatch:      Get[*cloudwatch.Service](s, "monitoring").Table(),
+			Targets:         s.Targets,
 			EnsureServiceRole: func(ctx context.Context) error {
 				identity := Get[*iam.Service](s, "iam").Table()
 				ctx = protocol.WithAuthorizer(ctx, nil)

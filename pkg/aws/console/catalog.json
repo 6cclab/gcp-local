@@ -68,6 +68,44 @@
    ]
   },
   {
+   "name": "acm",
+   "title": "Certificate Manager",
+   "types": [
+    {
+     "key": "certificates",
+     "name": "certificates",
+     "parent": "",
+     "schema": "CertificateDetail",
+     "items": "CertificateSummaryList",
+     "id": "CertificateArn",
+     "unwrap": "Certificate",
+     "methods": {
+      "create": {
+       "op": "RequestCertificate",
+       "body": "RequestCertificateRequest",
+       "output": "RequestCertificateResponse"
+      },
+      "delete": {
+       "op": "DeleteCertificate",
+       "body": "DeleteCertificateRequest"
+      },
+      "get": {
+       "op": "DescribeCertificate",
+       "body": "DescribeCertificateRequest",
+       "output": "DescribeCertificateResponse"
+      },
+      "list": {
+       "op": "ListCertificates",
+       "body": "ListCertificatesRequest",
+       "output": "ListCertificatesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "sqs",
    "title": "SQS",
    "types": [
@@ -3191,6 +3229,785 @@
   }
  ],
  "schemas": {
+  "acm": {
+   "CertificateDetail": {
+    "type": "object",
+    "description": "Contains metadata about an ACM certificate. This structure is returned in the response to a DescribeCertificate request.",
+    "properties": {
+     "AcmeAccountId": {
+      "type": "string",
+      "description": "The ACME account identifier associated with the certificate."
+     },
+     "AcmeEndpointArn": {
+      "type": "string",
+      "description": "The ARN of the ACME endpoint used to issue the certificate."
+     },
+     "CertificateArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the certificate. For more information about ARNs, see Amazon Resource Names (ARNs) in the Amazon Web Services General Reference."
+     },
+     "CertificateAuthorityArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the private certificate authority (CA) that issued the certificate. This has the following format: arn:aws:acm-pca:region:account:certificate-authority/12345678-1234-1234-1234-123456789012"
+     },
+     "CertificateKeyPairOrigin": {
+      "type": "string",
+      "description": "The origin of the certificate's key pair.",
+      "enum": [
+       "ACME",
+       "AWS_MANAGED",
+       "CUSTOMER_PROVIDED"
+      ]
+     },
+     "CreatedAt": {
+      "description": "The time at which the certificate was requested.",
+      "format": "timestamp"
+     },
+     "DomainName": {
+      "type": "string",
+      "description": "The fully qualified domain name for the certificate, such as www.example.com or example.com."
+     },
+     "DomainValidationOptions": {
+      "type": "array",
+      "description": "Contains information about the initial validation of each domain name that occurs as a result of the RequestCertificate request. This field exists only when the certificate type is AMAZON_ISSUED.",
+      "items": {
+       "$ref": "DomainValidation"
+      }
+     },
+     "ExtendedKeyUsages": {
+      "type": "array",
+      "description": "Contains a list of Extended Key Usage X.509 v3 extension objects. Each object specifies a purpose for which the certificate public key can be used and consists of a name and an object identifier (OID).",
+      "items": {
+       "$ref": "ExtendedKeyUsage"
+      }
+     },
+     "FailureReason": {
+      "type": "string",
+      "description": "The reason the certificate request failed. This value exists only when the certificate status is FAILED. For more information, see Certificate Request Failed in the Certificate Manager User Guide.",
+      "enum": [
+       "ADDITIONAL_VERIFICATION_REQUIRED",
+       "CAA_ERROR",
+       "DOMAIN_NOT_ALLOWED",
+       "DOMAIN_VALIDATION_DENIED",
+       "INVALID_PUBLIC_DOMAIN",
+       "NO_AVAILABLE_CONTACTS",
+       "OTHER",
+       "PCA_ACCESS_DENIED",
+       "PCA_INVALID_ARGS",
+       "PCA_INVALID_ARN",
+       "PCA_INVALID_DURATION",
+       "PCA_INVALID_STATE",
+       "PCA_LIMIT_EXCEEDED",
+       "PCA_NAME_CONSTRAINTS_VALIDATION",
+       "PCA_REQUEST_FAILED",
+       "PCA_RESOURCE_NOT_FOUND",
+       "SLR_NOT_FOUND"
+      ]
+     },
+     "ImportedAt": {
+      "description": "The date and time when the certificate was imported. This value exists only when the certificate type is IMPORTED.",
+      "format": "timestamp"
+     },
+     "InUseBy": {
+      "type": "array",
+      "description": "A list of ARNs for the Amazon Web Services resources that are using the certificate. A certificate can be used by multiple Amazon Web Services resources.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "IssuedAt": {
+      "description": "The time at which the certificate was issued. This value exists only when the certificate type is AMAZON_ISSUED.",
+      "format": "timestamp"
+     },
+     "Issuer": {
+      "type": "string",
+      "description": "The name of the certificate authority that issued and signed the certificate."
+     },
+     "KeyAlgorithm": {
+      "type": "string",
+      "description": "The algorithm that was used to generate the public-private key pair.",
+      "enum": [
+       "EC_prime256v1",
+       "EC_secp384r1",
+       "EC_secp521r1",
+       "RSA_1024",
+       "RSA_2048",
+       "RSA_3072",
+       "RSA_4096"
+      ]
+     },
+     "KeyUsages": {
+      "type": "array",
+      "description": "A list of Key Usage X.509 v3 extension objects. Each object is a string value that identifies the purpose of the public key contained in the certificate. Possible extension values include DIGITAL_SIGNATURE, KEY_ENCHIPHERMENT, NON_REPUDIATION, and more.",
+      "items": {
+       "$ref": "KeyUsage"
+      }
+     },
+     "ManagedBy": {
+      "type": "string",
+      "description": "Identifies the Amazon Web Services service that manages the certificate issued by ACM.",
+      "enum": [
+       "CLOUDFRONT"
+      ]
+     },
+     "NotAfter": {
+      "description": "The time after which the certificate is not valid.",
+      "format": "timestamp"
+     },
+     "NotBefore": {
+      "description": "The time before which the certificate is not valid.",
+      "format": "timestamp"
+     },
+     "Options": {
+      "description": "Contains the certificate options. Certificate transparency logging opt-out is no longer available. All public certificates are recorded in a certificate transparency log.",
+      "$ref": "CertificateOptions"
+     },
+     "RenewalEligibility": {
+      "type": "string",
+      "description": "Specifies whether the certificate is eligible for renewal. At this time, only exported private certificates can be renewed with the RenewCertificate command.",
+      "enum": [
+       "ELIGIBLE",
+       "INELIGIBLE"
+      ]
+     },
+     "RenewalSummary": {
+      "description": "Contains information about the status of ACM's managed renewal for the certificate. This field exists only when the certificate type is AMAZON_ISSUED.",
+      "$ref": "RenewalSummary"
+     },
+     "RevocationReason": {
+      "type": "string",
+      "description": "The reason the certificate was revoked. This value exists only when the certificate status is REVOKED.",
+      "enum": [
+       "AFFILIATION_CHANGED",
+       "A_A_COMPROMISE",
+       "CA_COMPROMISE",
+       "CERTIFICATE_HOLD",
+       "CESSATION_OF_OPERATION",
+       "KEY_COMPROMISE",
+       "PRIVILEGE_WITHDRAWN",
+       "REMOVE_FROM_CRL",
+       "SUPERCEDED",
+       "SUPERSEDED",
+       "UNSPECIFIED"
+      ]
+     },
+     "RevokedAt": {
+      "description": "The time at which the certificate was revoked. This value exists only when the certificate status is REVOKED.",
+      "format": "timestamp"
+     },
+     "Serial": {
+      "type": "string",
+      "description": "The serial number of the certificate."
+     },
+     "SignatureAlgorithm": {
+      "type": "string",
+      "description": "The algorithm that was used to sign the certificate."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the certificate. A certificate enters status PENDING_VALIDATION upon being requested, unless it fails for any of the reasons given in the troubleshooting topic Certificate request fails. ACM makes repeated attempts to validate a certificate for 72 hours and then times out. If a certificate shows status…",
+      "enum": [
+       "EXPIRED",
+       "FAILED",
+       "INACTIVE",
+       "ISSUED",
+       "PENDING_VALIDATION",
+       "REVOKED",
+       "VALIDATION_TIMED_OUT"
+      ]
+     },
+     "Subject": {
+      "type": "string",
+      "description": "The name of the entity that is associated with the public key contained in the certificate."
+     },
+     "SubjectAlternativeNames": {
+      "type": "array",
+      "description": "One or more domain names (subject alternative names) included in the certificate. This list contains the domain names that are bound to the public key that is contained in the certificate. The subject alternative names include the canonical domain name (CN) of the certificate and additional domain names that can be…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Type": {
+      "type": "string",
+      "description": "The source of the certificate. For certificates provided by ACM, this value is AMAZON_ISSUED. For certificates that you imported with ImportCertificate, this value is IMPORTED. ACM does not provide managed renewal for imported certificates. For more information about the differences between certificates that you…",
+      "enum": [
+       "AMAZON_ISSUED",
+       "IMPORTED",
+       "PRIVATE"
+      ]
+     },
+     "UpdateSummary": {
+      "description": "Contains information about the most recent update to the certificate. This field exists only when the certificate type is AMAZON_ISSUED and a certificate update has been requested.",
+      "$ref": "UpdateSummary"
+     }
+    }
+   },
+   "CertificateOptions": {
+    "type": "object",
+    "description": "Structure that contains options for your certificate. You can use this structure to change the domain validation method or specify whether to export your certificate. All public certificates are recorded in a certificate transparency log. For general information, see Certificate Transparency Logging. You can export…",
+    "properties": {
+     "CertificateTransparencyLoggingPreference": {
+      "type": "string",
+      "description": "This parameter has been deprecated. Certificate transparency logging opt-out is no longer available. All public certificates are recorded in a certificate transparency log.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     },
+     "Export": {
+      "type": "string",
+      "description": "You can opt in to allow the export of your certificates by specifying ENABLED. You cannot update the value of Export after the the certificate is created.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     },
+     "ValidationMethod": {
+      "type": "string",
+      "description": "The domain validation method for the certificate. To migrate from email to DNS validation, specify DNS.",
+      "enum": [
+       "DNS",
+       "EMAIL",
+       "HTTP"
+      ]
+     }
+    }
+   },
+   "DeleteCertificateRequest": {
+    "type": "object",
+    "properties": {
+     "CertificateArn": {
+      "type": "string",
+      "description": "String that contains the ARN of the ACM certificate to be deleted. This must be of the form: arn:aws:acm:region:123456789012:certificate/12345678-1234-1234-1234-123456789012 For more information about ARNs, see Amazon Resource Names (ARNs)."
+     }
+    },
+    "required": [
+     "CertificateArn"
+    ]
+   },
+   "DescribeCertificateRequest": {
+    "type": "object",
+    "properties": {
+     "CertificateArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the ACM certificate. The ARN must have the following form: arn:aws:acm:region:123456789012:certificate/12345678-1234-1234-1234-123456789012 For more information about ARNs, see Amazon Resource Names (ARNs)."
+     }
+    },
+    "required": [
+     "CertificateArn"
+    ]
+   },
+   "DescribeCertificateResponse": {
+    "type": "object",
+    "properties": {
+     "Certificate": {
+      "description": "Metadata about an ACM certificate.",
+      "$ref": "CertificateDetail"
+     }
+    }
+   },
+   "DomainValidation": {
+    "type": "object",
+    "description": "Contains information about the validation of each domain name in the certificate.",
+    "properties": {
+     "DomainName": {
+      "type": "string",
+      "description": "A fully qualified domain name (FQDN) in the certificate. For example, www.example.com or example.com."
+     },
+     "HttpRedirect": {
+      "description": "Contains information for HTTP-based domain validation of certificates requested through Amazon CloudFront and issued by ACM. This field exists only when the certificate type is AMAZON_ISSUED and the validation method is HTTP.",
+      "$ref": "HttpRedirect"
+     },
+     "ResourceRecord": {
+      "description": "Contains the CNAME record that you add to your DNS database for domain validation. For more information, see Use DNS to Validate Domain Ownership. The CNAME information that you need does not include the name of your domain. If you include your domain name in the DNS database CNAME record, validation fails. For…",
+      "$ref": "ResourceRecord"
+     },
+     "ValidationDomain": {
+      "type": "string",
+      "description": "The domain name that ACM used to send domain validation emails."
+     },
+     "ValidationEmails": {
+      "type": "array",
+      "description": "A list of email addresses that ACM used to send domain validation emails.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ValidationMethod": {
+      "type": "string",
+      "description": "Specifies the domain validation method.",
+      "enum": [
+       "DNS",
+       "EMAIL",
+       "HTTP"
+      ]
+     },
+     "ValidationStatus": {
+      "type": "string",
+      "description": "The validation status of the domain name. This can be one of the following values: PENDING_VALIDATION SUCCESS FAILED",
+      "enum": [
+       "FAILED",
+       "PENDING_VALIDATION",
+       "SUCCESS"
+      ]
+     }
+    },
+    "required": [
+     "DomainName"
+    ]
+   },
+   "DomainValidationMethodUpdateSummary": {
+    "type": "object",
+    "description": "Contains information about a domain validation method migration, including the previous validation method and the target validation method.",
+    "properties": {
+     "From": {
+      "type": "string",
+      "description": "The validation method that the certificate was using before the update.",
+      "enum": [
+       "DNS",
+       "EMAIL",
+       "HTTP"
+      ]
+     },
+     "To": {
+      "type": "string",
+      "description": "The target validation method for the update.",
+      "enum": [
+       "DNS",
+       "EMAIL",
+       "HTTP"
+      ]
+     }
+    }
+   },
+   "DomainValidationOption": {
+    "type": "object",
+    "description": "Contains information about the domain names that you want ACM to use to send you emails that enable you to validate domain ownership.",
+    "properties": {
+     "DomainName": {
+      "type": "string",
+      "description": "A fully qualified domain name (FQDN) in the certificate request."
+     },
+     "ValidationDomain": {
+      "type": "string",
+      "description": "The domain name that you want ACM to use to send you validation emails. This domain name is the suffix of the email addresses that you want ACM to use. This must be the same as the DomainName value or a superdomain of the DomainName value. For example, if you request a certificate for testing.example.com, you can…"
+     }
+    },
+    "required": [
+     "DomainName",
+     "ValidationDomain"
+    ]
+   },
+   "ExtendedKeyUsage": {
+    "type": "object",
+    "description": "The Extended Key Usage X.509 v3 extension defines one or more purposes for which the public key can be used. This is in addition to or in place of the basic purposes specified by the Key Usage extension.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of an Extended Key Usage value.",
+      "enum": [
+       "ANY",
+       "CODE_SIGNING",
+       "CUSTOM",
+       "EMAIL_PROTECTION",
+       "IPSEC_END_SYSTEM",
+       "IPSEC_TUNNEL",
+       "IPSEC_USER",
+       "NONE",
+       "OCSP_SIGNING",
+       "TIME_STAMPING",
+       "TLS_WEB_CLIENT_AUTHENTICATION",
+       "TLS_WEB_SERVER_AUTHENTICATION"
+      ]
+     },
+     "OID": {
+      "type": "string",
+      "description": "An object identifier (OID) for the extension value. OIDs are strings of numbers separated by periods. The following OIDs are defined in RFC 3280 and RFC 5280. 1.3.6.1.5.5.7.3.1 (TLS_WEB_SERVER_AUTHENTICATION) 1.3.6.1.5.5.7.3.2 (TLS_WEB_CLIENT_AUTHENTICATION) 1.3.6.1.5.5.7.3.3 (CODE_SIGNING) 1.3.6.1.5.5.7.3.4…"
+     }
+    }
+   },
+   "Filters": {
+    "type": "object",
+    "description": "This structure can be used in the ListCertificates action to filter the output of the certificate list.",
+    "properties": {
+     "exportOption": {
+      "type": "string",
+      "description": "Specify ENABLED or DISABLED to identify certificates that can be exported.",
+      "enum": [
+       "DISABLED",
+       "ENABLED"
+      ]
+     },
+     "extendedKeyUsage": {
+      "type": "array",
+      "description": "Specify one or more ExtendedKeyUsage extension values.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "ANY",
+        "CODE_SIGNING",
+        "CUSTOM",
+        "EMAIL_PROTECTION",
+        "IPSEC_END_SYSTEM",
+        "IPSEC_TUNNEL",
+        "IPSEC_USER",
+        "NONE",
+        "OCSP_SIGNING",
+        "TIME_STAMPING",
+        "TLS_WEB_CLIENT_AUTHENTICATION",
+        "TLS_WEB_SERVER_AUTHENTICATION"
+       ]
+      }
+     },
+     "keyTypes": {
+      "type": "array",
+      "description": "Specify one or more algorithms that can be used to generate key pairs. Default filtering returns only RSA_1024 and RSA_2048 certificates that have at least one domain. To return other certificate types, provide the desired type signatures in a comma-separated list. For example, \"keyTypes\": [\"RSA_2048\",\"RSA_4096\"]…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "EC_prime256v1",
+        "EC_secp384r1",
+        "EC_secp521r1",
+        "RSA_1024",
+        "RSA_2048",
+        "RSA_3072",
+        "RSA_4096"
+       ]
+      }
+     },
+     "keyUsage": {
+      "type": "array",
+      "description": "Specify one or more KeyUsage extension values.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "ANY",
+        "CERTIFICATE_SIGNING",
+        "CRL_SIGNING",
+        "CUSTOM",
+        "DATA_ENCIPHERMENT",
+        "DECIPHER_ONLY",
+        "DIGITAL_SIGNATURE",
+        "ENCIPHER_ONLY",
+        "KEY_AGREEMENT",
+        "KEY_ENCIPHERMENT",
+        "NON_REPUDIATION"
+       ]
+      }
+     },
+     "managedBy": {
+      "type": "string",
+      "description": "Identifies the Amazon Web Services service that manages the certificate issued by ACM.",
+      "enum": [
+       "CLOUDFRONT"
+      ]
+     }
+    }
+   },
+   "HttpRedirect": {
+    "type": "object",
+    "description": "Contains information for HTTP-based domain validation of certificates requested through Amazon CloudFront and issued by ACM. This field exists only when the certificate type is AMAZON_ISSUED and the validation method is HTTP.",
+    "properties": {
+     "RedirectFrom": {
+      "type": "string",
+      "description": "The URL including the domain to be validated. The certificate authority sends GET requests here during validation."
+     },
+     "RedirectTo": {
+      "type": "string",
+      "description": "The URL hosting the validation token. RedirectFrom must return this content or redirect here."
+     }
+    }
+   },
+   "KeyUsage": {
+    "type": "object",
+    "description": "The Key Usage X.509 v3 extension defines the purpose of the public key contained in the certificate.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "A string value that contains a Key Usage extension name.",
+      "enum": [
+       "ANY",
+       "CERTIFICATE_SIGNING",
+       "CRL_SIGNING",
+       "CUSTOM",
+       "DATA_ENCIPHERMENT",
+       "DECIPHER_ONLY",
+       "DIGITAL_SIGNATURE",
+       "ENCIPHER_ONLY",
+       "KEY_AGREEMENT",
+       "KEY_ENCIPHERMENT",
+       "NON_REPUDIATION"
+      ]
+     }
+    }
+   },
+   "ListCertificatesRequest": {
+    "type": "object",
+    "properties": {
+     "CertificateKeyPairOrigins": {
+      "type": "array",
+      "description": "Filter the certificate list by certificate key pair origin. Specify one or more CertificateKeyPairOrigin values. Default filtering returns only certificates with key pair origin of AWS_MANAGED and CUSTOMER_PROVIDED.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "ACME",
+        "AWS_MANAGED",
+        "CUSTOMER_PROVIDED"
+       ]
+      }
+     },
+     "CertificateStatuses": {
+      "type": "array",
+      "description": "Filter the certificate list by status value.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "EXPIRED",
+        "FAILED",
+        "INACTIVE",
+        "ISSUED",
+        "PENDING_VALIDATION",
+        "REVOKED",
+        "VALIDATION_TIMED_OUT"
+       ]
+      }
+     },
+     "Includes": {
+      "description": "Filter the certificate list. For more information, see the Filters structure.",
+      "$ref": "Filters"
+     },
+     "MaxItems": {
+      "type": "integer",
+      "description": "Use this parameter when paginating results to specify the maximum number of items to return in the response. If additional items exist beyond the number you specify, the NextToken element is sent in the response. Use this NextToken value in a subsequent request to retrieve additional items."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "Use this parameter only when paginating results and only in a subsequent request after you receive a response with truncated results. Set it to the value of NextToken from the response you just received."
+     },
+     "SortBy": {
+      "type": "string",
+      "description": "Specifies the field to sort results by. If you specify SortBy, you must also specify SortOrder.",
+      "enum": [
+       "CREATED_AT"
+      ]
+     },
+     "SortOrder": {
+      "type": "string",
+      "description": "Specifies the order of sorted results. If you specify SortOrder, you must also specify SortBy.",
+      "enum": [
+       "ASCENDING",
+       "DESCENDING"
+      ]
+     }
+    }
+   },
+   "RenewalSummary": {
+    "type": "object",
+    "description": "Contains information about the status of ACM's managed renewal for the certificate. This structure exists only when the certificate type is AMAZON_ISSUED.",
+    "properties": {
+     "DomainValidationOptions": {
+      "type": "array",
+      "description": "Contains information about the validation of each domain name in the certificate, as it pertains to ACM's managed renewal. This is different from the initial validation that occurs as a result of the RequestCertificate request. This field exists only when the certificate type is AMAZON_ISSUED.",
+      "items": {
+       "$ref": "DomainValidation"
+      }
+     },
+     "RenewalStatus": {
+      "type": "string",
+      "description": "The status of ACM's managed renewal of the certificate.",
+      "enum": [
+       "FAILED",
+       "PENDING_AUTO_RENEWAL",
+       "PENDING_VALIDATION",
+       "SUCCESS"
+      ]
+     },
+     "RenewalStatusReason": {
+      "type": "string",
+      "description": "The reason that a renewal request was unsuccessful.",
+      "enum": [
+       "ADDITIONAL_VERIFICATION_REQUIRED",
+       "CAA_ERROR",
+       "DOMAIN_NOT_ALLOWED",
+       "DOMAIN_VALIDATION_DENIED",
+       "INVALID_PUBLIC_DOMAIN",
+       "NO_AVAILABLE_CONTACTS",
+       "OTHER",
+       "PCA_ACCESS_DENIED",
+       "PCA_INVALID_ARGS",
+       "PCA_INVALID_ARN",
+       "PCA_INVALID_DURATION",
+       "PCA_INVALID_STATE",
+       "PCA_LIMIT_EXCEEDED",
+       "PCA_NAME_CONSTRAINTS_VALIDATION",
+       "PCA_REQUEST_FAILED",
+       "PCA_RESOURCE_NOT_FOUND",
+       "SLR_NOT_FOUND"
+      ]
+     },
+     "UpdatedAt": {
+      "description": "The time at which the renewal summary was last updated.",
+      "format": "timestamp"
+     }
+    },
+    "required": [
+     "DomainValidationOptions",
+     "RenewalStatus",
+     "UpdatedAt"
+    ]
+   },
+   "RequestCertificateRequest": {
+    "type": "object",
+    "properties": {
+     "CertificateAuthorityArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the private certificate authority (CA) that will be used to issue the certificate. If you do not provide an ARN and you are trying to request a private certificate, ACM will attempt to issue a public certificate. For more information about private CAs, see the Amazon Web Services…"
+     },
+     "DomainName": {
+      "type": "string",
+      "description": "Fully qualified domain name (FQDN), such as www.example.com, that you want to secure with an ACM certificate. Use an asterisk (*) to create a wildcard certificate that protects several sites in the same domain. For example, *.example.com protects www.example.com, site.example.com, and images.example.com. In compliance…"
+     },
+     "DomainValidationOptions": {
+      "type": "array",
+      "description": "The domain name that you want ACM to use to send you emails so that you can validate domain ownership.",
+      "items": {
+       "$ref": "DomainValidationOption"
+      }
+     },
+     "IdempotencyToken": {
+      "type": "string",
+      "description": "Customer chosen string that can be used to distinguish between calls to RequestCertificate. Idempotency tokens time out after one hour. Therefore, if you call RequestCertificate multiple times with the same idempotency token within one hour, ACM recognizes that you are requesting only one certificate and will issue…"
+     },
+     "KeyAlgorithm": {
+      "type": "string",
+      "description": "Specifies the algorithm of the public and private key pair that your certificate uses to encrypt data. RSA is the default key algorithm for ACM certificates. Elliptic Curve Digital Signature Algorithm (ECDSA) keys are smaller, offering security comparable to RSA keys but with greater computing efficiency. However,…",
+      "enum": [
+       "EC_prime256v1",
+       "EC_secp384r1",
+       "EC_secp521r1",
+       "RSA_1024",
+       "RSA_2048",
+       "RSA_3072",
+       "RSA_4096"
+      ]
+     },
+     "ManagedBy": {
+      "type": "string",
+      "description": "Identifies the Amazon Web Services service that manages the certificate issued by ACM.",
+      "enum": [
+       "CLOUDFRONT"
+      ]
+     },
+     "Options": {
+      "description": "You can use this parameter to specify whether to export your certificate. Certificate transparency logging opt-out is no longer available. All public certificates are recorded in a certificate transparency log. For more information, see Certificate Transparency Logging. You can export public ACM certificates to use…",
+      "$ref": "CertificateOptions"
+     },
+     "SubjectAlternativeNames": {
+      "type": "array",
+      "description": "Additional FQDNs to be included in the Subject Alternative Name extension of the ACM certificate. For example, add the name www.example.net to a certificate for which the DomainName field is www.example.com if users can reach your site by using either name. The maximum number of domain names that you can add to an ACM…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Tags": {
+      "type": "array",
+      "description": "One or more resource tags to associate with the certificate.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "ValidationMethod": {
+      "type": "string",
+      "description": "The method you want to use if you are requesting a public certificate to validate that you own or control domain. You can validate with DNS or validate with email. We recommend that you use DNS validation.",
+      "enum": [
+       "DNS",
+       "EMAIL",
+       "HTTP"
+      ]
+     }
+    },
+    "required": [
+     "DomainName"
+    ]
+   },
+   "ResourceRecord": {
+    "type": "object",
+    "description": "Contains a DNS record value that you can use to validate ownership or control of a domain. This is used by the DescribeCertificate action.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the DNS record to create in your domain. This is supplied by ACM."
+     },
+     "Type": {
+      "type": "string",
+      "description": "The type of DNS record. Currently this can be CNAME.",
+      "enum": [
+       "CNAME"
+      ]
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the CNAME record to add to your DNS database. This is supplied by ACM."
+     }
+    },
+    "required": [
+     "Name",
+     "Type",
+     "Value"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "description": "A key-value pair that identifies or specifies metadata about an ACM resource.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The key of the tag."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the tag."
+     }
+    },
+    "required": [
+     "Key"
+    ]
+   },
+   "UpdateSummary": {
+    "type": "object",
+    "description": "Contains information about the most recent certificate update, such as a domain validation method migration. This structure is returned as part of the CertificateDetail response from DescribeCertificate.",
+    "properties": {
+     "DomainValidationMethodUpdateSummary": {
+      "description": "Contains information about a domain validation method migration, including the previous and target validation methods.",
+      "$ref": "DomainValidationMethodUpdateSummary"
+     },
+     "RequestedAt": {
+      "description": "The time at which the certificate update was requested.",
+      "format": "timestamp"
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the certificate update. The following are valid values: PENDING_DOMAIN_VALIDATION – The certificate update is waiting for domain ownership validation to complete. SUCCESS – The certificate was updated successfully. FAILED – The certificate update failed.",
+      "enum": [
+       "FAILED",
+       "PENDING_DOMAIN_VALIDATION",
+       "SUCCESS"
+      ]
+     },
+     "Type": {
+      "type": "string",
+      "description": "The type of update that was requested for the certificate. The following are valid values: DOMAIN_VALIDATION_METHOD – The update changes the domain validation method for the certificate.",
+      "enum": [
+       "DOMAIN_VALIDATION_METHOD"
+      ]
+     },
+     "UpdatedAt": {
+      "description": "The time at which the certificate update status was last changed.",
+      "format": "timestamp"
+     }
+    }
+   }
+  },
   "apigateway": {
    "AccessLogSettings": {
     "type": "object",

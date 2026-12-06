@@ -316,7 +316,11 @@ func (g *group) delete(r request) error {
 			return err
 		}
 	}
-	return remove(r, "group", g.AutoScalingGroupName)
+	if err := remove(r, "group", g.AutoScalingGroupName); err != nil {
+		return err
+	}
+	g.registerTargets(r, nil)
+	return nil
 }
 
 func describeGroups(r request, in *AutoScalingGroupNamesType) (*AutoScalingGroupsType, error) {
