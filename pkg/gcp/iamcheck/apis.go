@@ -86,9 +86,15 @@ var apis = func() map[string]*api {
 
 	group(&api{prefix: "eventarc", over: map[string]string{"ListMessageBusEnrollments": "eventarc.messageBuses.get"}},
 		"google.cloud.eventarc.v1.Eventarc")
+	// The Publishing API: a provider publishes to a channel or channel
+	// connection, an Eventarc Advanced client to a message bus.
+	group(&api{prefix: "eventarc", over: map[string]string{
+		"PublishEvents": "eventarc.channels.publish", "PublishChannelConnectionEvents": "eventarc.channelConnections.publish",
+		"Publish": "eventarc.messageBuses.publish",
+	}}, "google.cloud.eventarc.publishing.v1.Publisher")
 
-	// Cloud Storage's Control API. Requests come through WrapStorage, which
-	// checks bucket resources against the bucket's policy (checkStorageControl).
+	// Cloud Storage's Control API. Authorize checks a bucket, or a folder in
+	// one, against the bucket's policy.
 	group(&api{prefix: "storage", over: map[string]string{
 		"DeleteFolderRecursive": "storage.folders.delete", "GetStorageLayout": "storage.objects.list",
 		"GetProjectIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateProjectIntelligenceConfig": "storage.intelligenceConfigs.update",

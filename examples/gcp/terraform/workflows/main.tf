@@ -52,11 +52,12 @@ resource "google_pubsub_subscription" "order_audit" {
 }
 
 resource "google_workflows_workflow" "process_order" {
-  name            = "process-order"
-  region          = "europe-west1"
-  description     = "Archives an order and announces it"
-  service_account = google_service_account.workflows.email
-  call_log_level  = "LOG_ERRORS_ONLY"
+  name                    = "process-order"
+  region                  = "europe-west1"
+  description             = "Archives an order and announces it"
+  service_account         = google_service_account.workflows.email
+  call_log_level          = "LOG_ERRORS_ONLY"
+  execution_history_level = "EXECUTION_HISTORY_DETAILED"
 
   # The provider refuses to destroy a workflow while this is true (its default).
   deletion_protection = false
