@@ -289,16 +289,26 @@ func (s *Service) serveFunctionURL(w http.ResponseWriter, r *http.Request) {
 		DomainName: urlDomain(id, ref.region), DomainPrefix: id, APIID: id,
 		RequestID: protocol.RequestID(), Time: s.opts.Now(),
 	})
+	if config.str("InvokeMode") == "RESPONSE_STREAM" {
+		sink := &urlSink{w: w}
+		out, err := s.execute(r.Context(), ref, function, event, false, newLiveOutput(sink, true))
+		if err != nil || out.str("FunctionError") != "" {
+			// A function that fails after it has started its response can only
+			// end the response there.
+			if !sink.started {
+				writeURLMessage(w, 502, "Internal Server Error")
+			}
+			return
+		}
+		sink.finish()
+		return
+	}
 	out, err := s.run(r.Context(), ref, function, event, false)
 	if err != nil || out.str("FunctionError") != "" {
 		writeURLMessage(w, 502, "Internal Server Error")
 		return
 	}
 	payload, _ := out["Payload"].(json.RawMessage)
-	if config.str("InvokeMode") == "RESPONSE_STREAM" {
-		writeURLStream(w, payload)
-		return
-	}
 	status, headers, body, err := MapHTTPResponse(payload)
 	if err != nil {
 		writeURLMessage(w, 502, "Internal Server Error")

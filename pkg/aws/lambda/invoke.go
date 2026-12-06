@@ -67,6 +67,11 @@ func (s *Service) invoke(ctx context.Context, c protocol.Caller, in doc) (doc, e
 		}
 		return doc{"StatusCode": 202}, nil
 	case "", "RequestResponse":
+		if sink := liveSinkFrom(ctx); sink != nil {
+			live := newLiveOutput(sink, false)
+			live.clientContext = in.str("ClientContext")
+			return s.execute(ctx, ref, cfg, payload, in.str("LogType") == "Tail", live)
+		}
 		return s.run(ctx, ref, cfg, payload, in.str("LogType") == "Tail")
 	default:
 		return nil, invalid("Invalid InvocationType: %s", in.str("InvocationType"))
@@ -154,7 +159,7 @@ func (s *Service) retire(ctx context.Context, ref functionRef, cfg doc) {
 	go func() {
 		defer s.active.Done()
 		s.runners.Range(func(key, value any) bool {
-			name := key.(string)
+			name := strings.TrimSuffix(key.(string), streamKeySuffix)
 			match := name == prefix || ref.qualifier == "" && strings.HasPrefix(name, prefix)
 			if !match {
 				return true
@@ -165,7 +170,7 @@ func (s *Service) retire(ctx context.Context, ref functionRef, cfg doc) {
 			if r.instance == cfg.str("_instance") {
 				stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 				defer cancel()
-				s.pool.Stop(stop, name)
+				s.pool.Stop(stop, key.(string))
 				r.logs, r.version = nil, ""
 			}
 			return true
@@ -173,7 +178,19 @@ func (s *Service) retire(ctx context.Context, ref functionRef, cfg doc) {
 	}()
 }
 
-func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (out doc, runErr error) {
+// streamKeySuffix names the container a function keeps for streaming
+// invocations, apart from the one the Runtime Interface Emulator serves.
+const streamKeySuffix = "#stream"
+
+// run invokes a function and returns its whole output.
+func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool) (doc, error) {
+	return s.execute(ctx, ref, cfg, payload, tail, nil)
+}
+
+// execute invokes a function. With live set, the function runs behind the
+// Runtime API aws-local hosts (runtimeapi.go) and its output goes to live as
+// the function writes it; the result carries no Payload.
+func (s *Service) execute(ctx context.Context, ref functionRef, cfg doc, payload []byte, tail bool, live *liveOutput) (out doc, runErr error) {
 	start := s.opts.Now()
 	concurrent, finish, err := s.admit(ref)
 	if err != nil {
@@ -189,6 +206,10 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 	}()
 	version := cfg.str("Version")
 	key := ref.key(version)
+	if live != nil {
+		key += streamKeySuffix
+		live.version = version
+	}
 	entry, _ := s.runners.LoadOrStore(key, &runner{})
 	r := entry.(*runner)
 	r.mu.Lock()
@@ -225,6 +246,9 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 	if r.logs != nil {
 		r.logs.reset()
 	}
+	if live != nil {
+		return s.executeLive(ctx, ref, cfg, payload, tail, live, r, key, endpoint, credentials, revision)
+	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, invocationPath, nil)
 	s.pool.Forward(recorder, request, key, containers.Request{
@@ -250,21 +274,27 @@ func (s *Service) run(ctx context.Context, ref functionRef, cfg doc, payload []b
 	if functionError {
 		out["FunctionError"] = "Unhandled"
 	}
-	if r.logs != nil {
-		if _, docker := s.opts.Runtime.(*containers.Docker); docker {
-			// Docker streams logs on a separate connection from the RIE response.
-			wait, cancel := context.WithTimeout(ctx, time.Second)
-			select {
-			case <-r.logs.report:
-			case <-wait.Done():
-			}
-			cancel()
-		}
-		if tail {
-			out["LogResult"] = base64.StdEncoding.EncodeToString(r.logs.tail())
-		}
-	}
+	s.awaitLogs(ctx, r.logs, tail, out)
 	return out, nil
+}
+
+// awaitLogs adds the log tail to out when asked for. Docker streams logs on a
+// separate connection from the response, so it first waits for the REPORT line.
+func (s *Service) awaitLogs(ctx context.Context, logs *capture, tail bool, out doc) {
+	if logs == nil {
+		return
+	}
+	if _, docker := s.opts.Runtime.(*containers.Docker); docker {
+		wait, cancel := context.WithTimeout(ctx, time.Second)
+		select {
+		case <-logs.report:
+		case <-wait.Done():
+		}
+		cancel()
+	}
+	if tail {
+		out["LogResult"] = base64.StdEncoding.EncodeToString(logs.tail())
+	}
 }
 
 func rieFunctionError(header http.Header, body []byte) bool {
@@ -335,6 +365,7 @@ func (s *Service) container(ctx context.Context, ref functionRef, cfg doc, key, 
 		}
 		buffer.append(line)
 	}
+	buffer.emit = emit
 	hash := sha256.Sum256([]byte(key))
 	c := containers.Container{Name: fmt.Sprintf("aws-local-lambda-%s-%x", s.stateKey, hash[:8]), Port: "8080",
 		Platform: "linux/" + runtime.GOARCH, Labels: s.labels(), Env: env, Stdout: &lineWriter{emit: emit}, Stderr: &lineWriter{emit: emit}}
@@ -419,6 +450,29 @@ type capture struct {
 	mu     sync.Mutex
 	data   []byte
 	report chan struct{}
+	// emit writes a line to the function's log stream, as if the container
+	// printed it. It's set when the container is built.
+	emit func(string)
+	last time.Time // when the last line arrived, by the wall clock
+}
+
+// settle waits until no line has arrived for quiet, but no longer than limit.
+// Docker delivers a container's output after the fact, so this is how a line
+// the platform writes after an invocation lands behind the function's own.
+func (c *capture) settle(quiet, limit time.Duration) {
+	start := time.Now()
+	for {
+		c.mu.Lock()
+		since := start
+		if c.last.After(since) {
+			since = c.last
+		}
+		c.mu.Unlock()
+		if time.Since(since) >= quiet || time.Since(start) >= limit {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func newCapture() *capture { return &capture{report: make(chan struct{}, 1)} }
@@ -434,6 +488,7 @@ func (c *capture) reset() {
 func (c *capture) append(line string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.last = time.Now()
 	c.data = append(c.data, line...)
 	c.data = append(c.data, '\n')
 	if len(c.data) > 4096 {
