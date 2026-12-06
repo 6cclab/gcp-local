@@ -22,6 +22,13 @@ provider "google" {
 resource "google_pubsub_topic" "orders" {
   name                       = "orders"
   message_retention_duration = "86400s"
+  kms_key_name               = google_kms_crypto_key.orders.id
+
+  message_storage_policy {
+    allowed_persistence_regions = ["europe-west1"]
+    enforce_in_transit          = true
+  }
+
   labels = {
     team = "shop"
   }
@@ -64,8 +71,16 @@ resource "google_pubsub_subscription" "webhook" {
   name  = "orders-webhook"
   topic = google_pubsub_topic.orders.id
 
+  expiration_policy {
+    ttl = "864000s"
+  }
+
   push_config {
     push_endpoint = "http://localhost:8080/pubsub"
+
+    oidc_token {
+      service_account_email = google_service_account.webhook.email
+    }
     attributes = {
       x-goog-version = "v1"
     }
@@ -79,4 +94,34 @@ resource "google_pubsub_subscription" "dead_letter_audit" {
 
 output "orders_topic" {
   value = google_pubsub_topic.orders.id
+}
+
+resource "google_service_account" "webhook" {
+  account_id = "orders-webhook"
+}
+
+resource "google_kms_key_ring" "orders" {
+  name     = "orders"
+  location = "europe-west1"
+}
+
+resource "google_kms_crypto_key" "orders" {
+  name     = "orders"
+  key_ring = google_kms_key_ring.orders.id
+}
+
+variable "bigtable_table" {
+  type        = string
+  description = "Existing Bigtable table with data and pubsub_metadata column families."
+  default     = "projects/my-project/instances/orders-bt/tables/events"
+}
+
+resource "google_pubsub_subscription" "bigtable" {
+  name  = "orders-bigtable"
+  topic = google_pubsub_topic.orders.id
+
+  bigtable_config {
+    table          = var.bigtable_table
+    write_metadata = true
+  }
 }

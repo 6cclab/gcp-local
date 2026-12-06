@@ -54,6 +54,8 @@ type Options struct {
 	Runtime containers.Runtime
 	// CloudFormationRandom supplies CloudFormation resource and request IDs.
 	CloudFormationRandom io.Reader
+	// SchedulerRandom picks a delay in nanoseconds below the supplied bound.
+	SchedulerRandom func(int64) int64
 }
 
 type opener struct {
@@ -115,6 +117,7 @@ func Open(cfg *awslocal.Config, opts Options) (_ *Stack, err error) {
 		}
 	}
 	s.enableIAM()
+	s.wireSSM()
 	if svc, ok := Lookup[interface{ Resume(string) error }](s, "cloudformation"); ok {
 		if err := svc.Resume(s.StateDir()); err != nil {
 			return nil, fmt.Errorf("resume CloudFormation: %w", err)

@@ -161,9 +161,19 @@ var providers = []*eventarcpb.Provider{
 	{Name: "firestore.googleapis.com", DisplayName: "Cloud Firestore", EventTypes: func() []*eventarcpb.EventType {
 		var out []*eventarcpb.EventType
 		for _, t := range []string{"created", "updated", "deleted", "written"} {
-			out = append(out, &eventarcpb.EventType{Type: "google.cloud.firestore.document.v1." + t,
-				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "database", Required: true},
-					{Attribute: "document", Required: true, PathPatternSupported: true}}})
+			for _, suffix := range []string{"", ".withAuthContext"} {
+				for _, event := range []struct {
+					prefix, path string
+					required     bool
+				}{
+					{"google.cloud.firestore.document.v1.", "document", true},
+					{"google.cloud.datastore.entity.v1.", "entity", false},
+				} {
+					out = append(out, &eventarcpb.EventType{Type: event.prefix + t + suffix,
+						FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "database", Required: true},
+							{Attribute: event.path, Required: event.required, PathPatternSupported: true}, {Attribute: "namespace"}}})
+				}
+			}
 		}
 		return out
 	}()},

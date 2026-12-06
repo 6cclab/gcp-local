@@ -34,6 +34,14 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
+// SecretManagerConfig holds the Secret Manager settings.
+type SecretManagerConfig struct {
+	// ProjectIDs makes Secret Manager return names with the project ID
+	// (projects/my-project/secrets/s). By default it returns the project
+	// number, as Google's does. Requests take either.
+	ProjectIDs bool `json:"project_ids,omitempty"`
+}
+
 // OrganizationConfig is the one Google Cloud organization a gcp-local home
 // has. With no ID there is none, and projects stay outside any hierarchy
 // unless they name a folder that exists.
@@ -77,8 +85,19 @@ type DataprocConfig struct {
 	MaxWorkers int `json:"max_workers"`
 }
 
+// FirestoreConfig configures index checks on Firestore and Datastore queries.
+type FirestoreConfig struct {
+	RequireIndexes *bool `json:"require_indexes,omitempty"`
+}
+
+// IndexesRequired reports whether to check queries against the Admin indexes.
+func (c FirestoreConfig) IndexesRequired() bool {
+	return c.RequireIndexes == nil || *c.RequireIndexes
+}
+
 // Config is the application configuration.
 type Config struct {
+	Firestore      FirestoreConfig          `json:"firestore"`
 	DefaultProject string                   `json:"default_project"`
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
@@ -88,6 +107,7 @@ type Config struct {
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
+	SecretManager  SecretManagerConfig      `json:"secret_manager"`
 	Organization   OrganizationConfig       `json:"organization"`
 	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
@@ -156,7 +176,8 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
-	CloudSQL *struct {
+	SecretManager *SecretManagerConfig `json:"secret_manager"`
+	CloudSQL      *struct {
 		ConnectorPort    *int   `json:"connector_port"`
 		ConnectorAddress string `json:"connector_address"`
 	} `json:"cloud_sql"`
@@ -206,6 +227,9 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
+	}
+	if fc.SecretManager != nil {
+		cfg.SecretManager = *fc.SecretManager
 	}
 	if fc.Organization != nil {
 		cfg.Organization = *fc.Organization

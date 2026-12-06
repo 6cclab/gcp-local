@@ -55,6 +55,14 @@ type emulator struct {
 	grpcClient *secretmanager.Client
 	restClient *secretmanager.Client
 	dir        string
+	clock      *stepClock
+}
+
+// advance steps the service's clock.
+func (e *emulator) advance(d time.Duration) {
+	e.clock.mu.Lock()
+	defer e.clock.mu.Unlock()
+	e.clock.t = e.clock.t.Add(d)
 }
 
 func startEmulator(t *testing.T, dir string) *emulator {
@@ -85,7 +93,7 @@ func startEmulator(t *testing.T, dir string) *emulator {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &emulator{svc: svc, srv: srv, grpcClient: gc, restClient: rc, dir: dir}
+	e := &emulator{svc: svc, srv: srv, grpcClient: gc, restClient: rc, dir: dir, clock: clock}
 	t.Cleanup(func() {
 		gc.Close()
 		rc.Close()

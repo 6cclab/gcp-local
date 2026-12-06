@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	pb "cloud.google.com/go/datastore/apiv1/datastorepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"gcp-local/pkg/gcp/gcplocal"
 )
@@ -29,6 +31,10 @@ type addrKey struct{}
 // which starts with the first one. The HTTP server must accept unencrypted
 // HTTP/2.
 func (s *Service) Handler() (http.Handler, error) {
+	adminGRPC, adminREST, err := s.adminHandlers()
+	if err != nil {
+		return nil, err
+	}
 	// gRPC needs HTTP/2; the emulator's REST API answers JSON only over
 	// HTTP/1.1 (415 over HTTP/2).
 	h2c := &http.Transport{Protocols: new(http.Protocols)}
@@ -40,22 +46,49 @@ func (s *Service) Handler() (http.Handler, error) {
 			pr.Out.Host = pr.In.Host
 		},
 		Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			t := h1
 			if isGRPC(r) {
-				return h2c.RoundTrip(r)
+				t = h2c
 			}
-			return h1.RoundTrip(r)
+			res, err := t.RoundTrip(r)
+			if res != nil {
+				res.Request = r
+			}
+			return res, err
 		}),
 		ErrorLog:      log.New(io.Discard, "", 0),
 		FlushInterval: -1,
 		ModifyResponse: func(res *http.Response) error {
+			if err := s.inspectResponse(res); err != nil {
+				return err
+			}
 			gcplocal.GRPCTrailersOnly(res)
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			fail(w, r, status.Errorf(codes.Unavailable, "The Datastore emulator didn't answer: %v", err))
+			if _, ok := status.FromError(err); !ok {
+				err = status.Errorf(codes.Unavailable, "The Datastore emulator didn't answer: %v", err)
+			}
+			fail(w, r, err)
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if isGRPC(req) && isAdminGRPC(req.URL.Path) {
+			adminGRPC.ServeHTTP(w, req)
+			return
+		}
+		if !isGRPC(req) && isAdminPath(req.URL.Path) {
+			adminREST.ServeHTTP(w, req)
+			return
+		}
+		q, err := readQuery(req)
+		if err == nil {
+			err = s.checkQuery(q)
+		}
+		if err != nil {
+			fail(w, req, err)
+			return
+		}
 		ctx, cancel := context.WithTimeout(req.Context(), startWait)
 		addr, err := s.wait(ctx)
 		cancel()
@@ -63,11 +96,81 @@ func (s *Service) Handler() (http.Handler, error) {
 			fail(w, req, status.Error(codes.Unavailable, err.Error()))
 			return
 		}
-		if project, write := requestProject(req); project != "" && write {
+		project, write := requestProject(req)
+		ctx = context.WithValue(req.Context(), addrKey{}, addr)
+		if q.gql && !s.opts.SkipIndexChecks {
+			ctx = context.WithValue(ctx, queryContextKey{}, q)
+		}
+		if write && (strings.HasSuffix(req.URL.Path, "/Commit") || strings.HasSuffix(req.URL.Path, ":commit")) {
+			commit := &pb.CommitRequest{}
+			if err := gcplocal.ReadUnary(req, isGRPC(req), commit); err != nil {
+				fail(w, req, status.Error(codes.InvalidArgument, err.Error()))
+				return
+			}
+			if !isGRPC(req) {
+				commit.ProjectId = project
+			}
+			project = dataKey(commit.GetProjectId(), commit.GetDatabaseId())
+			if s.opts.Events != nil {
+				s.commitMu.Lock()
+				defer s.commitMu.Unlock()
+				before, err := s.beforeCommit(ctx, addr, commit, req)
+				if err != nil {
+					log.Printf("datastore: read entities before commit: %v", err)
+				} else if before != nil {
+					ctx = context.WithValue(ctx, commitContextKey{}, before)
+				}
+			}
+		}
+		if project != "" && write {
 			s.touch(project)
 		}
-		proxy.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), addrKey{}, addr)))
+		proxy.ServeHTTP(w, req.WithContext(ctx))
 	}), nil
+}
+
+type queryContextKey struct{}
+
+func (s *Service) inspectResponse(res *http.Response) error {
+	if res.StatusCode != http.StatusOK {
+		return nil
+	}
+	req := res.Request
+	ctx := req.Context()
+	commit, _ := ctx.Value(commitContextKey{}).(*entityCommit)
+	query, gql := ctx.Value(queryContextKey{}).(queryRequest)
+	if commit == nil && !gql {
+		return nil
+	}
+	var out proto.Message
+	switch {
+	case commit != nil:
+		out = &pb.CommitResponse{}
+	case query.aggregation:
+		out = &pb.RunAggregationQueryResponse{}
+	default:
+		out = &pb.RunQueryResponse{}
+	}
+	fake := req.Clone(ctx)
+	fake.Header, fake.Body = res.Header, res.Body
+	err := gcplocal.ReadUnary(fake, isGRPC(req), out)
+	res.Body = fake.Body
+	if err != nil {
+		return nil // The emulator's error response is forwarded unchanged.
+	}
+	switch msg := out.(type) {
+	case *pb.CommitResponse:
+		if err := s.afterCommit(ctx, ctx.Value(addrKey{}).(string), commit, msg); err != nil {
+			log.Printf("datastore: read entities after commit: %v", err)
+		}
+	case *pb.RunQueryResponse:
+		query.query = msg.GetQuery()
+		return s.checkQuery(query)
+	case *pb.RunAggregationQueryResponse:
+		query.query = aggregationIndexQuery(msg.GetQuery())
+		return s.checkQuery(query)
+	}
+	return nil
 }
 
 func isGRPC(r *http.Request) bool {
@@ -126,7 +229,15 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Error(w, st.Message(), http.StatusServiceUnavailable)
+	code, name := http.StatusServiceUnavailable, "UNAVAILABLE"
+	if st.Code() == codes.FailedPrecondition {
+		code, name = http.StatusBadRequest, "FAILED_PRECONDITION"
+	} else if st.Code() == codes.InvalidArgument {
+		code, name = http.StatusBadRequest, "INVALID_ARGUMENT"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "status": name, "message": st.Message()}})
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)

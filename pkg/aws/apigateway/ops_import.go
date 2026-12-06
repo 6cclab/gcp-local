@@ -91,24 +91,11 @@ func putRestApi(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
 }
 
 func getExport(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
-	apiID := str(in, "restApiId")
-	if _, err := s.loadAPI(c, st, apiID); err != nil {
-		return nil, err
-	}
-	stage, err := s.loadStage(c, st, apiID, str(in, "stageName"))
-	if err != nil {
-		return nil, err
-	}
 	kind := str(in, "exportType")
-	if kind != "oas30" && kind != "swagger" {
-		return nil, badRequest("Invalid export type %q. Valid types are oas30 and swagger.", kind)
-	}
-	dep, err := s.loadDeployment(st, apiID, str(stage, "deploymentId"))
+	spec, _, err := s.exportSpec(c, st, str(in, "restApiId"), str(in, "stageName"), kind, str(in, "extensions"))
 	if err != nil {
 		return nil, err
 	}
-	snap := obj(dep, "_snapshot")
-	spec := exportOpenAPI(snap, str(stage, "stageName"), kind, apiID+".execute-api."+c.Region+".amazonaws.com", num(dep, "createdDate"))
 	file := "swagger"
 	if kind == "oas30" {
 		file = "oas30"

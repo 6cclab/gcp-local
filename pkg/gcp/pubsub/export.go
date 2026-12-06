@@ -1,7 +1,6 @@
 package pubsub
 
-// Export subscriptions: messages go to a BigQuery table, or are batched into
-// Cloud Storage objects, instead of being pulled or pushed. A message is
+// Export subscriptions write messages to BigQuery, Bigtable or Cloud Storage. A message is
 // acknowledged once it is written. One that can't be written is nacked and
 // comes back after the retry backoff, and the subscription's config reports
 // why in its state.
@@ -14,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
@@ -86,11 +87,14 @@ const (
 	stateActive
 	stateNotFound
 	stateSchemaMismatch
+	statePermissionDenied
+	stateAppProfileMisconfigured
 )
 
 // exportJob is messages to write for one subscription.
 type exportJob struct {
-	sub      *pubsubpb.Subscription // a copy
+	sub      *pubsubpb.Subscription // immutable job configuration
+	source   *pubsubpb.Subscription // used to discard results for replaced configurations
 	msgs     []*pubsubpb.ReceivedMessage
 	start    time.Time
 	decode   func(*pubsubpb.PubsubMessage) (any, error) // the topic's schema, if used
@@ -98,6 +102,8 @@ type exportJob struct {
 	setupErr error
 	bq       BigQuery
 	store    ObjectStore
+	bt       Bigtable
+	allowed  func(member, permission, resource string) bool
 }
 
 // exportResult is what a job did: ack IDs to ack and to nack, and the state
@@ -131,13 +137,13 @@ func (s *Service) checkExportTopicLocked(sub *pubsubpb.Subscription) error {
 	if ss == nil || ss.Schema == deletedSchema {
 		return status.Errorf(codes.InvalidArgument, "Topic %s has no schema. Attach a schema to the topic, or turn use_topic_schema off.", lastSegment(sub.Topic))
 	}
-	if sub.CloudStorageConfig != nil {
-		revs, err := s.revisionsLocked(ss.Schema)
+	if cfg := sub.GetCloudStorageConfig().GetAvroConfig(); cfg.GetUseTopicSchema() {
+		_, schema, err := s.topicDecoderLocked(sub.Topic, true)
 		if err != nil {
-			return err
+			return status.Error(codes.InvalidArgument, err.Error())
 		}
-		if revs[len(revs)-1].Type != pubsubpb.Schema_AVRO {
-			return status.Error(codes.Unimplemented, "gcp-local writes Avro files from an Avro topic schema only.")
+		if _, err := avroOutputSchema(cfg, schema); err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
 		}
 	}
 	return nil
@@ -146,7 +152,7 @@ func (s *Service) checkExportTopicLocked(sub *pubsubpb.Subscription) error {
 // topicDecoderLocked decodes messages by the topic's schema: the revision a
 // message names, else the newest that fits. schema is the newest revision's
 // when it's Avro. Callers hold s.mu.
-func (s *Service) topicDecoderLocked(topic string) (decode func(*pubsubpb.PubsubMessage) (any, error), schema avro.Schema, err error) {
+func (s *Service) topicDecoderLocked(topic string, forAvro bool) (decode func(*pubsubpb.PubsubMessage) (any, error), schema avro.Schema, err error) {
 	ss := s.topics[topic].GetSchemaSettings()
 	if ss == nil || ss.Schema == deletedSchema {
 		return nil, nil, errors.New("the topic has no schema")
@@ -165,17 +171,44 @@ func (s *Service) topicDecoderLocked(topic string) (decode func(*pubsubpb.Pubsub
 		vals[revs[i].RevisionId] = v
 		order = append(order, revs[i].RevisionId)
 	}
+	latest, protoTopic := vals[order[0]].(protoValidator)
 	if av, ok := vals[order[0]].(avroValidator); ok {
 		schema = av.schema
+	} else if protoTopic && forAvro {
+		schema, err = protoAvroSchema(latest.msg)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	enc := ss.Encoding
+	decodeValue := func(v validator, data []byte) (any, error) {
+		if !protoTopic || !forAvro {
+			return v.decode(data, enc)
+		}
+		m, err := v.(protoValidator).decodeMessage(data, enc)
+		if err != nil {
+			return nil, err
+		}
+		if m.Descriptor() != latest.msg {
+			// Project compatible older revisions onto the file's writer schema.
+			wire, err := proto.Marshal(m)
+			if err != nil {
+				return nil, err
+			}
+			m, err = latest.decodeMessage(wire, pubsubpb.Encoding_BINARY)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return protoAvroRecord(m)
+	}
 	return func(m *pubsubpb.PubsubMessage) (any, error) {
 		if v, ok := vals[m.Attributes[attrSchemaRevision]]; ok {
-			return v.decode(m.Data, enc)
+			return decodeValue(v, m.Data)
 		}
 		var first error
 		for _, id := range order {
-			v, err := vals[id].decode(m.Data, enc)
+			v, err := decodeValue(vals[id], m.Data)
 			if err == nil {
 				return v, nil
 			}
@@ -202,7 +235,7 @@ func (v avroValidator) decode(data []byte, enc pubsubpb.Encoding) (any, error) {
 	return jsonToAvro(v.schema, val)
 }
 
-func (v protoValidator) decode(data []byte, enc pubsubpb.Encoding) (any, error) {
+func (v protoValidator) decodeMessage(data []byte, enc pubsubpb.Encoding) (*dynamicpb.Message, error) {
 	m := dynamicpb.NewMessage(v.msg)
 	var err error
 	if enc == pubsubpb.Encoding_BINARY {
@@ -210,6 +243,11 @@ func (v protoValidator) decode(data []byte, enc pubsubpb.Encoding) (any, error) 
 	} else {
 		err = protojson.Unmarshal(data, m)
 	}
+	return m, err
+}
+
+func (v protoValidator) decode(data []byte, enc pubsubpb.Encoding) (any, error) {
+	m, err := v.decodeMessage(data, enc)
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +267,7 @@ func (s *Service) exportLoop(ctx context.Context) {
 		var next time.Time
 		s.mu.Lock()
 		now := s.now()
+		_, _ = s.expireSubscriptionsLocked()
 		for name := range s.batches {
 			if sub, ok := s.subs[name]; !ok || sub.CloudStorageConfig == nil {
 				delete(s.batches, name)
@@ -263,22 +302,16 @@ func (s *Service) exportLoop(ctx context.Context) {
 // are due, and when the next one will be. Callers hold s.mu.
 func (s *Service) collectLocked(sub *pubsubpb.Subscription, now time.Time) ([]*exportJob, time.Time) {
 	ack := time.Duration(sub.AckDeadlineSeconds) * time.Second
-	job := func(msgs []*pubsubpb.ReceivedMessage, start time.Time) *exportJob {
-		j := &exportJob{sub: proto.Clone(sub).(*pubsubpb.Subscription), msgs: msgs, start: start, bq: s.bq, store: s.store}
-		if sub.GetBigqueryConfig().GetUseTopicSchema() || sub.GetCloudStorageConfig().GetAvroConfig().GetUseTopicSchema() {
-			j.decode, j.avro, j.setupErr = s.topicDecoderLocked(sub.Topic)
-		}
-		return j
-	}
-	if c := sub.BigqueryConfig; c != nil {
-		if s.bq == nil {
+
+	if sub.BigqueryConfig != nil || sub.BigtableConfig != nil {
+		if (sub.BigqueryConfig != nil && s.bq == nil) || (sub.BigtableConfig != nil && s.bt == nil) {
 			return nil, time.Time{}
 		}
 		msgs, next, err := s.leaseLocked(sub, 100, ack)
 		if err != nil || len(msgs) == 0 {
 			return nil, next
 		}
-		return []*exportJob{job(msgs, now)}, next
+		return []*exportJob{s.exportJobLocked(sub, msgs, now)}, next
 	}
 	c := sub.CloudStorageConfig
 	if s.store == nil {
@@ -298,14 +331,14 @@ func (s *Service) collectLocked(sub *pubsubpb.Subscription, now time.Time) ([]*e
 		b.msgs = append(b.msgs, m)
 		b.bytes += int64(len(m.Message.Data)) + 1
 		if b.full(c) {
-			jobs = append(jobs, job(b.msgs, b.start))
+			jobs = append(jobs, s.exportJobLocked(sub, b.msgs, b.start))
 			b = nil
 			delete(s.batches, sub.Name)
 		}
 	}
 	if b != nil {
 		if due := b.start.Add(fileDuration(c)); !due.After(now) {
-			jobs = append(jobs, job(b.msgs, b.start))
+			jobs = append(jobs, s.exportJobLocked(sub, b.msgs, b.start))
 			delete(s.batches, sub.Name)
 		} else if next.IsZero() || due.Before(next) {
 			next = due
@@ -314,15 +347,37 @@ func (s *Service) collectLocked(sub *pubsubpb.Subscription, now time.Time) ([]*e
 	return jobs, next
 }
 
+func (s *Service) exportJobLocked(sub *pubsubpb.Subscription, msgs []*pubsubpb.ReceivedMessage, start time.Time) *exportJob {
+	j := &exportJob{
+		sub: proto.Clone(sub).(*pubsubpb.Subscription), source: sub, msgs: msgs, start: start,
+		bq: s.bq, store: s.store, bt: s.bt, allowed: s.exportAllowed,
+	}
+	if sub.GetBigqueryConfig().GetUseTopicSchema() || sub.GetCloudStorageConfig().GetAvroConfig().GetUseTopicSchema() {
+		j.decode, j.avro, j.setupErr = s.topicDecoderLocked(sub.Topic, sub.CloudStorageConfig != nil)
+	}
+	return j
+}
+
 // runExport writes a job's messages. It holds no lock: the services it
 // writes to may call back into Pub/Sub.
 func (s *Service) runExport(ctx context.Context, j *exportJob) exportResult {
 	all := ackIDs(j.msgs)
 	fail := func(st exportState) exportResult { return exportResult{nacked: all, state: st} }
+	if c := j.sub.BigtableConfig; c != nil {
+		return runBigtable(ctx, j, c)
+	}
 	if c := j.sub.BigqueryConfig; c != nil {
+		parts := strings.Split(c.Table, ".")
+		resource := "projects/" + parts[0] + "/datasets/" + parts[1] + "/tables/" + parts[2]
+		if !j.canWrite(c.ServiceAccountEmail, "bigquery.tables.updateData", resource) {
+			return fail(statePermissionDenied)
+		}
 		return s.runBigQuery(ctx, j, c)
 	}
 	c := j.sub.CloudStorageConfig
+	if !j.canWrite(c.ServiceAccountEmail, "storage.objects.create", "projects/_/buckets/"+c.Bucket) {
+		return fail(statePermissionDenied)
+	}
 	if j.setupErr != nil {
 		return fail(stateSchemaMismatch)
 	}
@@ -433,20 +488,37 @@ func (s *Service) finishExport(j *exportJob, res exportResult) {
 	if len(res.nacked) > 0 {
 		s.modifyLocked(name, res.nacked, 0, true)
 	}
-	cur, ok := s.subs[name]
-	if !ok || res.state == stateKeep {
+	cur := s.subs[name]
+	if cur == nil || cur != j.source || cur.Topic != j.sub.Topic || res.state == stateKeep {
 		return
 	}
-	if c := cur.BigqueryConfig; c != nil {
+	next := proto.Clone(cur).(*pubsubpb.Subscription)
+	if c := next.BigqueryConfig; c != nil {
 		c.State = map[exportState]pubsubpb.BigQueryConfig_State{
 			stateActive: pubsubpb.BigQueryConfig_ACTIVE, stateNotFound: pubsubpb.BigQueryConfig_NOT_FOUND,
-			stateSchemaMismatch: pubsubpb.BigQueryConfig_SCHEMA_MISMATCH}[res.state]
+			stateSchemaMismatch: pubsubpb.BigQueryConfig_SCHEMA_MISMATCH, statePermissionDenied: pubsubpb.BigQueryConfig_PERMISSION_DENIED}[res.state]
 	}
-	if c := cur.CloudStorageConfig; c != nil {
+	if c := next.CloudStorageConfig; c != nil {
 		c.State = map[exportState]pubsubpb.CloudStorageConfig_State{
 			stateActive: pubsubpb.CloudStorageConfig_ACTIVE, stateNotFound: pubsubpb.CloudStorageConfig_NOT_FOUND,
-			stateSchemaMismatch: pubsubpb.CloudStorageConfig_SCHEMA_MISMATCH}[res.state]
+			stateSchemaMismatch: pubsubpb.CloudStorageConfig_SCHEMA_MISMATCH, statePermissionDenied: pubsubpb.CloudStorageConfig_PERMISSION_DENIED}[res.state]
 	}
+	if c := next.BigtableConfig; c != nil {
+		c.State = map[exportState]pubsubpb.BigtableConfig_State{
+			stateActive: pubsubpb.BigtableConfig_ACTIVE, stateNotFound: pubsubpb.BigtableConfig_NOT_FOUND,
+			stateSchemaMismatch: pubsubpb.BigtableConfig_SCHEMA_MISMATCH, statePermissionDenied: pubsubpb.BigtableConfig_PERMISSION_DENIED,
+			stateAppProfileMisconfigured: pubsubpb.BigtableConfig_APP_PROFILE_MISCONFIGURED,
+		}[res.state]
+	}
+	if proto.Equal(cur, next) {
+		return
+	}
+	if err := s.saveSpec("pubsub_subscriptions", name, next); err != nil {
+		log.Printf("pubsub: save export state for %s: %v", name, err)
+		return
+	}
+	cur.BigqueryConfig, cur.CloudStorageConfig, cur.BigtableConfig =
+		next.BigqueryConfig, next.CloudStorageConfig, next.BigtableConfig
 }
 
 // flushBatches writes the objects Cloud Storage subscriptions have begun. It
@@ -455,12 +527,8 @@ func (s *Service) flushBatches() {
 	s.mu.Lock()
 	var jobs []*exportJob
 	for name, b := range s.batches {
-		if sub, ok := s.subs[name]; ok && s.store != nil && len(b.msgs) > 0 {
-			j := &exportJob{sub: proto.Clone(sub).(*pubsubpb.Subscription), msgs: b.msgs, start: b.start, store: s.store}
-			if sub.CloudStorageConfig.GetAvroConfig().GetUseTopicSchema() {
-				j.decode, j.avro, j.setupErr = s.topicDecoderLocked(sub.Topic)
-			}
-			jobs = append(jobs, j)
+		if sub, ok := s.subs[name]; ok && sub.CloudStorageConfig != nil && s.store != nil && len(b.msgs) > 0 {
+			jobs = append(jobs, s.exportJobLocked(sub, b.msgs, b.start))
 		}
 	}
 	s.batches = map[string]*batch{}
@@ -468,4 +536,16 @@ func (s *Service) flushBatches() {
 	for _, j := range jobs {
 		s.finishExport(j, s.runExport(context.Background(), j))
 	}
+}
+
+// SetExportAuthorizer connects IAM checks for explicitly configured export identities.
+func (s *Service) SetExportAuthorizer(allowed func(member, permission, resource string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.exportAllowed = allowed
+	s.notifyLocked()
+}
+
+func (j *exportJob) canWrite(email, permission, resource string) bool {
+	return email == "" || j.allowed == nil || j.allowed("serviceAccount:"+email, permission, resource)
 }

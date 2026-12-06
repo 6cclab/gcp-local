@@ -1,8 +1,9 @@
 package main
 
 import (
-	"gcp-local/pkg/gcp/oidc"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"gcp-local/pkg/gcp/gateway"
@@ -10,6 +11,7 @@ import (
 	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
+	"gcp-local/pkg/gcp/oidc"
 	"gcp-local/pkg/gcp/storage"
 )
 
@@ -28,6 +30,14 @@ type enforcement struct {
 func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service, hier *hierarchy.Store) *enforcement {
 	e := &enforcement{on: cfg.IAM.Enforce, tokens: iamcheck.NewTokens(nil, nil)}
 	e.tokens.VerifyJWT = accounts.VerifyJWT
+	e.iam = accounts
+	// Workload identity federation checks AWS identities against aws-local,
+	// at the address the AWS SDKs' own variables name. Unset refuses them.
+	endpoint := os.Getenv("AWS_ENDPOINT_URL_STS")
+	if endpoint == "" {
+		endpoint = os.Getenv("AWS_ENDPOINT_URL")
+	}
+	accounts.SetAWSEndpoint(endpoint)
 	if !e.on {
 		return e
 	}
@@ -36,7 +46,6 @@ func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.
 		CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies,
 		Hierarchy: hier,
 	})
-	e.iam = accounts
 	for _, sc := range cfg.Services {
 		if sc.Enabled {
 			e.addrs = append(e.addrs, sc.Addr())
@@ -87,15 +96,30 @@ func (e *enforcement) client(timeout ...time.Duration) *http.Client {
 	return iamcheck.Internal(c, e.addrs...)
 }
 
-// mount serves the public key that verifies task and job ID tokens
-// (/oauth2/v3/certs), and with enforcement on, the token endpoints, and
-// guards the gateway's project policies.
+// mount serves, with or without enforcement, the public key that verifies
+// delivery ID tokens (/oauth2/v3/certs), the IAM Credentials API
+// (/iam_credentials), the public keys of service accounts (/robot and
+// /service_accounts) and the Security Token Service (/sts). With enforcement
+// on it also serves the key files' token endpoint and guards the gateway's
+// project policies and the credentials API.
 func (e *enforcement) mount(gw *gateway.Gateway, signer *oidc.Signer) {
+	certs := e.iam.CertsHandler()
+	gw.Mount("robot", certs)
+	gw.Mount("service_accounts", certs)
+	gw.Mount("sts", e.iam.STSHandler(e.tokens))
 	if !e.on {
 		gw.Mount("oauth2", signer.Handler(nil))
+		gw.Mount("iam_credentials", e.iam.CredentialsHandler(e.tokens, nil))
 		return
 	}
 	gw.SetGuard(e.guard)
 	gw.Mount("oauth2", signer.Handler(e.iam.TokenHandler(e.tokens)))
 	gw.Mount("iam_credentials", e.iam.CredentialsHandler(e.tokens, e.guard))
+}
+
+func (e *enforcement) pubsubExportAllowed(member, permission, resource string) bool {
+	if bucket, ok := strings.CutPrefix(resource, "projects/_/buckets/"); ok {
+		return e.guard.AllowedOnBucket(member, permission, bucket)
+	}
+	return e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "tables"}) == nil
 }
