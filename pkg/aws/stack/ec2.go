@@ -54,6 +54,7 @@ func init() {
 		Get[*ssm.Service](s, "ssm").SetPublicParameterResolver(ec2.PublicParameter)
 		svc := ec2.Open(s.StateDir(), s.Clock(), opts)
 		s.OnClose(svc.Close)
+		s.Edge.SetVPCEndpoints(svc.LookupVPCEndpoint)
 		s.OnTick(ec2Ticker{svc})
 		s.Add("ec2", svc.Table(), svc.Handler())
 		s.Provide("ec2", svc)
@@ -64,8 +65,9 @@ func init() {
 
 type ec2Ticker struct{ *ec2.Service }
 
-func (t ec2Ticker) Tick(context.Context) {
+func (t ec2Ticker) Tick(ctx context.Context) {
 	if err := t.Service.Tick(); err != nil {
 		log.Printf("EC2 tick: %v", err)
 	}
+	t.PublishCPU(ctx)
 }

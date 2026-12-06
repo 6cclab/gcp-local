@@ -140,6 +140,11 @@ func (s *Service) putAnomalyDetector(ctx context.Context, in *PutAnomalyDetector
 	if in.MetricMathAnomalyDetector == nil && in.SingleMetricAnomalyDetector == nil && (in.Namespace == "" || in.MetricName == "" || in.Stat == "") {
 		return nil, protocol.Invalid("Specify a single metric or metric math anomaly detector.")
 	}
+	if m := in.MetricMathAnomalyDetector; m != nil {
+		if _, err := compileQueries(m.MetricDataQueries); err != nil {
+			return nil, err
+		}
+	}
 	d, err := copyShape[AnomalyDetector](in)
 	if err != nil {
 		return nil, err
@@ -175,6 +180,9 @@ func (s *Service) describeAnomalyDetectors(ctx context.Context, in *DescribeAnom
 			len(in.AnomalyDetectorTypes) > 0 && !slices.Contains(in.AnomalyDetectorTypes, kind) {
 			continue
 		}
+		if trained, err := s.detectorTrained(ctx, db, region, d); err == nil && trained {
+			d.StateValue = "TRAINED"
+		}
 		out = append(out, d)
 	}
 	start, end, next, err := page(in.NextToken, recordLimit(in.MaxResults), len(out))
@@ -201,11 +209,32 @@ func (s *Service) putMetricStream(ctx context.Context, in *PutMetricStreamInput)
 	if err != nil {
 		return nil, err
 	}
-	if in.Name == "" || in.FirehoseArn == "" || in.RoleArn == "" || in.OutputFormat == "" {
+	if in.Name == "" || len(in.Name) > 255 || in.FirehoseArn == "" || in.RoleArn == "" || in.OutputFormat == "" {
 		return nil, protocol.Invalid("Name, FirehoseArn, RoleArn, and OutputFormat are required.")
 	}
-	s.alarmMu.Lock()
-	defer s.alarmMu.Unlock()
+	dest, destErr := awslocal.ParseARN(in.FirehoseArn)
+	role, roleErr := awslocal.ParseARN(in.RoleArn)
+	if destErr != nil || dest.Service != "firehose" || dest.Region != region || !strings.HasPrefix(dest.Resource, "deliverystream/") ||
+		roleErr != nil || role.Service != "iam" || role.Region != "" || !strings.HasPrefix(role.Resource, "role/") {
+		return nil, protocol.Invalid("Invalid FirehoseArn or RoleArn.")
+	}
+	if !slices.Contains([]string{"json", "opentelemetry0.7", "opentelemetry1.0"}, in.OutputFormat) || len(in.IncludeFilters) > 0 && len(in.ExcludeFilters) > 0 {
+		return nil, protocol.Invalid("Invalid output format or filters.")
+	}
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	for _, conf := range in.StatisticsConfigurations {
+		if len(conf.IncludeMetrics) == 0 || len(conf.IncludeMetrics) > 100 || len(conf.AdditionalStatistics) == 0 || len(conf.AdditionalStatistics) > 20 {
+			return nil, protocol.Invalid("Invalid StatisticsConfigurations.")
+		}
+		for _, stat := range conf.AdditionalStatistics {
+			_, percentileOK := percentile(stat)
+			_, rangeOK := parseStatisticRange(stat)
+			if !percentileOK && (in.OutputFormat != "json" || !rangeOK && !validStat(stat)) {
+				return nil, protocol.Invalid("Invalid additional statistic %s.", stat)
+			}
+		}
+	}
 	old, found, err := getObject[GetMetricStreamOutput](ctx, db, region, streamKind, in.Name)
 	if err != nil {
 		return nil, err
@@ -230,7 +259,7 @@ func (s *Service) getMetricStream(ctx context.Context, in *GetMetricStreamInput)
 	}
 	out, found, err := getObject[GetMetricStreamOutput](ctx, db, region, streamKind, in.Name)
 	if err == nil && !found {
-		err = protocol.Errorf(404, "ResourceNotFound", "Metric stream %s does not exist.", in.Name)
+		err = protocol.Errorf(404, "ResourceNotFoundException", "Metric stream %s does not exist.", in.Name)
 	}
 	return &out, err
 }
@@ -261,8 +290,11 @@ func (s *Service) deleteMetricStream(ctx context.Context, in *DeleteMetricStream
 	if err != nil {
 		return nil, err
 	}
-	s.alarmMu.Lock()
-	defer s.alarmMu.Unlock()
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if err := deleteObjects(ctx, db, region, streamCursorKind, []string{in.Name}); err != nil {
+		return nil, err
+	}
 	return nil, deleteTaggedObjects(ctx, db, region, streamKind, protocol.CallerFrom(ctx).Account, []string{in.Name})
 }
 
@@ -277,22 +309,31 @@ func (s *Service) streamState(ctx context.Context, names []string, state string)
 	if err != nil {
 		return err
 	}
-	s.alarmMu.Lock()
-	defer s.alarmMu.Unlock()
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := protocol.TimePtr(s.now())
 	for _, name := range names {
-		st, found, err := getObject[GetMetricStreamOutput](ctx, db, region, streamKind, name)
+		st, found, err := getObject[GetMetricStreamOutput](ctx, tx, region, streamKind, name)
 		if err != nil {
 			return err
 		}
 		if !found {
-			return protocol.Errorf(404, "ResourceNotFound", "Metric stream %s does not exist.", name)
+			return protocol.Errorf(404, "ResourceNotFoundException", "Metric stream %s does not exist.", name)
 		}
-		st.State, st.LastUpdateDate = state, protocol.TimePtr(s.now())
-		if err := putObject(ctx, db, region, streamKind, name, st); err != nil {
+		if strings.EqualFold(st.State, state) {
+			continue
+		}
+		st.State, st.LastUpdateDate = state, now
+		if err := putObject(ctx, tx, region, streamKind, name, st); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Service) putInsightRule(ctx context.Context, in *PutInsightRuleInput) (*PutInsightRuleOutput, error) {
@@ -300,7 +341,10 @@ func (s *Service) putInsightRule(ctx context.Context, in *PutInsightRuleInput) (
 	if err != nil {
 		return nil, err
 	}
-	if in.RuleName == "" || !json.Valid([]byte(in.RuleDefinition)) {
+	if _, err := parseInsightDefinition(in.RuleDefinition); err != nil {
+		return nil, err
+	}
+	if in.RuleName == "" || len(in.RuleName) > 128 || in.RuleState != "" && !slices.Contains([]string{"ENABLED", "DISABLED"}, in.RuleState) {
 		return nil, protocol.Invalid("Invalid RuleName or RuleDefinition.")
 	}
 	s.alarmMu.Lock()

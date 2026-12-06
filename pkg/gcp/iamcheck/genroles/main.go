@@ -24,11 +24,15 @@ import (
 )
 
 // pages are the reference pages, one per service.
-var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager", "container", "cloudsql", "run", "bigquery", "logging", "workflows"}
+var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam", "pubsub", "resourcemanager", "container", "cloudsql", "run", "bigquery",
+	"cloudfunctions", "firestore", "spanner", "bigtable", "compute", "dns", "cloudscheduler", "artifactregistry", "eventarc", "logging", "monitoring",
+	"redis", "workflows", "alloydb", "dataproc"}
 
 // keep are the permission prefixes gcp-local can check.
-var keep = []string{"logging.buckets.write", "logging.logEntries.route", "bigquery.tables.updateData", "storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
-	"cloudsql.instances.connect", "cloudsql.instances.get", "cloudsql.instances.login", "iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects.", "run.routes.invoke", "workflows.callbacks.send", "resourcemanager.folders.", "resourcemanager.organizations."}
+var keep = []string{"bigquery.", "storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
+	"cloudsql.instances.connect", "cloudsql.instances.get", "cloudsql.instances.login", "iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects.", "run.", "resourcemanager.folders.", "resourcemanager.organizations.",
+	"cloudfunctions.", "datastore.", "spanner.", "bigtable.", "compute.", "dns.", "cloudscheduler.", "artifactregistry.", "eventarc.", "logging.", "monitoring.",
+	"container.", "redis.", "workflows.", "alloydb.", "dataproc."}
 
 const out = "pkg/gcp/iamcheck/roles.json"
 
@@ -52,11 +56,6 @@ func main() {
 			log.Fatalf("%s: no roles found; the page's layout may have changed", page)
 		}
 		for r, ps := range roles {
-			// The Container page contributes only the cluster lookup permission.
-			// Other service permissions come from their own reference pages.
-			if page == "container" {
-				ps = slices.DeleteFunc(ps, func(p string) bool { return p != "container.clusters.get" })
-			}
 			if ps = Keep(ps); len(ps) > 0 {
 				merged := append(f.Roles[r], ps...)
 				slices.Sort(merged)
@@ -128,10 +127,6 @@ func Parse(page string) map[string][]string {
 func Keep(ps []string) []string {
 	var out []string
 	for _, p := range ps {
-		if p == "container.clusters.get" {
-			out = append(out, p)
-			continue
-		}
 		for _, k := range keep {
 			if strings.HasPrefix(p, k) {
 				out = append(out, p)

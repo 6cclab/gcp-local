@@ -54,7 +54,7 @@ func Match(patternText, value string) bool {
 			if multiple {
 				current[i+1] = previous[i+1] || current[i]
 			} else {
-				current[i+1] = previous[i] && (segment == part || glob && len(part) >= len(prefix)+len(suffix) && strings.HasPrefix(part, prefix) && strings.HasSuffix(part, suffix))
+				current[i+1] = previous[i] && (segment == part || glob && part != "" && len(part) >= len(prefix)+len(suffix) && strings.HasPrefix(part, prefix) && strings.HasSuffix(part, suffix))
 			}
 		}
 		previous = current

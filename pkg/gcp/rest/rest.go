@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"google.golang.org/genproto/googleapis/api/annotations"
 	rpccode "google.golang.org/genproto/googleapis/rpc/code"
@@ -101,6 +103,51 @@ func (h *Handler) Register(sd protoreflect.ServiceDescriptor, impl any) error {
 	return nil
 }
 
+// AddRoutes adds the annotated methods of a service, streaming ones too,
+// without an implementation: the Handler can then Match requests but not
+// serve them. The IAM guard uses it to find which method a request to an
+// emulator's REST API is.
+func (h *Handler) AddRoutes(sd protoreflect.ServiceDescriptor) error {
+	for i := 0; i < sd.Methods().Len(); i++ {
+		md := sd.Methods().Get(i)
+		opts, _ := md.Options().(*descriptorpb.MethodOptions)
+		rule, _ := proto.GetExtension(opts, annotations.E_Http).(*annotations.HttpRule)
+		if rule == nil {
+			continue
+		}
+		if err := h.AddRule(md, rule, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var (
+	servedMu sync.Mutex
+	served   = map[string]bool{}
+)
+
+func noteServed(md protoreflect.MethodDescriptor) {
+	servedMu.Lock()
+	served[string(md.FullName())] = true
+	servedMu.Unlock()
+}
+
+// Served lists the full names ("google.cloud.run.v2.Services.GetService") of
+// the methods any Handler in this process has routed, sorted. Tests use it
+// to check that every served method is covered by something (IAM
+// enforcement).
+func Served() []string {
+	servedMu.Lock()
+	defer servedMu.Unlock()
+	var out []string
+	for n := range served {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // AddRule routes an HTTP rule (and its additional bindings) to a method of
 // impl. Register adds the rules annotated in the proto; AddRule covers the
 // ones an API's service config adds on top (Pub/Sub serves getIamPolicy with
@@ -110,10 +157,15 @@ func (h *Handler) AddRule(md protoreflect.MethodDescriptor, rule *annotations.Ht
 	if err != nil {
 		return fmt.Errorf("%s: %w", md.FullName(), err)
 	}
-	fn := reflect.ValueOf(impl).MethodByName(string(md.Name()))
-	if !fn.IsValid() {
-		return fmt.Errorf("%T has no method %s", impl, md.Name())
+	var call func(context.Context, proto.Message) (proto.Message, error)
+	if impl != nil {
+		fn := reflect.ValueOf(impl).MethodByName(string(md.Name()))
+		if !fn.IsValid() {
+			return fmt.Errorf("%T has no method %s", impl, md.Name())
+		}
+		call = caller(fn)
 	}
+	noteServed(md)
 	for _, r := range append([]*annotations.HttpRule{rule}, rule.GetAdditionalBindings()...) {
 		method, tmpl := httpPattern(r)
 		if method == "" {
@@ -125,7 +177,7 @@ func (h *Handler) AddRule(md protoreflect.MethodDescriptor, rule *annotations.Ht
 		}
 		h.routes = append(h.routes, &route{
 			httpMethod: method, segments: segs, verb: verb, body: r.GetBody(),
-			input: mt, call: caller(fn), name: string(md.FullName()),
+			input: mt, call: call, name: string(md.FullName()),
 		})
 	}
 	return nil
@@ -208,10 +260,13 @@ func (rt *route) match(parts []string, verb string) (map[string]string, bool) {
 		start := i
 		for _, p := range s.pattern {
 			switch {
-			case p == "**":
-				i = len(parts)
 			case i >= len(parts):
 				return nil, false
+			case p == "**":
+				// One or more segments: an empty match would read a
+				// collection (.../folders) as a resource name and take the
+				// request from the list route.
+				i = len(parts)
 			case p == "*" || p == parts[i]:
 				i++
 			default:
@@ -223,20 +278,46 @@ func (rt *route) match(parts []string, verb string) (map[string]string, bool) {
 	return vars, i == len(parts)
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// split returns the unescaped path segments of a request and its custom verb.
+func split(r *http.Request) (parts []string, verb string, err error) {
 	escaped := strings.TrimPrefix(r.URL.EscapedPath(), "/")
-	verb := ""
 	if i := strings.LastIndex(escaped, ":"); i > strings.LastIndex(escaped, "/") {
 		escaped, verb = escaped[:i], escaped[i+1:]
 	}
-	var parts []string
 	for _, p := range strings.Split(escaped, "/") {
 		u, err := url.PathUnescape(p)
 		if err != nil {
-			writeError(w, status.Errorf(codes.InvalidArgument, "Invalid path segment %q.", p))
-			return
+			return nil, "", status.Errorf(codes.InvalidArgument, "Invalid path segment %q.", p)
 		}
 		parts = append(parts, u)
+	}
+	return parts, verb, nil
+}
+
+// Match finds the method a request is for and decodes its message, as
+// ServeHTTP would before calling it. matched is false when no route fits the
+// path and HTTP method. The request's body is read: give Match a copy.
+func (h *Handler) Match(r *http.Request) (method string, in proto.Message, matched bool, err error) {
+	parts, verb, err := split(r)
+	if err != nil {
+		return "", nil, false, err
+	}
+	for _, rt := range h.routes {
+		vars, ok := rt.match(parts, verb)
+		if !ok || rt.httpMethod != r.Method {
+			continue
+		}
+		in, err := rt.decode(r, vars, h.DecodeBody)
+		return rt.name, in, true, err
+	}
+	return "", nil, false, nil
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	parts, verb, err := split(r)
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 
 	pathMatched := false

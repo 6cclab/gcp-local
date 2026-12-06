@@ -1,13 +1,17 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
@@ -28,6 +32,15 @@ type enforcement struct {
 	tokens *iamcheck.Tokens
 	iam    *iam.Service
 	addrs  []string // host:port of every enabled service
+
+	mu      sync.Mutex
+	connTok map[string]connectorToken
+}
+
+// connectorToken is an access token a workflow's connector calls carry.
+type connectorToken struct {
+	token   string
+	expires time.Time
 }
 
 func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service, hier *hierarchy.Store) *enforcement {
@@ -69,10 +82,96 @@ func (e *enforcement) Close() {
 
 // wrap guards a service whose API is proto-based.
 func (e *enforcement) wrap(h http.Handler) http.Handler {
-	if !e.on {
+	if !e.on || h == nil {
 		return h
 	}
 	return e.guard.Wrap(h)
+}
+
+// wrapAPI guards a service whose API is proto-based and whose port also
+// serves its shared IAM policy methods (prefix is the permission prefix of
+// the API: "spanner", "cloudfunctions").
+func (e *enforcement) wrapAPI(h http.Handler, prefix string) http.Handler {
+	if !e.on || h == nil {
+		return h
+	}
+	return e.guard.WrapAPI(h, prefix)
+}
+
+// api returns the guard of a service's Admin API only, for a port that also
+// serves what the guard must not touch (calling a function, pushed events,
+// the Docker registry). Nil when enforcement is off.
+func (e *enforcement) api(prefix string) func(http.Handler) http.Handler {
+	if !e.on {
+		return nil
+	}
+	return func(h http.Handler) http.Handler { return e.guard.WrapAPI(h, prefix) }
+}
+
+// routes guards a service that passes REST requests to an emulator: the
+// services' proto annotations say which method a request is.
+func (e *enforcement) routes(h http.Handler, prefix string, services ...string) (http.Handler, error) {
+	if !e.on || h == nil {
+		return h, nil
+	}
+	var sds []protoreflect.ServiceDescriptor
+	for _, name := range services {
+		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
+		if err != nil {
+			return nil, fmt.Errorf("guard %s: %w", name, err)
+		}
+		sds = append(sds, d.(protoreflect.ServiceDescriptor))
+	}
+	routes, err := iamcheck.Routes(sds...)
+	if err != nil {
+		return nil, err
+	}
+	return e.guard.WrapRoutes(h, prefix, routes), nil
+}
+
+// dns guards Cloud DNS.
+func (e *enforcement) dns(h http.Handler) http.Handler {
+	if !e.on || h == nil {
+		return h
+	}
+	return e.guard.WrapDNS(h)
+}
+
+// bigquery guards BigQuery.
+func (e *enforcement) bigquery(h http.Handler) http.Handler {
+	if !e.on || h == nil {
+		return h
+	}
+	return e.guard.WrapBigQuery(h)
+}
+
+// workflowToken gives a workflow's connector calls an access token for its
+// service account (projects/P/serviceAccounts/EMAIL), so the services they
+// reach check them as that account. Nil when enforcement is off.
+func (e *enforcement) workflowToken() func(account string) (string, error) {
+	if !e.on {
+		return nil
+	}
+	return func(account string) (string, error) {
+		_, email, ok := strings.Cut(account, "/serviceAccounts/")
+		if !ok {
+			email = account
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if t, ok := e.connTok[email]; ok && time.Now().Add(time.Minute).Before(t.expires) {
+			return t.token, nil
+		}
+		token, expires, err := e.tokens.Issue(email, iamcheck.TokenLifetime)
+		if err != nil {
+			return "", err
+		}
+		if e.connTok == nil {
+			e.connTok = map[string]connectorToken{}
+		}
+		e.connTok[email] = connectorToken{token, expires}
+		return token, nil
+	}
 }
 
 // storage guards Cloud Storage.

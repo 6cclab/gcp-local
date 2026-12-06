@@ -8,7 +8,7 @@ import (
 
 // AdminActivity identifies the administrative mutations in the IAM method map.
 func AdminActivity(method string, in, out proto.Message) (service, resource string, ok bool) {
-	mt, known := methods[method]
+	mt, known := lookup(method)
 	if !known || in == nil {
 		return "", "", false
 	}

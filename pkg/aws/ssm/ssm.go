@@ -52,6 +52,8 @@ var steps = []string{
 		PRIMARY KEY (region, name)
 	)`,
 	resourceMigration,
+	opsSchema,
+	awslocal.OutboxSchema("ssm"),
 }
 
 // Service implements Systems Manager.
@@ -79,6 +81,7 @@ type Service struct {
 	now             func() time.Time
 	table           *protocol.Table
 	publicParameter func(string) (string, bool)
+	outbox          awslocal.OutboxStore
 }
 
 // Open opens Parameter Store's state. kms resolves custom KeyIds; nil
@@ -92,6 +95,8 @@ func Open(stateDir string, targets *awslocal.Targets, now func() time.Time, kms 
 		return nil, fmt.Errorf("open the seal key: %w", err)
 	}
 	s := &Service{stateDir: stateDir, automation: map[string]*automationJob{}, associationScopes: map[scopeKey]bool{}, targets: targets, jobs: map[string]*commandJob{}, sessions: map[string]*liveSession{}, dbs: awslocal.NewDBs(stateDir, "ssm", steps), sealer: sealer, kms: kms, now: now, table: protocol.NewTable("ssm")}
+	s.outbox = awslocal.OutboxStore{DBs: s.dbs, Service: "ssm"}
+	s.registerOpsItems()
 	s.registerWrite()
 	s.registerRead()
 	s.registerLabelsAndTags()

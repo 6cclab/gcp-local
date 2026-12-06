@@ -17,9 +17,13 @@ import (
 const alarmKind = "alarm"
 
 type alarmRecord struct {
-	Metric    *MetricAlarm
-	Composite *CompositeAlarm
-	Tags      []Tag
+	Metric                *MetricAlarm
+	Composite             *CompositeAlarm
+	Tags                  []Tag
+	Suppression           suppression
+	Pending               *alarmDelivery `json:",omitempty"`
+	SuppressionTransition bool           `json:",omitempty"`
+	LastAlarmExit         *protocol.Time `json:",omitempty"`
 }
 
 func (a alarmRecord) fields() *MetricAlarm {
@@ -97,10 +101,12 @@ func (s *Service) putMetricAlarm(ctx context.Context, in *PutMetricAlarmInput) (
 		return nil, protocol.Invalid("Period and EvaluationPeriods exceed the maximum evaluation window.")
 	}
 	if anomalyComparison(in.ComparisonOperator) {
-		if in.ThresholdMetricId == "" {
+		if in.ThresholdMetricId == "" || !slices.ContainsFunc(in.Metrics, func(q MetricDataQuery) bool {
+			return q.Id == in.ThresholdMetricId && strings.HasPrefix(strings.TrimSpace(q.Expression), "ANOMALY_DETECTION_BAND")
+		}) {
 			return nil, protocol.Invalid("ThresholdMetricId is required for anomaly detection.")
 		}
-	} else if in.Threshold == nil || !validNumber(*in.Threshold) {
+	} else if in.ThresholdMetricId != "" || in.Threshold == nil || !validNumber(*in.Threshold) {
 		return nil, protocol.Invalid("A finite Threshold is required.")
 	}
 	alarm, err := copyShape[MetricAlarm](in)
@@ -120,6 +126,21 @@ func (s *Service) putCompositeAlarm(ctx context.Context, in *PutCompositeAlarmIn
 	r, err := parseRule(in.AlarmRule)
 	if err != nil {
 		return nil, protocol.Invalid("Invalid AlarmRule: %v.", err)
+	}
+	if in.ActionsSuppressor != "" {
+		c := protocol.CallerFrom(ctx)
+		suppressor := in.ActionsSuppressor
+		if arn, err := awslocal.ParseARN(suppressor); err == nil {
+			name, ok := strings.CutPrefix(arn.Resource, "alarm:")
+			if !ok || name == "" || arn.Service != "cloudwatch" || arn.Account != c.Account || arn.Region != c.Region {
+				return nil, protocol.Invalid("Invalid ActionsSuppressor ARN.")
+			}
+			suppressor = name
+		}
+		if suppressor == in.AlarmName || in.ActionsSuppressorWaitPeriod == nil || in.ActionsSuppressorExtensionPeriod == nil ||
+			value(in.ActionsSuppressorWaitPeriod) < 0 || value(in.ActionsSuppressorExtensionPeriod) < 0 {
+			return nil, protocol.Invalid("Specify a different ActionsSuppressor alarm and nonnegative wait and extension periods.")
+		}
 	}
 	if r.references(in.AlarmName) {
 		return nil, protocol.Invalid("An alarm cannot reference itself.")
@@ -173,6 +194,12 @@ func (s *Service) putAlarm(ctx context.Context, a alarmRecord) error {
 		prev := old.fields()
 		state, reason, data, updated, transitioned = prev.StateValue, prev.StateReason, prev.StateReasonData, prev.StateUpdatedTimestamp, prev.StateTransitionedTimestamp
 		a.Tags = old.Tags
+		a.LastAlarmExit = old.LastAlarmExit
+		if a.Composite != nil && a.Composite.ActionsSuppressor == old.Composite.ActionsSuppressor {
+			a.Pending, a.Suppression, a.SuppressionTransition = old.Pending, old.Suppression, old.SuppressionTransition
+			a.Composite.ActionsSuppressedBy = old.Composite.ActionsSuppressedBy
+			a.Composite.ActionsSuppressedReason = old.Composite.ActionsSuppressedReason
+		}
 	}
 	if m := a.Metric; m != nil {
 		m.AlarmArn, m.ActionsEnabled, m.AlarmConfigurationUpdatedTimestamp = arn, f.ActionsEnabled, now
@@ -409,19 +436,23 @@ func (s *Service) setAlarmState(ctx context.Context, in *SetAlarmStateInput) (*e
 	}
 	delivery, err := s.changeAlarm(ctx, db, region, in.AlarmName, in.StateValue, in.StateReason, in.StateReasonData, nil)
 	if err == nil {
-		s.deliver(ctx, db, region, delivery)
+		if delivery != nil && delivery.Alarm.Composite != nil {
+			s.deliverComposite(ctx, db, region, in.AlarmName, delivery)
+		} else {
+			s.deliver(ctx, db, region, delivery)
+		}
 	}
 	return nil, err
 }
 
 type alarmDelivery struct {
-	a              alarmRecord
-	old            string
-	previousReason string
-	previousData   string
-	previousTime   *protocol.Time
-	actions        []string
-	repeat         bool
+	Alarm          alarmRecord
+	Old            string
+	PreviousReason string
+	PreviousData   string
+	PreviousTime   *protocol.Time
+	Actions        []string
+	Repeat         bool
 }
 
 func (s *Service) changeAlarm(ctx context.Context, db *sql.DB, region, name, state, reason, data string, expected *alarmRecord) (*alarmDelivery, error) {
@@ -458,14 +489,18 @@ func (s *Service) changeAlarm(ctx context.Context, db *sql.DB, region, name, sta
 			if a.Metric != nil {
 				a.Metric.StateReasonData = data
 			}
-			return &alarmDelivery{a: a, actions: actions, repeat: true}, nil
+			return &alarmDelivery{Alarm: a, Actions: actions, Repeat: true}, nil
 		}
 	}
 	now := protocol.TimePtr(s.now())
-	delivery := &alarmDelivery{a: a, old: f.StateValue, previousReason: f.StateReason, previousData: f.StateReasonData, previousTime: f.StateUpdatedTimestamp}
+	delivery := &alarmDelivery{Alarm: a, Old: f.StateValue, PreviousReason: f.StateReason, PreviousData: f.StateReasonData, PreviousTime: f.StateUpdatedTimestamp}
+	delivery.Alarm.Pending = nil
 	transitioned := f.StateTransitionedTimestamp
 	if state != f.StateValue {
 		transitioned = now
+		if f.StateValue == alarmState {
+			a.LastAlarmExit = now
+		}
 	}
 	if m := a.Metric; m != nil {
 		m.StateValue, m.StateReason, m.StateReasonData, m.StateUpdatedTimestamp, m.StateTransitionedTimestamp = state, reason, data, now, transitioned
@@ -473,40 +508,46 @@ func (s *Service) changeAlarm(ctx context.Context, db *sql.DB, region, name, sta
 		m := a.Composite
 		m.StateValue, m.StateReason, m.StateReasonData, m.StateUpdatedTimestamp, m.StateTransitionedTimestamp = state, reason, data, now, transitioned
 	}
-	if err := s.saveAlarm(ctx, db, region, a, "StateUpdate", fmt.Sprintf("Alarm updated from %s to %s", delivery.old, state), map[string]any{
-		"oldState": map[string]string{"stateValue": delivery.old, "stateReason": delivery.previousReason},
+
+	if delivery.Old != state && value(f.ActionsEnabled) {
+		switch state {
+		case alarmState:
+			delivery.Actions = f.AlarmActions
+		case okState:
+			delivery.Actions = f.OKActions
+		case missingState:
+			delivery.Actions = f.InsufficientDataActions
+		}
+	}
+	if delivery.Old != state && a.Composite != nil && a.Composite.ActionsSuppressor != "" {
+		a.Pending = delivery
+		a.SuppressionTransition = true
+	}
+	if err := s.saveAlarm(ctx, db, region, a, "StateUpdate", fmt.Sprintf("Alarm updated from %s to %s", delivery.Old, state), map[string]any{
+		"oldState": map[string]string{"stateValue": delivery.Old, "stateReason": delivery.PreviousReason},
 		"newState": map[string]string{"stateValue": state, "stateReason": reason, "stateReasonData": data},
 	}); err != nil {
 		return nil, err
-	}
-	if delivery.old != state && value(f.ActionsEnabled) {
-		switch state {
-		case alarmState:
-			delivery.actions = f.AlarmActions
-		case okState:
-			delivery.actions = f.OKActions
-		case missingState:
-			delivery.actions = f.InsufficientDataActions
-		}
 	}
 	return delivery, nil
 }
 
 func (s *Service) deliver(ctx context.Context, db *sql.DB, region string, d *alarmDelivery) {
-	if d == nil || len(d.actions) == 0 {
+	if d == nil || len(d.Actions) == 0 {
 		return
 	}
-	a := d.a
+	a := d.Alarm
 	f := a.fields()
 	source, _ := awslocal.ParseARN(f.AlarmArn)
 	stamp := f.StateUpdatedTimestamp.ISO()
-	for _, target := range d.actions {
+	for _, target := range d.Actions {
 		arn, _ := awslocal.ParseARN(target)
 		var body any
+		var action string
 		switch arn.Service {
 		case "autoscaling":
 			if strings.HasPrefix(arn.Resource, "scalingPolicy:") {
-				if !s.scalingActionDue(f.AlarmArn, target, f.StateValue, d.repeat) {
+				if !s.scalingActionDue(f.AlarmArn, target, f.StateValue, d.Repeat) {
 					continue
 				}
 				var data struct{ RecentDatapoints []float64 }
@@ -526,7 +567,7 @@ func (s *Service) deliver(ctx context.Context, db *sql.DB, region string, d *ala
 		case "sns":
 			message := map[string]any{"AlarmName": f.AlarmName, "AlarmDescription": f.AlarmDescription, "AWSAccountId": source.Account,
 				"AlarmArn": f.AlarmArn, "NewStateValue": f.StateValue, "NewStateReason": f.StateReason, "StateChangeTime": stamp,
-				"Region": region, "OldStateValue": d.old, "AlarmActions": nonnull(f.AlarmActions), "OKActions": nonnull(f.OKActions),
+				"Region": region, "OldStateValue": d.Old, "AlarmActions": nonnull(f.AlarmActions), "OKActions": nonnull(f.OKActions),
 				"InsufficientDataActions": nonnull(f.InsufficientDataActions)}
 			if m := a.Metric; m != nil {
 				dims := []map[string]string{}
@@ -548,6 +589,18 @@ func (s *Service) deliver(ctx context.Context, db *sql.DB, region string, d *ala
 				message["AlarmRule"] = a.Composite.AlarmRule
 			}
 			body = message
+		case "ssm", "ssm-incidents":
+			switch {
+			case arn.Service == "ssm-incidents":
+				action = "ssm-incidents:StartIncident"
+			case strings.HasPrefix(arn.Resource, "opsitem:"):
+				action = "ssm:CreateOpsItem"
+			case strings.HasPrefix(arn.Resource, "automation-definition/"):
+				action = "ssm:StartAutomationExecution"
+			}
+			if action != "" {
+				body = map[string]string{"AlarmName": f.AlarmName, "AlarmArn": f.AlarmArn, "NewStateValue": f.StateValue, "NewStateReason": f.StateReason}
+			}
 		case "lambda":
 			config := map[string]any{"description": f.AlarmDescription}
 			if m := a.Metric; m != nil {
@@ -564,9 +617,9 @@ func (s *Service) deliver(ctx context.Context, db *sql.DB, region string, d *ala
 			if f.StateReasonData != "" {
 				state["reasonData"] = f.StateReasonData
 			}
-			previous := map[string]string{"value": d.old, "reason": d.previousReason, "timestamp": lambdaTime(d.previousTime)}
-			if d.previousData != "" {
-				previous["reasonData"] = d.previousData
+			previous := map[string]string{"value": d.Old, "reason": d.PreviousReason, "timestamp": lambdaTime(d.PreviousTime)}
+			if d.PreviousData != "" {
+				previous["reasonData"] = d.PreviousData
 			}
 			body = map[string]any{"source": "aws.cloudwatch", "alarmArn": f.AlarmArn, "accountId": source.Account, "time": stamp, "region": region,
 				"alarmData": map[string]any{"alarmName": f.AlarmName, "state": state, "previousState": previous, "configuration": config}}
@@ -574,7 +627,7 @@ func (s *Service) deliver(ctx context.Context, db *sql.DB, region string, d *ala
 		summary := "Action stored without execution: " + target
 		if body != nil && s.targets != nil {
 			payload, _ := json.Marshal(body)
-			message := awslocal.Message{Body: payload, Source: f.AlarmArn}
+			message := awslocal.Message{Body: payload, Source: f.AlarmArn, Action: action}
 			if arn.Service == "sns" && strings.HasSuffix(arn.Resource, ".fifo") {
 				message.GroupID = fmt.Sprintf("%x", sha256.Sum256([]byte(f.AlarmArn)))
 				message.DeduplicationID = fmt.Sprintf("%x", sha256.Sum256(payload))
@@ -680,9 +733,6 @@ func alarmQueryPeriod(queries []MetricDataQuery) int32 {
 }
 
 func (s *Service) metricAlarmState(ctx context.Context, db *sql.DB, region string, m *MetricAlarm, now time.Time) (string, string, error) {
-	if m.ThresholdMetricId != "" || anomalyComparison(m.ComparisonOperator) {
-		return missingState, "", nil
-	}
 	n := int(value(m.EvaluationPeriods))
 	needed := int(datapointsToAlarm(m))
 	p := value(m.Period)
@@ -703,6 +753,7 @@ func (s *Service) metricAlarmState(ctx context.Context, db *sql.DB, region strin
 	}
 	start := end.Add(-time.Duration(n+extra) * period)
 	var line series
+	var band []series
 	var counts map[int64]float64
 	var err error
 	if len(m.Metrics) == 0 {
@@ -710,8 +761,16 @@ func (s *Service) metricAlarmState(ctx context.Context, db *sql.DB, region strin
 	} else {
 		var result map[string]operand
 		result, err = s.runQueries(ctx, db, region, m.Metrics, start, end)
+		if m.ThresholdMetricId != "" {
+			target := result[m.ThresholdMetricId]
+			band = target.lines
+			line = result[target.bandSource].line
+			if err == nil && (len(band) != 2 || len(band[0]) == 0) {
+				return missingState, "", nil
+			}
+		}
 		for _, q := range m.Metrics {
-			if q.ReturnData == nil || *q.ReturnData {
+			if m.ThresholdMetricId == "" && (q.ReturnData == nil || *q.ReturnData) {
 				line = result[q.Id].line
 				break
 			}
@@ -721,7 +780,7 @@ func (s *Service) metricAlarmState(ctx context.Context, db *sql.DB, region strin
 		return missingState, "", err
 	}
 	compare := comparisons[m.ComparisonOperator]
-	if compare == nil {
+	if compare == nil && len(band) != 2 {
 		return missingState, "", nil
 	}
 	var recent []float64
@@ -738,7 +797,15 @@ func (s *Service) metricAlarmState(ctx context.Context, db *sql.DB, region strin
 		if ok && len(recent) < n {
 			recent = append(recent, v)
 		}
-		points[i] = alarmPoint{ok, ok && compare(v, value(m.Threshold))}
+		if len(band) == 2 {
+			low, lo := band[0][ts]
+			high, hi := band[1][ts]
+			lower := v < low && m.ComparisonOperator != "GreaterThanUpperThreshold"
+			upper := v > high && m.ComparisonOperator != "LessThanLowerThreshold"
+			points[i] = alarmPoint{ok && lo && hi, ok && lo && hi && (lower || upper)}
+		} else {
+			points[i] = alarmPoint{ok, ok && compare(v, value(m.Threshold))}
+		}
 	}
 	data, _ := json.Marshal(map[string]any{"recentDatapoints": recent, "threshold": m.Threshold})
 	return evaluateAlarm(points, n, needed, m.TreatMissingData, m.StateValue), string(data), nil
@@ -749,9 +816,10 @@ func (s *Service) Tick(ctx context.Context) {
 	s.tickMu.Lock()
 	defer s.tickMu.Unlock()
 	now := s.now()
-	sweep := now.Sub(s.lastSweep) >= time.Minute
+	minute := now.Truncate(time.Minute)
+	sweep := minute.After(s.lastSweep)
 	if sweep {
-		s.lastSweep = now
+		s.lastSweep = minute
 	}
 	accounts, _ := awslocal.ListAccounts(s.state)
 	for _, account := range accounts {
@@ -764,7 +832,10 @@ func (s *Service) Tick(ctx context.Context) {
 			_, _ = db.ExecContext(ctx, `DELETE FROM cw_entities WHERE ts<?`, now.Add(-retention).UnixMilli())
 			_, _ = db.ExecContext(ctx, `DELETE FROM cw_history WHERE ts<?`, now.Add(-30*24*time.Hour).UnixMilli())
 		}
-		s.tickAlarms(ctx, db, now)
+		if sweep {
+			s.tickStreams(ctx, db, account, now)
+		}
+		s.tickAlarms(protocol.WithCaller(ctx, protocol.Caller{Account: account}), db, now)
 	}
 }
 
@@ -780,10 +851,7 @@ func (s *Service) tickAlarms(ctx context.Context, db *sql.DB, now time.Time) {
 	}
 	states := map[key]string{}
 	active := map[key]bool{}
-	var deliveries []struct {
-		region string
-		d      *alarmDelivery
-	}
+	deliveries := map[key]*alarmDelivery{}
 	var visit func(key) string
 	visit = func(k key) string {
 		if state, ok := states[k]; ok {
@@ -813,10 +881,7 @@ func (s *Service) tickAlarms(ctx context.Context, db *sql.DB, now time.Time) {
 		}
 		d, err := s.changeAlarm(ctx, db, k.region, k.name, state, reason+state+".", data, &a)
 		if err == nil && d != nil {
-			deliveries = append(deliveries, struct {
-				region string
-				d      *alarmDelivery
-			}{k.region, d})
+			deliveries[k] = d
 		}
 		states[k] = state
 		return state
@@ -824,7 +889,12 @@ func (s *Service) tickAlarms(ctx context.Context, db *sql.DB, now time.Time) {
 	for _, item := range all {
 		visit(key{item.region, item.name})
 	}
-	for _, d := range deliveries {
-		s.deliver(ctx, db, d.region, d.d)
+	for _, item := range all {
+		d := deliveries[key{item.region, item.name}]
+		if item.data.Composite != nil {
+			s.deliverComposite(ctx, db, item.region, item.name, d)
+		} else {
+			s.deliver(ctx, db, item.region, d)
+		}
 	}
 }
