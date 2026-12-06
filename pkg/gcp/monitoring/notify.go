@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -29,7 +31,7 @@ const notifyTimeout = 10 * time.Second
 
 // notify tells the policy's channels about an incident opening or closing,
 // and logs what it did. Webhook and Pub/Sub channels are delivered to; the
-// other types (email, SMS, Slack and so on) are only recorded in the log.
+// other types (email, SMS, Slack and so on) are recorded in the outbox.
 // A snoozed policy notifies nobody.
 func (r *run) notify(inc *incident, closing bool) {
 	if r.p == nil {
@@ -54,14 +56,30 @@ func (r *run) notify(inc *incident, closing bool) {
 		if label == "" {
 			label = name
 		}
-		sent, err := r.s.deliver(r.project, ch, body)
+		recipient, payload := channelPayload(ch, r.p.DisplayName, inc.Summary, inc.ID, closing)
+		var sent bool
+		var err error
+		if payload == nil {
+			sent, err = r.s.deliver(r.project, ch, body)
+		} else {
+			err = r.s.saveNotification(r.project, Notification{Time: r.now, Policy: r.p.Name,
+				Channel: name, Type: ch.Type, Recipient: recipient, Payload: payload})
+			target, _ := url.Parse(ch.Labels["url"])
+			if err == nil && target != nil && local.IsLocalHost(target.Hostname()) {
+				switch ch.Type {
+				case "slack", "google_chat", "googlechat", "chat":
+					hook := &monitoringpb.NotificationChannel{Type: "webhook_tokenauth", Labels: map[string]string{"url": target.String()}}
+					sent, err = r.s.deliver(r.project, hook, payload)
+				}
+			}
+		}
 		switch {
 		case err != nil:
 			r.s.logEvent(r.project, ltype.LogSeverity_ERROR, "notification_failed", inc,
 				fmt.Sprintf("Incident %s: the %s channel %q wasn't notified. %s", inc.ID, ch.Type, label, err))
 		case !sent:
 			r.s.logEvent(r.project, ltype.LogSeverity_NOTICE, "notification_recorded", inc,
-				fmt.Sprintf("Incident %s: gcp-local doesn't send %s notifications. It would have notified %q.", inc.ID, ch.Type, label))
+				fmt.Sprintf("Incident %s: recorded the %s notification for %q.", inc.ID, ch.Type, label))
 		default:
 			r.s.logEvent(r.project, ltype.LogSeverity_INFO, "notification_sent", inc,
 				fmt.Sprintf("Incident %s: notified the %s channel %q.", inc.ID, ch.Type, label))
@@ -92,7 +110,27 @@ func (s *Service) deliver(project string, ch *monitoringpb.NotificationChannel, 
 		if client == nil {
 			client = http.DefaultClient
 		}
-		res, err := client.Do(req)
+		localClient := *client
+		if localClient.Transport == nil {
+			transport := http.DefaultTransport.(*http.Transport).Clone()
+			transport.Proxy = nil
+			dial := &net.Dialer{Timeout: notifyTimeout}
+			transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				return dial.DialContext(ctx, network, uptimeDialAddress(address))
+			}
+			defer transport.CloseIdleConnections()
+			localClient.Transport = transport
+		}
+		localClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !local.IsLocalHost(req.URL.Hostname()) || len(via) >= 10 {
+				return http.ErrUseLastResponse
+			}
+			if client.CheckRedirect != nil {
+				return client.CheckRedirect(req, via)
+			}
+			return nil
+		}
+		res, err := localClient.Do(req)
 		if err != nil {
 			return false, err
 		}

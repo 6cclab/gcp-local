@@ -6,6 +6,7 @@ import (
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcp/events"
 	"gcp-local/pkg/gcp/firestore"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/logging"
 	"io"
 	"net"
@@ -231,6 +232,29 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 				RemoteIP: ip, Protocol: r.Proto, TraceHeader: header.Get("X-Cloud-Trace-Context"),
 				RequestSize: int64(len(body)), Status: code, ResponseSize: size, Latency: latency,
 			}, s.opts.Now()))
+		}
+	}
+	if s.opts.Metrics != nil {
+		log := req.Done
+		req.Done = func(code int, size int64, latency time.Duration) {
+			if log != nil {
+				log(code, size, latency)
+			}
+			status, trigger := "ok", "HTTP_TRIGGER"
+			if code >= 400 {
+				status = "error"
+			}
+			if rec.fn.GetEventTrigger() != nil {
+				trigger = "EVENT_TRIGGER"
+			}
+			labels := map[string]string{"status": status, "trigger_type": trigger,
+				"memory": strings.TrimSuffix(strings.TrimSuffix(rec.fn.GetServiceConfig().GetAvailableMemory(), "Mi"), "M")}
+			base := gcplocal.ServiceMetric{Project: n.Project, ResourceType: "cloud_function", Labels: labels,
+				ResourceLabels: map[string]string{"function_name": n.ID, "region": n.Location}}
+			count, elapsed := base, base
+			count.Type, count.Value = "cloudfunctions.googleapis.com/function/execution_count", 1
+			elapsed.Type, elapsed.Value = "cloudfunctions.googleapis.com/function/execution_times", float64(latency.Nanoseconds())
+			s.opts.Metrics(count, elapsed)
 		}
 	}
 	s.pool.Forward(w, r, n.String(), req)

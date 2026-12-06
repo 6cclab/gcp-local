@@ -30,12 +30,15 @@ type encryptionInput struct {
 	EncryptionType, KeyId string
 }
 
-func changeEncryption(enable bool) streamAction[encryptionInput] {
-	return func(_ context.Context, _ *sql.Tx, _ location, st *stream, in *encryptionInput) (*object, error) {
+func (s *Service) changeEncryption(enable bool) streamAction[encryptionInput] {
+	return func(ctx context.Context, _ *sql.Tx, l location, st *stream, in *encryptionInput) (*object, error) {
 		if in.EncryptionType != "KMS" || in.KeyId == "" {
 			return nil, invalid("EncryptionType must be KMS and KeyId must be specified.")
 		}
 		if enable {
+			if err := s.checkKey(ctx, l, in.KeyId); err != nil {
+				return nil, err
+			}
 			st.Key = in.KeyId
 		} else {
 			if st.Key != "" && st.Key != in.KeyId {

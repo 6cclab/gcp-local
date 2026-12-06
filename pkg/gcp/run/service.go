@@ -87,6 +87,7 @@ type Secrets interface {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	Metrics           gcplocal.MetricRecorder
 	InternalKey       string
 	ReadSource        func(string, string, int64) (io.ReadCloser, int64, error)
 	PrepareBuildImage func(context.Context, string) (string, error)

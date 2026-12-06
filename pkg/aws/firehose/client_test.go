@@ -175,6 +175,12 @@ func TestStreamLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _ = e.c.DescribeDeliveryStream(ctx, &fh.DescribeDeliveryStreamInput{DeliveryStreamName: aws.String("events")})
+	if d.DeliveryStreamDescription.DeliveryStreamEncryptionConfiguration.Status != types.DeliveryStreamEncryptionStatusEnabling {
+		t.Errorf("encryption right after start: %+v", d.DeliveryStreamDescription.DeliveryStreamEncryptionConfiguration)
+	}
+	e.clock.Advance(time.Second)
+	e.Tick(ctx)
+	d, _ = e.c.DescribeDeliveryStream(ctx, &fh.DescribeDeliveryStreamInput{DeliveryStreamName: aws.String("events")})
 	if d.DeliveryStreamDescription.DeliveryStreamEncryptionConfiguration.Status != types.DeliveryStreamEncryptionStatusEnabled {
 		t.Errorf("encryption after start: %+v", d.DeliveryStreamDescription.DeliveryStreamEncryptionConfiguration)
 	}

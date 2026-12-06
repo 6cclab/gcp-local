@@ -140,3 +140,19 @@ func TestNotEmulated(t *testing.T) {
 		t.Errorf("disabled service: %d %s", w.Code, w.Body)
 	}
 }
+
+// SSO OIDC's unsigned paths look like S3 buckets: only its JSON calls go to it.
+func TestSSOOIDCRoute(t *testing.T) {
+	e := testEdge()
+	e.Handle("sso-oidc", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	token := httptest.NewRequest("POST", "/token", strings.NewReader(`{"clientId":"c"}`))
+	token.Header.Set("Content-Type", "application/json")
+	if service, _ := e.Route(token); service != "sso-oidc" {
+		t.Errorf("JSON POST /token routed to %q", service)
+	}
+	upload := httptest.NewRequest("POST", "/token", strings.NewReader("--b\r\n"))
+	upload.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+	if service, _ := e.Route(upload); service != "s3" {
+		t.Errorf("form upload to bucket token routed to %q", service)
+	}
+}

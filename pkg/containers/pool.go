@@ -211,3 +211,19 @@ func hopHeader(k string) bool {
 	}
 	return false
 }
+
+// Count returns the active and idle instances currently in a group.
+func (p *Pool) Count(key string) (active, idle int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if g := p.groups[key]; g != nil {
+		for _, instance := range g.instances {
+			if instance.busy > 0 {
+				active++
+			} else {
+				idle++
+			}
+		}
+	}
+	return active, idle
+}

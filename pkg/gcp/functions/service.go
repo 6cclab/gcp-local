@@ -104,6 +104,7 @@ type Firestore interface {
 }
 
 type Options struct {
+	Metrics gcplocal.MetricRecorder
 	// BaseURL is the functions port's URL, which function URLs start with.
 	BaseURL string
 	// StorageURL is the Cloud Storage port's URL, for upload URLs.
