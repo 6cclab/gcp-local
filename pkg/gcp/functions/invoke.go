@@ -197,8 +197,10 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 	}
 	src := functionSource(n, rec.fn)
 	req := containers.Request{
-		Label:   "Function " + n.ID,
-		Version: rec.image,
+		Label:        "Function " + n.ID,
+		Version:      rec.image,
+		Concurrency:  int(rec.fn.GetServiceConfig().GetMaxInstanceRequestConcurrency()),
+		MaxInstances: int(rec.fn.GetServiceConfig().GetMaxInstanceCount()),
 		Container: func(ctx context.Context) (containers.Container, error) {
 			env, err := s.containerEnv(ctx, n, rec.fn)
 			if err != nil {

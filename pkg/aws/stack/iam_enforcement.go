@@ -13,6 +13,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/cognito"
+	"gcp-local/pkg/aws/eks"
 	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
@@ -82,6 +83,14 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 				return err
 			}
 		}
+		if service == "eks" {
+			if svc, ok := Lookup[*eks.Service](a.stack, "eks"); ok {
+				if arn := svc.AuthorizationResource(ctx, caller, operation, fields); arn != "" {
+					fields["ResourceArn"] = arn
+				}
+			}
+		}
+
 		if service == "iam" && !strings.HasPrefix(operation, "Create") {
 			fields = a.iamResources(ctx, caller, principal, operation, fields)
 		}
@@ -139,6 +148,13 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 						fields["SecretId"] = arn
 					}
 				}
+			}
+		}
+		if service == "autoscaling" {
+			if svc, ok := a.stack.services[service].(interface {
+				AuthorizationResources(context.Context, map[string]any) []string
+			}); ok {
+				fields["ResourceArn"] = svc.AuthorizationResources(ctx, fields)
 			}
 		}
 		resources := authorization.Resources(action, caller, fields)
@@ -462,6 +478,17 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		dest.Service == "events" && dest.Resource == "event-bus/default" &&
 		source.Account == dest.Account && source.Region == dest.Region {
 		return nil
+	}
+	// These service-linked roles can act on resources in the originating account.
+	if source.Region == dest.Region && source.Account != "" {
+		if source.Service == "cloudwatch" && (dest.Service == "autoscaling" && source.Account == dest.Account ||
+			dest.Service == "automate" && dest.Account == "ec2") {
+			return nil
+		}
+		if source.Service == "autoscaling" && source.Account == dest.Account && message.RoleARN == "" &&
+			(dest.Service == "sns" || dest.Service == "sqs" || dest.Service == "events") {
+			return nil
+		}
 	}
 	action := message.Action
 	if action == "" {

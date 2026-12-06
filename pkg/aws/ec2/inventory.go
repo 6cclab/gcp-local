@@ -149,7 +149,7 @@ func updateTags(r request, ids []string, tags []Tag, remove bool) error {
 			return err
 		}
 		if remove && len(tags) == 0 {
-			current = nil
+			current = slices.DeleteFunc(current, func(tag Tag) bool { return strings.HasPrefix(tag.Key, "aws:") })
 		}
 		for _, t := range tags {
 			if t.Key == "" || len(t.Key) > 127 || len(t.Value) > 256 || strings.HasPrefix(t.Key, "aws:") {

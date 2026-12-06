@@ -2,6 +2,7 @@ package dbserver
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,7 +13,8 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func init() {
@@ -354,3 +356,76 @@ func mysqlErr(err error) error {
 // PostgresErr maps PostgreSQL's error codes to ErrNotFound and ErrExists, for
 // statements run with ExecFormat.
 func PostgresErr(err error) error { return pgErr(err) }
+
+// DialAdminWithTransport opens a TLS database connection over dial.
+func DialAdminWithTransport(ctx context.Context, engine, addr, user, password, owner string, dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) (Server, error) {
+	var db *sql.DB
+	if engine == "postgres" {
+		cfg, err := pgx.ParseConfig("host=localhost user=" + QuoteConnValue(user) + " password=" + QuoteConnValue(password) + " dbname=postgres sslmode=require connect_timeout=5")
+		if err != nil {
+			return nil, err
+		}
+		cfg.TLSConfig = tlsConfig
+		cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
+		db = stdlib.OpenDB(*cfg)
+	} else {
+		cfg := mysql.NewConfig()
+		cfg.User, cfg.Passwd, cfg.Net, cfg.Addr = user, password, "tcp", addr
+		cfg.TLS, cfg.InterpolateParams, cfg.Timeout = tlsConfig, true, 5*time.Second
+		if err := cfg.Apply(mysql.Charset("utf8mb4", "")); err != nil {
+			return nil, err
+		}
+		cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
+		connector, err := mysql.NewConnector(cfg)
+		if err != nil {
+			return nil, err
+		}
+		db = sql.OpenDB(connector)
+	}
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if engine == "postgres" {
+		return &pgServer{db: db, admin: user, owner: owner}, nil
+	}
+	return &mysqlServer{db: db, admin: user}, nil
+}
+
+// CreateIAMUser creates a PostgreSQL role with certificate authentication and no database grants.
+func (s *pgServer) CreateIAMUser(ctx context.Context, u User, _ string) error {
+	if _, err := s.db.ExecContext(ctx, "DO $$ BEGIN CREATE ROLE cloudsql_iam_users NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$"); err != nil {
+		return err
+	}
+	return pgErr(s.exec(ctx, "CREATE ROLE %I LOGIN IN ROLE cloudsql_iam_users", u.Name))
+}
+
+// CreateIAMUser creates a MySQL account with a password known only to the local tunnel.
+func (s *mysqlServer) CreateIAMUser(ctx context.Context, u User, password string) error {
+	_, err := s.db.ExecContext(ctx, "CREATE USER ?@? IDENTIFIED BY ?", u.Name, u.Host, password)
+	return mysqlCreateErr(err)
+}
+
+// RequireMySQLCertificate sets the native client certificate requirement.
+func (s *mysqlServer) RequireMySQLCertificate(ctx context.Context, u User, require bool) error {
+	clause := " NONE"
+	if require {
+		clause = " X509"
+	}
+	_, err := s.db.ExecContext(ctx, "ALTER USER ?@? REQUIRE"+clause, u.Name, u.Host)
+	return err
+}
+
+// SetMySQLCertificatePolicy applies the instance's policy to existing users.
+func (s *mysqlServer) SetMySQLCertificatePolicy(ctx context.Context, require bool) error {
+	users, err := s.Users(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range append(users, User{Name: s.admin, Host: "%"}) {
+		if err := s.RequireMySQLCertificate(ctx, u, require); err != nil {
+			return err
+		}
+	}
+	return nil
+}

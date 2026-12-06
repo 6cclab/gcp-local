@@ -93,7 +93,12 @@ func (s *Service) call(ctx context.Context, op string, in doc) (doc, error) {
 		}
 	}
 	c := protocol.CallerFrom(ctx)
-	if op == "Invoke" {
+	if op == "InvokeWithResponseStream" {
+		if t := in.str("InvocationType"); t != "" && t != "RequestResponse" && t != "DryRun" {
+			return nil, invalid("1 validation error detected: Value '%s' at 'invocationType' failed to satisfy constraint: Member must satisfy enum value set: [RequestResponse, DryRun]", t)
+		}
+	}
+	if op == "Invoke" || op == "InvokeWithResponseStream" {
 		return s.invoke(ctx, c, in)
 	}
 	var retired func()

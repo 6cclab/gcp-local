@@ -19,7 +19,9 @@ import (
 
 // Runtime is the fake. Lock Mu to read its fields while containers run.
 type Runtime struct {
-	Mu sync.Mutex
+	// ExecFunc handles commands issued to fake Kubernetes containers.
+	ExecFunc func(context.Context, containers.Container, ...string) ([]byte, error)
+	Mu       sync.Mutex
 	// Builds records each build's environment.
 	Builds    []map[string]string
 	FailBuild bool
@@ -48,8 +50,9 @@ type Runtime struct {
 	// servers accept unencrypted HTTP/2, so gRPC works too.
 	Handler func(c containers.Container) http.Handler
 
-	// ExecFunc supplies stdout, stderr and the exit error for a guest command.
-	ExecFunc func(context.Context, string, []string) ([]byte, []byte, error)
+	// GuestExecFunc supplies stdout, stderr and the exit error for a command
+	// run in a container (Systems Manager's guest commands).
+	GuestExecFunc func(context.Context, string, []string) ([]byte, []byte, error)
 
 	servers map[string]*server
 }
@@ -277,7 +280,7 @@ func (f *Runtime) Exec(ctx context.Context, name string, args ...string) ([]byte
 
 func (f *Runtime) ExecOutput(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	f.Mu.Lock()
-	hook, running := f.ExecFunc, f.servers[name] != nil
+	hook, running := f.GuestExecFunc, f.servers[name] != nil
 	f.Mu.Unlock()
 	if !running {
 		return nil, nil, fmt.Errorf("container %s is not running", name)
@@ -286,4 +289,14 @@ func (f *Runtime) ExecOutput(ctx context.Context, name string, args ...string) (
 		return nil, nil, nil
 	}
 	return hook(ctx, name, args)
+}
+
+// IsRunning reports whether a fake container is running.
+func (f *Runtime) IsRunning(_ context.Context, name string) (bool, error) {
+	for _, running := range f.Running() {
+		if running == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }

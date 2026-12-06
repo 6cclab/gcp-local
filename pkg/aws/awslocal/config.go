@@ -28,6 +28,8 @@ const (
 	DefaultDNSPort = DefaultPort
 	DefaultAccount = "000000000000"
 	DefaultRegion  = "us-east-1"
+	// DefaultSMTPPort is where SES receives mail unless the config says otherwise.
+	DefaultSMTPPort = 2525
 )
 
 // Paths every aws-local server answers.
@@ -65,6 +67,12 @@ type Config struct {
 	DNSPort          int    `json:"dns_port"`
 	StateDir         string `json:"state_dir"`
 	DefaultRegion    string `json:"default_region"`
+	// SMTPPort is where SES receives mail. If it's taken, aws-local tries
+	// the next ports. -1 turns the listener off.
+	SMTPPort int `json:"smtp_port"`
+	// Sandbox starts accounts in the SES and SNS sandboxes: SES sends only
+	// to verified recipients, and SNS sends SMS only to verified numbers.
+	Sandbox bool `json:"sandbox"`
 	// Disabled lists services that answer as not emulated.
 	Disabled []string `json:"disabled_services,omitempty"`
 }
@@ -90,7 +98,7 @@ func RunStatePath() string { return filepath.Join(Home(), "aws-local.pid") }
 
 // DefaultConfig is the config with no file.
 func DefaultConfig() *Config {
-	return &Config{Listen: "localhost", Port: DefaultPort, DNSPort: DefaultDNSPort, StateDir: Home(), DefaultRegion: DefaultRegion, IAMEnforcement: "off"}
+	return &Config{Listen: "localhost", Port: DefaultPort, DNSPort: DefaultDNSPort, StateDir: Home(), DefaultRegion: DefaultRegion, IAMEnforcement: "off", SMTPPort: DefaultSMTPPort}
 }
 
 // LoadConfig reads the config file over the defaults, then the environment.
@@ -159,6 +167,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Port < 0 || c.Port > 65535 {
 		return fmt.Errorf("port %d is out of range", c.Port)
+	}
+	if c.SMTPPort < -1 || c.SMTPPort > 65535 {
+		return fmt.Errorf("smtp_port %d is out of range: use a port number, or -1 to turn the SMTP listener off", c.SMTPPort)
 	}
 	if c.DNSPort < 0 || c.DNSPort > 65535 {
 		return fmt.Errorf("DNS port %d is out of range", c.DNSPort)

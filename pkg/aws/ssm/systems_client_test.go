@@ -184,7 +184,7 @@ func TestRunCommandOutputAndNotifications(t *testing.T) {
 	fake := containerstest.New()
 	stdout, stderr := strings.Repeat("a", 24001), strings.Repeat("b", 8001)
 	calls := make(chan []string, 1)
-	fake.ExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
+	fake.GuestExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
 		calls <- args
 		return []byte(stdout), []byte(stderr), nil
 	}
@@ -250,7 +250,7 @@ func TestRunCommandOutputAndNotifications(t *testing.T) {
 func TestRunCommandClockAndCancellation(t *testing.T) {
 	fake := containerstest.New()
 	started := make(chan string, 3)
-	fake.ExecFunc = func(ctx context.Context, name string, _ []string) ([]byte, []byte, error) {
+	fake.GuestExecFunc = func(ctx context.Context, name string, _ []string) ([]byte, []byte, error) {
 		started <- name
 		<-ctx.Done()
 		return nil, nil, ctx.Err()
@@ -291,7 +291,7 @@ func TestRunCommandClockAndCancellation(t *testing.T) {
 
 func TestStateManagerScheduleAndInventory(t *testing.T) {
 	fake := containerstest.New()
-	fake.ExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
+	fake.GuestExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
 		switch args[0] {
 		case "cat":
 			return []byte("NAME=Debian\nVERSION_ID=12\n"), nil, nil
@@ -402,7 +402,7 @@ mainSteps:
 
 func TestAutomationRunsCommandDocument(t *testing.T) {
 	fake := containerstest.New()
-	fake.ExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
+	fake.GuestExecFunc = func(_ context.Context, _ string, args []string) ([]byte, []byte, error) {
 		return []byte(args[2]), nil, nil
 	}
 	e := systems(t, fake, "off")
