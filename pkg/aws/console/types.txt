@@ -134,3 +134,5 @@ organizations accounts list=ListAccounts items=Accounts id=AccountId:Id get=Desc
 organizations policies list=ListPolicies items=Policies id=PolicyId:Id listbody={"Filter":"SERVICE_CONTROL_POLICY"} get=DescribePolicy unwrap=Policy create=CreatePolicy update=UpdatePolicy delete=DeletePolicy
 sso-admin instances list=ListInstances items=Instances id=InstanceArn get=DescribeInstance
 sso-admin permission-sets parent=instances list=ListPermissionSets items=PermissionSets id=PermissionSetArn get=DescribePermissionSet unwrap=PermissionSet create=CreatePermissionSet update=UpdatePermissionSet delete=DeletePermissionSet
+s3tables table-buckets list=ListTableBuckets items=tableBuckets id=tableBucketARN:arn get=GetTableBucket create=CreateTableBucket delete=DeleteTableBucket
+s3tables tables parent=table-buckets list=ListTables items=tables id=tableArn:tableARN get=GetTable
