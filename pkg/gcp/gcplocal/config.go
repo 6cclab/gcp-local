@@ -106,6 +106,7 @@ type Config struct {
 	VertexAI       VertexAIConfig           `json:"vertex_ai"`
 	GKE            GKEConfig                `json:"gke"`
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
+	DNS            DNSConfig                `json:"dns"`
 	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
 	SecretManager  SecretManagerConfig      `json:"secret_manager"`
@@ -113,6 +114,10 @@ type Config struct {
 	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
+}
+
+type DNSConfig struct {
+	ClientLocation string `json:"client_location"`
 }
 
 // GKEConfig configures the local cluster runtime.
@@ -151,6 +156,7 @@ func DefaultConfig() *Config {
 	cfg := &Config{
 		DefaultProject: "my-project",
 		CloudSQL:       CloudSQLConfig{ConnectorPort: 3307},
+		DNS:            DNSConfig{ClientLocation: "us-central1"},
 		Compute:        ComputeConfig{VMContainers: "auto"},
 		Dataproc:       DataprocConfig{MaxWorkers: 2},
 		PortBase:       9000,

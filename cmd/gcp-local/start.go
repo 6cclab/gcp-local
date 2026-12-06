@@ -513,6 +513,15 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
+	dnsOptions := dns.Options{ClientLocation: cfg.DNS.ClientLocation, NetworkExists: func(string) bool { return false }}
+	if lbs != nil {
+		dnsOptions.NetworkExists = lbs.DNSNetworkExists
+		dnsOptions.ClientNetwork = lbs.DNSClientNetwork
+		dnsOptions.LoadBalancerHealthy = func(t dns.LoadBalancerTarget) bool {
+			return lbs.DNSLoadBalancerHealthy(t.Project, t.Region, t.IPAddress, t.Port, t.IPProtocol, t.NetworkURL)
+		}
+	}
+	zones.Configure(dnsOptions)
 	var gkeSvc *gke.Service
 	var gkeHandler http.Handler
 	if cfg.Services["gke"].Enabled {
@@ -815,21 +824,44 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 
-	// Cloud DNS answers DNS queries over UDP on its API's port number, on
-	// every address its host resolves to (IPv4 and IPv6 for localhost).
+	// Cloud DNS shares its API port with TCP and UDP queries.
 	if cfg.Services["dns"].Enabled {
-		_, port, _ := net.SplitHostPort(sm.Addr("dns"))
+		apiHost, port, _ := net.SplitHostPort(sm.Addr("dns"))
 		pcs, err := dns.ListenUDP(context.Background(), cfg.Services["dns"].Listen, port)
 		if err != nil {
 			return fmt.Errorf("dns: %w\nAnother program is using UDP port %s. Stop it, or set port_base in %s or %s to use other ports", err, port, configPath, gcplocal.EnvPortBase)
 		}
+		var additional []net.Listener
 		for _, pc := range pcs {
 			stop, err := zones.ServeUDP(pc)
 			if err != nil {
 				return fmt.Errorf("dns: %w", err)
 			}
 			defer stop()
+
+			// The HTTP listener binds one address for a hostname such as localhost.
+			// DNS clients can also choose any of the hostname's other addresses.
+			host, _, _ := net.SplitHostPort(pc.LocalAddr().String())
+			if !net.ParseIP(apiHost).IsUnspecified() && host != apiHost {
+				ln, err := net.Listen("tcp", pc.LocalAddr().String())
+				if err != nil {
+					return fmt.Errorf("dns TCP: %w", err)
+				}
+				additional = append(additional, ln)
+				defer ln.Close()
+			}
 		}
+		var tcp net.Listener
+		sm.WrapListener("dns", func(listener net.Listener) net.Listener {
+			httpListener, dnsListener := dns.ShareTCP(listener, additional...)
+			tcp = dnsListener
+			return httpListener
+		})
+		stop, err := zones.ServeTCP(tcp)
+		if err != nil {
+			return fmt.Errorf("dns TCP: %w", err)
+		}
+		defer stop()
 	}
 
 	rs := runState{local.RunState{PID: os.Getpid()}}

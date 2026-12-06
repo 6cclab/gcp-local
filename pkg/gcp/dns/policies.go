@@ -27,6 +27,15 @@ type resource struct {
 var policies = resource{
 	kind: "policy", nameField: "name", param: "policy", apiKind: "dns#policy", hasID: true,
 	listKind: "dns#policiesListResponse", listField: "policies", patchField: "policy",
+	validate: func(c *call, _ string, d doc) error {
+		if err := limit("targetNameServersPerPolicy", len(objects(object(d, "alternativeNameServerConfig"), "targetNameServers"))); err != nil {
+			return err
+		}
+		if err := limit("networksPerPolicy", len(objects(d, "networks"))); err != nil {
+			return err
+		}
+		return c.checkNetworks(d, "entity.policy.networks")
+	},
 	beforeDelete: func(_ *call, _ string, d doc) error {
 		if n, _ := d["networks"].([]any); len(n) > 0 {
 			return notEmpty("The policy '%s' can't be deleted while it is attached to networks. Remove its networks first.", str(d, "name"))
@@ -38,6 +47,12 @@ var policies = resource{
 var responsePolicies = resource{
 	kind: "responsePolicy", nameField: "responsePolicyName", param: "responsePolicy", apiKind: "dns#responsePolicy", hasID: true,
 	listKind: "dns#responsePoliciesListResponse", listField: "responsePolicies", patchField: "responsePolicy",
+	validate: func(c *call, _ string, d doc) error {
+		if err := limit("networksPerResponsePolicy", len(objects(d, "networks"))); err != nil {
+			return err
+		}
+		return c.checkNetworks(d, "entity.responsePolicy.networks")
+	},
 	beforeDelete: func(c *call, _ string, d doc) error {
 		name := str(d, "responsePolicyName")
 		for _, k := range []string{"networks", "gkeClusters"} {
@@ -64,12 +79,21 @@ var rules = resource{
 
 var behaviors = []string{"behaviorUnspecified", "bypassResponsePolicy"}
 
-func validateRule(_ *call, _ string, d doc) error {
+func validateRule(c *call, parent string, d doc) error {
 	name, ok := normalizeDomain(str(d, "dnsName"))
 	if !ok {
 		return invalidValue("entity.responsePolicyRule.dnsName", str(d, "dnsName"))
 	}
 	d["dnsName"] = name
+	existing, err := listDocs(c.db, "rule", parent)
+	if err != nil {
+		return err
+	}
+	for _, rule := range existing {
+		if str(rule, "ruleName") != str(d, "ruleName") && str(rule, "dnsName") == name {
+			return alreadyExists("A response policy rule for '%s' already exists.", name)
+		}
+	}
 	local, hasLocal := d["localData"].(map[string]any)
 	behavior := str(d, "behavior")
 	if hasLocal == (behavior != "" && behavior != "behaviorUnspecified") {
@@ -80,9 +104,7 @@ func validateRule(_ *call, _ string, d doc) error {
 	}
 	if hasLocal {
 		items, _ := local["localDatas"].([]any)
-		if len(items) == 0 {
-			return badRequest("Invalid value for 'entity.responsePolicyRule.localData.localDatas': at least one record set is required.")
-		}
+		types := map[string]bool{}
 		for i, item := range items {
 			raw, err := json.Marshal(item)
 			if err != nil {
@@ -95,6 +117,10 @@ func validateRule(_ *call, _ string, d doc) error {
 			if err := normalizeAddition(".", "entity.responsePolicyRule.localData.localDatas["+strconv.Itoa(i)+"]", &r); err != nil {
 				return err
 			}
+			if r.Name != name || types[r.Type] || r.Type == "NS" || r.Type == "SOA" || len(r.RoutingPolicy) != 0 {
+				return invalidValue("entity.responsePolicyRule.localData.localDatas["+strconv.Itoa(i)+"]", string(raw))
+			}
+			types[r.Type] = true
 			if raw, err = json.Marshal(r); err != nil {
 				return err
 			}
@@ -136,6 +162,10 @@ func (r resource) list(c *call, parent string) (any, error) {
 }
 
 func (r resource) create(c *call, parent string) (int, any, error) {
+	field := map[string]string{"policy": "policies", "responsePolicy": "responsePolicies", "rule": "responsePolicyRulesPerResponsePolicy"}[r.kind]
+	if err := c.checkCount(field, r.kind, parent); err != nil {
+		return 0, nil, err
+	}
 	d, err := c.params()
 	if err != nil {
 		return 0, nil, err
