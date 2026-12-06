@@ -489,28 +489,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	var eventarcFirestore eventarc.Firestore
-	if fsSvc != nil {
-		eventarcFirestore = fsSvc
-	}
-	triggers, err = eventarc.Open(cfg.StateDir, eventarc.Options{
-		BaseURL:        eventarcURL,
-		ManagedIngress: func(r *http.Request) bool { return !enforce.on || run.IsInternal(r, runInternalKey) },
-		Function:       fns.DeliverEvent,
-		Events:         events.Plumbing{PubSub: ps, Storage: store},
-		Firestore:      eventarcFirestore,
-		Run:            runSvc,
-		Client:         internalClient(&http.Client{Timeout: 10 * time.Minute}),
-		WrapAPI:        enforce.api("eventarc"),
-	})
-	if err != nil {
-		return fmt.Errorf("open Eventarc state: %w", err)
-	}
-	fns.SetEventarc(triggers)
-	eventarcHandler, err := triggers.Handler()
-	if err != nil {
-		return err
-	}
 	// Workflows reach gcp-local's own services through their ports (the
 	// googleapis connectors), and write to Cloud Logging when it runs.
 	endpoints := map[string]string{}
@@ -520,7 +498,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: internalClient(enforce.client()),
-		ConnectorToken: enforce.workflowToken()})
+		ConnectorToken: enforce.workflowToken(), CallbackGuard: enforce.guard})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -534,6 +512,17 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
+	// Without Compute there are no networks to check names against, so DNS
+	// keeps the networks it is given.
+	dnsOptions := dns.Options{ClientLocation: cfg.DNS.ClientLocation}
+	if lbs != nil {
+		dnsOptions.NetworkExists = lbs.DNSNetworkExists
+		dnsOptions.ClientNetwork = lbs.DNSClientNetwork
+		dnsOptions.LoadBalancerHealthy = func(t dns.LoadBalancerTarget) bool {
+			return lbs.DNSLoadBalancerHealthy(t.Project, t.Region, t.IPAddress, t.Port, t.IPProtocol, t.NetworkURL)
+		}
+	}
+	zones.Configure(dnsOptions)
 	var gkeSvc *gke.Service
 	var gkeHandler http.Handler
 	if cfg.Services["gke"].Enabled {
@@ -562,6 +551,35 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if err != nil {
 			return err
 		}
+	}
+	var eventarcFirestore eventarc.Firestore
+	if fsSvc != nil {
+		eventarcFirestore = fsSvc
+	}
+	var clusters eventarc.Clusters
+	if gkeSvc != nil {
+		clusters = gkeSvc
+	}
+	triggers, err = eventarc.Open(cfg.StateDir, eventarc.Options{
+		BaseURL:        eventarcURL,
+		ManagedIngress: func(r *http.Request) bool { return !enforce.on || run.IsInternal(r, runInternalKey) },
+		Function:       fns.DeliverEvent,
+		Events:         events.Plumbing{PubSub: ps, Storage: store},
+		Firestore:      eventarcFirestore,
+		Run:            runSvc,
+		Executions:     flows,
+		Functions:      fns,
+		Clusters:       clusters,
+		Client:         internalClient(&http.Client{Timeout: 10 * time.Minute}),
+		WrapAPI:        enforce.api("eventarc"),
+	})
+	if err != nil {
+		return fmt.Errorf("open Eventarc state: %w", err)
+	}
+	fns.SetEventarc(triggers) // closed with fns, above
+	eventarcHandler, err := triggers.Handler()
+	if err != nil {
+		return err
 	}
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
@@ -817,6 +835,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
+	audit := logging.Audit{StateDir: cfg.StateDir, Logs: logWriter, Tokens: enforce.tokens}
+	if cfg.Services["eventarc"].Enabled {
+		audit.OnEntry = triggers.AuditEntry
+	}
 	var started, notBuilt []string
 	for _, name := range gcplocal.ServiceNames {
 		sc := cfg.Services[name]
@@ -838,7 +860,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		default:
 			h = gcplocal.OneVersion(h)
 		}
-		sm.Register(name, sc.Addr(), h)
+		sm.Register(name, sc.Addr(), audit.Wrap(h))
 		started = append(started, name)
 	}
 	sm.OnShutdown("pubsub", ps.EndRequests)
@@ -856,21 +878,47 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 
-	// Cloud DNS answers DNS queries over UDP on its API's port number, on
-	// every address its host resolves to (IPv4 and IPv6 for localhost).
+	// Cloud DNS shares its API port with TCP and UDP queries.
 	if cfg.Services["dns"].Enabled {
-		_, port, _ := net.SplitHostPort(sm.Addr("dns"))
+		apiHost, port, _ := net.SplitHostPort(sm.Addr("dns"))
 		pcs, err := dns.ListenUDP(context.Background(), cfg.Services["dns"].Listen, port)
 		if err != nil {
 			return fmt.Errorf("dns: %w\nAnother program is using UDP port %s. Stop it, or set port_base in %s or %s to use other ports", err, port, configPath, gcplocal.EnvPortBase)
 		}
+		var additional []net.Listener
 		for _, pc := range pcs {
 			stop, err := zones.ServeUDP(pc)
 			if err != nil {
 				return fmt.Errorf("dns: %w", err)
 			}
 			defer stop()
+
+			// The HTTP listener binds one address for a hostname such as localhost.
+			// DNS clients can also choose any of the hostname's other addresses.
+			host, _, _ := net.SplitHostPort(pc.LocalAddr().String())
+			if !net.ParseIP(apiHost).IsUnspecified() && host != apiHost {
+				ln, err := net.Listen("tcp", pc.LocalAddr().String())
+				if err != nil {
+					return fmt.Errorf("dns TCP: %w", err)
+				}
+				additional = append(additional, ln)
+				defer ln.Close()
+			}
 		}
+		var tcp net.Listener
+		sm.WrapListener("dns", func(listener net.Listener) net.Listener {
+			httpListener, dnsListener := dns.ShareTCP(listener, additional...)
+			tcp = dnsListener
+			return httpListener
+		})
+		if tcp == nil {
+			return errors.New("dns TCP: the Cloud DNS API has no listener to share")
+		}
+		stop, err := zones.ServeTCP(tcp)
+		if err != nil {
+			return fmt.Errorf("dns TCP: %w", err)
+		}
+		defer stop()
 	}
 
 	rs := runState{local.RunState{PID: os.Getpid()}}

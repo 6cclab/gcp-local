@@ -25,7 +25,6 @@ import (
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/genproto/googleapis/api/annotations"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -142,7 +141,7 @@ func (s *Service) Close() error {
 // Handler serves the API: gRPC, and REST under /v1/, IAM policies on key
 // rings and keys included.
 func (s *Service) Handler() (http.Handler, error) {
-	g := grpc.NewServer()
+	g := rest.NewGRPCServer()
 	kmspb.RegisterKeyManagementServiceServer(g, s)
 	iampb.RegisterIAMPolicyServer(g, s)
 	autokey, admin := autokeyServer{s: s}, autokeyAdminServer{s: s}

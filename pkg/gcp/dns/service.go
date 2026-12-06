@@ -1,5 +1,5 @@
 // Package dns emulates the Cloud DNS API (v1, and v1beta2 on the same paths)
-// and answers DNS queries over UDP from the record sets it holds.
+// and answers DNS queries over UDP and TCP.
 package dns
 
 import (
@@ -48,6 +48,7 @@ CREATE TABLE changes (
 // One mutex guards all of it, queries included.
 type Service struct {
 	stateDir string
+	options  Options
 	now      func() time.Time
 
 	mu     sync.Mutex

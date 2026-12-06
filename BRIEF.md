@@ -676,6 +676,18 @@ triggers, channels, Workflows, GKE and function destinations, and the network at
 endpoints. `match-path-pattern` works on Firestore's `document` (Phase 27) and Storage's `name`
 (Phase 43).
 
+Built later: Admin Activity audit logs from local REST and unary gRPC methods in the IAM permission
+map, matched by `serviceName`, `methodName`, and `resourceName` (including path patterns). Channels and
+channel connections are stored by the Eventarc API. The Publishing API accepts channel CloudEvents
+and routes them to channel triggers. Workflows starts an execution with the CloudEvent as its JSON
+argument. GKE uses the cluster's Kubernetes service proxy, and Cloud Functions receives the event at
+its invocation URL. HTTP network attachment settings are stored. HTTP delivery uses the endpoint
+directly. The Terraform example includes an audit trigger with a Workflows target and a channel.
+
+Direct Pub/Sub provider filters support exact `type` and select the topic in transport settings. The audit
+log `resourceName` and Firestore paths use the shared matcher. Third-party provider catalogs and
+Eventarc Advanced routing remain outside this implementation.
+
 ### Phase 16: Cloud Logging
 - **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
 
@@ -766,37 +778,33 @@ Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, A
 Directory management.
 
 ### Phase 18: Cloud DNS
-- **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
-  DNS query
 
 Built:
-- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/gcp/dns`): managed
-  zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
-  private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
-  moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
-  settings stored as sent; zone operations; record sets (list with name and type filters, get,
-  create, patch, delete); changes (create, get, list); policies and response policies with their
-  rules (create, get, list, patch, update, delete). Errors follow GCP: 409 on duplicates, 400 for
-  a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
-  without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
-  response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/gcp/dns/server.go`): UDP on the API's port number, on every address the listen
-  host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
-  of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
-  with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
-  type the API accepts is served.
-- **Dashboard**: zones with their record set counts.
-- **IaC**: `examples/gcp/terraform/dns`: a public zone with DNSSEC and records of seven types, a
-  private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
+- **Cloud DNS API v1 and v1beta2** (`pkg/gcp/dns`) for public and private zones, record sets, changes,
+  zone operations, DNS and response policies, response rules, DNS keys and project quotas. Changes
+  update the apex SOA serial. The API checks attached Compute network references and enforces local
+  resource and change limits.
+- **DNS server** on port 9016 over UDP and TCP, shared with REST. It serves authoritative records and
+  referrals with glue, supports wildcards and CNAMEs, and returns NXDOMAIN or NODATA with the SOA.
+  WRR, geo, and primary/backup policies select answers. Geo uses `dns.client_location` (default
+  `us-central1`). Internal load balancer targets use Compute's health state.
+- **DNSSEC** persists KSKs and ZSKs, serves DNSKEY and signed answers with DO, and provides NSEC or
+  NSEC3 denial records and DS digests. Key algorithms include RSA/SHA-256 and ECDSA P-256/SHA-256.
+- **Private resolution** uses the source VPC when a Compute guest's address is visible. Hosts and
+  unrecognized addresses can see all private zones. Forwarding uses UDP with TCP fallback, peering
+  uses the target network, and response rules supply local data, bypass, or NXDOMAIN. Outbound server
+  policies take precedence, and inbound forwarding permits host-resolver fallback for recursive
+  queries outside managed zones.
+- **IaC and dashboard**. The Terraform example exercises a DNSSEC zone, standard and routed records,
+  a VPC, private and forwarding zones, a DNS policy and response rules. The dashboard shows zones
+  with their record set counts.
 
-Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
-DNSSEC signing (the config is stored, answers are unsigned, and there are no DNSKEY or DS
-records), DNS keys, DNS over TCP, zone transfers, delegation (an NS record below the apex is
-answered as an ordinary record, not as a referral), recursion and forwarding (forwarding and
-peering zones are stored and hold no records, names outside every zone are refused), policies and
-response policy rules (stored; they don't change answers, and a response policy's rules aren't
-applied), the networks a private zone, policy or response policy names (kept as sent, not checked
-against Compute, and a private zone answers every client), project quotas (`projects.get`).
+AXFR and IXFR return REFUSED because Cloud DNS has no zone transfer service.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
+
+Settings stored without data-plane behavior include query logging, DNSSEC transfer mode,
+Service Directory zones, GKE bindings and external endpoint health checks. Google-managed ingress
+addresses and upstream target ranking are outside the local emulator.
 
 ### Phase 19: Memorystore for Redis
 - **Instances** that are real Redis servers, so `google_redis_instance` gives you something to
@@ -903,7 +911,7 @@ Built:
   UpdateInstance returns, from the recorded instances, because the emulator can't update an instance
   and Terraform does for any label, display name or node count change. Nodes and processing units
   are kept consistent as the emulator reports them.
-- **IAM** on instances and databases (REST): policies with etags and conditions through `iampolicy`,
+- **IAM** on instances and databases initially used REST. Policies have etags and conditions through `iampolicy`,
   for an instance or database that exists, dropped when it's deleted.
 - **Dashboard**: instances (config, capacity) with their databases (dialect, tables).
 - **IaC**: `examples/gcp/terraform/spanner`: an instance with labels, a database with DDL and an index,
@@ -923,10 +931,9 @@ writes. Not tried: a self-referencing foreign key whose rows span several load b
 PROTO and ENUM columns, and a partitioned DML longer than the delay (saved half done, then completed by
 the next save).
 
-Not emulated: IAM over gRPC (the emulator
-answers unimplemented), instance configs (the emulator knows only `emulator-config`; an instance can
-name any), moving an instance to another config, autoscaling, `filter` on ListInstances, instance
-partitions, backups and restores (the emulator's), CMEK, and any enforcement of IAM.
+Instance configs, moves, list filters, IAM policy storage over gRPC and REST, and backups
+and restores were added in Phase 48. Phase 47 added optional IAM enforcement. Instance
+partitions, autoscaling and CMEK remain outside the emulator.
 
 ### Phase 22: Cloud Bigtable and Datastore
 - **Cloud Bigtable** — data, table administration and instance administration, for client libraries
@@ -982,12 +989,11 @@ Built (Datastore, port 9021):
   Firestore service already answers. A Docker test runs Google's Go Datastore client (put, get,
   queries, aggregation, a transaction, an insert that fails, a restart) against the real emulator.
 
-Not emulated: backups, authorized, logical and materialized views,
-memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
-change streams, automated backup policies and row key schemas, CMEK, data
-placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
-phase adds Datastore indexes, managed transfers and named database persistence.
+Phase 48 added backups, snapshots, authorized views, resource IAM policies and change streams.
+Logical and materialized views, schema bundles and row key schemas are stored definitions.
+Memory layers, hot tablets, CMEK, placement and replication between clusters, real node counts,
+autoscaling and `ignore_warnings` remain outside the emulator. The Firestore and Datastore
+Admin phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1169,7 +1175,7 @@ Built:
   `userEnvVars` and `callLogLevel`. A new revision for every change except labels. The source is parsed
   on deploy, and a bad one fails the operation.
 - **Executions API v1** (gRPC and REST on the same port): create (with a JSON argument), get, list (BASIC
-  and FULL views; newest first, `filter` and `orderBy` ignored) and cancel. Executions run in goroutines,
+  and FULL views, newest first), and cancel. Executions run in goroutines,
   with `sys.sleep` and retry backoff on an injectable clock. An execution running when the stack stops
   comes back `FAILED`.
 - **An interpreter in pure Go** (`program.go` parses, `expr.go` evaluates expressions, `interp.go` is the
@@ -1188,15 +1194,20 @@ Built:
 
 Built later (wave 2): callbacks (`events.create_callback_endpoint`, `events.await_callback` on the
 injected clock, Executions REST `callbacks.list`; in memory, dropped when the execution ends), step
-entries per named step (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
+entries (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
 execution ends, up to 10,000), `sys.sleep_until`, `hash.*`, `retry.always`/`never`/`default_backoff`,
 `experimental.executions.run`/`map`, `ParallelNestedError` for a failing branch, and the documented 1.25
 backoff multiplier for `http.default_retry`. The Go gRPC client (cloud.google.com/go/workflows v1.22.1)
 has no ListStepEntries or ListCallbacks, so both are REST routes beside the gRPC service.
 `retry_policy()` and `events.publish` aren't in Google's standard library reference.
 
-Not emulated: list filters, execution history levels, `navigationInfo`, step entries for unnamed steps,
-callback auth (any caller is accepted), CMEK (accepted, not used) and quotas.
+Built later: workflow and execution list filters reuse Secret Manager's AIP-160 parser for state,
+timestamps, labels, and boolean expressions. Basic execution history includes unnamed step entries
+and `navigationInfo`. Detailed history captures in-scope variables and iteration progress. Set the
+level on the workflow or override it on an execution through REST. With IAM enforcement enabled,
+callback requests are checked for `workflows.callbacks.send` on the workflow.
+
+Not emulated: CMEK (accepted, not used), custom list ordering and quotas.
 
 ### Phase 29: AlloyDB
 - **AlloyDB** (`pkg/gcp/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
@@ -1664,7 +1675,7 @@ connector denied for its account until it has the role. Not tested here: the emu
 stand-in that answers after the guard.
 
 Not checked: the Cloud SQL Admin API, Cloud Run's v1 endpoints (domain mappings, Knative) and source
-builds, Workflows callbacks, the Firestore emulator's rules and event endpoints, BigQuery dataset access
+builds, the Firestore emulator's rules and event endpoints, BigQuery dataset access
 lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
@@ -1712,6 +1723,27 @@ Built:
 
 Custom build worker pool and VPC connector settings are stored. GPU jobs and builds from source
 repositories are unsupported.
+
+### Phase 49: Spanner and Bigtable admin and data protection
+
+Built: Spanner serves common regional and multi-region instance configs, stores custom configs
+and completes instance moves as operations. Instance lists use the shared filter parser. Backup
+creation captures schema and rows through the Spanner emulator, and restore recreates the database
+and writes mutation batches. Backup copies are independent, expiration uses the service clock,
+and UTC backup schedules make full backups when due.
+
+Built: Bigtable serves backups, snapshots and restores using its emulator's table admin and
+row APIs. Automated backup policies schedule copies on the service clock. Authorized views
+enforce subset definitions on data calls. Change streams retain successful proxy mutations
+in commit order with one partition and resumable tokens. Logical and materialized views,
+schema bundles and row key schemas are stored definitions. Bigtable SQL and materialization
+require execution support from the emulator.
+
+Spanner instance, database and backup policies and Bigtable instance, table, authorized-view
+and backup policies use project IAM storage. Resource bindings participate in enforcement when
+enabled. Docker tests exercise backup restore in both emulators, Spanner database-level grants,
+and Bigtable authorized views and change streams. The Terraform examples exercise the new
+admin resources and check a clean plan after apply.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

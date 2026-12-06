@@ -65,7 +65,7 @@ CREATE TABLE spanner_databases (
 	name TEXT PRIMARY KEY, -- projects/P/instances/I/databases/D
 	spec TEXT NOT NULL     -- dbSpec, as JSON
 );
-`, lro.Schema("spanner_operations")}
+`, lro.Schema("spanner_operations"), gcplocal.RecordSchema}
 
 // dbSpec is what gcp-local keeps of a database: enough to create it again.
 type dbSpec struct {
@@ -96,7 +96,8 @@ type Service struct {
 	ops *lro.Store // the operations of UpdateInstance
 
 	// snapMu keeps the saves of the emulator's state in order.
-	snapMu sync.Mutex
+	maintenanceMu sync.Mutex
+	snapMu        sync.Mutex
 
 	// Rows: the databases written since they were saved, those whose saved
 	// rows couldn't be loaded (and so aren't overwritten), and a lock that
@@ -371,6 +372,7 @@ func (s *Service) restoreProject(ctx context.Context, db *sql.DB) error {
 		parent, id, _ := splitName(n.name)
 		// Output fields aren't part of a create request, and the emulator
 		// reports both nodes and processing units but takes only one.
+		inst.Config = emulatorConfig(projectOf(n.name))
 		inst.Name, inst.State, inst.CreateTime, inst.UpdateTime, inst.EndpointUris = "", 0, nil, nil, nil
 		if inst.ProcessingUnits%1000 == 0 {
 			inst.ProcessingUnits = 0
@@ -503,11 +505,15 @@ func (s *Service) record(ctx context.Context, project string) error {
 			return err
 		}
 	}
+	for _, name := range gone {
+		if err := gcplocal.DeleteResourceTree(tx, name); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	for _, name := range gone {
-		iampolicy.Delete(db, name)
 		s.forgetRows(name)
 	}
 	// A schema change can leave saved rows that no longer fit (a dropped

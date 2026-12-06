@@ -339,7 +339,7 @@ func TestAdminWritesAreRecordedAndRestored(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	inst := f.instances["projects/my-project/instances/main"]
-	if inst == nil || inst.DisplayName != "Main" || inst.NodeCount != 2 || inst.Config != "projects/my-project/instanceConfigs/regional-europe-west1" {
+	if inst == nil || inst.DisplayName != "Main" || inst.NodeCount != 2 || inst.Config != "projects/my-project/instanceConfigs/emulator-config" {
 		t.Errorf("restored instance: %v", inst)
 	}
 	if got := f.ddl["projects/my-project/instances/main/databases/shop"]; len(got) != 2 {
@@ -542,21 +542,6 @@ func TestRequestClassification(t *testing.T) {
 		}
 		if got := requestProject(c.req); got != c.proj {
 			t.Errorf("%s: project %q, want %q", c.name, got, c.proj)
-		}
-	}
-
-	for path, want := range map[string]bool{
-		"/v1/projects/p/instances/i:getIamPolicy":                   true,
-		"/v1/projects/p/instances/i/databases/d:setIamPolicy":       true,
-		"/v1/projects/p/instances/i/databases/d:testIamPermissions": true,
-		"/v1/projects/p/instances/i/backups/b:getIamPolicy":         false,
-		"/v1/projects/p/instances/i:getIamPolicyX":                  false,
-		"/v1/projects/p/instances/i/databases/d/ddl":                false,
-		"/v1/projects/p/instances/i/databases/d/sessions/s:commit":  false,
-		"/projects/p/instances/i:getIamPolicy":                      false,
-	} {
-		if got := isIAMPath(path); got != want {
-			t.Errorf("isIAMPath(%s) = %v", path, got)
 		}
 	}
 

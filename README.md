@@ -86,7 +86,7 @@ State: /Users/you/.gcp-local
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
-| 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
+| 9016 | Cloud DNS (REST), and a DNS server on the same port over UDP and TCP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
 | 9018 | Cloud SQL Admin API (v1beta4). Public instances publish their database ports, shown in the console | endpoint option |
 | 3307 | Cloud SQL connector TLS tunnel | Cloud SQL connectors and Auth Proxy v2 |
@@ -561,14 +561,16 @@ Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lack
   and when gcp-local stops, then loaded back once the databases exist again, in both SQL dialects.
   If gcp-local is killed instead of stopped, the last few seconds of writes are lost. Saving 10,000
   rows took about 0.1 s and loading them 0.4 s (5 columns, 1.5 MB). Snapshots include the rows.
-- Updating an instance (a label, display name or node count), which Terraform does. gcp-local
-  keeps the instance's settings; the emulator doesn't use them.
-- IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
-  `google_spanner_database_iam_*`. They're stored and returned, and checked when
-  [IAM is enforced](#enforcing-iam).
+- Common regional and multi-region instance configs, plus stored custom configs. Instance
+  updates and moves preserve the selected config while the emulator uses a single local
+  placement. Instance lists support `name:`, `labels.KEY:` and `state:` filters.
+- IAM policies on instances, databases and backups over gRPC and REST. Resource-level grants
+  count when [IAM is enforced](#enforcing-iam).
+- Backups capture the database DDL and rows. You can copy a backup, change its expiration, and
+  restore it to a new database. Backup schedules run in UTC and expired backups are removed
+  according to the local service clock.
 
-Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
-capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+[BRIEF.md](BRIEF.md) lists the remaining emulator limits.
 
 ## Bigtable
 
@@ -586,6 +588,15 @@ the Instance Admin API itself:
   once the tables exist. A kill instead of a stop loses the last few seconds of writes. Saving or
   loading 10,000 rows took under 0.1 s. Snapshots include the rows.
 - Tables need an instance, as in Bigtable: create it with Terraform or `InstanceAdminClient` first.
+
+- Backups and snapshots capture schema and cells with their timestamps. Restore creates a
+  new table. Automated backup policies and expiration use the local service clock.
+- Authorized views restrict rows by prefix and cells by family and qualifier. Requests for
+  rows or mutations outside the subset return `PERMISSION_DENIED`. Table, authorized-view
+  and backup IAM policies count when [IAM is enforced](#enforcing-iam).
+- Change streams expose one partition per table and retain writes received by the proxy for the
+  configured duration. Logical-view SQL, materialized-view SQL, schema bundles and row key
+  schemas are stored definitions. The emulator does not execute Bigtable SQL or materialize views.
 
 Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `gcp-local terraform` sets it for
 Terraform, since the provider reaches instances and tables over gRPC.
@@ -734,13 +745,25 @@ The [Terraform example](examples/gcp/terraform/workerpool) keeps two workers run
 
 ## Eventarc
 
-A trigger delivers Pub/Sub messages, Cloud Storage object events from a bucket, or
-[Firestore document changes](#triggers), to a Cloud Run service (at the trigger's path) or an HTTP endpoint, as the same CloudEvents Eventarc sends, with an
-ID token for the trigger's service account (not signed by Google). As in Google Cloud, a Pub/Sub
-trigger without a topic gets one made for it, and events reach the trigger through a Pub/Sub
-subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
-the trigger's retry policy allows one attempt. The console shows how many events each trigger has
-delivered since gcp-local started, and what the last one got back.
+Eventarc routes Pub/Sub messages, Cloud Storage object events, [Firestore document changes](#triggers),
+Admin Activity audit logs, and events published to channels. Targets can be Cloud Run services,
+HTTP endpoints, Workflows, GKE services, or Cloud Functions. Workflows receive the CloudEvent as
+their execution argument. GKE delivery uses the cluster's Kubernetes service proxy. HTTP endpoint
+network attachments are stored, and the emulator sends requests directly to the configured URL.
+
+- Direct Pub/Sub triggers filter on event type and use `transport.pubsub.topic` to select the topic.
+  Eventarc creates a topic if the field is omitted. Pub/Sub retries failed push deliveries with
+  backoff, subject to the trigger's retry policy.
+- Administrative mutations in the local IAM method map generate `cloudaudit.googleapis.com/activity`
+  entries over REST and unary gRPC. Audit triggers filter on `serviceName`, `methodName`, and
+  optionally `resourceName`, which supports `match-path-pattern`.
+- Create a channel and optionally use its activation token to create a channel connection. Send
+  CloudEvents through the Eventarc Publishing API's `publishEvents` or
+  `publishChannelConnectionEvents` methods on the Eventarc port. The publishing API reports delivery
+  failures to its caller. Audit log delivery is attempted when the log is written.
+- The console shows delivery counts since startup and the latest response. The
+  [Terraform example](examples/gcp/terraform/eventarc) includes a channel and an audit trigger that
+  starts a workflow.
 
 Cloud Storage triggers can limit delivery to object names that match a `name` Eventarc path
 pattern, such as `incoming/**/*.json`. Object ACL changes publish `OBJECT_METADATA_UPDATE`
@@ -764,7 +787,8 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
 - **Executions** run in the background, on gcp-local's clock. `getExecution` shows `state`,
   `result`, `error` (payload, context and stack trace), `status.currentSteps`, `workflowRevisionId`
   and `duration`. `cancelExecution` stops one. An execution that was running when gcp-local stopped
-  comes back `FAILED`. Lists are newest first, and `filter` and `orderBy` are ignored.
+  comes back `FAILED`. Workflow and execution lists accept `filter` expressions for state,
+  timestamps and labels with `NOT`, `AND` and `OR`. Executions are listed newest first.
 - **The language**: `assign`, `call` (`args`, `result`), `switch`, `next`, `return`, `raise`, `try`
   with `except` and `retry` (`${http.default_retry}`, `${http.default_retry_non_idempotent}`, your own
   predicate subworkflow, backoff), `for` (`in`, `range`, `index`, `break`, `continue`), `parallel`
@@ -784,12 +808,16 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   seconds (12 hours by default, on gcp-local's clock; then `TimeoutError`), and returns `http_request`
   (`body`, `headers`, `method`, `query`, `url`), `received_time` and `type`. A JSON or text body is
   decoded. A request that arrives before the workflow waits is kept for the next wait. The execution is
-  `ACTIVE` while it waits. Any caller is accepted. The Executions REST API lists an execution's
+  `ACTIVE` while it waits. With IAM enforcement enabled, callers need a bearer token with
+  `workflows.callbacks.send` on the workflow. In permissive mode any caller can send a callback.
+  The Executions REST API lists an execution's
   callbacks (`GET .../executions/E/callbacks`); the Go gRPC client has no method for it, so use
   `google.golang.org/api/workflowexecutions/v1`.
-- **Execution history.** `GET .../executions/E/stepEntries` and `.../stepEntries/ID`: one entry per
-  named step that ran, with its type, state and exception, kept after the execution ends and across
-  restarts (REST only, as for callbacks).
+- **Execution history.** `GET .../executions/E/stepEntries` and `.../stepEntries/ID`: entries for
+  named steps and generated entries such as `check.condition1`, with navigation to parents,
+  children and adjacent entries. Basic history is the default. Detailed history includes in-scope
+  variables and iteration progress. Set `executionHistoryLevel` on the workflow or override it
+  when creating an execution over REST. History is kept after completion and across restarts.
 - **Parallel failures** raise `ParallelNestedError`, with each failed branch's error in `errors`, in
   branch order.
 - **Connectors** to gcp-local's own services: `googleapis.pubsub.v1...` (publish, topics,
@@ -803,7 +831,7 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   `workflows.googleapis.com/executions_system`.
 
 Not emulated: keyword arguments in expressions, customer-managed encryption keys (accepted, not
-used), execution history levels and step entries for unnamed steps, `navigationInfo`, callbacks
+used), custom list ordering, callbacks
 across a restart (a running execution comes back `FAILED` anyway), and quotas. Guesses, not checked
 against Google: the shape of `ParallelNestedError`, the argument names of `experimental.executions.*`,
 and what `hash.compute_hmac` and `retry.default_backoff` return.
@@ -928,23 +956,41 @@ a local webhook.
 
 ## Cloud DNS
 
-Managed zones (public and private), record sets, changes, policies, response policies and their
-rules are kept per project, through the Cloud DNS API or Terraform. Every new zone gets its SOA and
-NS records, and a public zone its four name servers, as in Google Cloud. A change is checked as
-Google Cloud checks it: a record outside the zone, a duplicate, a CNAME beside other records, or a
-delete that doesn't match what's stored is refused with the same status.
-
-gcp-local also answers DNS queries over UDP on the Cloud DNS port number (9016), from the records
-of every zone in every project, public and private. The longest matching zone answers,
-authoritatively; a name inside a zone that isn't there is NXDOMAIN, and a name outside every zone is
-refused. A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA and PTR work, as do wildcards and ANY.
+The REST API and DNS server share port 9016. DNS queries work over UDP and TCP. Managed zones get
+apex SOA and NS records. A delegated child returns its NS records and in-zone glue as a referral.
+Cloud DNS does not support zone transfers, so gcp-local refuses AXFR and IXFR.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
 
 ```sh
 dig @localhost -p 9016 www.example.com A
+dig @localhost -p 9016 +tcp +dnssec www.example.com A
 ```
 
-Policies, response policies and DNSSEC settings are stored, so Terraform applies and plans cleanly,
-but they don't change what the server answers. See BRIEF.md for what isn't emulated.
+Weighted record sets choose by weight. Geolocation uses `dns.client_location` in `config.json`,
+which defaults to `us-central1`. If that region has no usable targets, gcp-local checks the remaining
+regions in configured order, subject to geo fencing. Primary/backup policies and health-checked
+internal load balancer targets use Compute's local backend health, including trickle traffic.
+
+Zones with DNSSEC enabled persist an RSA/SHA-256 or ECDSA P-256/SHA-256 key for each signing role.
+Query the zone apex for DNSKEY records and use the `dnsKeys` API for key metadata and DS digests.
+Queries with the DO bit receive signatures and NSEC or NSEC3 denial records.
+
+A private zone, DNS policy, or response policy checks that its networks exist in Compute when
+saved. With Compute disabled, the networks are kept as sent.
+When gcp-local can identify a Compute VM's source address, it uses that VM's VPC for private zone
+and policy visibility. Host clients and clients whose network cannot be identified see every private
+zone. Docker Desktop or network address translation can hide the original VM address.
+
+Forwarding zones send queries to their target servers over UDP and retry over TCP on truncation or
+failure. Local targets can use an explicit IP and port, such as `127.0.0.1:5353`. Peering zones resolve
+through the target network. Alternative name servers take precedence over response policies and zone
+lookup. Response rules can return local records, bypass the policy, or return NXDOMAIN with empty
+local data. If an eligible DNS policy enables inbound forwarding, recursive queries outside the
+local zones use the host resolver. Otherwise, the server refuses those queries.
+[Google Cloud DNS resolution order](https://docs.cloud.google.com/dns/docs/vpc-name-res-order)
+
+`projects.get` reports local quota limits. DNS query logging, Service Directory zones, GKE bindings,
+and external endpoint health-check settings are stored and have no effect on answers.
 
 ## Memorystore for Redis
 
@@ -1741,7 +1787,7 @@ service's, the project's for everything):
   Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
   sessions and queries, rows, and BigQuery jobs with the tables they read and write.
 - **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
-  endpoints (domain mappings, Knative services) and its source builds, Workflows callbacks, the
+  endpoints (domain mappings, Knative services) and its source builds, the
   Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
   Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
 
