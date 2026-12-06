@@ -14,6 +14,7 @@ import (
 	"gcp-local/pkg/gcp/bigquery"
 	"gcp-local/pkg/gcp/bigtable"
 	"gcp-local/pkg/gcp/cloudsql"
+	"gcp-local/pkg/gcp/database"
 	"gcp-local/pkg/gcp/datastore"
 	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/redis"
@@ -41,6 +42,9 @@ var pullServices = []struct {
 	}},
 	{"datastore", func(getenv func(string) string) []string {
 		return []string{or(getenv(envDatastoreImage), datastore.DefaultImage)}
+	}},
+	{"database", func(getenv func(string) string) []string {
+		return []string{or(getenv(envDatabaseImage), database.DefaultImage)}
 	}},
 	{"bigtable", func(getenv func(string) string) []string {
 		return []string{or(getenv(envBigtableImage), bigtable.DefaultImage)}

@@ -16,15 +16,15 @@ func TestPullPlan(t *testing.T) {
 	}
 	noEnv := func(string) string { return "" }
 
-	// Every image once; the emulator image Firestore, Datastore and Bigtable
-	// share is fetched once for all three.
+	// Every image once; the emulator image Firestore, Datastore, the Realtime
+	// Database and Bigtable share is fetched once for all four.
 	plan, err := pullPlan(nil, noEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "gcr.io/buildpacks/builder:latest functions\n" +
 		"buildpacksio/pack:0.40.11 functions\n" +
-		"gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-emulators firestore,datastore,bigtable\n" +
+		"gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-emulators firestore,datastore,database,bigtable\n" +
 		"gcr.io/cloud-spanner-emulator/emulator:1.5.59 spanner\n" +
 		"ghcr.io/goccy/bigquery-emulator:0.8.1 bigquery\n" +
 		"redis:7.2 redis\n" +
