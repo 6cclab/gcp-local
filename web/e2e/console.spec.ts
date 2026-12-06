@@ -2,6 +2,7 @@
 // check the parts are wired together; the rules are in the unit tests.
 // Every wait is for something to appear.
 import { expect, test, type Page } from "@playwright/test";
+import { notice } from "./notice";
 
 const url = (path: string) => process.env.CONSOLE_URL + path;
 
@@ -53,11 +54,11 @@ test("saves an edit through the JSON editor, after the Terraform warning", async
   await editor.fill(JSON.stringify({ ...JSON.parse(await editor.inputValue()), messageRetentionDuration: retention }, null, 2));
   await expect(page.locator(".foot")).toContainText("messageRetentionDuration changed");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Save a field Terraform manages?" });
   await expect(dialog).toContainText("google_pubsub_topic.orders");
   await expect(dialog.locator(".add")).toHaveText(`+  message_retention_duration = "${retention}"`);
   await dialog.getByRole("button", { name: "Save anyway" }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(notice(page, "Saved.")).toBeVisible();
   expect((await gcp(page, "pubsub", "/v1/projects/my-project/topics/orders")).messageRetentionDuration).toBe(retention);
 });
 
@@ -66,7 +67,7 @@ test("creates a bucket and uploads an object to it", async ({ page }) => {
   await page.goto(url("/projects/my-project/storage/buckets"));
   await page.getByLabel("name").fill(bucket);
   await page.getByRole("button", { name: "Create bucket" }).click();
-  await expect(page.getByRole("status")).toHaveText(`Created ${bucket}.`);
+  await expect(notice(page, `Created ${bucket}.`)).toBeVisible();
   await page.locator(".tr", { hasText: bucket }).click();
   await page.getByRole("link", { name: "Objects" }).click();
   await page.getByLabel("Files to upload").setInputFiles({ name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("hello from the console") });
@@ -82,9 +83,9 @@ test("imports a JSON file into a collection and downloads it back", async ({ pag
   await page.goto(url(`/projects/my-project/firestore/documents?path=${collection}`));
   await page.getByRole("button", { name: "Import JSON" }).click();
   await page.getByLabel("JSON file to import").setInputFiles({ name: "orders.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
-  await expect(page.getByRole("dialog")).toContainText("keyed by ID, 1041 to 1042");
-  await page.getByRole("dialog").getByRole("button", { name: "Import 2 documents" }).click();
-  await expect(page.getByRole("status")).toHaveText(`Imported 2 documents into ${collection}.`);
+  await expect(page.getByRole("dialog", { name: `Import documents into ${collection}` })).toContainText("keyed by ID, 1041 to 1042");
+  await page.getByRole("dialog", { name: `Import documents into ${collection}` }).getByRole("button", { name: "Import 2 documents" }).click();
+  await expect(notice(page, `Imported 2 documents into ${collection}.`)).toBeVisible();
   await expect(page.locator(".tr", { hasText: "1041" })).toContainText('"city":"Lisbon"');
   const doc = await gcp(page, "firestore", `/v1/projects/my-project/databases/(default)/documents/${collection}/1042`);
   expect(doc.fields.total).toEqual({ integerValue: "3" });
@@ -104,9 +105,9 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   await expect(page.locator(".rtkids")).toContainText(`No data at /${node}`);
   await page.getByRole("button", { name: "Import JSON" }).click();
   await page.getByLabel("JSON file to import").setInputFiles({ name: "users.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
-  await expect(page.getByRole("dialog")).toContainText("u_1041 to u_1042");
-  await page.getByRole("dialog").getByRole("button", { name: "Import 2 keys" }).click();
-  await expect(page.getByRole("status")).toHaveText(`Imported 2 keys into /${node}.`);
+  await expect(page.getByRole("dialog", { name: `Import JSON into /${node}` })).toContainText("u_1041 to u_1042");
+  await page.getByRole("dialog", { name: `Import JSON into /${node}` }).getByRole("button", { name: "Import 2 keys" }).click();
+  await expect(notice(page, `Imported 2 keys into /${node}.`)).toBeVisible();
   await page.locator(".tr", { hasText: "u_1041" }).click();
   const editor = page.getByLabel(`${node}/u_1041 as JSON`);
   await expect(editor).toHaveValue(/"plan": "pro"/);
@@ -115,10 +116,10 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   await expect.poll(() => gcp(page, "database", `/${node}/u_1041/plan.json?ns=my-project`)).toBe("team");
   await expect(page.locator(".tr", { hasText: "u_1041" })).toContainText('"plan":"team"');
   await page.getByRole("button", { name: "Rules", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Rules for my-project");
+  await expect(page.getByRole("dialog", { name: "Rules for my-project" })).toBeVisible();
   await expect(page.getByLabel("Rules as JSON")).toContainText('".write"');
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("dialog", { name: "Rules for my-project" }).getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog", { name: "Rules for my-project" })).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download JSON" }).click();
   const saved = await download;

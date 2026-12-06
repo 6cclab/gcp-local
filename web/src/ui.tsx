@@ -1,29 +1,10 @@
-// Shared pieces: icons by name, links that route without a reload, the
-// toast, and the dialog.
+// Shared pieces: links that route without a reload, the toast, and the
+// dialog.
 
-import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import {
-  Activity, AlarmClock, Archive, ArrowUpRight, Box, Boxes, Check, ChevronDown, ChevronRight, ChevronsUpDown, Clock, Container, Copy,
-  Building2, ChartColumn, Cloud, Database, DatabaseZap, Download, File, FileCode2, Flame, Folder, Globe, HardDrive, KeyRound, Layers, LayoutGrid, ListChecks, ListTree, LockKeyhole,
-  Network, Package, Pencil, Play, Plus, RadioTower, RefreshCw, Rows3, ScrollText, Search, Send, Server, Shield, SquareFunction, Table2,
-  Trash2, TriangleAlert, Upload, Workflow, X, Zap, type LucideIcon,
-} from "lucide-react";
+import { CopyIcon } from "lucide-react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { toast } from "@/components/ui/toast";
 import { href, type Route } from "./lib/routes";
-
-const icons: Record<string, LucideIcon> = {
-  activity: Activity, "alarm-clock": AlarmClock, archive: Archive, "arrow-up-right": ArrowUpRight, box: Box, boxes: Boxes, check: Check,
-  "chevron-down": ChevronDown, "chevron-right": ChevronRight, "chevrons-up-down": ChevronsUpDown, clock: Clock, container: Container, copy: Copy,
-  "building-2": Building2, "chart-column": ChartColumn, cloud: Cloud, database: Database, "database-zap": DatabaseZap, download: Download, file: File, "file-code-2": FileCode2, flame: Flame, folder: Folder,
-  globe: Globe, "hard-drive": HardDrive, "key-round": KeyRound, layers: Layers, "layout-grid": LayoutGrid, "list-checks": ListChecks, "list-tree": ListTree,
-  "lock-keyhole": LockKeyhole, network: Network, package: Package, pencil: Pencil, play: Play, plus: Plus, "radio-tower": RadioTower,
-  "refresh-cw": RefreshCw, "rows-3": Rows3, "scroll-text": ScrollText, search: Search, send: Send, server: Server, shield: Shield,
-  "square-function": SquareFunction, "table-2": Table2, "trash-2": Trash2, "triangle-alert": TriangleAlert, upload: Upload, workflow: Workflow, x: X, zap: Zap,
-};
-
-export function Icon({ name, size, style }: { name: string; size?: number; style?: React.CSSProperties }) {
-  const I = icons[name] ?? Box;
-  return <I size={size} strokeWidth={1.75} style={style} aria-hidden="true" />;
-}
 
 /** Moves to a route without reloading the page. */
 export function navigate(r: Route | string, replace = false) {
@@ -57,48 +38,25 @@ export function Link({ to, className, children, title, style }: { to: Route; cla
   );
 }
 
-type Toast = { text: string; bad?: boolean } | null;
-const ToastContext = createContext<(text: string, bad?: boolean) => void>(() => {});
-
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<Toast>(null);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.bad ? 8000 : 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  return (
-    <ToastContext.Provider value={(text, bad) => setToast({ text, bad })}>
-      {children}
-      {toast && (
-        <div className={"toast" + (toast.bad ? " bad" : "")} role="status">
-          {toast.text}
-        </div>
-      )}
-    </ToastContext.Provider>
-  );
-}
-
 /** Shows a short message in the corner: what an action did, or why it
- *  failed. */
-export function useToast() {
-  return useContext(ToastContext);
+ *  failed. A failure stays longer and is announced at once. */
+export function notify(text: string, bad = false) {
+  toast.add({ title: text, type: bad ? "error" : undefined, priority: bad ? "high" : "low", timeout: bad ? 8000 : 3000 });
 }
 
 /** A command to run in a terminal, with a button that copies it. */
 export function Command({ text }: { text: string }) {
-  const toast = useToast();
   const copy = () =>
     navigator.clipboard.writeText(text).then(
-      () => toast(`Copied ${text}.`),
-      (e) => toast(`Couldn't copy: ${(e as Error).message}`, true),
+      () => notify(`Copied ${text}.`),
+      (e) => notify(`Couldn't copy: ${(e as Error).message}`, true),
     );
   return (
     <span className="cmd">
       <span className="faint">$</span>
       {text}
       <button className="copy" onClick={copy} title="Copy" aria-label={`Copy ${text}`}>
-        <Icon name="copy" size={13} />
+        <CopyIcon size={13} />
       </button>
     </span>
   );

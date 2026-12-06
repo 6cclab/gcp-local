@@ -4,12 +4,13 @@
 // schema, with each field's docs beside it; and the warning before saving
 // what Terraform manages.
 
+import { CopyIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useApp } from "../App";
 import type { Type } from "../lib/catalog";
 import { changedFields, changedLines, fieldAtLine, fieldDocs, tokens, validate, type Obj } from "../lib/edit";
 import { drift, hclDiff, type TFResource } from "../lib/terraform";
-import { Dialog, Icon, useToast } from "../ui";
+import { Dialog, notify } from "../ui";
 
 export function Editor(props: {
   service: string;
@@ -22,7 +23,6 @@ export function Editor(props: {
   onSave: (after: Obj) => Promise<void>;
 }) {
   const { catalog } = useApp();
-  const toast = useToast();
   const startText = useMemo(() => JSON.stringify(props.original, null, 2), [props.original]);
   const [text, setText] = useState(startText);
   const [line, setLine] = useState(0);
@@ -48,7 +48,7 @@ export function Editor(props: {
     try {
       await props.onSave(after);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
@@ -179,16 +179,15 @@ export function CodeArea({ label, text, start, onChange, onLine, onSaveKey }: { 
 /** Before saving a resource Terraform manages: what the next apply puts
  *  back, and the HCL change that would keep the edit. */
 export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave }: { tf: TFResource; name: string; changed: string[]; before: Obj; after: Obj; onCancel: () => void; onSave: () => void }) {
-  const toast = useToast();
   const d = drift(tf, changed, after, before);
   const hcl = hclDiff(d.drift);
   const fields = d.drift.map((x) => x.attribute);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(hcl.keep.join("\n"));
-      toast("Copied the HCL.");
+      notify("Copied the HCL.");
     } catch {
-      toast("The browser didn't allow copying. Select the lines and copy them instead.", true);
+      notify("The browser didn't allow copying. Select the lines and copy them instead.", true);
     }
   };
   return (
@@ -218,7 +217,7 @@ export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave
         {d.drift.length > 0 && (
           <button className="btn" onClick={copy}>
             Copy HCL
-            <Icon name="copy" />
+            <CopyIcon />
           </button>
         )}
         <span className="spacer"></span>

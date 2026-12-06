@@ -5,6 +5,7 @@
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place
 // of HTTP calls.
 
+import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { BillingSpend } from "./BillingSpend";
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
@@ -20,7 +21,7 @@ import { type Cursor, firstCursors, nextCursors } from "../lib/paging";
 import { scopeLabel, type Scope } from "../lib/routes";
 import { groups, meta, serviceMeta } from "../lib/services";
 import { managedBy, managedByAws } from "../lib/terraform";
-import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
+import { Dialog, Link, Loading, navigate, Seg, notify } from "../ui";
 import { Editor } from "./Editor";
 import { Objects } from "./Storage";
 import { Realtime } from "./Realtime";
@@ -39,7 +40,7 @@ export function SvcList({ active }: { active: string }) {
             .filter((s) => s.group === g && (catalog.services.some((c) => c.name === s.name) || s.name === "datastore" || (s.name === "database" && services.some((h) => h.name === "database"))))
             .map((s) => (
               <Link key={s.name} to={{ page: "service", scope, service: s.name }} className={"si" + (s.name === active ? " on" : "")}>
-                <Icon name={s.icon} />
+                <s.icon />
                 <span className="ell">{s.title}</span>
                 <span className="n num">{summary.data ? counts[s.name] ?? "" : ""}</span>
               </Link>
@@ -177,7 +178,6 @@ export function capital(s: string) {
 export function ResourceList({ service, typeKey, params }: { service: string; typeKey: string; params: Params }) {
   const { scope, cloud, terraform, catalog } = useApp();
   const found = useType(service, typeKey);
-  const toast = useToast();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
   const list = useFetch(() => (found ? listFirst(service, found.type, params, scope) : Promise.resolve({ items: [], errors: [], more: [] } as Listed)), [service, typeKey, JSON.stringify(params), JSON.stringify(scope)]);
@@ -245,9 +245,9 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
     }
     setSel(new Set());
     list.reload();
-    if (errs.length) toast(errs.join("\n"), true);
-    else if (sched) toast(selected.length === 1 ? `Scheduled ${nameOf(t, selected[0].item)} for deletion.` : `Scheduled ${selected.length} ${typeTitle(t)} for deletion.`);
-    else toast(selected.length === 1 ? `Deleted ${nameOf(t, selected[0].item)}.` : `Deleted ${selected.length} ${typeTitle(t)}.`);
+    if (errs.length) notify(errs.join("\n"), true);
+    else if (sched) notify(selected.length === 1 ? `Scheduled ${nameOf(t, selected[0].item)} for deletion.` : `Scheduled ${selected.length} ${typeTitle(t)} for deletion.`);
+    else notify(selected.length === 1 ? `Deleted ${nameOf(t, selected[0].item)}.` : `Deleted ${selected.length} ${typeTitle(t)}.`);
   };
   const canCreate = !!createNeeds(t, params);
   const curatedCreate = service === "storage" && t.key === "buckets";
@@ -280,7 +280,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         {service === "firestore" && (
           <Link to={{ page: "documents", scope, database: "(default)", path: "" }} className="btn">
             Documents
-            <Icon name="arrow-up-right" />
+            <ArrowUpRightIcon />
           </Link>
         )}
       </div>
@@ -294,22 +294,22 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
             {t.methods.delete && (
               <button className="btn danger" disabled={selected.length === 0} onClick={() => setConfirm(true)}>
                 Delete
-                <Icon name="trash-2" />
+                <Trash2Icon />
               </button>
             )}
             {selected.length === 1 && (
               <Link to={resourceRoute(scope, service, t, selected[0].ps)} className="btn">
                 Open
-                <Icon name="arrow-up-right" />
+                <ArrowUpRightIcon />
               </Link>
             )}
             <button className="btn" onClick={list.reload} title="Refresh">
-              <Icon name="refresh-cw" />
+              <RefreshCwIcon />
             </button>
             {canCreate && !curatedCreate && (
               <Link to={{ page: "new", scope, service, type: t.key, params }} className="btn primary">
                 Create
-                <Icon name="plus" />
+                <PlusIcon />
               </Link>
             )}
           </div>
@@ -325,7 +325,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
             {rows.map((r) => (
               <div key={r.key} className={"tr click" + (sel.has(r.key) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => navigate(resourceRoute(scope, service, t, r.ps))}>
                 <span className={"box" + (sel.has(r.key) ? " on" : "")} role="checkbox" aria-checked={sel.has(r.key)} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}>
-                  {sel.has(r.key) && <Icon name="check" size={11} />}
+                  {sel.has(r.key) && <CheckIcon size={11} />}
                 </span>
                 <span className="mono ell">{nameOf(t, r.item)}</span>
                 {cols.map((c) => (
@@ -369,7 +369,6 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
 /** The bucket form from the design. */
 function CreateBucket({ onCreated }: { onCreated: () => void }) {
   const { project, scope } = useApp();
-  const toast = useToast();
   const locations = useFetch(() => api<string[]>(`projects/${project}/locations`), [project]);
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
@@ -390,11 +389,11 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
       await gcp("storage", `/storage/v1/b?project=${encodeURIComponent(project)}`, "POST", {
         name, location: loc.toUpperCase(), storageClass: cls, versioning: { enabled: versioning === "on" }, labels: lab,
       });
-      toast(`Created ${name}.`);
+      notify(`Created ${name}.`);
       setName("");
       onCreated();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
@@ -418,7 +417,7 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
             <select value={loc} onChange={(e) => setLocation(e.target.value)}>
               {options.map((o) => <option key={o}>{o}</option>)}
             </select>
-            <Icon name="chevron-down" />
+            <ChevronDownIcon />
           </div>
         </label>
         <div className="field">
@@ -448,7 +447,6 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
   const { scope, catalog } = useApp();
   const project = scope.cloud === "gcp" ? scope.project : "";
   const found = useType(service, typeKey);
-  const toast = useToast();
   const needs = found ? createNeeds(found.type, params) : null;
   const [ids, setIds] = useState<Params>({});
   if (!found || !needs) return <Work service={service}><p className="muted">{meta(service).title} {typeKey} can't be created here.</p></Work>;
@@ -460,14 +458,14 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
     if (scope.cloud === "aws") {
       const call = createCall(t, { ...params, ...body });
       await awsCall(scope, service, call.op, call.body);
-      toast("Created.");
+      notify("Created.");
       navigate({ page: "list", scope, service, type: t.key, params });
       return;
     }
     const all = { ...params, ...ids };
     const url = createURL(t, needs.method, all, project, ids);
     const res = await gcp<Record<string, unknown>>(service, url, http(t.methods[needs.method])!.http, body);
-    toast(res && typeof res.done === "boolean" && !res.done ? "Creating. It shows in the list when it's ready." : "Created.");
+    notify(res && typeof res.done === "boolean" && !res.done ? "Creating. It shows in the list when it's ready." : "Created.");
     navigate({ page: "list", scope, service, type: t.key, params });
   };
   const missing = [...needs.ids, ...needs.queryIds].filter((p) => !ids[p]);

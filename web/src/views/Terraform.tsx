@@ -1,13 +1,13 @@
 // What Terraform manages, from the state of every configuration
 // `gcp-local terraform` or `aws-local terraform` has run in.
 
+import { FileCode2Icon } from "lucide-react";
 import { api, useFetch } from "../api";
 import { useApp } from "../App";
 import { cloudNames } from "../lib/cloud";
 import { scopeLabel } from "../lib/routes";
 import { serviceOf, type TFResource } from "../lib/terraform";
 import { meta } from "../lib/services";
-import { Icon } from "../ui";
 
 export function Terraform() {
   const { scope, cloud } = useApp();
@@ -40,7 +40,7 @@ export function Terraform() {
       {dirs.map((d) => (
         <section key={d} className="panel" style={{ flex: "none" }}>
           <div className="ph">
-            <Icon name="file-code-2" />
+            <FileCode2Icon />
             <h2 className="mono" style={{ fontWeight: 500 }}>{d}</h2>
             <span className="meta">{rs.filter((r) => r.dir === d).length} resources</span>
           </div>
