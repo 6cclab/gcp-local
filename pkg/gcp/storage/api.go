@@ -24,7 +24,14 @@ import (
 //	/download/storage/v1/...  media downloads
 //	/{bucket}/{object}        XML-API object paths (client reads, signed URLs)
 func (s *Service) Handler() http.Handler {
-	return http.HandlerFunc(s.serveHTTP)
+	control := s.controlHandler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/google.storage.control.v2.") || strings.HasPrefix(r.URL.Path, "/v2/projects/") {
+			control.ServeHTTP(w, r)
+			return
+		}
+		s.serveHTTP(w, r)
+	})
 }
 
 const maxJSONBody = 10 << 20
@@ -46,6 +53,7 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	switch {
+	case strings.HasPrefix(path, "/v1/projects/") && strings.Contains(path, "/reportConfigs") && route("/v1/", s.serveInventory):
 	case route("/storage/v1/", s.serveJSON):
 	case route("/upload/storage/v1/", s.serveUpload):
 	case route("/download/storage/v1/", s.serveDownload):
@@ -103,8 +111,29 @@ func (s *Service) serveJSON(w http.ResponseWriter, r *http.Request, segs []strin
 		case http.MethodPost:
 			return s.insertBucket(w, r, q, base)
 		}
+	case match(segs, "b", "*", "restore"):
+		if r.Method != http.MethodPost {
+			return methodNotAllowed()
+		}
+		gen, err := int64Param(q, "generation")
+		if err != nil {
+			return err
+		}
+		b, err := s.softBucket(segs[1], gen, true)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, renderBucket(b, base, q.Get("projection") != "noAcl"))
+	case match(segs, "b", "*", "o", "bulkRestore") && r.Method == http.MethodPost:
+		return s.startBulkRestore(w, r, segs[1])
+	case match(segs, "b", "*", "operations"), match(segs, "b", "*", "operations", "*"), match(segs, "b", "*", "operations", "*", "cancel"):
+		return s.serveBucketOperations(w, r, segs[1], segs[3:])
 	case match(segs, "b", "*"):
 		return s.serveBucket(w, r, segs[1], q, base)
+	case len(segs) >= 3 && segs[0] == "b" && segs[2] == "folders":
+		return s.serveFolders(w, r, segs[1], segs[3:])
+	case len(segs) >= 3 && segs[0] == "b" && segs[2] == "anywhereCaches":
+		return s.serveCaches(w, r, segs[1], segs[3:])
 	case match(segs, "b", "*", "acl"), match(segs, "b", "*", "acl", "*"):
 		return s.serveACL(w, r, aclTarget{Scope: "bucket", Bucket: segs[1]}, segs[3:], base)
 	case match(segs, "b", "*", "defaultObjectAcl"), match(segs, "b", "*", "defaultObjectAcl", "*"):
@@ -168,7 +197,7 @@ func (s *Service) serveJSON(w http.ResponseWriter, r *http.Request, segs []strin
 		}
 		return s.copyObject(w, r, segs, q, base)
 	case match(segs, "b", "*", "o", "*", "compose"):
-		return notImplemented("Compose")
+		return s.composeObject(w, r, segs[1], segs[3])
 	case match(segs, "b", "*", "notificationConfigs"), match(segs, "b", "*", "notificationConfigs", "*"):
 		return s.serveNotifications(w, r, segs[1], segs[3:], base)
 	case match(segs, "projects", "*", "serviceAccount"):
@@ -234,13 +263,22 @@ func (s *Service) listBuckets(w http.ResponseWriter, q url.Values, base string) 
 	if project == "" {
 		return badRequest("required", "Required parameter: project")
 	}
-	buckets, err := s.ListBuckets(project)
+	var buckets []*bucketRecord
+	var err error
+	if q.Get("softDeleted") == "true" {
+		buckets, err = s.listSoftBuckets(project)
+	} else {
+		buckets, err = s.ListBuckets(project)
+	}
 	if err != nil {
 		return err
 	}
 	entries := make([]listEntry, len(buckets))
 	for i, b := range buckets {
 		entries[i] = listEntry{Name: b.Name}
+		if b.SoftDeleted.Valid {
+			entries[i].Generation = b.Generation
+		}
 	}
 	max, err := intParam(q, "maxResults")
 	if err != nil {
@@ -306,7 +344,16 @@ func (s *Service) serveBucket(w http.ResponseWriter, r *http.Request, name strin
 	full := q.Get("projection") == "full"
 	switch r.Method {
 	case http.MethodGet:
-		b, err := s.GetBucket(name, conds)
+		var b *bucketRecord
+		if q.Get("softDeleted") == "true" {
+			gen, parseErr := int64Param(q, "generation")
+			if parseErr != nil {
+				return parseErr
+			}
+			b, err = s.softBucket(name, gen, false)
+		} else {
+			b, err = s.GetBucket(name, conds)
+		}
 		if err != nil {
 			return err
 		}
@@ -666,18 +713,15 @@ func (s *Service) serveDownload(w http.ResponseWriter, r *http.Request, segs []s
 // serveMedia writes object data with the headers GCS sends on downloads. Range
 // requests and HEAD are handled by http.ServeContent.
 func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, bucket, name string, gen int64, conds conditions) error {
-	o, f, err := s.OpenObject(bucket, name, gen, conds)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	key, err := parseCustomerKey(r.Header, "")
 	if err != nil {
 		return err
 	}
-	if err := s.readable(o, key); err != nil {
+	o, f, err := s.OpenObject(bucket, name, gen, conds, key)
+	if err != nil {
 		return err
 	}
+	defer f.Close()
 	h := w.Header()
 	ct := o.ContentType
 	if ct == "" {
@@ -687,10 +731,16 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, bucket, nam
 	h.Set("ETag", fmt.Sprintf("%q", fmt.Sprintf("%x", o.MD5)))
 	h.Set("X-Goog-Generation", strconv.FormatInt(o.Generation, 10))
 	h.Set("X-Goog-Metageneration", strconv.FormatInt(o.Metageneration, 10))
-	h.Set("X-Goog-Hash", "crc32c="+encodeCRC32C(o.CRC32C)+",md5="+base64.StdEncoding.EncodeToString(o.MD5))
+	hash := "crc32c=" + encodeCRC32C(o.CRC32C)
+	if _, composed := o.Extra["componentCount"]; !composed {
+		hash += ",md5=" + base64.StdEncoding.EncodeToString(o.MD5)
+	}
+	h.Set("X-Goog-Hash", hash)
 	h.Set("X-Goog-Stored-Content-Length", strconv.FormatInt(o.Size, 10))
 	h.Set("X-Goog-Stored-Content-Encoding", firstNonEmpty(o.ContentEncoding, "identity"))
-	h.Set("X-Goog-Storage-Class", "STANDARD")
+	var class string
+	json.Unmarshal(o.Extra["storageClass"], &class)
+	h.Set("X-Goog-Storage-Class", firstNonEmpty(class, "STANDARD"))
 	for header, v := range map[string]string{
 		"Content-Encoding":    o.ContentEncoding,
 		"Content-Disposition": o.ContentDisposition,
@@ -700,6 +750,11 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, bucket, nam
 		if v != "" {
 			h.Set(header, v)
 		}
+	}
+	if key != nil {
+		h.Set("Cache-Control", "private, max-age=0")
+		h.Set("X-Goog-Encryption-Algorithm", "AES256")
+		h.Set("X-Goog-Encryption-Key-Sha256", key.SHA256)
 	}
 	for k, v := range o.Metadata {
 		h.Set("X-Goog-Meta-"+k, v)
@@ -720,7 +775,7 @@ type objectMetaJSON struct {
 	CacheControl       string            `json:"cacheControl"`
 	Metadata           map[string]string `json:"metadata"`
 	CRC32C             string            `json:"crc32c"`
-	MD5Hash            string            `json:"md5Hash"`
+	MD5Hash            string            `json:"md5Hash,omitempty"`
 	KMSKeyName         string            `json:"kmsKeyName"`
 
 	extra map[string]json.RawMessage // unmodelled fields, from decodeObjectMeta
@@ -1055,6 +1110,10 @@ func (s *Service) serveXML(w http.ResponseWriter, r *http.Request, escapedPath s
 		}
 		w.Header().Set("ETag", fmt.Sprintf("%q", fmt.Sprintf("%x", o.MD5)))
 		w.Header().Set("X-Goog-Generation", strconv.FormatInt(o.Generation, 10))
+		if ow.customerKey != nil {
+			w.Header().Set("X-Goog-Encryption-Algorithm", "AES256")
+			w.Header().Set("X-Goog-Encryption-Key-Sha256", ow.customerKey.SHA256)
+		}
 		w.Header().Set("X-Goog-Metageneration", strconv.FormatInt(o.Metageneration, 10))
 		w.Header().Set("X-Goog-Hash", "crc32c="+encodeCRC32C(o.CRC32C)+",md5="+base64.StdEncoding.EncodeToString(o.MD5))
 		w.WriteHeader(http.StatusOK)
@@ -1098,6 +1157,9 @@ func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
 func baseURL(r *http.Request) string { return "http://" + r.Host }
 
 type bucketResource struct {
+	Generation       string            `json:"generation"`
+	SoftDeleteTime   string            `json:"softDeleteTime,omitempty"`
+	HardDeleteTime   string            `json:"hardDeleteTime,omitempty"`
 	Kind             string            `json:"kind"`
 	ID               string            `json:"id"`
 	SelfLink         string            `json:"selfLink"`
@@ -1138,6 +1200,7 @@ func renderBucket(b *bucketRecord, base string, full bool) bucketResource {
 		locationType = "multi-region"
 	}
 	res := bucketResource{
+		Generation:       strconv.FormatInt(b.Generation, 10),
 		Kind:             "storage#bucket",
 		ID:               b.Name,
 		SelfLink:         base + "/storage/v1/b/" + url.PathEscape(b.Name),
@@ -1166,6 +1229,10 @@ func renderBucket(b *bucketRecord, base string, full bool) bucketResource {
 			res.DefaultObjectACL = append(res.DefaultObjectACL, renderACL(aclTarget{Scope: "default", Bucket: b.Name}, 0, r, base))
 		}
 	}
+	if b.SoftDeleted.Valid {
+		res.SoftDeleteTime = formatTime(fromMicros(b.SoftDeleted.Int64))
+		res.HardDeleteTime = formatTime(fromMicros(b.HardDelete.Int64))
+	}
 	return res
 }
 
@@ -1184,7 +1251,7 @@ type objectResource struct {
 	ContentLanguage         string            `json:"contentLanguage,omitempty"`
 	CacheControl            string            `json:"cacheControl,omitempty"`
 	Size                    string            `json:"size"`
-	MD5Hash                 string            `json:"md5Hash"`
+	MD5Hash                 string            `json:"md5Hash,omitempty"`
 	CRC32C                  string            `json:"crc32c"`
 	Etag                    string            `json:"etag"`
 	TimeCreated             string            `json:"timeCreated"`
@@ -1232,7 +1299,13 @@ func renderObject(o *objectRecord, base string, full bool) objectResource {
 		TimeStorageClassUpdated: formatTime(o.Created),
 		Metadata:                o.Metadata,
 	}
+	if _, composed := o.Extra["componentCount"]; composed {
+		res.MD5Hash = ""
+	}
 	res.extra = mergeExtra(map[string]json.RawMessage{"storageClass": json.RawMessage(`"STANDARD"`)}, o.Extra)
+	delete(res.extra, blobEncryption)
+	delete(res.extra, autoclassAccess)
+	json.Unmarshal(res.extra["timeStorageClassUpdated"], &res.TimeStorageClassUpdated)
 	if len(res.Metadata) == 0 {
 		res.Metadata = nil
 	}

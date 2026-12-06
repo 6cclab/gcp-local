@@ -281,9 +281,7 @@ Built:
   function's write.
 - **Fixed along the way**: Pub/Sub accepts messages with attributes and no data.
 
-Not emulated: Cloud Storage event filters other than `bucket` (Eventarc's path patterns). ACL
-changes made through the `/acl` endpoints publish nothing (an object patch that changes the ACL
-publishes a metadata update).
+Phase 43 adds Eventarc object name path filters and metadata-update notifications for object ACL changes.
 
 Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: bytes N-*/*` the
 Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL
@@ -667,10 +665,10 @@ Built:
 - **IaC**: `examples/gcp/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
   service, with the IAM a real project needs.
 
-Not emulated: other event types (audit logs and third-party providers), filter operators such as
-`match-path-pattern` on Pub/Sub and Cloud Storage triggers (it works on Firestore's `document`; Phase
-27), channels, Workflows, GKE and function destinations, and the network attachment of HTTP
-endpoints.
+Not emulated: other event types (audit logs and third-party providers), filter operators on Pub/Sub
+triggers, channels, Workflows, GKE and function destinations, and the network attachment of HTTP
+endpoints. `match-path-pattern` works on Firestore's `document` (Phase 27) and Storage's `name`
+(Phase 43).
 
 ### Phase 16: Cloud Logging
 - **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
@@ -1120,8 +1118,7 @@ Built:
 - **Customer-supplied keys (CSEK)**: the key's hash is recorded, and required on reads and on copy sources.
 - **IaC**: `examples/gcp/terraform/storage-protect`, with acceptance checks through the Go client.
 
-Not emulated: encrypting bytes on disk with either kind of key, key location checks, soft-deleted
-buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and anywhere caches.
+Phase 43 adds at-rest encryption, KMS location checks, bucket recovery and bulk restore.
 
 ### Phase 27: Firestore triggers through Eventarc
 - **Eventarc triggers on Firestore documents**, retries and update masks, with event routing moved into
@@ -1544,6 +1541,27 @@ Built:
 
 The Admin API stores PITR and CMEK settings for IaC. MongoDB compatibility, point-in-time reads,
 and CMEK encryption are outside this phase.
+
+### Phase 43: Cloud Storage encryption, recovery, and namespace
+
+Built:
+
+- New object generations use AES-256-GCM with a supplied key or a data key wrapped by the
+  emulator's Cloud KMS. Reads, rewrite and compose use the requested keys. CMEK location is
+  checked against the bucket location.
+- Soft-deleted bucket generations retain metadata and objects through expiry. Bucket restore
+  makes the bucket live. Bulk object restore runs on the service clock and offers glob and
+  time filters, overwrite and ACL options, and a persistent operation resource.
+- Autoclass derives storage classes from the service clock and records data access.
+  HNS folders are available over Storage Control gRPC and REST, with automatic parent creation
+  and transactional subtree rename.
+- Storage Insights report configurations write CSV inventory shards to destination buckets.
+  Anywhere caches persist configuration and state, with reads served from the local object
+  store. Parquet and report-details resources are outside this implementation.
+- Eventarc matches Storage object names using the Firestore path pattern matcher. Object ACL
+  changes publish metadata-update notifications.
+- The Storage Terraform example includes a CMEK Autoclass bucket, soft delete, an HNS folder,
+  and a CSV inventory config. Client tests exercise lifecycle, encryption, recovery and delivery.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
