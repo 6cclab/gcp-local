@@ -9,10 +9,12 @@ import (
 
 	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
 	"cloud.google.com/go/functions/apiv2/functionspb"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"gcp-local/pkg/gcp/eventarc"
+	"gcp-local/pkg/gcp/events"
 	"gcp-local/pkg/gcp/run"
 )
 
@@ -91,5 +93,56 @@ func TestManagedDatastoreTrigger(t *testing.T) {
 	e.wait(op.Name())
 	if _, err := arc.GetTrigger(ctx, &eventarcpb.GetTriggerRequest{Name: trigger}); status.Code(err) != codes.NotFound {
 		t.Fatalf("trigger survived deletion: %v", err)
+	}
+}
+
+// The console's Invoke posts a Pub/Sub push to the event path. With Eventarc
+// owning the trigger, that push still runs the function, while a push from any
+// other subscription is acknowledged without running it.
+func TestConsoleInvokeOfManagedTrigger(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	server := httptest.NewUnstartedServer(nil)
+	arc, err := eventarc.Open(e.svc.stateDir, eventarc.Options{
+		BaseURL: "http://" + server.Listener.Addr().String(), Function: e.svc.DeliverEvent,
+		Events: events.Plumbing{PubSub: e.ps},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer arc.Close()
+	if server.Config.Handler, err = arc.Handler(); err != nil {
+		t.Fatal(err)
+	}
+	server.Start()
+	defer server.Close()
+	e.svc.SetEventarc(arc)
+
+	if _, err := e.ps.CreateTopic(ctx, &pubsubpb.Topic{Name: "projects/my-project/topics/orders"}); err != nil {
+		t.Fatal(err)
+	}
+	f := httpFunction(e.upload(map[string]string{"index.js": "x"}))
+	f.EventTrigger = &functionspb.EventTrigger{EventType: pubsubEvent, PubsubTopic: "projects/my-project/topics/orders"}
+	if e.deploy("on-order", f).GetEventTrigger().GetTrigger() == "" {
+		t.Fatal("no Eventarc trigger")
+	}
+
+	push := func(subscription, id string) {
+		t.Helper()
+		body := `{"message":{"data":"eA==","messageId":"` + id + `","publishTime":"2026-12-03T12:00:00Z"},"subscription":"projects/my-project/subscriptions/` + subscription + `"}`
+		res, err := http.Post(e.srv.URL+eventPath+parent+"/functions/on-order", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNoContent {
+			t.Errorf("push from %s: %d, want 204", subscription, res.StatusCode)
+		}
+	}
+	push("stale", "from-stale")
+	push("gcp-local-console", "from-console")
+	// Events arrive in order, so the first one shows whether the stale push ran.
+	if ev := receive(t, e.rt.Events); ev.Headers["Ce-Id"] != "from-console" {
+		t.Fatalf("first event: %+v, want the console's", ev)
 	}
 }
