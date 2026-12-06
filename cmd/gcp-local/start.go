@@ -534,7 +534,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud DNS state: %w", err)
 	}
 	defer zones.Close()
-	dnsOptions := dns.Options{ClientLocation: cfg.DNS.ClientLocation, NetworkExists: func(string) bool { return false }}
+	// Without Compute there are no networks to check names against, so DNS
+	// keeps the networks it is given.
+	dnsOptions := dns.Options{ClientLocation: cfg.DNS.ClientLocation}
 	if lbs != nil {
 		dnsOptions.NetworkExists = lbs.DNSNetworkExists
 		dnsOptions.ClientNetwork = lbs.DNSClientNetwork
@@ -881,6 +883,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			tcp = dnsListener
 			return httpListener
 		})
+		if tcp == nil {
+			return errors.New("dns TCP: the Cloud DNS API has no listener to share")
+		}
 		stop, err := zones.ServeTCP(tcp)
 		if err != nil {
 			return fmt.Errorf("dns TCP: %w", err)

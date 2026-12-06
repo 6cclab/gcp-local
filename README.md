@@ -947,7 +947,8 @@ Zones with DNSSEC enabled persist an RSA/SHA-256 or ECDSA P-256/SHA-256 key for 
 Query the zone apex for DNSKEY records and use the `dnsKeys` API for key metadata and DS digests.
 Queries with the DO bit receive signatures and NSEC or NSEC3 denial records.
 
-A private zone, DNS policy, or response policy validates its Compute network URLs when saved.
+A private zone, DNS policy, or response policy checks that its networks exist in Compute when
+saved. With Compute disabled, the networks are kept as sent.
 When gcp-local can identify a Compute VM's source address, it uses that VM's VPC for private zone
 and policy visibility. Host clients and clients whose network cannot be identified see every private
 zone. Docker Desktop or network address translation can hide the original VM address.
