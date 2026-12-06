@@ -252,6 +252,7 @@ func TestStackSetImportsExistingStacks(t *testing.T) {
 	member := cfn.NewFromConfig(f.as(account, "us-east-1"))
 	stack := checked[*cfn.CreateStackOutput](t)(member.CreateStack(ctx, &cfn.CreateStackInput{StackName: aws.String("adopted"), TemplateBody: aws.String(fleetTemplate)}))
 	checked[*cfn.CreateStackSetOutput](t)(f.client.CreateStackSet(ctx, &cfn.CreateStackSetInput{StackSetName: aws.String("fleet"), TemplateBody: aws.String(fleetTemplate)}))
+	f.service.Drain()
 
 	_, err := f.client.ImportStacksToStackSet(ctx, &cfn.ImportStacksToStackSetInput{StackSetName: aws.String("fleet"), StackIds: []string{"arn:aws:cloudformation:us-east-1:" + account + ":stack/missing/00000000-0000-0000-0000-000000000000"}})
 	if err == nil || !strings.Contains(err.Error(), "does not exist") {
