@@ -126,3 +126,103 @@ resource "google_compute_global_forwarding_rule" "web" {
 output "certificate" {
   value = replace(tls_self_signed_cert.web.cert_pem, "\n", "|")
 }
+
+resource "google_compute_network" "internal" {
+  name                    = "lb-vm-network"
+  auto_create_subnetworks = false
+}
+
+resource "google_compute_subnetwork" "frontend" {
+  name          = "lb-vm-subnet"
+  network       = google_compute_network.internal.id
+  ip_cidr_range = "10.20.0.0/24"
+}
+
+resource "google_compute_subnetwork" "proxy" {
+  name          = "lb-vm-proxy-only"
+  network       = google_compute_network.internal.id
+  ip_cidr_range = "10.21.0.0/24"
+  purpose       = "REGIONAL_MANAGED_PROXY"
+  role          = "ACTIVE"
+}
+
+resource "google_compute_region_health_check" "web" {
+  name = "lb-vm-regional-health"
+  tcp_health_check {
+    port = 80
+  }
+}
+
+resource "google_compute_region_backend_service" "internal" {
+  name                  = "lb-vm-internal"
+  load_balancing_scheme = "INTERNAL_MANAGED"
+  protocol              = "HTTP"
+  port_name             = "http"
+  health_checks         = [google_compute_region_health_check.web.id]
+  backend {
+    group          = google_compute_instance_group.web.self_link
+    balancing_mode = "UTILIZATION"
+  }
+}
+
+resource "google_compute_region_url_map" "internal" {
+  name            = "lb-vm-internal"
+  default_service = google_compute_region_backend_service.internal.id
+}
+
+resource "google_compute_region_target_http_proxy" "internal" {
+  name    = "lb-vm-internal"
+  url_map = google_compute_region_url_map.internal.id
+}
+
+resource "google_compute_forwarding_rule" "internal" {
+  name                  = "lb-vm-internal"
+  load_balancing_scheme = "INTERNAL_MANAGED"
+  target                = google_compute_region_target_http_proxy.internal.id
+  network               = google_compute_network.internal.id
+  subnetwork            = google_compute_subnetwork.frontend.id
+  port_range            = "80"
+  depends_on            = [google_compute_subnetwork.proxy]
+}
+
+resource "google_compute_backend_service" "tcp" {
+  name                  = "lb-vm-tcp"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "TCP"
+  port_name             = "http"
+  health_checks         = [google_compute_health_check.web.id]
+  backend {
+    group          = google_compute_instance_group.web.self_link
+    balancing_mode = "CONNECTION"
+  }
+}
+
+resource "google_compute_target_tcp_proxy" "tcp" {
+  name            = "lb-vm-tcp"
+  backend_service = google_compute_backend_service.tcp.id
+}
+
+resource "google_compute_global_forwarding_rule" "tcp" {
+  name                  = "lb-vm-tcp"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  target                = google_compute_target_tcp_proxy.tcp.id
+  port_range            = "80"
+}
+
+resource "google_compute_region_backend_service" "passthrough" {
+  name                  = "lb-vm-passthrough"
+  load_balancing_scheme = "EXTERNAL"
+  protocol              = "TCP"
+  health_checks         = [google_compute_region_health_check.web.id]
+  backend {
+    group          = google_compute_instance_group.web.self_link
+    balancing_mode = "CONNECTION"
+  }
+}
+
+resource "google_compute_forwarding_rule" "passthrough" {
+  name                  = "lb-vm-passthrough"
+  load_balancing_scheme = "EXTERNAL"
+  backend_service       = google_compute_region_backend_service.passthrough.id
+  ports                 = ["80"]
+}

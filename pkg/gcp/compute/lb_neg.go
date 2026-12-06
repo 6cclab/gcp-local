@@ -61,7 +61,11 @@ func (x *zonalNEGs) DetachNetworkEndpoints(_ context.Context, r *computepb.Detac
 
 func (x *zonalNEGs) ListNetworkEndpoints(_ context.Context, r *computepb.ListNetworkEndpointsNetworkEndpointGroupsRequest) (*computepb.NetworkEndpointGroupsListNetworkEndpoints, error) {
 	group := ref{r.GetProject(), zoneScope(r.GetZone()), "networkEndpointGroups", r.GetNetworkEndpointGroup()}
-	items, err := x.s.negEndpoints(group)
+	return x.s.listLBEndpoints(group)
+}
+
+func (s *Service) listLBEndpoints(group ref) (*computepb.NetworkEndpointGroupsListNetworkEndpoints, error) {
+	items, err := s.negEndpoints(group)
 	result := &computepb.NetworkEndpointGroupsListNetworkEndpoints{Kind: proto.String("compute#networkEndpointGroupsListNetworkEndpoints")}
 	for _, item := range items {
 		result.Items = append(result.Items, &computepb.NetworkEndpointWithHealthStatus{NetworkEndpoint: item})
@@ -106,7 +110,18 @@ func (s *Service) changeEndpoints(project, scope, name string, endpoints []*comp
 				port = group.GetDefaultPort()
 			}
 			ip := ep.GetIpAddress()
-			if port < 1 || port > 65535 || instance == "" && !localAddress(ip) {
+			_, ipErr := netip.ParseAddr(ip)
+			valid := port > 0 && (instance != "" || localAddress(ip))
+			switch group.GetNetworkEndpointType() {
+			case "INTERNET_IP_PORT":
+				valid = instance == "" && ipErr == nil
+			case "NON_GCP_PRIVATE_IP_PORT":
+				valid = instance == "" && ipErr == nil && port > 0
+			case "INTERNET_FQDN_PORT":
+				valid = instance == "" && ip == "" && validEndpointFQDN(ep.GetFqdn())
+				ip = ep.GetFqdn()
+			}
+			if port < 0 || port > 65535 || !valid {
 				return nil, status.Error(codes.InvalidArgument, "An endpoint requires a port and an instance or local IP address.")
 			}
 			if instance != "" {
@@ -132,7 +147,7 @@ func (s *Service) changeEndpoints(project, scope, name string, endpoints []*comp
 		if err := s.negs.save(tx, scope, group); err != nil {
 			return nil, err
 		}
-		return s.opLocked(tx, project, scope, action, group.GetSelfLink(), group.GetId())
+		return s.opLocked(tx, project, negScope(ref{Scope: scope}), action, group.GetSelfLink(), group.GetId())
 	})
 }
 
@@ -146,7 +161,8 @@ func (s *Service) negEndpoints(group ref) ([]*computepb.NetworkEndpoint, error) 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := loadResource(s.negs, db, group.Project, group.Scope, group.Name); err != nil {
+	neg, err := loadResource(s.negs, db, group.Project, group.Scope, group.Name)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := db.Query(`SELECT instance, ip, port FROM compute_neg_endpoints WHERE scope = ? AND group_name = ? ORDER BY instance, ip, port`, group.Scope, group.Name)
@@ -165,7 +181,9 @@ func (s *Service) negEndpoints(group ref) ([]*computepb.NetworkEndpoint, error) 
 		if instance != "" {
 			ep.Instance = proto.String(instance)
 		}
-		if ip != "" {
+		if neg.GetNetworkEndpointType() == "INTERNET_FQDN_PORT" {
+			ep.Fqdn = proto.String(ip)
+		} else if ip != "" {
 			ep.IpAddress = proto.String(ip)
 		}
 		out = append(out, ep)
@@ -174,3 +192,21 @@ func (s *Service) negEndpoints(group ref) ([]*computepb.NetworkEndpoint, error) 
 }
 
 func portString(port int32) string { return strconv.Itoa(int(port)) }
+
+func validEndpointFQDN(value string) bool {
+	value = strings.TrimSuffix(value, ".")
+	if len(value) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(value, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return strings.Contains(value, ".")
+}

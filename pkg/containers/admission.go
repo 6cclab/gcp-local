@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -67,8 +68,19 @@ func (p *Pool) acquire(ctx context.Context, key string, r Request, warm bool) (*
 		index, start := admission(g.instances, r.Concurrency, r.MaxInstances)
 		if warm {
 			if len(g.instances) >= r.MinInstances {
+				changed := g.changed
+				starting := slices.ContainsFunc(g.instances, func(inst *instance) bool { return inst.addr == "" })
 				p.mu.Unlock()
-				return nil, nil
+				if !starting {
+					return nil, nil
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-changed:
+					waiting = g
+					continue
+				}
 			}
 			index, start = -1, true
 		}

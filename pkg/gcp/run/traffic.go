@@ -136,6 +136,9 @@ func withoutNewTraffic(cur, next *runpb.Service) []*runpb.TrafficTarget {
 
 func (s *Service) DeleteRevision(ctx context.Context, r *runpb.DeleteRevisionRequest) (*longrunningpb.Operation, error) {
 	svcName, id, _ := strings.Cut(r.GetName(), "/revisions/")
+	if id != "" && strings.Contains(svcName, "/workerPools/") {
+		return s.deleteWorkerRevision(svcName, r)
+	}
 	n, err := parseServiceName(svcName)
 	if err != nil || id == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid revision name %q.", r.GetName())

@@ -12,7 +12,7 @@ import (
 
 func init() {
 	examples = append(examples, example{
-		dir: "loadbalancer-vm", files: []string{"main.tf"}, resources: 9,
+		dir: "loadbalancer-vm", files: []string{"main.tf"}, resources: 22,
 		imports: []importCheck{
 			{"google_compute_instance_group.web", "projects/my-project/zones/europe-west1-b/instanceGroups/lb-vm-group", []string{`"http"`}},
 			{"google_compute_health_check.web", "projects/my-project/global/healthChecks/lb-vm-health", []string{`"/health"`}},

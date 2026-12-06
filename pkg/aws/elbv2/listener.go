@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"hash/fnv"
@@ -15,18 +16,23 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/local"
 )
 
 var dialer = local.LocalDialer(10 * time.Second)
-var backendTransport = &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second}
+
+// ELB accepts HTTPS target certificates without verifying their chain.
+var backendTransport = &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 var backendClient = &http.Client{Transport: backendTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 type socket struct {
 	account, region, arn, balancer, name, dns, scheme string
 	port                                              int
+	secure                                            atomic.Bool
 	ln                                                net.Listener
 	http                                              *http.Server
 	ctx                                               context.Context
@@ -60,10 +66,20 @@ func (q session) start(r *resource, ln net.Listener) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &socket{account: q.Account, region: q.Region, arn: r.ARN, balancer: lb.ARN, name: lb.Name, dns: lb.Data.str("DNSName"), scheme: "tcp", port: r.LocalPort, ln: ln, ctx: ctx, cancel: cancel, conns: make(map[net.Conn]bool)}
 	q.listeners[l.arn] = l
+	l.secure.Store(secure(r.Data.str("Protocol")))
+	l.scheme = strings.ToLower(r.Data.str("Protocol"))
+	l.ln = &tlsSocketListener{Listener: ln, secure: &l.secure, config: q.listenerTLS(l)}
 	if httpProtocol(r.Data.str("Protocol")) {
-		l.scheme = "http"
-		l.http = &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { q.serveHTTP(l, w, r) })}
-		go func() { _ = l.http.Serve(ln) }()
+		l.http = &http.Server{ReadHeaderTimeout: 10 * time.Second,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { q.serveHTTP(l, w, r) }),
+			ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+				if tlsConn, ok := conn.(*tls.Conn); ok {
+					conn = tlsConn.NetConn()
+				}
+				return context.WithValue(ctx, connectionKey{}, conn)
+			},
+		}
+		go func() { _ = l.http.Serve(l.ln) }()
 	} else {
 		go q.accept(l)
 	}
@@ -107,6 +123,8 @@ func (s *Service) snapshot(ctx context.Context, l *socket) (resources, error) {
 	return load(ctx, db, l.region)
 }
 
+type connectionKey struct{}
+
 func (s *Service) serveHTTP(l *socket, w http.ResponseWriter, r *http.Request) {
 	items, err := s.snapshot(r.Context(), l)
 	if err != nil {
@@ -114,6 +132,41 @@ func (s *Service) serveHTTP(l *socket, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	listener := items[l.arn]
+	lb := items[l.balancer]
+	entry := accessEntry{start: s.now(), kind: "http", balancer: strings.SplitN(l.balancer, ":loadbalancer/", 2)[1],
+		client: r.RemoteAddr, agent: r.UserAgent(), trace: r.Header.Get("X-Amzn-Trace-Id"), received: max(0, r.ContentLength), priority: "0"}
+	if r.TLS != nil {
+		entry.kind, entry.cipher, entry.tlsVersion, entry.domain = "https", tls.CipherSuiteName(r.TLS.CipherSuite), strings.ReplaceAll(tls.VersionName(r.TLS.Version), " ", "v"), ""
+		if conn, ok := r.Context().Value(connectionKey{}).(*listenerConn); ok {
+			entry.certificate, entry.domain, entry.connection = conn.certificate, conn.serverName, conn.trace
+		}
+		if r.TLS.DidResume {
+			entry.certificate = "session-reused"
+		}
+	}
+	host := r.Host
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		host = net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(listener.Data.num("Port")))
+	}
+	entry.request = r.Method + " " + entry.kind + "://" + host + r.URL.RequestURI() + " " + r.Proto
+	if lb.Attributes["access_logs.s3.enabled"] == "true" {
+		response := &logResponse{ResponseWriter: w}
+		w = response
+		defer func() {
+			entry.end, entry.status, entry.sent = s.now(), response.status, response.bytes
+			if entry.actions == "redirect" {
+				entry.redirect = response.Header().Get("Location")
+			}
+			s.bufferAccessLog(l, lb, entry)
+		}()
+	}
+	if lb.Attributes["routing.http.drop_invalid_header_fields.enabled"] == "true" {
+		for name := range r.Header {
+			if !validALBHeader.MatchString(name) {
+				r.Header.Del(name)
+			}
+		}
+	}
 	if r.URL.Path == "/oauth2/idpresponse" {
 		s.authCallback(l, w, r)
 		return
@@ -122,8 +175,18 @@ func (s *Service) serveHTTP(l *socket, w http.ResponseWriter, r *http.Request) {
 	for _, name := range []string{"X-Amzn-Oidc-Data", "X-Amzn-Oidc-Identity", "X-Amzn-Oidc-Accesstoken"} {
 		r.Header.Del(name)
 	}
-	q := session{Service: s, items: items}
-	for _, a := range q.actions(listener, r) {
+	q := session{Service: s, ctx: l.ctx, Caller: protocol.Caller{Account: l.account, Region: l.region}, items: items}
+	actions, priority := q.matchedActions(listener, r)
+	entry.priority = priority
+	for _, a := range actions {
+		action := a.str("Type")
+		if strings.HasPrefix(action, "authenticate-") {
+			action = "authenticate"
+		}
+		if entry.actions != "" {
+			entry.actions += ","
+		}
+		entry.actions += action
 		switch a.str("Type") {
 		case "fixed-response":
 			d := a.obj("FixedResponseConfig")
@@ -145,12 +208,14 @@ func (s *Service) serveHTTP(l *socket, w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Service Unavailable", 503)
 				return
 			}
+			entry.group = group.ARN
 			if group.Data.str("TargetType") == "lambda" {
 				if err := s.serveLambda(w, r, group, deref(t.Description.Id)); err != nil {
 					http.Error(w, "Bad Gateway", 502)
 				}
 			} else {
-				proxyHTTP(w, r, group, t)
+				entry.target = net.JoinHostPort(t.Host, targetPort(t.Description))
+				s.proxyHTTP(q.Caller, w, r, lb, listener, group, t, &entry)
 			}
 			return
 		case "authenticate-cognito", "authenticate-oidc":
@@ -239,13 +304,19 @@ func (q session) destination(a fields, w http.ResponseWriter, r *http.Request, r
 		}
 	}
 	g := q.items[selected]
-	if g == nil || g.Data.str("TargetType") == "instance" {
+	if g == nil {
 		return g, nil
 	}
 	var live []*target
 	for _, t := range g.Targets {
 		if t.State == "healthy" || !g.Data.flag("HealthCheckEnabled") && t.State != "draining" {
-			live = append(live, t)
+			host, reason := q.targetHost(q.ctx, q.Caller, g, t.Description)
+			if reason != "" {
+				continue
+			}
+			resolved := *t
+			resolved.Host = host
+			live = append(live, &resolved)
 		}
 	}
 	if len(live) == 0 {
@@ -259,6 +330,14 @@ func (q session) destination(a fields, w http.ResponseWriter, r *http.Request, r
 		key := q.stickyValue(r, "AWSALB", g.ARN)
 		if i := slices.IndexFunc(live, func(t *target) bool { return targetKey(t.Description) == key }); i >= 0 {
 			return g, live[i]
+		}
+	}
+	if r != nil && g.Attributes["stickiness.enabled"] == "true" && g.Attributes["stickiness.type"] == "app_cookie" {
+		if cookie, err := r.Cookie(g.Attributes["stickiness.app_cookie.cookie_name"]); err == nil {
+			key := q.stickyValue(r, appStickyName, g.ARN+"."+cookie.Value)
+			if i := slices.IndexFunc(live, func(t *target) bool { return targetKey(t.Description) == key }); i >= 0 {
+				return g, live[i]
+			}
 		}
 	}
 	t := live[q.targetIndex(g, remote, len(live))]
@@ -278,18 +357,21 @@ func choicesARNs(choices []weightedGroup) []string {
 }
 
 func address(t *target) string {
-	return net.JoinHostPort(deref(t.Description.Id), strconv.Itoa(deref(t.Description.Port)))
+	return net.JoinHostPort(backendAddress(t, t.Host, targetPort(t.Description)))
 }
 
-func proxyHTTP(w http.ResponseWriter, r *http.Request, g *resource, t *target) {
+func (s *Service) proxyHTTP(caller protocol.Caller, w http.ResponseWriter, r *http.Request, lb, listener, g *resource, t *target, entry *accessEntry) {
 	proxy := httputil.ReverseProxy{
-		Transport: backendTransport,
+		Transport: s.targetTransport(caller, g, t.Description),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme = strings.ToLower(g.Data.str("Protocol"))
 			p.Out.URL.Host = address(t)
-			p.Out.Header["X-Forwarded-For"] = p.In.Header.Values("X-Forwarded-For")
-			p.SetXForwarded()
-			p.Out.Header.Set("X-Forwarded-Port", requestPort(r))
+			proxyHeaders(p, lb, listener)
+		},
+		ModifyResponse: func(response *http.Response) error {
+			entry.backendStatus = strconv.Itoa(response.StatusCode)
+			s.appSticky(w, g, t, response)
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { http.Error(w, "Bad Gateway", 502) },
 	}
@@ -321,20 +403,29 @@ func (s *Service) forwardTCP(l *socket, client net.Conn) {
 		delete(l.conns, client)
 		l.mu.Unlock()
 	}()
+	if tlsClient, ok := client.(*tls.Conn); ok {
+		ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
+		err := tlsClient.HandshakeContext(ctx)
+		cancel()
+		if err != nil {
+			return
+		}
+	}
 	items, err := s.snapshot(l.ctx, l)
 	if err != nil {
 		return
 	}
-	q := session{Service: s, items: items}
+	q := session{Service: s, ctx: l.ctx, Caller: protocol.Caller{Account: l.account, Region: l.region}, items: items}
 	actions := orderedActions(items[l.arn].Data.list("DefaultActions"))
 	if len(actions) == 0 {
 		return
 	}
-	_, t := q.destination(actions[0], nil, nil, client.RemoteAddr().String())
+	group, t := q.destination(actions[0], nil, nil, client.RemoteAddr().String())
 	if t == nil {
 		return
 	}
-	backend, err := dialer.DialContext(l.ctx, "tcp", address(t))
+	host, port := backendAddress(t, t.Host, targetPort(t.Description))
+	backend, err := s.dialTarget(l.ctx, q.Caller, group, t.Description, host, port)
 	if err != nil {
 		return
 	}
@@ -348,7 +439,7 @@ func (s *Service) forwardTCP(l *socket, client net.Conn) {
 			src.Close()
 			return
 		}
-		if tcp, ok := dst.(*net.TCPConn); ok {
+		if tcp, ok := dst.(interface{ CloseWrite() error }); ok {
 			tcp.CloseWrite()
 		}
 	}

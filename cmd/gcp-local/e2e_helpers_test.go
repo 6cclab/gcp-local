@@ -57,9 +57,9 @@ func testPortBase(slot int) int {
 	offset, _ := strconv.Atoi(os.Getenv("TEST_PORT_OFFSET"))
 	// 200 ports a stack: its services from base, its load balancers from
 	// base+100 (lbPortOffset).
-	if offset >= 45 && offset <= 52 {
-		// Reserve lower ports for offsets whose main ranges would exceed 65535.
-		return 10000 + (offset-45)*1200 + slot*200
+	// Use the range below 20000 for offsets that would exceed port 65535.
+	if offset >= 45 && offset < 55 {
+		return 10000 + (offset-45)*1000 + slot*200
 	}
 	return 20000 + offset*1000 + slot*200
 }

@@ -598,6 +598,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		service = "cloudwatch"
 	}
 	principal := service + ".amazonaws.com"
+	if service == "elasticloadbalancing" && dest.Service == "s3" {
+		principal = "logdelivery.elasticloadbalancing.amazonaws.com"
+	}
 	if service == "cloudwatch" && strings.HasPrefix(source.Resource, "metric-stream/") {
 		principal = "streams.metrics.cloudwatch.amazonaws.com"
 	}

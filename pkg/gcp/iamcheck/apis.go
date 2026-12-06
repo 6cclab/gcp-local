@@ -59,10 +59,15 @@ var apis = func() map[string]*api {
 	}, "google.pubsub.v1.Publisher", "google.pubsub.v1.Subscriber", "google.pubsub.v1.SchemaService")
 
 	group(&api{
-		prefix: "run", collections: []string{"services", "jobs"},
-		iam: map[string]string{"services": "run.services", "jobs": "run.jobs"},
+		prefix: "run", collections: []string{"services", "jobs", "workerPools"},
+		iam: map[string]string{"services": "run.services", "jobs": "run.jobs", "workerPools": "run.workerpools"},
+		// Worker pool permissions are spelled run.workerpools.*, not derived from the method names.
+		over: map[string]string{
+			"CreateWorkerPool": "run.workerpools.create", "GetWorkerPool": "run.workerpools.get", "ListWorkerPools": "run.workerpools.list",
+			"UpdateWorkerPool": "run.workerpools.update", "DeleteWorkerPool": "run.workerpools.delete",
+		},
 	}, "google.cloud.run.v2.Services", "google.cloud.run.v2.Jobs", "google.cloud.run.v2.Executions",
-		"google.cloud.run.v2.Revisions", "google.cloud.run.v2.Tasks")
+		"google.cloud.run.v2.Revisions", "google.cloud.run.v2.Tasks", "google.cloud.run.v2.WorkerPools")
 
 	group(&api{
 		prefix: "cloudfunctions", collections: []string{"functions"},
@@ -229,6 +234,13 @@ var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]
 		"RequestRemovePeering": "removePeering", "CancelRequestRemovePeering": "removePeering",
 		"GetNamedSet": "get", "GetNatIpInfo": "get", "GetNatMappingInfo": "get", "GetRouterStatus": "get", "Preview": "get",
 		"DeleteNamedSet": "update", "PatchNamedSet": "update", "UpdateNamedSet": "update", "PatchRoutePolicy": "update",
+		// Cloud Armor rule edits, target pool backups and TCP proxy settings
+		// update the resource (Google has no per-rule or per-setter permission).
+		"SecurityPolicies.AddRule": "update", "SecurityPolicies.PatchRule": "update", "SecurityPolicies.RemoveRule": "update",
+		"SecurityPolicies.GetRule": "get", "SecurityPolicies.ListPreconfiguredExpressionSets": "list",
+		"RegionSecurityPolicies.AddRule": "update", "RegionSecurityPolicies.PatchRule": "update", "RegionSecurityPolicies.RemoveRule": "update",
+		"RegionSecurityPolicies.GetRule": "get", "RegionSecurityPolicies.SetLabels": "update",
+		"TargetPools.SetBackup": "update", "TargetTcpProxies.SetBackendService": "update", "TargetTcpProxies.SetProxyHeader": "update",
 		"Projects.DisableXpnHost": "compute.organizations.disableXpnHost", "Projects.EnableXpnHost": "compute.organizations.enableXpnHost",
 		"Projects.DisableXpnResource": "compute.organizations.disableXpnResource", "Projects.EnableXpnResource": "compute.organizations.enableXpnResource",
 		"Projects.GetXpnHost": "get", "Projects.GetXpnResources": "get", "Projects.ListXpnHosts": "get",

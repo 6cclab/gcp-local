@@ -453,7 +453,7 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 // refFields are the fields that point at other resources.
 var refFields = map[string]bool{
 	"target": true, "default_service": true, "service": true, "backend_service": true, "group": true,
-	"url_map": true, "ssl_certificates": true, "ssl_policy": true, "health_checks": true,
+	"url_map": true, "ssl_certificates": true, "ssl_policy": true, "health_checks": true, "security_policy": true, "edge_security_policy": true, "backup_pool": true,
 	"network": true, "subnetwork": true, "instance_template": true,
 }
 
@@ -490,8 +490,9 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 // can check.
 var managed = map[string]bool{
 	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
+	"targetTcpProxies": true, "targetSslProxies": true, "targetGrpcProxies": true, "targetPools": true, "securityPolicies": true,
 	"urlMaps": true, "backendServices": true, "backendBuckets": true, "networkEndpointGroups": true, "sslCertificates": true,
-	"healthChecks": true, "sslPolicies": true, "instanceGroups": true,
+	"healthChecks": true, "httpHealthChecks": true, "httpsHealthChecks": true, "sslPolicies": true, "instanceGroups": true,
 	"networks": true, "subnetworks": true, "firewalls": true, "routers": true, "routes": true,
 }
 

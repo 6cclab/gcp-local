@@ -6,6 +6,8 @@ package run
 
 import (
 	"crypto/rand"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,8 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+var executionTokenPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 const (
 	defaultTaskTimeout = 10 * time.Minute
@@ -81,31 +85,23 @@ func validateJob(j *runpb.Job) error {
 	if t == nil || len(t.Containers) == 0 {
 		return status.Error(codes.InvalidArgument, "The job needs template.template with a container.")
 	}
-	if len(t.Containers) > 1 {
-		return status.Error(codes.Unimplemented, "gcp-local runs one container per task; sidecars aren't emulated.")
-	}
-	for _, vol := range t.Volumes {
-		if vol.GetCloudSqlInstance() == nil {
-			return status.Errorf(codes.Unimplemented, "gcp-local mounts Cloud SQL volumes only for jobs; volume %q is another kind.", vol.Name)
-		}
-	}
-	if len(t.Containers[0].VolumeMounts) > 1 {
-		return status.Error(codes.Unimplemented, "gcp-local mounts Cloud SQL sockets at one path per job container.")
-	}
-	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
+	if _, err := startOrder(t.Containers); err != nil {
 		return err
 	}
-	c := t.Containers[0]
-	if c.Image == "" {
-		return status.Error(codes.InvalidArgument, "The container needs an image.")
+	for i, c := range t.Containers {
+		if err := validateContainer(c, false); err != nil {
+			return err
+		}
+		if err := checkVolumes(t.Volumes, c.VolumeMounts); err != nil {
+			return err
+		}
+		if i > 0 && slices.Contains(c.DependsOn, t.Containers[0].Name) {
+			return status.Error(codes.InvalidArgument, "A sidecar cannot depend on the task container.")
+		}
 	}
-	for _, e := range c.Env {
-		if !envNamePattern.MatchString(e.Name) {
-			return status.Errorf(codes.InvalidArgument, "Invalid environment variable name %q.", e.Name)
-		}
-		if src := e.GetValueSource(); src != nil && src.GetSecretKeyRef().GetSecret() == "" {
-			return status.Errorf(codes.InvalidArgument, "Environment variable %s needs value_source.secret_key_ref.secret.", e.Name)
-		}
+	token := j.GetRunExecutionToken() + j.GetStartExecutionToken()
+	if token != "" && !executionTokenPattern.MatchString(token) {
+		return status.Error(codes.InvalidArgument, "Invalid execution token.")
 	}
 	et := j.Template
 	if et.TaskCount < 0 || et.TaskCount > maxTaskCount {
@@ -188,10 +184,14 @@ func applyOverrides(j *runpb.Job, o *runpb.RunJobRequest_Overrides) (*runpb.Task
 		t.Timeout = o.Timeout
 	}
 	for _, co := range o.ContainerOverrides {
-		if co.Name != "" && co.Name != t.Containers[0].Name {
-			return nil, 0, status.Errorf(codes.InvalidArgument, "The job has no container named %q.", co.Name)
-		}
 		c := t.Containers[0]
+		if co.Name != "" {
+			i := slices.IndexFunc(t.Containers, func(c *runpb.Container) bool { return c.Name == co.Name })
+			if i < 0 {
+				return nil, 0, status.Errorf(codes.InvalidArgument, "The job has no container named %q.", co.Name)
+			}
+			c = t.Containers[i]
+		}
 		if co.ClearArgs {
 			c.Args = nil
 		}
