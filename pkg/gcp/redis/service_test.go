@@ -306,7 +306,7 @@ func TestCreateFillsWhatTerraformReadsBack(t *testing.T) {
 	if inst.PersistenceIamIdentity == "" || inst.ReservedIpRange == "" || inst.SecondaryIpRange == "" || inst.AuthorizedNetwork == "" || inst.CreateTime == nil {
 		t.Errorf("output fields: %v", inst)
 	}
-	if inst.ReadEndpoint != inst.Host || inst.ReadEndpointPort != inst.Port || inst.Port == 0 {
+	if inst.ReadEndpoint != inst.Host || inst.ReadEndpointPort == inst.Port || inst.ReadEndpointPort == 0 || inst.Port == 0 {
 		t.Errorf("read endpoint %s:%d, primary %s:%d", inst.ReadEndpoint, inst.ReadEndpointPort, inst.Host, inst.Port)
 	}
 	if inst.PersistenceConfig.GetPersistenceMode() != redispb.PersistenceConfig_DISABLED || inst.TransitEncryptionMode != redispb.Instance_DISABLED {
@@ -336,7 +336,7 @@ func TestCreateRejects(t *testing.T) {
 		{"exists", "cache", &redispb.Instance{MemorySizeGb: 1}, codes.AlreadyExists, "already exists"},
 		{"no size", "other", &redispb.Instance{}, codes.InvalidArgument, "memory_size_gb"},
 		{"bad id", "Other", &redispb.Instance{MemorySizeGb: 1}, codes.InvalidArgument, "Invalid instance ID"},
-		{"TLS", "other", &redispb.Instance{MemorySizeGb: 1, TransitEncryptionMode: redispb.Instance_SERVER_AUTHENTICATION}, codes.Unimplemented, "TLS"},
+		{"TLS", "other", &redispb.Instance{MemorySizeGb: 1, RedisVersion: "REDIS_5_0", TransitEncryptionMode: redispb.Instance_SERVER_AUTHENTICATION}, codes.InvalidArgument, "In-transit encryption"},
 		{"bad config", "other", &redispb.Instance{MemorySizeGb: 1, RedisConfigs: map[string]string{"maxmemory-policy": "x"}}, codes.InvalidArgument, "maxmemory-policy"},
 	} {
 		_, err := e.client.CreateInstance(e.ctx, &redispb.CreateInstanceRequest{Parent: loc, InstanceId: tt.id, Instance: tt.in})
@@ -646,7 +646,7 @@ func TestUpdateReadReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.get(cacheName)
-	if got.ReplicaCount != 3 || len(got.Nodes) != 4 || got.ReadEndpoint != got.Host || got.ReadEndpointPort != got.Port || got.SecondaryIpRange == "" {
+	if got.ReplicaCount != 3 || len(got.Nodes) != 4 || got.ReadEndpoint != got.Host || got.ReadEndpointPort == got.Port || got.ReadEndpointPort == 0 || got.SecondaryIpRange == "" {
 		t.Errorf("enabled: %v", got)
 	}
 	if _, err := update(e, []string{"read_replicas_mode"}, &redispb.Instance{}); err != nil {
@@ -833,7 +833,7 @@ func TestFailover(t *testing.T) {
 		got.Nodes[0].Zone != "europe-west1-d" || got.Nodes[1].Zone != "europe-west1-b" {
 		t.Errorf("after failover: %v", got)
 	}
-	if got.Host != before.Host || got.Port != before.Port || len(e.started()) != 2 {
+	if got.Host != before.Host || got.Port != before.Port || len(e.started()) != 3 {
 		t.Errorf("the server moved: %s:%d, started %d", got.Host, got.Port, len(e.started()))
 	}
 }
@@ -872,15 +872,15 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-func TestExportImportAndMaintenanceAreNotEmulated(t *testing.T) {
+func TestTransferURIAndMaintenanceValidation(t *testing.T) {
 	e := newEnv(t)
 	e.create("cache", &redispb.Instance{MemorySizeGb: 1})
 	_, err := e.client.ExportInstance(e.ctx, &redispb.ExportInstanceRequest{Name: cacheName})
-	wantCode(t, err, codes.Unimplemented, "Export isn't emulated")
+	wantCode(t, err, codes.InvalidArgument, "Cloud Storage URI")
 	_, err = e.client.ImportInstance(e.ctx, &redispb.ImportInstanceRequest{Name: cacheName})
-	wantCode(t, err, codes.Unimplemented, "Import isn't emulated")
+	wantCode(t, err, codes.InvalidArgument, "Cloud Storage URI")
 	_, err = e.client.RescheduleMaintenance(e.ctx, &redispb.RescheduleMaintenanceRequest{Name: cacheName})
-	wantCode(t, err, codes.Unimplemented, "Maintenance isn't emulated")
+	wantCode(t, err, codes.InvalidArgument, "reschedule type")
 }
 
 // ---- Restarts ----

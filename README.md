@@ -996,38 +996,66 @@ and external endpoint health-check settings are stored and have no effect on ans
 
 Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
 down to `REDIS_3_2`; an instance without `redis_version` gets the latest). The instance's `host` and
-`port` are where it listens: `gcp-local.localhost`, and 6379 (or a free port when 6379 is taken),
+`port` are where it listens: `gcp-local.localhost`, and a dedicated port (Basic Tier tries 6379 first),
 which the instance keeps across restarts. That name works on
 your machine, which resolves every `*.localhost` name to itself, and in the containers gcp-local
 runs (Cloud Run services, functions, jobs), which map it to your machine. So Terraform outputs work
 as they are, wherever the client runs:
 
 ```
+resource "google_compute_network" "redis" {
+  name = "redis-net"
+}
+
 resource "google_redis_instance" "sessions" {
-  name           = "sessions"
-  memory_size_gb = 1
-  auth_enabled   = true
+  name               = "sessions"
+  memory_size_gb     = 1
+  auth_enabled       = true
+  authorized_network = google_compute_network.redis.id
 }
 # redis-cli -h gcp-local.localhost -p <google_redis_instance.sessions.port> -a <auth_string>
 ```
 
-With `auth_enabled`, the server requires the AUTH string `GetInstanceAuthString` returns. `redis_configs`
-are applied to the running server with `CONFIG SET` (the settings Memorystore supports, and
-`maxmemory-gb`); `memory_size_gb` sets `maxmemory`. An update never restarts the server; an upgrade
-restarts it on the later version with the same data. Creating an instance pulls the image the first
-time, so the operation can take a while; it fails with the pull error if the image isn't available.
+With `auth_enabled`, use the password returned by `GetInstanceAuthString`.
+`transit_encryption_mode = "SERVER_AUTHENTICATION"` enables TLS on Redis 6.0 and later.
+Trust the PEM in `server_ca_certs` when connecting. Each instance keeps its CA and server
+certificate in the state directory. The same CA verifies connections to both endpoints.
 
-Persistence follows `persistence_config`, as in Memorystore. Without it (the default), an instance
-starts empty each time gcp-local starts. With `persistence_mode = "RDB"`, the server snapshots to
-the state directory at the `rdb_snapshot_period`, and gcp-local takes a snapshot when it stops, so
-the data is back after a restart (a crash loses what came after the last snapshot). An upgrade keeps
-the data either way. gcp-local stops the servers when it stops and starts them when it starts: the
-instance is `REPAIRING` until its server answers, on the same port as before. Deleting an instance removes its data.
+Standard Tier runs a primary and at least one replica. When read replicas are enabled,
+`read_endpoint` and `read_endpoint_port` distribute connections across up to five read-only
+replicas. Replication is asynchronous. Failover promotes a replica and drops existing
+connections. Reconnect to the same primary endpoint after failover. The default
+`LIMITED_DATA_LOSS` mode checks that replication lag is below 30 MB. `FORCE_DATA_LOSS` skips
+that check. Replica traffic uses the instance's TLS and AUTH settings.
 
-Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected), export and import,
-maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
-server; failover swaps the zones the instance reports. A container gcp-local didn't start needs
-`--add-host gcp-local.localhost:host-gateway` to use the instance's `host`.
+Supported `redis_configs` are applied with `CONFIG SET`. Basic Tier uses the configured
+capacity by default. Standard Tier reserves 10% for replication. `maxmemory-gb` can
+lower the limit further. Read the applied limit in bytes with `CONFIG GET maxmemory`.
+[Memorystore memory management](https://docs.cloud.google.com/memorystore/docs/redis/memory-management-best-practices)
+
+`ExportInstance` takes a background RDB snapshot and writes it to an existing local Cloud
+Storage bucket. `ImportInstance` takes the server offline and replaces its contents with
+the RDB from a `gs://` URI. Use an RDB from the same or an older Redis release.
+An upgrade keeps the dataset. By default, an instance starts empty when gcp-local
+starts again. With RDB persistence, Redis snapshots at the configured period, and gcp-local
+takes a final snapshot when it stops. Instances keep their ports across restarts.
+
+Set one weekly UTC maintenance window to schedule local maintenance. The API reports the
+next one-hour window and a local maintenance version. You can apply it immediately, move
+it to the next weekly window, or specify an eligible time. At the scheduled time, gcp-local
+saves an RDB snapshot, restarts the server and its replicas on the current image, and
+advances the local maintenance version. Clients reconnect after the restart.
+
+With Compute enabled, the authorized network must exist and Private Service Access
+requires a matching reserved peering range. Network fields are stored as sent with
+Compute disabled. Data connections use local endpoints. A CMEK reference must point to
+an enabled encryption key in the instance's region. With IAM enforcement, grant
+`roles/cloudkms.cryptoKeyEncrypterDecrypter` to the Memorystore service agent on the key
+or its key ring. Local Redis data is stored without CMEK encryption. CA and server
+certificate rotation are outside the local lifecycle.
+
+A container gcp-local didn't start needs `--add-host gcp-local.localhost:host-gateway`
+to use the instance's reported host.
 
 ## Cloud SQL
 
