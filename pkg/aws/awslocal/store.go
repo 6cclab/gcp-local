@@ -63,6 +63,9 @@ type Session struct {
 	PolicyARNs    []string
 	Tags          map[string]string
 	MFA           bool
+	// MFATime is when the session's MFA code was checked (Unix seconds), for
+	// aws:MultiFactorAuthAge.
+	MFATime int64 `json:",omitempty"`
 }
 
 type Identity struct {

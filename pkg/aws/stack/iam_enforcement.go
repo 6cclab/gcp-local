@@ -455,6 +455,13 @@ func (a iamAuthorization) trust(ctx context.Context, trust sts.TrustRequest) err
 		caller.Arn = "anonymous"
 	}
 	keys := contextKeys(caller, principal, a.stack.Now())
+	if trust.PrincipalType == "" && ok {
+		// The caller's own session counts: a trust policy can require a caller
+		// that signed in with MFA.
+		if session, found := a.session(ctx, caller.AccessKey); found {
+			a.mfaKeys(keys, session)
+		}
+	}
 	for k, v := range trust.Context {
 		keys[k] = v
 	}
@@ -629,7 +636,7 @@ func (a iamAuthorization) requestContext(ctx context.Context, r *http.Request, c
 	}
 	scope["aws:SecureTransport"] = []string{strconv.FormatBool(r.TLS != nil)}
 	if session, ok := a.session(ctx, caller.AccessKey); ok {
-		scope["aws:MultiFactorAuthPresent"] = []string{strconv.FormatBool(session.MFA)}
+		a.mfaKeys(scope, session)
 	}
 	if authType, ok := lambda.FunctionURLAuthType(ctx); service == "lambda" && ok {
 		scope["lambda:FunctionUrlAuthType"] = []string{authType}
@@ -638,6 +645,15 @@ func (a iamAuthorization) requestContext(ctx context.Context, r *http.Request, c
 	inputContext(service, r, fields, scope)
 
 	return scope
+}
+
+// mfaKeys sets the MFA condition keys from a session: whether a one-time code
+// was checked when it was issued, and how long ago.
+func (a iamAuthorization) mfaKeys(keys map[string][]string, session awslocal.Session) {
+	keys["aws:MultiFactorAuthPresent"] = []string{strconv.FormatBool(session.MFA)}
+	if session.MFA && session.MFATime > 0 {
+		keys["aws:MultiFactorAuthAge"] = []string{strconv.FormatInt(max(a.stack.Now().Unix()-session.MFATime, 0), 10)}
+	}
 }
 
 // These APIs authenticate through their own token or a confirmation token.

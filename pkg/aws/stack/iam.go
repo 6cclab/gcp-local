@@ -15,7 +15,9 @@ func init() {
 		return nil
 	})
 	register("sts", 11, func(s *Stack) error {
-		svc := sts.New(s.Creds, Get[*iam.Service](s, "iam").RoleID, s.Clock())
+		identity := Get[*iam.Service](s, "iam")
+		svc := sts.New(s.Creds, identity.RoleID, s.Clock())
+		svc.SetMFAVerifier(identity.VerifyMFA)
 		s.Add("sts", svc.Table(), svc.Handler())
 		s.Edge.UnsignedActions("sts", sts.UnsignedActions...)
 		s.Provide("sts", svc)
