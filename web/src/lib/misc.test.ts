@@ -7,6 +7,8 @@ import { cloudOf } from "./cloud";
 import { awsScope, gcpScope, href, parse, scopeLabel, type Route } from "./routes";
 import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
 import { decodeText, encodeText, parsePairs } from "./text";
+import { children, downloadName, importChildren, join, keyProblem, keys, nodePath } from "./rtdb";
+import { errorMessage } from "../api";
 
 describe("terraform", () => {
   const tf = (type: string, attributes: TFResource["attributes"]): TFResource => ({ address: `${type}.x`, dir: "/cfg", type, attributes });
@@ -111,6 +113,8 @@ describe("routes", () => {
       { page: "resource", scope: gcp, service: "storage", type: "objects", id: "dir/file name.txt", params: { bucket: "b" }, tab: "json" },
       { page: "resource", scope: gcp, service: "pubsub", type: "projects.topics", id: "new", params: {}, tab: "" },
       { page: "documents", scope: gcp, database: "(default)", path: "orders/1" },
+      { page: "realtime", scope: gcp, instance: "", path: "users/u 1", key: "name" },
+      { page: "realtime", scope: gcp, instance: "other-db", path: "", key: "" },
     ];
     for (const r of rs) {
       const u = new URL(href(r), "http://x");
@@ -218,6 +222,50 @@ describe("firestore import", () => {
   it("splits writes into runs", () => {
     expect(chunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunks([], 500)).toEqual([]);
+  });
+});
+
+describe("realtime database", () => {
+  it("builds a node's REST path, the root included", () => {
+    expect(nodePath("my-project", "")).toBe("/.json?ns=my-project");
+    expect(nodePath("my-project", "/users/u 1/")).toBe("/users/u%201.json?ns=my-project");
+    expect(nodePath("db", "users", { orderBy: '"$key"', limitToFirst: "301" })).toBe("/users.json?ns=db&orderBy=%22%24key%22&limitToFirst=301");
+    expect(join("", "users")).toBe("users");
+    expect(join("users", "u_1")).toBe("users/u_1");
+  });
+  it("lists a node's children by key, with a preview and a count", () => {
+    expect(children({ b: { x: 1, y: { z: 2 } }, a: "hi", c: 0, d: false })).toEqual([
+      { key: "a", preview: '"hi"', count: null },
+      { key: "b", preview: '{"x":1,"y":{"z":2}}', count: 2 },
+      { key: "c", preview: "0", count: null },
+      { key: "d", preview: "false", count: null },
+    ]);
+    expect(children(null)).toEqual([]);
+    expect(children("a value")).toEqual([]);
+    expect(keys(1)).toBe("1 key");
+    expect(keys(4)).toBe("4 keys");
+  });
+  it("refuses keys the database refuses", () => {
+    for (const k of ["a.b", "a$", "a#", "a[0]", "a/b", "tab\there"]) expect(keyProblem(k)).toMatch("a character keys can't have");
+    expect(keyProblem("")).toMatch("empty");
+    expect(keyProblem("x".repeat(769))).toMatch("768 bytes");
+    expect(keyProblem("u_1041-é")).toBe("");
+  });
+  it("reads a file's keys as children, and says what's wrong with one it can't", () => {
+    expect(importChildren({ u_1: { name: "Ada" }, n: 3 })).toEqual({ u_1: { name: "Ada" }, n: 3 });
+    expect(() => importChildren([1, 2])).toThrow("needs a JSON object");
+    expect(() => importChildren("x")).toThrow("needs a JSON object");
+    expect(() => importChildren({})).toThrow("no keys");
+    expect(() => importChildren({ "a.b": 1 })).toThrow('"a.b" has a character');
+  });
+  it("names a download after the database and the path", () => {
+    expect(downloadName("my-project", "")).toBe("my-project.json");
+    expect(downloadName("my-project", "users/u_1")).toBe("my-project-users-u_1.json");
+  });
+  it("reads the database's error shape as well as Google's", async () => {
+    expect(await errorMessage(new Response('{"error":"Permission denied"}', { status: 401 }))).toBe("Permission denied");
+    expect(await errorMessage(new Response('{"error":{"message":"Not found"}}', { status: 404 }))).toBe("Not found");
+    expect(await errorMessage(new Response("plain", { status: 500 }))).toBe("plain");
   });
 });
 

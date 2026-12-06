@@ -96,6 +96,32 @@ test("imports a JSON file into a collection and downloads it back", async ({ pag
   expect(JSON.parse(await readFile((await saved.path())!, "utf8"))).toEqual(file);
 });
 
+test("imports JSON into the Realtime Database, edits a value and downloads it", async ({ page }) => {
+  const node = `e2e-users-${test.info().repeatEachIndex}`;
+  const file = { u_1041: { name: "Ada", plan: "pro" }, u_1042: { name: "Lin", plan: "free" } };
+  // The first request starts the emulator.
+  await page.goto(url(`/projects/my-project/database/data?path=${node}`));
+  await expect(page.locator(".rtkids")).toContainText(`No data at /${node}`);
+  await page.getByRole("button", { name: "Import JSON" }).click();
+  await page.getByLabel("JSON file to import").setInputFiles({ name: "users.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(page.getByRole("dialog")).toContainText("u_1041 to u_1042");
+  await page.getByRole("dialog").getByRole("button", { name: "Import 2 keys" }).click();
+  await expect(page.getByRole("status")).toHaveText(`Imported 2 keys into /${node}.`);
+  await page.locator(".tr", { hasText: "u_1041" }).click();
+  const editor = page.getByLabel(`${node}/u_1041 as JSON`);
+  await expect(editor).toHaveValue(/"plan": "pro"/);
+  await editor.fill(JSON.stringify({ name: "Ada", plan: "team" }, null, 2));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => gcp(page, "database", `/${node}/u_1041/plan.json?ns=my-project`)).toBe("team");
+  await expect(page.locator(".tr", { hasText: "u_1041" })).toContainText('"plan":"team"');
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download JSON" }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe(`my-project-${node}.json`);
+  const { readFile } = await import("node:fs/promises");
+  expect(JSON.parse(await readFile((await saved.path())!, "utf8"))).toEqual({ ...file, u_1041: { name: "Ada", plan: "team" } });
+});
+
 test("invokes a function and shows the call's log entry", async ({ page }) => {
   await page.goto(url("/projects/my-project/functions"));
   await page.locator(".tr", { hasText: "record-order" }).click();

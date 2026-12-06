@@ -26,7 +26,6 @@ export function Editor(props: {
   const [text, setText] = useState(startText);
   const [line, setLine] = useState(0);
   const [busy, setBusy] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
 
   let parsed: Obj | null = null;
   let parseError = "";
@@ -39,16 +38,10 @@ export function Editor(props: {
   }
   const problems = parsed ? validate(catalog, props.service, props.schemaName, parsed, props.original) : [];
   const changed = parsed ? changedFields(props.original, parsed) : [];
-  const lines = text.split("\n");
-  const marks = changedLines(startText, text);
   const docs = fieldDocs(catalog, props.service, props.schemaName);
   const current = fieldAtLine(text, line);
   const isNew = props.saveLabel === "Create";
 
-  const onCursor = () => {
-    const el = area.current;
-    if (el) setLine(el.value.slice(0, el.selectionStart).split("\n").length - 1);
-  };
   const save = async (after: Obj) => {
     setBusy(true);
     try {
@@ -75,53 +68,14 @@ export function Editor(props: {
           <h2>{props.title}</h2>
           <span className="meta">{props.schemaName}</span>
         </div>
-        <div className="code">
-          <div className="layer" style={{ height: lines.length * 22 + 20 }}>
-            {[...marks].map((n) => (
-              <div key={n} className="bgl" style={{ top: 10 + n * 22 }}></div>
-            ))}
-            <div className="bgl cur" style={{ top: 10 + line * 22 }}></div>
-            <div className="gut">
-              {lines.map((_, i) => (
-                <div key={i} className={marks.has(i) ? "chg" : ""}>{marks.has(i) ? "+" : i + 1}</div>
-              ))}
-            </div>
-            <pre aria-hidden="true">
-              {lines.map((l, i) => (
-                <div key={i}>
-                  {tokens(l).map((t, j) => (
-                    <span key={j} className={t.c}>{t.t}</span>
-                  ))}
-                </div>
-              ))}
-            </pre>
-            <textarea
-              ref={area}
-              aria-label={`${props.title} as JSON`}
-              spellCheck={false}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                onCursor();
-              }}
-              onKeyUp={onCursor}
-              onClick={onCursor}
-              onKeyDown={(e) => {
-                if (e.key === "Tab") {
-                  e.preventDefault();
-                  const el = e.currentTarget;
-                  const s = el.selectionStart;
-                  setText(text.slice(0, s) + "  " + text.slice(el.selectionEnd));
-                  requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
-                }
-                if ((e.metaKey || e.ctrlKey) && e.key === "s") {
-                  e.preventDefault();
-                  if (parsed && !problems.length && !props.blocked) save(parsed);
-                }
-              }}
-            />
-          </div>
-        </div>
+        <CodeArea
+          label={`${props.title} as JSON`}
+          text={text}
+          start={startText}
+          onChange={setText}
+          onLine={setLine}
+          onSaveKey={() => parsed && !problems.length && !props.blocked && save(parsed)}
+        />
         <div className="foot">
           {status}
           <span className="faint mono ell" style={{ fontSize: 11 }}>{props.blocked || summary}</span>
@@ -151,6 +105,71 @@ export function Editor(props: {
         </div>
       </section>
     </div>
+  );
+}
+
+/** JSON in a text area over its highlighted copy, with line numbers, the
+ *  changed lines marked against start, Tab for two spaces and ⌘S to save. */
+export function CodeArea({ label, text, start, onChange, onLine, onSaveKey }: { label: string; text: string; start: string; onChange: (t: string) => void; onLine?: (n: number) => void; onSaveKey?: () => void }) {
+  const [line, setLine] = useState(0);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const lines = text.split("\n");
+  const marks = changedLines(start, text);
+  const onCursor = () => {
+    const el = area.current;
+    if (!el) return;
+    const n = el.value.slice(0, el.selectionStart).split("\n").length - 1;
+    setLine(n);
+    onLine?.(n);
+  };
+  return (
+        <div className="code">
+          <div className="layer" style={{ height: lines.length * 22 + 20 }}>
+            {[...marks].map((n) => (
+              <div key={n} className="bgl" style={{ top: 10 + n * 22 }}></div>
+            ))}
+            <div className="bgl cur" style={{ top: 10 + line * 22 }}></div>
+            <div className="gut">
+              {lines.map((_, i) => (
+                <div key={i} className={marks.has(i) ? "chg" : ""}>{marks.has(i) ? "+" : i + 1}</div>
+              ))}
+            </div>
+            <pre aria-hidden="true">
+              {lines.map((l, i) => (
+                <div key={i}>
+                  {tokens(l).map((t, j) => (
+                    <span key={j} className={t.c}>{t.t}</span>
+                  ))}
+                </div>
+              ))}
+            </pre>
+            <textarea
+              ref={area}
+              aria-label={label}
+              spellCheck={false}
+              value={text}
+              onChange={(e) => {
+                onChange(e.target.value);
+                onCursor();
+              }}
+              onKeyUp={onCursor}
+              onClick={onCursor}
+              onKeyDown={(e) => {
+                if (e.key === "Tab") {
+                  e.preventDefault();
+                  const el = e.currentTarget;
+                  const s = el.selectionStart;
+                  onChange(text.slice(0, s) + "  " + text.slice(el.selectionEnd));
+                  requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
+                }
+                if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+                  e.preventDefault();
+                  onSaveKey?.();
+                }
+              }}
+            />
+          </div>
+        </div>
   );
 }
 

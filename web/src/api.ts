@@ -16,12 +16,13 @@ export class ApiError extends Error {
 }
 
 /** The message of an error response: Google's {"error": {"message"}}
- *  shape, which the console API uses too, else the body's text. */
+ *  shape, which the console API uses too, the Realtime Database's
+ *  {"error": "text"}, else the body's text. */
 export async function errorMessage(res: Response): Promise<string> {
   const text = await res.text();
   try {
     const j = JSON.parse(text);
-    const m = j?.error?.message ?? j?.message;
+    const m = typeof j?.error === "string" ? j.error : j?.error?.message ?? j?.message;
     if (typeof m === "string" && m) return m;
   } catch {
     // not JSON

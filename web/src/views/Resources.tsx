@@ -22,10 +22,11 @@ import { managedBy, managedByAws } from "../lib/terraform";
 import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
 import { Editor } from "./Editor";
 import { Objects } from "./Storage";
+import { Realtime } from "./Realtime";
 
 /** The side list: every service by group, with its resource count. */
 export function SvcList({ active }: { active: string }) {
-  const { scope, catalog } = useApp();
+  const { scope, catalog, services } = useApp();
   const summary = useFetch(() => api<Record<string, unknown>>(summaryPath(scope)), [JSON.stringify(scope)]);
   const counts = summary.data ? countsOf(scope, summary.data) : {};
   return (
@@ -34,7 +35,7 @@ export function SvcList({ active }: { active: string }) {
         <div key={g}>
           <div className="grp">{g}</div>
           {serviceMeta
-            .filter((s) => s.group === g && (catalog.services.some((c) => c.name === s.name) || s.name === "datastore"))
+            .filter((s) => s.group === g && (catalog.services.some((c) => c.name === s.name) || s.name === "datastore" || (s.name === "database" && services.some((h) => h.name === "database"))))
             .map((s) => (
               <Link key={s.name} to={{ page: "service", scope, service: s.name }} className={"si" + (s.name === active ? " on" : "")}>
                 <Icon name={s.icon} />
@@ -65,6 +66,7 @@ export function ServicePage({ service }: { service: string }) {
   const { catalog } = useApp();
   const svc = catalog.services.find((s) => s.name === service);
   if (service === "datastore") return <Datastore />;
+  if (service === "database") return <Realtime instance="" path="" keyName="" />;
   if (!svc) {
     return (
       <Work service={service}>
