@@ -158,13 +158,14 @@ var examples = []example{
 		afterApply: checkPubSubCrossProject,
 	},
 	{
-		dir: "iam", files: []string{"main.tf"}, resources: 13,
+		dir: "iam", files: []string{"main.tf"}, resources: 15,
 		imports: []importCheck{
 			{"google_project_service.secretmanager", "my-project/secretmanager.googleapis.com", []string{`"secretmanager.googleapis.com"`}},
 			{"google_service_account.app", "projects/my-project/serviceAccounts/app-runner@my-project.iam.gserviceaccount.com",
 				[]string{`"App runner"`, `"Runs the web app"`}},
 			{"google_secret_manager_secret.db_password", "projects/my-project/secrets/db-password",
 				[]string{`"db-password"`, "auto {"}},
+			{"google_service_usage_consumer_quota_override.requests", "output.consumer_quota_override_id", []string{`"95"`}},
 		},
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/serviceAccounts", base+4)
@@ -203,10 +204,14 @@ var examples = []example{
 		afterApply: checkRun,
 	},
 	{
-		dir: "network", files: []string{"main.tf"}, resources: 13,
+		dir: "network", files: []string{"main.tf"}, resources: 26,
 		imports: []importCheck{
 			{"google_compute_subnetwork.workloads", "projects/my-project/regions/europe-west1/subnetworks/workloads", []string{`"10.10.0.0/20"`, `"pods"`}},
 			{"google_compute_router_nat.main", "my-project/europe-west1/main/main", []string{`"AUTO_ONLY"`, `"ERRORS_ONLY"`}},
+			{"google_compute_network.auto", "projects/my-project/global/networks/auto", []string{`"projects/my-project/global/networks/auto"`}},
+			{"google_compute_network_firewall_policy.workloads", "projects/my-project/global/firewallPolicies/workload-policy", []string{`"workload-policy"`}},
+			{"google_compute_ha_vpn_gateway.main", "projects/my-project/regions/europe-west1/vpnGateways/main-vpn", []string{`"main-vpn"`}},
+			{"google_compute_service_attachment.psc", "projects/my-project/regions/europe-west1/serviceAttachments/psc-service", []string{`"ACCEPT_AUTOMATIC"`}},
 		},
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8)
@@ -805,18 +810,26 @@ func checkNetwork(t *testing.T, base int, output func(string) string) {
 	}
 	var list struct {
 		Items []struct {
-			Name     string
-			Peerings []struct{ Name, State string }
+			Name                  string
+			AutoCreateSubnetworks bool
+			Subnetworks           []string
+			Peerings              []struct{ Name, State string }
 		}
 	}
 	json.NewDecoder(res.Body).Decode(&list)
 	res.Body.Close()
 	for _, n := range list.Items {
+		if n.Name == "auto" {
+			if !n.AutoCreateSubnetworks || len(n.Subnetworks) == 0 {
+				t.Errorf("auto-mode network: %+v", n)
+			}
+			continue
+		}
 		if len(n.Peerings) != 1 || n.Peerings[0].State != "ACTIVE" {
 			t.Errorf("network %s peerings: %v", n.Name, n.Peerings)
 		}
 	}
-	if len(list.Items) != 2 {
+	if len(list.Items) != 3 {
 		t.Errorf("networks: %v", list.Items)
 	}
 }

@@ -193,6 +193,33 @@ func TestRegionalLoadBalancer(t *testing.T) {
 			t.Fatalf("summaries: %v", summaries)
 		}
 	}
+	pscSubnets := testValue[*compute.SubnetworksClient](t)(compute.NewSubnetworksRESTClient(ctx, e.opts...))
+	defer pscSubnets.Close()
+	pscRules := testValue[*compute.ForwardingRulesClient](t)(compute.NewForwardingRulesRESTClient(ctx, e.opts...))
+	defer pscRules.Close()
+	wait(t)(pscSubnets.Insert(ctx, &computepb.InsertSubnetworkRequest{Project: project, Region: region, SubnetworkResource: &computepb.Subnetwork{
+		Name: proto.String("psc-nat"), Network: proto.String(network), IpCidrRange: proto.String("10.30.0.0/24"),
+		Purpose: proto.String("PRIVATE_SERVICE_CONNECT"),
+	}}))
+	attachments := testValue[*compute.ServiceAttachmentsClient](t)(compute.NewServiceAttachmentsRESTClient(ctx, e.opts...))
+	defer attachments.Close()
+	wait(t)(attachments.Insert(ctx, &computepb.InsertServiceAttachmentRequest{Project: project, Region: region, ServiceAttachmentResource: &computepb.ServiceAttachment{
+		Name: proto.String("published-web"), TargetService: stored.SelfLink, ConnectionPreference: proto.String("ACCEPT_AUTOMATIC"),
+		NatSubnets: []string{regional + "subnetworks/psc-nat"},
+	}}))
+	wait(t)(pscRules.Insert(ctx, &computepb.InsertForwardingRuleRequest{Project: project, Region: region, ForwardingRuleResource: &computepb.ForwardingRule{
+		Name: proto.String("psc-web"), Target: proto.String(regional + "serviceAttachments/published-web"), Network: proto.String(network),
+	}}))
+	endpoint := testValue[*computepb.ForwardingRule](t)(pscRules.Get(ctx, &computepb.GetForwardingRuleRequest{Project: project, Region: region, ForwardingRule: "psc-web"}))
+	if endpoint.GetPscConnectionStatus() != "ACCEPTED" || endpoint.GetPscConnectionId() == 0 {
+		t.Fatalf("PSC endpoint = %v", endpoint)
+	}
+	pscURL := strings.Replace(e.lbURL("psc-web"), "tcp://", "https://", 1)
+	resp, body := regionalGet(t, pscURL+"/psc", certificate)
+	if resp.StatusCode != 200 || body != "run /my-project/europe-west1/api/psc" {
+		t.Fatalf("PSC backend response = %d %q", resp.StatusCode, body)
+	}
+
 }
 
 func testCertificatePair(t *testing.T) (string, string) {
