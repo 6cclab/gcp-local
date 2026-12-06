@@ -1432,13 +1432,18 @@ Built: gateway-mounted Cloud Billing v1, Billing Catalog and Billing Budgets v1 
 `rest.Handler`, with shared SQLite state in `pkg/gcp/billing`. Accounts include the default USD
 account, auto-created accounts on first project link, subaccounts and account IAM policies.
 Resource Manager serves the project lifecycle calls Terraform uses around linking, refresh and
-unlinking. The console catalog includes accounts and budgets. The fixed catalog includes
-Compute Engine and Cloud Storage SKUs. Budget amounts, thresholds, filters and notifications
-are stored. The emulator does not evaluate budgets, deliver notifications, export billing data
-or report spend.
+unlinking. Billing records estimated USD usage from Compute VM running time, Storage stored
+bytes, Cloud Run service instance capacity and Cloud SQL runnable instances at fixed catalog
+list prices. Usage can also be injected on a local gateway route. The console shows gross spend
+by project and service. On the service clock, budgets evaluate calendar or custom periods,
+filters, previous-period amounts and linear forecasts, and publish periodic updates to Pub/Sub
+using the billing publisher's IAM permissions. Billing can export a subset of the standard
+usage cost schema to a configured BigQuery dataset. Email recipients and Monitoring channels
+are stored. Run job and worker pool usage and charges from other services are outside the
+usage estimates. See the README for configuration and sampling details.
 
 The billing Terraform example covers project creation with a link, unlinking on update,
-subaccounts, account IAM, separate billing associations and budget import and deletion.
+subaccounts, account IAM, separate billing associations, Pub/Sub notification setup and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
 ### Phase 35: Vertex AI

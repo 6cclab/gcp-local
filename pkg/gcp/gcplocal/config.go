@@ -102,7 +102,12 @@ func (c FirestoreConfig) IndexesRequired() bool {
 }
 
 // Config is the application configuration.
+type BillingConfig struct {
+	ExportDataset string `json:"export_dataset,omitempty"`
+}
+
 type Config struct {
+	Billing        BillingConfig            `json:"billing"`
 	Firestore      FirestoreConfig          `json:"firestore"`
 	DefaultProject string                   `json:"default_project"`
 	PortBase       int                      `json:"port_base"`
@@ -181,6 +186,7 @@ func DefaultConfig() *Config {
 // fileConfig mirrors Config with pointer fields, so a field missing from the file
 // can be told apart from one set to its zero value.
 type fileConfig struct {
+	Billing        BillingConfig                `json:"billing"`
 	DefaultProject *string                      `json:"default_project"`
 	PortBase       *int                         `json:"port_base"`
 	StateDir       *string                      `json:"state_dir"`
@@ -260,6 +266,7 @@ func LoadFile(path string) (*Config, error) {
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
 	}
+	cfg.Billing = fc.Billing
 	if fc.CloudSQL != nil {
 		if fc.CloudSQL.ConnectorPort != nil {
 			cfg.CloudSQL.ConnectorPort = *fc.CloudSQL.ConnectorPort
