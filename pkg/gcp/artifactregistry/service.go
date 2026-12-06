@@ -62,7 +62,14 @@ type Service struct {
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
+
+	wrapAPI func(http.Handler) http.Handler
 }
+
+// SetAPIGuard wraps the Admin API (gRPC, and REST under /v1/), which gcp-local
+// guards when it enforces IAM; the Docker registry under /v2/ isn't wrapped.
+// Call it before Handler.
+func (s *Service) SetAPIGuard(wrap func(http.Handler) http.Handler) { s.wrapAPI = wrap }
 
 // Open opens the service. now is the clock; nil means time.Now.
 func Open(stateDir string, now func() time.Time) (*Service, error) {
@@ -105,6 +112,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	api := rest.Mux(g, r)
+	if s.wrapAPI != nil {
+		api = s.wrapAPI(api)
+	}
 	docker := s.dockerRegistry()
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/v2" || strings.HasPrefix(req.URL.Path, "/v2/") {

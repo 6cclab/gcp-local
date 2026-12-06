@@ -28,13 +28,16 @@ var DataPlaneServices = []string{FirestoreService, DatastoreService, SpannerServ
 
 var dataMethods = func() map[string]Method {
 	m := map[string]Method{}
+	// collections are the resources whose own policies count, besides the
+	// project's: a database's, a table's.
+	var collections []string
 	add := func(service string, perms map[string]string) {
 		for name, perm := range perms {
-			m[service+"."+name] = Method{Perm: perm}
+			m[service+"."+name] = Method{Perm: perm, Collections: collections}
 		}
 	}
 	dynamic := func(service, name string, f func(proto.Message) []string, possible ...string) {
-		m[service+"."+name] = Method{Dynamic: f, Possible: possible}
+		m[service+"."+name] = Method{Dynamic: f, Possible: possible, Collections: collections}
 	}
 	entities := []string{"datastore.entities.create", "datastore.entities.update", "datastore.entities.delete"}
 
@@ -84,6 +87,7 @@ var dataMethods = func() map[string]Method {
 		return keys(perms, "datastore.entities.update")
 	}, entities...)
 
+	collections = []string{"instances", "databases"}
 	// Spanner: a session is the database's; running a statement or reading
 	// is select or read, writing is write. A read-only transaction needs
 	// less than a read-write one.
@@ -103,6 +107,7 @@ var dataMethods = func() map[string]Method {
 		return []string{"spanner.databases.beginOrRollbackReadWriteTransaction"}
 	}, "spanner.databases.beginReadOnlyTransaction", "spanner.databases.beginOrRollbackReadWriteTransaction")
 
+	collections = []string{"instances", "tables"}
 	add(BigtableService, map[string]string{
 		"ReadRows": "bigtable.tables.readRows", "SampleRowKeys": "bigtable.tables.readRows",
 		"ReadChangeStream": "bigtable.tables.readRows", "GenerateInitialChangeStreamPartitions": "bigtable.tables.readRows",

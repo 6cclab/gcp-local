@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/gcp/delivery"
+	"gcp-local/pkg/gcp/gcplocal"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -199,6 +200,7 @@ func (s *Service) leaseLocked(sub *pubsubpb.Subscription, max int, deadline time
 	}
 	rp := sub.GetRetryPolicy()
 	dl := sub.GetDeadLetterPolicy()
+	forward := dl != nil && s.deadLetterAllowed(sub)
 	var pend []pending
 	var attempts []int64
 	var deadLetter []int64
@@ -220,7 +222,7 @@ func (s *Service) leaseLocked(sub *pubsubpb.Subscription, max int, deadline time
 			p.ReadyAt = d.Add(backoff(rp.GetMinimumBackoff().AsDuration(), rp.GetMaximumBackoff().AsDuration(), rp != nil, n))
 		}
 		isReady := !p.Leased && !p.ReadyAt.After(now)
-		if isReady && dl != nil && n >= int64(dl.MaxDeliveryAttempts) {
+		if isReady && forward && n >= int64(dl.MaxDeliveryAttempts) {
 			deadLetter = append(deadLetter, p.MessageID)
 			continue
 		}
@@ -277,6 +279,31 @@ func (s *Service) leaseLocked(sub *pubsubpb.Subscription, max int, deadline time
 		out = append(out, rm)
 	}
 	return out, next, nil
+}
+
+// deadLetterAllowed reports whether a subscription's dead letters may be
+// forwarded. When IAM is enforced, Pub/Sub does it as its service agent of
+// the subscription's project, which needs to publish to the dead-letter topic
+// and to consume from the subscription; without both, nothing is forwarded
+// and the messages keep being redelivered, as in Google Cloud.
+func (s *Service) deadLetterAllowed(sub *pubsubpb.Subscription) bool {
+	if s.deadLetterCheck == nil {
+		return true
+	}
+	agent := "serviceAccount:service-" + gcplocal.ProjectNumber(strings.Split(sub.Name, "/")[1]) + "@gcp-sa-pubsub.iam.gserviceaccount.com"
+	return s.deadLetterCheck(agent, "pubsub.topics.publish", sub.GetDeadLetterPolicy().GetDeadLetterTopic()) &&
+		s.deadLetterCheck(agent, "pubsub.subscriptions.consume", sub.Name)
+}
+
+// SetDeadLetterCheck makes dead-letter forwarding need the Pub/Sub service
+// agent's permissions (see deadLetterAllowed): allowed reports whether a
+// member ("serviceAccount:…") holds a permission on a resource. Without it
+// (IAM not enforced) nothing is checked.
+func (s *Service) SetDeadLetterCheck(allowed func(member, permission, resource string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deadLetterCheck = allowed
+	s.notifyLocked()
 }
 
 // forwardDeadLettersLocked republishes messages to the subscription's

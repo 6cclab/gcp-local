@@ -142,8 +142,10 @@ type Service struct {
 	keys          topicKeys
 	idTokens      delivery.IDTokenSource
 	exportAllowed func(member, permission, resource string) bool
-	bt            Bigtable
-	changed       chan struct{} // closed and replaced whenever delivery state changes
+	// deadLetterCheck is exportAllowed for dead-letter forwarding.
+	deadLetterCheck func(member, permission, resource string) bool
+	bt              Bigtable
+	changed         chan struct{} // closed and replaced whenever delivery state changes
 
 	// afterPush, if set (by tests, under mu), is called under mu once a push
 	// result has been recorded as an ack or a nack.
