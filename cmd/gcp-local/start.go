@@ -332,6 +332,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	defer registry.Close()
 	registry.SetAPIGuard(enforce.api("artifactregistry"))
+	registry.SetConnections(registryConnections(enforce, store, secrets, logWriter))
 	registryHandler, err := registry.Handler()
 	if err != nil {
 		return err
@@ -681,7 +682,32 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		gw.Mount("iap", lbs.IAPHandler())
 	}
 	gw.SetHierarchy(hier)
-	bill, err := billing.Open(cfg.StateDir)
+	billOptions := billing.Options{Ancestors: hier.Ancestors, Dataset: cfg.Billing.ExportDataset}
+	if cfg.Services["pubsub"].Enabled {
+		billOptions.Publish = billingPublisher(ps, enforce)
+	}
+	if cfg.Services["storage"].Enabled {
+		billOptions.Sources = append(billOptions.Sources, store)
+	}
+	if cfg.Services["run"].Enabled {
+		billOptions.Sources = append(billOptions.Sources, runSvc)
+	}
+	if lbs != nil {
+		billOptions.Sources = append(billOptions.Sources, lbs)
+	}
+	if sqlSvc != nil {
+		billOptions.Sources = append(billOptions.Sources, sqlSvc)
+	}
+	if billOptions.Dataset != "" {
+		if bqSvc == nil {
+			return errors.New("billing.export_dataset requires BigQuery to be enabled")
+		}
+		if err := billing.ValidateExportDataset(billOptions.Dataset); err != nil {
+			return err
+		}
+		billOptions.Export = billingExporter(bqSvc)
+	}
+	bill, err := billing.OpenWithOptions(cfg.StateDir, billOptions)
 	if err != nil {
 		return fmt.Errorf("open Cloud Billing state: %w", err)
 	}
@@ -691,6 +717,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.MountBilling(billingHandler, bill.UnlinkProject)
+	gw.Mount("_gcp-local", bill.LocalHandler())
 	gw.Mount("cloudbuild", runSvc.BuildHandler())
 	gw.Mount("firebase_billing", gw.FirebaseBillingHandler())
 	usageHandler, err := usage.Handler()
@@ -854,7 +881,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	handlers := map[string]http.Handler{
 		"dataproc":         enforce.wrap(dataprocHandler),
-		"gateway":          gw.WithHosting(ops.mount(ui.Mount(gw))),
+		"gateway":          gw.WithHosting(ops.mount(billingGateway(gw, ui.Mount(gw)))),
 		"storage":          enforce.storage(store.MetricsHandler(recordMetric)),
 		"pubsub":           enforce.wrap(psHandler),
 		"iam":              enforce.wrap(iamHandler),
@@ -1013,6 +1040,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ops.arm(cfg, cancel)
+	defer runBilling(ctx, bill, cmd.ErrOrStderr())()
 	// The overview's containers and state size, sampled every 15 seconds,
 	// so a container that just started shows soon.
 	labels := map[string]string{containers.LabelState: local.StateKey(cfg.StateDir)}

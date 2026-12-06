@@ -50,10 +50,6 @@ func (a *artReq) serveGo() {
 		a.plain(405, "Method not allowed")
 		return
 	}
-	if a.repo.Mode != artifactregistrypb.Repository_STANDARD_REPOSITORY {
-		a.plain(404, "gcp-local serves standard Go repositories only.")
-		return
-	}
 	mod, tail, ok := strings.Cut(a.rest, "/@v/")
 	if !ok {
 		if mod, ok = strings.CutSuffix(a.rest, "/@latest"); !ok {
@@ -67,16 +63,22 @@ func (a *artReq) serveGo() {
 		a.plain(404, "not found: invalid module path "+mod)
 		return
 	}
-	vs, _ := listVersionRows(a.db, a.repo.Name, module)
-	if len(vs) == 0 {
+	byVersion := map[string]goVersion{}
+	for _, leaf := range a.leaves() {
+		vs, err := listVersionRows(leaf.db, leaf.repo.Name, module)
+		if err != nil {
+			a.plain(500, err.Error())
+			return
+		}
+		mergeGoVersions(byVersion, leaf, vs)
+	}
+	if len(byVersion) == 0 {
 		a.plain(404, "not found: module "+module+": no versions in repository "+a.n.ID)
 		return
 	}
-	byVersion := map[string]versionRow{}
 	var names []string
-	for _, v := range vs {
-		byVersion[v.Version] = v
-		names = append(names, v.Version)
+	for version := range byVersion {
+		names = append(names, version)
 	}
 	names = sortedVersions(names)
 	info := func(v versionRow) any {
@@ -93,7 +95,7 @@ func (a *artReq) serveGo() {
 				break
 			}
 		}
-		a.json(200, info(byVersion[latest]))
+		a.json(200, info(byVersion[latest].row))
 	default:
 		dot := strings.LastIndex(tail, ".")
 		if dot < 0 {
@@ -107,10 +109,10 @@ func (a *artReq) serveGo() {
 			return
 		}
 		if ext == "info" {
-			a.json(200, info(v))
+			a.json(200, info(v.row))
 			return
 		}
-		f, ok := loadFile(a.db, a.repo.Name, module, version, version+"."+ext)
+		f, ok := loadFile(v.leaf.db, v.leaf.repo.Name, module, version, version+"."+ext)
 		if !ok {
 			a.plain(404, "not found: "+module+"@"+version+"."+ext)
 			return
@@ -120,6 +122,19 @@ func (a *artReq) serveGo() {
 			ctype = "application/zip"
 		}
 		a.bytes(ctype, f.Content)
+	}
+}
+
+type goVersion struct {
+	row  versionRow
+	leaf *artReq
+}
+
+func mergeGoVersions(out map[string]goVersion, leaf *artReq, rows []versionRow) {
+	for _, row := range rows {
+		if _, exists := out[row.Version]; !exists {
+			out[row.Version] = goVersion{row, leaf}
+		}
 	}
 }
 

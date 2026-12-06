@@ -82,7 +82,7 @@ State: /Users/you/.gcp-local
 | 9009 | Cloud Tasks (gRPC and REST) | endpoint option |
 | 9010 | Cloud Scheduler (gRPC and REST) | endpoint option |
 | 9011 | Cloud KMS (gRPC and REST) | endpoint option |
-| 9012 | Artifact Registry (gRPC and REST), its Docker registry and its npm, Maven, Python, apt, yum and Go repositories | endpoint option; `docker push localhost:9012/...` |
+| 9012 | Artifact Registry (gRPC and REST), its Docker registry and its npm, Maven, Python, apt, yum, Go, generic and KFP repositories | endpoint option; `docker push localhost:9012/...` |
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
@@ -190,9 +190,66 @@ Linking a project to an unknown account creates an open account named `Billing a
 IDs must have three groups of six uppercase hexadecimal digits separated by hyphens. A malformed
 resource name returns `400 INVALID_ARGUMENT`. An unlinked project reports billing disabled.
 
-Billing account policies and budget notification settings are stored and returned. Local spend is
-zero, so gcp-local doesn't evaluate budgets or send their notifications. The catalog lists a fixed
-set of Compute Engine and Cloud Storage SKUs. Billing export and cost data aren't emulated.
+### Estimated spend and local test charges
+
+The Cloud Billing console page shows recorded gross USD spend by project and service. While the
+stack is running, billing samples linked projects on the service clock every minute and records
+usage intervals and estimated costs in SQLite. Estimates use fixed USD list prices from the
+local Billing Catalog and differ from Google's billing. They cover Compute Engine vCPU and
+memory hours by machine type, Cloud Storage stored GiB-months by sampled storage class
+(730 hours per month), Cloud Run CPU and memory seconds for sampled service instances, and
+Cloud SQL runnable instance hours at one fixed rate. Sampling can miss short-lived resources,
+capacity changes between samples and time while the emulator is stopped. Cloud Run jobs and
+worker pools, VM disks, network traffic, Storage operations and other services have no estimates.
+
+`POST /_gcp-local/billing/usage` is a gcp-local-only endpoint for tests and demos. It returns
+204 and adds a charge. Use the catalog IDs or your own service and SKU identifiers.
+
+```sh
+curl -X POST http://localhost:9000/_gcp-local/billing/usage \
+  -H 'Content-Type: application/json' \
+  -d '{"project":"my-project","service":"6F81-5844-456A","sku":"0000-0000-0001","cost":51}'
+```
+
+Optional fields include `amount`, `labels`, `credits` (a map from credit type to negative USD
+amount), and RFC 3339 `start` and `end`. Omitted times record a point charge at the current
+service time. Charges use the project's linked billing account or the default account if
+unlinked. Set `billingAccount` to charge a different existing account.
+`GET /_gcp-local/billing/spend` returns the same all-time gross totals as the console.
+
+### Budget updates
+
+Budgets filter by projects, services, subaccounts, labels, credit treatment and known resource
+ancestors. The local REST extension `budgetFilter.skus` accepts SKU IDs or
+`services/SERVICE/skus/SKU` names. Usage that spans period boundaries is prorated by time.
+Month, quarter, year and custom-date boundaries use Pacific time. A previous-period budget uses
+that full period's filtered spend. The forecast projects spend linearly by multiplying accrued
+spend by the ratio of total period time to elapsed period time.
+
+Budget updates publish at the first service tick after each six-hour UTC boundary. Each update
+contains the current cost and the highest configured actual and forecast thresholds reached, when
+applicable. Under IAM enforcement, grant `roles/pubsub.publisher` on the destination topic to
+`serviceAccount:billing-budget-alert@system.gserviceaccount.com`. Default IAM recipient settings
+and Monitoring channels are stored. Email delivery is out of scope.
+[Notification format](https://docs.cloud.google.com/billing/docs/how-to/budgets-programmatic-notifications) ·
+[Publisher identity](https://docs.cloud.google.com/organization-policy/restrict-domains)
+
+### BigQuery billing export
+
+Enable BigQuery, create a dataset in the emulator, and set the following in the gcp-local JSON
+config. This setting is local to gcp-local.
+
+```json
+{"billing":{"export_dataset":"projects/my-project/datasets/billing"}}
+```
+
+On service ticks, billing publishes recorded usage in batches to
+`gcp_billing_export_v1_<ACCOUNT>`, replacing account ID hyphens with underscores. The first export
+to a dataset includes existing records. The schema includes `billing_account_id`, `project`
+(ID and number), `service` and `sku` (ID and description), `usage` (amount and unit in usage and
+pricing units), `cost`, `cost_type`, `currency`, `currency_conversion_rate`, `invoice.month`,
+`labels` (key and value), `credits` (type and amount), and usage start, usage end and export
+timestamps. Export retries use stable insert IDs. [Standard usage cost schema](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage)
 
 ## Terraform and OpenTofu
 
@@ -1506,7 +1563,8 @@ GKE Enterprise and fleet features are outside the emulator.
 
 Docker repositories have a registry that `docker push` and `docker pull` work with, at
 `localhost:9012/PROJECT/REPOSITORY/IMAGE`: the path that follows `LOCATION-docker.pkg.dev/` in Google
-Cloud. Docker trusts plain HTTP on localhost, so no login or daemon setting is needed.
+Cloud. Docker trusts plain HTTP on localhost. With IAM enforcement on, use
+`docker login localhost:9012 -u oauth2accesstoken --password-stdin` with a local bearer token.
 
 ```
 docker tag my-app localhost:9012/my-project/containers/my-app:1
@@ -1533,38 +1591,53 @@ versions, files and tags, and what the API deletes is gone for the tool.
 | npm | `http://localhost:9012/npm/PROJECT/REPOSITORY/` | `npm publish`, `npm install`, `npm dist-tag` (registry URL; add an `_authToken` line to `.npmrc` for publish, any value works) |
 | Maven | `http://localhost:9012/maven/PROJECT/REPOSITORY` | `mvn deploy`, and builds that resolve from it; `maven-metadata.xml` and checksums are generated |
 | Python | `http://localhost:9012/python/PROJECT/REPOSITORY/` | `pip install --index-url .../simple/` (HTML and PEP 691 JSON), `twine upload --repository-url` |
-| apt | `deb [trusted=yes] http://localhost:9012/apt/projects/PROJECT REPOSITORY main` | `apt-get update`, `apt-get install` |
+| apt | `deb [signed-by=/etc/apt/keyrings/registry.gpg] http://localhost:9012/apt/projects/PROJECT REPOSITORY main` | `apt-get update`, `apt-get install` |
 | yum | `baseurl=http://localhost:9012/yum/projects/PROJECT/REPOSITORY` | `dnf`, `yum` |
 | Go | `GOPROXY=http://localhost:9012/go/PROJECT/REPOSITORY` | `go get`, `go mod download` |
 
-apt and yum packages, and Go modules, are uploaded through the REST API, as Google's are, with a
-media upload to `POST /upload/v1/REPOSITORY_NAME/aptArtifacts:create` (the `.deb` as the body),
-`yumArtifacts:create` (the `.rpm`) and `goModules:create` (the module zip, with `modulePath` and
-`version` as query parameters). gcp-local doesn't sign apt repositories: use `trusted=yes`. A `.deb`
-whose control archive is xz-compressed is named by its file name (`NAME_VERSION_ARCH.deb`) and
-listed without its dependencies.
+Upload apt, yum and Go artifacts with `POST /upload/v1/REPOSITORY_NAME/aptArtifacts:create`
+(the `.deb` as the body), `yumArtifacts:create` (the `.rpm`), or `goModules:create` (the module
+zip with `modulePath` and `version`). `ImportAptArtifacts` and `ImportYumArtifacts` import from
+local Cloud Storage `gs://` URLs, including wildcards, and return per-file errors in the operation
+response. With IAM enforcement on, the caller also needs `storage.objects.get` on the source
+objects and `storage.objects.list` on buckets used with wildcards. A `.deb` with an xz-compressed
+control archive is indexed from its file name (`NAME_VERSION_ARCH.deb`) without dependency metadata.
 
-A **remote** repository (`remote_repository_config`) answers from what it has cached and fetches the
-rest from its upstream: npmjs, Maven Central and PyPI by name, or any URL as a custom repository.
-Files are cached for good and show up in the API with a fetch time; index documents (a packument, a
-simple page, `maven-metadata.xml`, `repomd.xml`) are fetched again after ten minutes. A remote yum
-repository needs a custom URI. A **virtual** repository (npm, Maven and Python) reads through its
-`upstream_policies`, highest priority first: the first upstream that has a file serves it, and
-indexes are merged. Neither takes uploads.
+Standard and virtual apt repositories sign `InRelease` and `Release.gpg` with their own persisted
+keys. Fetch the armored public key from `/apt/doc/repo-signing-key.gpg?repository=REPOSITORY_NAME`
+and dearmor it into the file used by `signed-by`. The endpoint also accepts a `location` filter.
+[Google’s apt key documentation](https://docs.cloud.google.com/artifact-registry/docs/os-packages/debian/configure)
 
-**Cleanup policies** run once a day per repository, on the service clock, for every format
-including Docker: a version is deleted when a `DELETE` policy matches it and no `KEEP` policy does
-(`condition` with tag state, tag, version and package prefixes, `older_than` and `newer_than`;
-`most_recent_versions` keeps the newest versions of each package). With `cleanup_policy_dry_run`
-nothing is deleted. Google Cloud writes what a dry run would delete to Cloud Audit Logs; gcp-local
-doesn't report it yet. **Rules** and **attachments**
-are stored and served through the API; a rule's condition isn't evaluated.
+**Remote repositories** fetch from Docker Hub, npmjs, Maven Central, PyPI, Debian or Ubuntu presets,
+or a custom upstream URL. Remote yum uses a custom URI. Docker manifests and blobs are cached on
+first pull. Remote apt clients use `http://localhost:9012/apt/remote/PROJECT/REPOSITORY` followed in
+the APT source line by the upstream distribution and components. Remote apt keeps the upstream's
+metadata and signatures, so use the upstream signing key. Remote pulls need network access to the
+upstream for cache misses. The registry reads configured upstream passwords from local Secret
+Manager and uses them with the configured username. Under IAM enforcement, grant
+`secretmanager.versions.access` on the secret to
+`service-PROJECT_NUMBER@gcp-sa-artifactregistry.iam.gserviceaccount.com`.
+[Google’s upstream authentication documentation](https://docs.cloud.google.com/artifact-registry/docs/repositories/configure-remote-authentication)
 
-Stored but not served: remote and virtual Docker repositories, remote apt repositories, virtual
-apt, yum and Go repositories, remote Go repositories (Google has none), the upstream credentials of
-remote repositories, `ImportAptArtifacts` and `ImportYumArtifacts` from Cloud Storage, and generic
-and KFP repositories (the API lists their files, but no tool reads them). Vulnerability scanning is
-not emulated.
+**Virtual repositories** read members by descending priority. Docker serves a manifest or blob from
+the first member that has it. npm, Maven, Python, apt, yum and Go merge indexes. Virtual apt and yum
+read standard members. Remote and virtual repositories are read-only. With IAM enforcement on,
+repository clients need `artifactregistry.repositories.downloadArtifacts` for reads and
+`artifactregistry.repositories.uploadArtifacts` for uploads.
+
+**Generic artifacts** use `POST /upload/v1/REPOSITORY_NAME/genericArtifacts:create` with
+`packageId`, `versionId` and `filename`. Download the file named by ListFiles at
+`GET /download/v1/FILE_NAME:download?alt=media`.
+**KFP templates** use multipart `POST /v1/REPOSITORY_NAME` with `content` and optional
+comma-separated `tags`. Download with `GET /v1/REPOSITORY_NAME/PACKAGE/VERSION_OR_TAG`.
+The KFP host path is also available at `http://localhost:9012/kfp/PROJECT/REPOSITORY`.
+
+**Cleanup policies** run once a day per repository on the service clock. A matching `KEEP` policy
+overrides deletion. Conditions match tag state, tag, version and package prefixes, and age. A
+`most_recent_versions` rule keeps the newest versions of each matching package. A dry run records the
+versions it would delete in Cloud Logging's Data Access audit log with `validateOnly=true`.
+Artifact Registry rule resources and attachments are stored and served. Evaluation of rule-resource
+CEL expressions, remote Go repositories and vulnerability scanning are outside the emulation.
 
 ## Cloud KMS
 
