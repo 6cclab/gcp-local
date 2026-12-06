@@ -359,8 +359,8 @@ func TestTagsAndDeleteParameters(t *testing.T) {
 	if _, err := e.c.ListTagsForResource(ctx, &awsssm.ListTagsForResourceInput{ResourceType: types.ResourceTypeForTaggingParameter, ResourceId: aws.String("/t/none")}); code(err) != "InvalidResourceId" {
 		t.Errorf("tags of a missing parameter: %v", err)
 	}
-	if _, err := e.c.ListTagsForResource(ctx, &awsssm.ListTagsForResourceInput{ResourceType: types.ResourceTypeForTaggingDocument, ResourceId: aws.String("x")}); code(err) != "InvalidResourceType" {
-		t.Errorf("document tags: %v", err)
+	if _, err := e.c.ListTagsForResource(ctx, &awsssm.ListTagsForResourceInput{ResourceType: types.ResourceTypeForTaggingDocument, ResourceId: aws.String("missing-document")}); code(err) != "InvalidResourceId" {
+		t.Errorf("tags of a missing document: %v", err)
 	}
 
 	del, err := e.c.DeleteParameters(ctx, &awsssm.DeleteParametersInput{Names: []string{"/t/a", "/t/b", "/t/none"}})
