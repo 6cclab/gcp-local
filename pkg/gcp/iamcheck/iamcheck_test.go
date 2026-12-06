@@ -5,6 +5,7 @@ import (
 	"gcp-local/pkg/gcp/delivery"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -142,7 +143,7 @@ func TestTokens(t *testing.T) {
 		"gcp-local:user:ana@example.com":  {Member: "user:ana@example.com"},
 		"gcp-local:serviceAccount:a@b.co": {Member: "serviceAccount:a@b.co"},
 	} {
-		if got, err := tk.Resolve(token); err != nil || got != want {
+		if got, err := tk.Resolve(token); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("Resolve(%q) = %v, %v; want %v", token, got, err, want)
 		}
 	}

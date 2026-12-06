@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/logging"
 )
 
@@ -125,6 +127,24 @@ func (s *Service) invoke(w http.ResponseWriter, r *http.Request, n serviceName, 
 				RemoteIP: remoteIP(r), Protocol: r.Proto, TraceHeader: r.Header.Get("X-Cloud-Trace-Context"),
 				RequestSize: int64(len(body)), Status: code, ResponseSize: size, Latency: latency,
 			}, s.opts.Now()))
+		}
+	}
+	if s.opts.Metrics != nil {
+		log := req.Done
+		req.Done = func(code int, size int64, latency time.Duration) {
+			if log != nil {
+				log(code, size, latency)
+			}
+			labels := map[string]string{"response_code": strconv.Itoa(code), "response_code_class": strconv.Itoa(code/100) + "xx", "route": ""}
+			resource := map[string]string{"service_name": n.ID, "configuration_name": n.ID, "revision_name": strings.TrimPrefix(revision, n.String()+"/revisions/"), "location": n.Location}
+			active, idle := s.pool.Count(revision)
+			base := gcplocal.ServiceMetric{Project: n.Project, ResourceType: "cloud_run_revision", ResourceLabels: resource}
+			count, elapsed, running, resting := base, base, base, base
+			count.Type, count.Value, count.Labels = "run.googleapis.com/request_count", 1, labels
+			elapsed.Type, elapsed.Value, elapsed.Labels = "run.googleapis.com/request_latencies", float64(latency)/float64(time.Millisecond), labels
+			running.Type, running.Value, running.Labels = "run.googleapis.com/container/instance_count", float64(active), map[string]string{"state": "active"}
+			resting.Type, resting.Value, resting.Labels = running.Type, float64(idle), map[string]string{"state": "idle"}
+			s.opts.Metrics(count, elapsed, running, resting)
 		}
 	}
 	s.pool.Forward(w, r, revision, req)

@@ -58,6 +58,11 @@ type bufferedRecord struct {
 	ID      string `json:"recordId"`
 	Arrival int64  `json:"approximateArrivalTimestamp"`
 	Data    []byte `json:"data"`
+	// PartitionKeys are the keys a Lambda processor returned, named like
+	// PartitionKeyName, and Partition is the prefix they and the JQ keys
+	// expand to. Both are set after the Lambda call.
+	PartitionKeys map[string]string `json:"partitionKeys,omitempty"`
+	Partition     string            `json:"partition,omitempty"`
 }
 
 type failedRecord struct {
@@ -91,8 +96,11 @@ func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, regi
 	var response struct {
 		Records []struct {
 			ID     string `json:"recordId"`
-			Result string `json:"result"`
-			Data   []byte `json:"data"`
+			Result   string `json:"result"`
+			Data     []byte `json:"data"`
+			Metadata struct {
+				PartitionKeys map[string]string `json:"partitionKeys"`
+			} `json:"metadata"`
 		} `json:"records"`
 	}
 	message := "Lambda target is unavailable."
@@ -132,6 +140,12 @@ func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, regi
 			case "Ok":
 				if result.Data != nil {
 					record.Data = result.Data
+					for k, v := range result.Metadata.PartitionKeys {
+						if record.PartitionKeys == nil {
+							record.PartitionKeys = map[string]string{}
+						}
+						record.PartitionKeys[PartitionKeyName(lambdaKeyNamespace, k)] = v
+					}
 					transformed = append(transformed, record)
 					continue
 				}

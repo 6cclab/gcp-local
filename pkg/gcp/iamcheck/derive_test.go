@@ -10,6 +10,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"cloud.google.com/go/datastore/apiv1/datastorepb"
 	"cloud.google.com/go/firestore/apiv1/firestorepb"
+	"cloud.google.com/go/monitoring/metricsscope/apiv1/metricsscopepb"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
 )
@@ -178,6 +179,23 @@ func TestAccountResource(t *testing.T) {
 	} {
 		if got := g.accountResource(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Metrics scope requests are checked on the scoping project.
+func TestMetricsScopeResource(t *testing.T) {
+	for _, tc := range []struct {
+		in   proto.Message
+		want string
+	}{
+		{&metricsscopepb.GetMetricsScopeRequest{Name: "locations/global/metricsScopes/host"}, "projects/host"},
+		{&metricsscopepb.CreateMonitoredProjectRequest{Parent: "locations/global/metricsScopes/host"}, "projects/host"},
+		{&metricsscopepb.DeleteMonitoredProjectRequest{Name: "locations/global/metricsScopes/host/projects/other"}, "projects/host"},
+		{&metricsscopepb.ListMetricsScopesByMonitoredProjectRequest{MonitoredResourceContainer: "projects/other"}, "projects/other"},
+	} {
+		if got := resourceName(tc.in); got != tc.want {
+			t.Errorf("%T: got %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"gcp-local/pkg/gcp/gcplocal"
 	"io"
 	"log"
 	"net/http"
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	"gcp-local/pkg/gcp/delivery"
-	"gcp-local/pkg/gcp/gcplocal"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -41,7 +41,29 @@ func newLeaseID(messageID int64) string {
 
 // ---- Publish ----
 
-func (s *Service) Publish(ctx context.Context, r *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error) {
+func (s *Service) Publish(ctx context.Context, r *pubsubpb.PublishRequest) (response *pubsubpb.PublishResponse, result error) {
+	defer func() {
+		project, topic, ok := strings.Cut(strings.TrimPrefix(r.GetTopic(), "projects/"), "/topics/")
+		if !ok || len(r.GetMessages()) == 0 {
+			return
+		}
+		s.mu.Lock()
+		record := s.metrics
+		s.mu.Unlock()
+		if record == nil {
+			return
+		}
+		code := "success"
+		if result != nil {
+			code = map[codes.Code]string{codes.InvalidArgument: "invalid_argument", codes.NotFound: "not_found", codes.Unavailable: "unavailable"}[status.Code(result)]
+			if code == "" {
+				code = "internal"
+			}
+		}
+		record(gcplocal.ServiceMetric{Project: project, Type: "pubsub.googleapis.com/topic/send_message_operation_count",
+			ResourceType: "pubsub_topic", ResourceLabels: map[string]string{"topic_id": topic},
+			Labels: map[string]string{"response_code": code}, Value: float64(len(r.GetMessages()))})
+	}()
 	if len(r.GetMessages()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "The request contains no messages.")
 	}

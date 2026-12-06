@@ -47,8 +47,10 @@ func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, polic
 	req.Context["s3:DataAccessPointAccount"] = []string{ap.Account}
 	req.Context["s3:AccessPointNetworkOrigin"] = []string{ap.Origin}
 	req.ResourceAccount = binding.Account
-	req.Context["aws:ResourceAccount"] = []string{binding.Account}
-	if result := s3ResourceDecision(req, binding.Document); !result.Allowed {
+	if err := a.organizationContext(ctx, &req, &policies); err != nil {
+		return a.failure("s3", "aws-local couldn't evaluate the organization policies.")
+	}
+	if result := s3ResourceDecision(req, binding.Document, policy.Policies{RCP: policies.RCP, ManagementAccount: policies.ManagementAccount}); !result.Allowed {
 		return a.failure("s3", "Access denied by the bucket policy: "+result.Reason(req.Action))
 	}
 
@@ -57,7 +59,9 @@ func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, polic
 		req.Resource += "/object/" + key
 	}
 	req.ResourceAccount = ap.Account
-	req.Context["aws:ResourceAccount"] = []string{ap.Account}
+	if err := a.organizationContext(ctx, &req, &policies); err != nil {
+		return a.failure("s3", "aws-local couldn't evaluate the organization policies.")
+	}
 	if ap.RestrictPublic && req.Account != ap.Account && req.PrincipalType != "Service" {
 		return a.failure("s3", "Access denied by the access point's public access block.")
 	}
@@ -65,7 +69,7 @@ func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, polic
 	if err != nil {
 		return a.failure("s3", "The access point policy does not allow this action.")
 	}
-	if result := s3ResourceDecision(req, ap.Policy); !result.Allowed {
+	if result := s3ResourceDecision(req, ap.Policy, policy.Policies{}); !result.Allowed {
 		return a.failure("s3", "Access denied by the access point policy: "+result.Reason(req.Action))
 	}
 	policies.Resource = append(policies.Resource, doc)
@@ -75,14 +79,15 @@ func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, polic
 	return nil
 }
 
-func s3ResourceDecision(req policy.Request, document string) policy.Result {
+func s3ResourceDecision(req policy.Request, document string, controls policy.Policies) policy.Result {
 	doc, err := policy.Parse(document)
 	if err != nil {
 		return policy.Result{Policy: policy.Resource}
 	}
 	// Both resources must independently grant access to the caller.
 	req.RequireResource, req.Root = true, true
-	return policy.Evaluate(req, policy.Policies{Resource: []policy.Document{doc}})
+	controls.Resource = []policy.Document{doc}
+	return policy.Evaluate(req, controls)
 }
 
 var aclAllow, _ = policy.Parse(`{"Statement":{"Effect":"Allow","Principal":"*","Action":"s3:*","Resource":"*"}}`)

@@ -96,6 +96,7 @@ var methods = func() map[string]Method {
 		"DisableServiceAccount": "iam.serviceAccounts.disable", "EnableServiceAccount": "iam.serviceAccounts.enable",
 		"CreateServiceAccountKey": "iam.serviceAccountKeys.create", "ListServiceAccountKeys": "iam.serviceAccountKeys.list",
 		"GetServiceAccountKey": "iam.serviceAccountKeys.get", "DeleteServiceAccountKey": "iam.serviceAccountKeys.delete",
+		"UploadServiceAccountKey": "iam.serviceAccountKeys.create", "UndeleteServiceAccount": "iam.serviceAccounts.undelete",
 		"DisableServiceAccountKey": "iam.serviceAccountKeys.disable", "EnableServiceAccountKey": "iam.serviceAccountKeys.enable",
 	})
 
@@ -148,6 +149,16 @@ var requestFields = []protoreflect.Name{"name", "resource", "parent", "topic", "
 // requestFields that is set, else the name of the first embedded resource
 // (UpdateSecretRequest.secret.name).
 func resourceName(msg proto.Message) string {
+	name := requestResource(msg)
+	// A metrics scope is named after its scoping project, outside projects/.
+	if rest, ok := strings.CutPrefix(name, "locations/global/metricsScopes/"); ok {
+		project, _, _ := strings.Cut(rest, "/")
+		return "projects/" + project
+	}
+	return name
+}
+
+func requestResource(msg proto.Message) string {
 	m := msg.ProtoReflect()
 	fields := m.Descriptor().Fields()
 	for _, n := range requestFields {

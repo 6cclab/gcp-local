@@ -128,10 +128,15 @@ var apis = func() map[string]*api {
 		"DeleteServiceLevelObjective": "monitoring.slos.delete", "ListUptimeCheckIps": callerOnly,
 		"GetNotificationChannelVerificationCode":  "monitoring.notificationChannels.getVerificationCode",
 		"SendNotificationChannelVerificationCode": "monitoring.notificationChannels.sendVerificationCode",
+		// Metrics scopes: linking and unlinking need metricsScopes.link (Monitoring Admin); reading
+		// one needs what Monitoring Viewer has on the scoping project.
+		"CreateMonitoredProject": "monitoring.metricsScopes.link", "DeleteMonitoredProject": "monitoring.metricsScopes.link",
+		"GetMetricsScope": "resourcemanager.projects.get", "ListMetricsScopesByMonitoredProject": "resourcemanager.projects.get",
 	}},
 		"google.monitoring.v3.AlertPolicyService", "google.monitoring.v3.GroupService", "google.monitoring.v3.MetricService",
 		"google.monitoring.v3.NotificationChannelService", "google.monitoring.v3.QueryService", "google.monitoring.v3.ServiceMonitoringService",
-		"google.monitoring.v3.SnoozeService", "google.monitoring.v3.UptimeCheckService", "google.monitoring.dashboard.v1.DashboardsService")
+		"google.monitoring.v3.SnoozeService", "google.monitoring.v3.UptimeCheckService", "google.monitoring.dashboard.v1.DashboardsService",
+		"google.monitoring.metricsscope.v1.MetricsScopes")
 
 	group(&api{
 		prefix: "artifactregistry", collections: []string{"repositories"},
