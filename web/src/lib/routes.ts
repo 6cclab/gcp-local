@@ -27,6 +27,9 @@ export type Route =
   | { page: "new"; scope: Scope; service: string; type: string; params: Record<string, string> }
   | { page: "resource"; scope: Scope; service: string; type: string; id: string; params: Record<string, string>; tab: string }
   | { page: "documents"; scope: Scope; database: string; path: string }
+  // A Realtime Database node's children, and one child open in the editor.
+  // instance "" is the project's default database.
+  | { page: "realtime"; scope: Scope; instance: string; path: string; key: string }
   | { page: "notfound"; cloud: Cloud };
 
 const reserved = new Set(["tab", "filter"]);
@@ -60,6 +63,9 @@ export function parse(pathname: string, search: string): Route {
   if (parts.length === 1 && parts[0] === "terraform") return { page: "terraform", scope };
   if (cloud === "gcp" && parts.length === 2 && parts[0] === "firestore" && parts[1] === "documents") {
     return { page: "documents", scope, database: q.get("database") ?? "(default)", path: q.get("path") ?? "" };
+  }
+  if (cloud === "gcp" && parts.length === 2 && parts[0] === "database" && parts[1] === "data") {
+    return { page: "realtime", scope, instance: q.get("instance") ?? "", path: q.get("path") ?? "", key: q.get("key") ?? "" };
   }
   const service = parts[0];
   if (parts.length === 1) return { page: "service", scope, service };
@@ -108,5 +114,7 @@ export function href(r: Route): string {
       return `${base}/${enc(r.service)}/${enc(r.type)}/${enc(r.id)}${qs({ ...r.params, tab: r.tab })}`;
     case "documents":
       return `${base}/firestore/documents${qs({ database: r.database === "(default)" ? "" : r.database, path: r.path })}`;
+    case "realtime":
+      return `${base}/database/data${qs({ instance: r.instance, path: r.path, key: r.key })}`;
   }
 }

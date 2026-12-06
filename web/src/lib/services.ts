@@ -20,6 +20,7 @@ const gcpMeta: ServiceMeta[] = [
   { name: "secretmanager", title: "Secret Manager", api: "secretmanager", icon: "lock-keyhole", group: "security" },
   { name: "run", title: "Cloud Run", api: "run", icon: "container", group: "compute" },
   { name: "firestore", title: "Firestore", api: "firestore", icon: "flame", group: "storage & data" },
+  { name: "database", title: "Realtime Database", api: "firebasedatabase", icon: "list-tree", group: "storage & data" },
   { name: "compute", title: "Compute Engine", api: "compute", icon: "server", group: "compute" },
   { name: "tasks", title: "Cloud Tasks", api: "cloudtasks", icon: "list-checks", group: "messaging" },
   { name: "scheduler", title: "Cloud Scheduler", api: "cloudscheduler", icon: "alarm-clock", group: "messaging" },

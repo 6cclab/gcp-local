@@ -19,6 +19,7 @@ import { Logs } from "./views/Logs";
 import { AwsLogs } from "./views/AwsLogs";
 import { Terraform } from "./views/Terraform";
 import { Documents } from "./views/Firestore";
+import { Realtime } from "./views/Realtime";
 
 export interface Ctx {
   cloud: Cloud;
@@ -174,6 +175,8 @@ function Page({ route }: { route: Route }) {
       return <ResourcePage key={href(route)} route={route} />;
     case "documents":
       return <Documents database={route.database} path={route.path} />;
+    case "realtime":
+      return <Realtime instance={route.instance} path={route.path} keyName={route.key} />;
     case "home":
       return null;
     default:
@@ -193,6 +196,8 @@ function inScope(route: Route, scope: Scope): Route {
       return { page: "logs", scope, filter: route.filter };
     case "terraform":
       return { page: "terraform", scope };
+    case "realtime":
+      return { page: "realtime", scope, instance: "", path: "", key: "" };
     case "list":
     case "resource":
     case "new":
@@ -249,6 +254,7 @@ function AwsScopePicker({ scope, accounts, route }: { scope: Extract<Scope, { cl
   );
 }
 
+// design-studio: local-stack / Console {"screen":"clouds"}
 /** The other cloud's console, one click away. When its binary isn't running
  *  the menu says so and shows what starts it. */
 function CloudPicker({ cloud }: { cloud: Cloud }) {
@@ -302,6 +308,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       }
     }
     if (cloud === "gcp") out.push({ label: "Firestore: documents", hint: "documents", icon: "flame", to: { page: "documents", scope, database: "(default)", path: "" } });
+    if (cloud === "gcp") out.push({ label: "Realtime Database: data", hint: "database", icon: "list-tree", to: { page: "realtime", scope, instance: "", path: "", key: "" } });
     out.push({ label: "Logs", hint: cloud === "gcp" ? "logging" : "logs", icon: "scroll-text", to: { page: "logs", scope, filter: "" } });
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return out.filter((i) => words.every((w) => (i.label + " " + i.hint).toLowerCase().includes(w))).slice(0, 12);
