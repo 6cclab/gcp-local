@@ -43,6 +43,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/iampolicy"
@@ -57,6 +58,7 @@ import (
 const (
 	devProject  = "shop-dev"
 	prodProject = "shop-prod"
+	orgID       = "123456789012"
 	allowed     = "gcp-local:user:allowed@example.com"
 	denied      = "gcp-local:user:denied@example.com"
 )
@@ -69,6 +71,7 @@ type stack struct {
 	addr   map[string]string
 	now    time.Time
 	ps     *pssvc.Service
+	hier   *hierarchy.Store
 }
 
 func serve(t *testing.T, h http.Handler) string {
@@ -105,10 +108,14 @@ func newStack(t *testing.T) *stack {
 	must(err)
 	t.Cleanup(func() { accounts.Close() })
 	s.iam = accounts
+	s.hier = hierarchy.Open(hierarchy.Options{StateDir: dir, Organization: gcplocal.OrganizationConfig{ID: orgID, DisplayName: "example.com"},
+		Now: func() time.Time { return s.now }})
+	t.Cleanup(func() { s.hier.Close() })
+	accounts.SetHierarchy(s.hier)
 	s.tokens = iamcheck.NewTokens(func() time.Time { return s.now }, nil)
 	s.tokens.VerifyJWT = accounts.VerifyJWT
 	s.guard = iamcheck.New(iamcheck.Options{StateDir: dir, Tokens: s.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
-		Now: func() time.Time { return s.now }, CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies})
+		Now: func() time.Time { return s.now }, CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies, Hierarchy: s.hier})
 	t.Cleanup(func() { s.guard.Close() })
 
 	s.addr["storage"] = serve(t, s.guard.WrapStorage(store.Handler()))
