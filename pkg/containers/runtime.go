@@ -55,8 +55,10 @@ type Container struct {
 	// Memory is a byte count and CPUs is a fractional CPU count.
 	Memory int64
 	CPUs   string
-	Env    map[string]string
-	Labels map[string]string
+	// CPUQuota is the CPU time in microseconds per default 100ms period.
+	CPUQuota int64
+	Env      map[string]string
+	Labels   map[string]string
 	// Port is the container port the app listens on (PORT in its
 	// environment); DefaultPort if empty.
 	Port string
@@ -64,6 +66,8 @@ type Container struct {
 	HostPort string
 	// Unpublished skips publishing the primary application port.
 	Unpublished bool
+	// KeepOnExit leaves container logs available until Stop removes the container.
+	KeepOnExit bool
 	// Privileged runs the container privileged, as nested Kubernetes nodes need.
 	Privileged bool
 	// Network joins a user-defined Docker network when set.
@@ -226,7 +230,11 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	if port == "" {
 		port = DefaultPort
 	}
-	args := []string{"run", "-d", "--rm", "--name", c.Name}
+	args := []string{"run", "-d"}
+	if !c.KeepOnExit {
+		args = append(args, "--rm")
+	}
+	args = append(args, "--name", c.Name)
 	if !c.Unpublished {
 		args = append(args, "-p", "127.0.0.1:"+c.HostPort+":"+port)
 	}
@@ -257,6 +265,13 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 		}
 	}
 	return addr, nil
+}
+
+// ContainerLogs reads a running or retained container's recent output.
+func (d *Docker) ContainerLogs(ctx context.Context, name string) string {
+	var out bytes.Buffer
+	_ = d.run(ctx, &out, "logs", "--tail", "20", name)
+	return strings.TrimSpace(out.String())
 }
 
 // ContainerRunning reports whether a retained or auto-removed container is still running.
@@ -307,6 +322,9 @@ func containerArgs(c Container) []string {
 	}
 	if c.CPUs != "" {
 		args = append(args, "--cpus", c.CPUs)
+	}
+	if c.CPUQuota > 0 {
+		args = append(args, "--cpu-quota", strconv.FormatInt(c.CPUQuota, 10))
 	}
 	if c.Privileged {
 		args = append(args, "--privileged")

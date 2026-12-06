@@ -37,7 +37,7 @@ func TestFirebaseProject(t *testing.T) {
 	if code, body := get(t, g, "GET", "/firebase_extensions/v1beta/projects/my-project/instances?pageSize=100&pageToken="); code != 200 || len(body) != 0 {
 		t.Errorf("extensions: %d %v", code, body)
 	}
-	if code, _ := get(t, g, "POST", "/firebase_extensions/v1beta/projects/my-project/instances"); code != 501 {
+	if code, _ := get(t, g, "POST", "/firebase_extensions/v1beta/projects/my-project/instances"); code != 400 {
 		t.Errorf("install: %d", code)
 	}
 }

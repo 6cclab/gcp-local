@@ -112,7 +112,7 @@ var apis = func() map[string]*api {
 			"GenerateUploadUrl": "cloudfunctions.functions.sourceCodeSet", "GenerateDownloadUrl": "cloudfunctions.functions.sourceCodeGet",
 			"ListRuntimes": callerOnly,
 		},
-	}, "google.cloud.functions.v2.FunctionService")
+	}, "google.cloud.functions.v2.FunctionService", "google.cloud.functions.v1.CloudFunctionsService")
 
 	group(&api{prefix: "cloudscheduler", over: map[string]string{"ResumeJob": "cloudscheduler.jobs.enable"}},
 		"google.cloud.scheduler.v1.CloudScheduler")
@@ -150,9 +150,10 @@ var apis = func() map[string]*api {
 	group(&api{prefix: "alloydb", over: map[string]string{
 		"BatchCreateInstances": "alloydb.instances.create", "CreateSecondaryCluster": "alloydb.clusters.create",
 		"CreateSecondaryInstance": "alloydb.instances.create", "RestoreCluster": "alloydb.clusters.create",
+		"ExportCluster": "alloydb.clusters.export", "ImportCluster": "alloydb.clusters.import", "UpgradeCluster": "alloydb.clusters.upgrade",
 		"ExecuteSql": "alloydb.instances.executeSql", "GetConnectionInfo": "alloydb.instances.get",
 		"GenerateClientCertificate": "alloydb.clusters.generateClientCertificate", "InjectFault": "alloydb.instances.injectFault",
-	}}, "google.cloud.alloydb.v1.AlloyDBAdmin")
+	}}, "google.cloud.alloydb.v1.AlloyDBAdmin", "google.cloud.alloydb.v1alpha.AlloyDBAdmin", "google.cloud.alloydb.v1beta.AlloyDBAdmin")
 
 	group(&api{prefix: "dataproc", over: map[string]string{
 		"DiagnoseCluster": "dataproc.clusters.get", "SubmitJob": "dataproc.jobs.create", "SubmitJobAsOperation": "dataproc.jobs.create",

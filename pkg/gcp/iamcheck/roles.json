@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,cloudfunctions,firestore,spanner,bigtable,compute,dns,cloudscheduler,artifactregistry,eventarc,logging,monitoring,redis,workflows,alloydb,dataproc,serviceusage}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,cloudfunctions,firestore,spanner,bigtable,compute,dns,cloudscheduler,artifactregistry,eventarc,logging,monitoring,redis,workflows,alloydb,dataproc,serviceusage,firebasehosting,firebaserules,firebasedatabase,firebaseextensions,firebasestorage,runtimeconfig}",
  "fetched": "2026-12-06",
  "roles": {
   "roles/alloydb.admin": [
@@ -14487,6 +14487,69 @@
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
+  "roles/firebasedatabase.admin": [
+   "firebase.projects.get",
+   "firebasedatabase.instances.get",
+   "firebasedatabase.instances.list",
+   "firebasedatabase.instances.update"
+  ],
+  "roles/firebasedatabase.viewer": [
+   "firebase.projects.get",
+   "firebasedatabase.instances.get",
+   "firebasedatabase.instances.list"
+  ],
+  "roles/firebaseextensions.developer": [
+   "firebase.projects.get",
+   "firebaseextensions.instances.create",
+   "firebaseextensions.instances.get",
+   "firebaseextensions.instances.list",
+   "firebaseextensions.operations.get"
+  ],
+  "roles/firebaseextensions.viewer": [
+   "firebase.projects.get",
+   "firebaseextensions.instances.get",
+   "firebaseextensions.instances.list",
+   "firebaseextensions.operations.get"
+  ],
+  "roles/firebasehosting.admin": [
+   "firebase.projects.get",
+   "firebasehosting.sites.create",
+   "firebasehosting.sites.delete",
+   "firebasehosting.sites.get",
+   "firebasehosting.sites.list",
+   "firebasehosting.sites.update"
+  ],
+  "roles/firebasehosting.viewer": [
+   "firebase.projects.get",
+   "firebasehosting.sites.get",
+   "firebasehosting.sites.list"
+  ],
+  "roles/firebaserules.admin": [
+   "firebaserules.releases.create",
+   "firebaserules.releases.delete",
+   "firebaserules.releases.get",
+   "firebaserules.releases.getExecutable",
+   "firebaserules.releases.list",
+   "firebaserules.releases.update",
+   "firebaserules.rulesets.create",
+   "firebaserules.rulesets.delete",
+   "firebaserules.rulesets.get",
+   "firebaserules.rulesets.list",
+   "firebaserules.rulesets.test"
+  ],
+  "roles/firebaserules.viewer": [
+   "firebaserules.releases.get",
+   "firebaserules.releases.getExecutable",
+   "firebaserules.releases.list",
+   "firebaserules.rulesets.get",
+   "firebaserules.rulesets.list",
+   "firebaserules.rulesets.test"
+  ],
+  "roles/firebasestorage.admin": [
+   "firebase.projects.get",
+   "firebasestorage.buckets.get",
+   "firebasestorage.defaultBucket.get"
+  ],
   "roles/firestore.serviceAgent": [
    "storage.buckets.get",
    "storage.objects.create",
@@ -18121,6 +18184,24 @@
    "run.workerpools.get",
    "run.workerpools.getIamPolicy",
    "run.workerpools.list"
+  ],
+  "roles/runtimeconfig.admin": [
+   "runtimeconfig.configs.create",
+   "runtimeconfig.configs.delete",
+   "runtimeconfig.configs.get",
+   "runtimeconfig.configs.list",
+   "runtimeconfig.configs.update",
+   "runtimeconfig.variables.create",
+   "runtimeconfig.variables.delete",
+   "runtimeconfig.variables.get",
+   "runtimeconfig.variables.list",
+   "runtimeconfig.variables.update"
+  ],
+  "roles/runtimeconfig.viewer": [
+   "runtimeconfig.configs.get",
+   "runtimeconfig.configs.list",
+   "runtimeconfig.variables.get",
+   "runtimeconfig.variables.list"
   ],
   "roles/secretmanager.admin": [
    "cloudkms.keyHandles.*",

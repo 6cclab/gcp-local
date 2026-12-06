@@ -25,24 +25,8 @@ func (s *Service) syncTaskTargets(ctx context.Context, caller protocol.Caller, s
 			if container == nil {
 				continue
 			}
-			ip, port := "127.0.0.1", lb.num("containerPort")
-			registration := awslocal.TargetRegistration{Group: lb.str("targetGroupArn")}
-			if interfaces := container.objects("networkInterfaces"); len(interfaces) != 0 {
-				ip = interfaces[0].str("privateIpv4Address")
-			}
-			// Docker Desktop reaches the task namespace through published ports.
-			for _, binding := range container.objects("networkBindings") {
-				if binding.num("containerPort") == port && binding.str("protocol") == "tcp" {
-					if ip != "127.0.0.1" {
-						registration.BackendHost, registration.BackendPort = binding.str("bindIP"), binding.num("hostPort")
-					} else {
-						ip, port = binding.str("bindIP"), binding.num("hostPort")
-					}
-					break
-				}
-			}
-			registration.ID, registration.Port = ip, port
-			wanted = append(wanted, registration)
+			ip, port, backendHost, backendPort := taskAddress(container, lb.num("containerPort"))
+			wanted = append(wanted, awslocal.TargetRegistration{Group: lb.str("targetGroupArn"), ID: ip, Port: port, BackendHost: backendHost, BackendPort: backendPort})
 		}
 	}
 	if len(wanted) == 0 && !task.TargetsRegistered {
@@ -61,6 +45,28 @@ func (s *Service) syncTaskTargets(ctx context.Context, caller protocol.Caller, s
 	if deadline.After(task.DrainUntil) && deadline.After(now) {
 		task.DrainUntil = deadline
 	}
+}
+
+// taskAddress is where a container's port is reached: the task's private
+// address, or the loopback or published address when the task has none.
+// Docker Desktop reaches the task namespace through published ports, which
+// are returned as the backend of a task that has an address.
+func taskAddress(container document, containerPort int) (ip string, port int, backendHost string, backendPort int) {
+	ip, port = "127.0.0.1", containerPort
+	if interfaces := container.objects("networkInterfaces"); len(interfaces) != 0 {
+		ip = interfaces[0].str("privateIpv4Address")
+	}
+	for _, binding := range container.objects("networkBindings") {
+		if binding.num("containerPort") == containerPort && binding.str("protocol") == "tcp" {
+			if ip != "127.0.0.1" {
+				backendHost, backendPort = binding.str("bindIP"), binding.num("hostPort")
+			} else {
+				ip, port = binding.str("bindIP"), binding.num("hostPort")
+			}
+			break
+		}
+	}
+	return ip, port, backendHost, backendPort
 }
 
 func setTaskAddress(task *taskRecord, ip string) {

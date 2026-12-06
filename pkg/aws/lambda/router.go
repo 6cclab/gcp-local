@@ -136,18 +136,32 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, route route) {
 			}
 		}
 	}
-	result, err := op.Call(r.Context(), in)
+	ctx := r.Context()
+	var stream *eventSink
+	if route.operation == "InvokeWithResponseStream" {
+		// The function's output goes to the client as the function writes it.
+		w.Header().Set("X-Amzn-RequestId", protocol.RequestID())
+		stream = &eventSink{w: w}
+		ctx = withLiveSink(ctx, stream)
+	}
+	result, err := op.Call(ctx, in)
 	if err != nil {
-		writeError(w, err)
+		if stream == nil || !stream.begun {
+			writeError(w, err)
+		}
 		return
 	}
 	out := result.(*doc)
-	w.Header().Set("X-Amzn-RequestId", protocol.RequestID())
-	w.Header().Set("Content-Type", "application/json")
-	if route.operation == "InvokeWithResponseStream" {
-		writeInvokeStream(w, *out)
+	if stream != nil {
+		if out.integer("StatusCode") == http.StatusNoContent {
+			writeInvokeStream(w, *out)
+		} else {
+			stream.finish(*out)
+		}
 		return
 	}
+	w.Header().Set("X-Amzn-RequestId", protocol.RequestID())
+	w.Header().Set("Content-Type", "application/json")
 	if route.operation == "Invoke" {
 		for key, header := range map[string]string{"ExecutedVersion": "Executed-Version", "FunctionError": "Function-Error", "LogResult": "Log-Result"} {
 			if value := out.str(key); value != "" {

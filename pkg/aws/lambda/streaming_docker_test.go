@@ -23,9 +23,8 @@ import (
 	"gcp-local/pkg/containers"
 )
 
-// The Runtime Interface Emulator returns a streaming function's output only
-// when the function finishes, so this test checks the framing, the status,
-// headers and body a client sees, not when the first byte arrives.
+// This test checks the framing, the status, headers and body a client sees.
+// TestDockerLambdaResponseStreamingIsLive checks when the first byte arrives.
 func TestDockerLambdaResponseStreaming(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")

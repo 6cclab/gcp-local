@@ -13,7 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/containers"
+	"gcp-local/pkg/aws/lambda/lambdatest"
 	"gcp-local/pkg/containers/containerstest"
 )
 
@@ -23,17 +23,14 @@ const streamPrelude = `{"statusCode":202,"headers":{"x-stream":"yes"},"cookies":
 // awslambda.HttpResponseStream.from, and fails when the event asks it to.
 func streamingFunction(t *testing.T, body string) *containerstest.Runtime {
 	fake := containerstest.New()
-	fake.Handler = func(containers.Container) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			data, _ := io.ReadAll(r.Body)
-			if bytes.Contains(data, []byte("fail")) {
-				w.Header().Set("Lambda-Runtime-Function-Error-Type", "Unhandled")
-				io.WriteString(w, `{"errorType":"Error","errorMessage":"stream broke"}`)
-				return
-			}
-			io.WriteString(w, streamPrelude+body)
-		})
-	}
+	fake.Handler = lambdatest.Handler(func(inv *lambdatest.Invocation, resp *lambdatest.Response) {
+		if bytes.Contains(inv.Payload, []byte("fail")) {
+			resp.Fail("Error", "stream broke")
+			return
+		}
+		resp.Write([]byte(streamPrelude))
+		resp.Write([]byte(body))
+	})
 	return fake
 }
 

@@ -62,7 +62,7 @@ func (c *fakeConn) Accounts(context.Context) ([]Account, error) {
 	defer c.pg.mu.Unlock()
 	var out []Account
 	for name, roles := range c.pg.accounts {
-		out = append(out, Account{name, append([]string{}, roles...)})
+		out = append(out, Account{Name: name, Roles: append([]string{}, roles...)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

@@ -151,7 +151,31 @@ func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Re
 		}
 	}
 	w.WriteHeader(res.StatusCode)
-	io.Copy(w, res.Body)
+	copyStreaming(w, res.Body)
+	// Trailers arrive after the body; pass them on for a response that has them.
+	for k, v := range res.Trailer {
+		w.Header()[http.TrailerPrefix+k] = v
+	}
+}
+
+// copyStreaming copies body to w, flushing after each read so a container
+// that streams its response (server-sent events, Lambda response streaming)
+// is seen as it writes.
+func copyStreaming(w http.ResponseWriter, body io.Reader) {
+	flush := http.NewResponseController(w).Flush
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			flush()
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 // countingWriter records a response's status and size.
@@ -174,6 +198,9 @@ func (c *countingWriter) Write(b []byte) (int, error) {
 	c.size += int64(n)
 	return n, err
 }
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (c *countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (c *countingWriter) status() int {
 	if c.code == 0 {

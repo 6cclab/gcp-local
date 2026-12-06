@@ -100,6 +100,7 @@ func newStack(t *testing.T, slot int) *stack {
 		"GCP_LOCAL_PORT_BASE="+strconv.Itoa(s.base),
 		"GCP_LOCAL_DEFAULT_PROJECT=",
 		"GCP_LOCAL_SQL_CONNECTOR_PORT=0",
+		"GCP_LOCAL_ALLOYDB_CONNECTOR_PORT=0",
 	)
 	return s
 }

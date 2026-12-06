@@ -25,3 +25,8 @@ exports.nightly = onSchedule("every day 02:00", async () => {
 exports.onUser = onDocumentCreated("users/{id}", (event) => {
   console.log("new user", event.params.id);
 });
+
+const legacy = require("firebase-functions/v1");
+exports.legacy = legacy.region("europe-west1").https.onRequest((req, res) => {
+  res.send(`legacy ${legacy.config().example?.greeting || "hello"}`);
+});

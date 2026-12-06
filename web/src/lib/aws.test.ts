@@ -207,13 +207,12 @@ describe("terraform for AWS", () => {
     const before = flattenAttributes({ Attributes: { VisibilityTimeout: "30", DelaySeconds: "0" } });
     const after = flattenAttributes({ Attributes: { VisibilityTimeout: "60", DelaySeconds: "0" } });
     const d = drift(rs[0], changedFields(before, after), after, before);
-    expect(d.unknown).toEqual([]);
     expect(d.drift).toMatchObject([{ field: "VisibilityTimeout", attribute: "visibility_timeout_seconds", from: 30, keep: 60 }]);
     expect(hclDiff(d.drift).lines.filter((l) => l.sign !== " ").map((l) => l.sign + l.text)).toEqual(["-  visibility_timeout_seconds = 30", "+  visibility_timeout_seconds = 60"]);
   });
-  it("names the fields Terraform's state doesn't have", () => {
+  it("ignores fields Terraform's state does not have", () => {
     const d = drift(rs[3], ["Status"], { Status: "Enabled" }, {});
-    expect(d.unknown).toEqual(["Status"]);
+    expect(d.drift).toEqual([]);
   });
 });
 

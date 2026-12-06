@@ -9,10 +9,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -107,4 +109,36 @@ func WriteTLSFiles(path string, ca *CA, server tls.Certificate) error {
 		}
 	}
 	return nil
+}
+
+func DecodeCA(der, key []byte) (*CA, error) {
+	root, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	signer, ok := parsed.(crypto.Signer)
+	if !ok {
+		return nil, errors.New("invalid database CA key")
+	}
+	return &CA{Root: root, Key: signer}, nil
+}
+
+func ParsePublicKey(value string) (crypto.PublicKey, error) {
+	block, rest := pem.Decode([]byte(value))
+	if block != nil && len(strings.TrimSpace(string(rest))) == 0 {
+		switch block.Type {
+		case "PUBLIC KEY", "RSA PUBLIC KEY":
+			if key, err := x509.ParsePKIXPublicKey(block.Bytes); err == nil {
+				return key, nil
+			}
+			if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+				return key, nil
+			}
+		}
+	}
+	return nil, errors.New("provide a PEM-encoded public key")
 }
