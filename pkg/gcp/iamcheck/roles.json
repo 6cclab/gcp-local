@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,logging,workflows}",
  "fetched": "2026-12-06",
  "roles": {
   "roles/bigquery.admin": [
@@ -1002,6 +1002,27 @@
    "iam.serviceAccounts.getAccessToken",
    "iam.serviceAccounts.getOpenIdToken",
    "iam.serviceAccounts.list"
+  ],
+  "roles/logging.admin": [
+   "logging.logEntries.route",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/logging.bucketWriter": [
+   "logging.buckets.write"
+  ],
+  "roles/logging.configWriter": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/logging.logWriter": [
+   "logging.logEntries.route"
+  ],
+  "roles/logging.privateLogViewer": [
+   "resourcemanager.projects.get"
+  ],
+  "roles/logging.viewer": [
+   "resourcemanager.projects.get"
   ],
   "roles/pubsub.admin": [
    "cloudkms.keyHandles.*",
@@ -2027,7 +2048,41 @@
    "storage.hmacKeys.list",
    "storage.intelligenceConfigs.get"
   ],
-  "roles/workflows.admin": ["workflows.callbacks.send"],
-  "roles/workflows.invoker": ["workflows.callbacks.send"]
+  "roles/workflows.admin": [
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list",
+   "workflows.callbacks.send"
+  ],
+  "roles/workflows.editor": [
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list",
+   "workflows.callbacks.send"
+  ],
+  "roles/workflows.invoker": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list",
+   "workflows.callbacks.send"
+  ],
+  "roles/workflows.serviceAgent": [
+   "iam.serviceAccounts.get",
+   "iam.serviceAccounts.getAccessToken",
+   "iam.serviceAccounts.getOpenIdToken"
+  ],
+  "roles/workflows.viewer": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ]
  }
 }

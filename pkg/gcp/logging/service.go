@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ CREATE TABLE logging_config (
 	spec BLOB NOT NULL,
 	PRIMARY KEY (kind, name)
 );
-` + lro.Schema("logging_operations")}
+` + lro.Schema("logging_operations"), `CREATE TABLE logging_bucket_deletions (name TEXT PRIMARY KEY, purge_at INTEGER NOT NULL);`}
 
 // PubSub is what sinks to Pub/Sub need.
 type PubSub interface {
@@ -69,9 +70,12 @@ type Storage interface {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	PubSub   PubSub   // nil: sinks to Pub/Sub deliver nothing
-	Storage  Storage  // nil: sinks to Cloud Storage deliver nothing
-	BigQuery BigQuery // nil: sinks to BigQuery deliver nothing
+	PubSub        PubSub  // nil: sinks to Pub/Sub deliver nothing
+	Storage       Storage // nil: sinks to Cloud Storage deliver nothing
+	Ancestors     func(string) []string
+	Keys          KeyChecker
+	AuthorizeSink func(member, permission, resource string) error
+	BigQuery      BigQuery // nil: sinks to BigQuery deliver nothing
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -87,6 +91,7 @@ type Service struct {
 	opts     Options
 
 	mu      sync.Mutex
+	closed  bool
 	dbs     map[string]*sql.DB
 	purged  map[string]time.Time // when each project's old entries were last removed
 	tails   map[*tail]struct{}
@@ -107,7 +112,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	s := &Service{stateDir: stateDir, opts: opts, dbs: map[string]*sql.DB{}, purged: map[string]time.Time{},
 		tails: map[*tail]struct{}{}, filters: map[string]filter{}}
-	s.Store = &lro.Store{Table: "logging_operations", Lock: &s.mu, DB: s.db}
+	s.Store = &lro.Store{Table: "logging_operations", Lock: &s.mu, DB: s.db, ScopedProject: parseScope}
 	return s, nil
 }
 
@@ -116,6 +121,7 @@ func (s *Service) Close() error {
 	s.closeBigQuery()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	var errs []error
 	for _, db := range s.dbs {
 		errs = append(errs, db.Close())
@@ -131,7 +137,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	loggingpb.RegisterConfigServiceV2Server(g, s)
 	loggingpb.RegisterMetricsServiceV2Server(g, s)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
-	r := &rest.Handler{}
+	r := &rest.Handler{DecodeBody: decodeLoggingJSON, EncodeBody: encodeLoggingJSON}
 	if err := r.Register(loggingpb.File_google_logging_v2_logging_proto.Services().Get(0), s); err != nil {
 		return nil, err
 	}
@@ -142,17 +148,28 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	ops := longrunningpb.File_google_longrunning_operations_proto.Services().ByName("Operations").Methods()
-	if err := r.AddRule(ops.ByName("GetOperation"), &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/locations/*/operations/*}"}}, s.Store); err != nil {
-		return nil, err
+	for _, parent := range []string{"projects", "folders", "organizations", "billingAccounts"} {
+		if err := r.AddRule(ops.ByName("GetOperation"), &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=" + parent + "/*/locations/*/operations/*}"}}, s.Store); err != nil {
+			return nil, err
+		}
 	}
-	return rest.Mux(g, r), nil
+	return rest.Mux(g, s.analyticsHandler(r)), nil
 }
 
 func (s *Service) db(project string) (*sql.DB, error) {
+	if s.closed {
+		return nil, status.Error(codes.Unavailable, "Cloud Logging is stopping.")
+	}
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
-	db, err := gcplocal.OpenProjectDB(s.stateDir, project)
+	var db *sql.DB
+	var err error
+	if strings.Contains(project, "/") {
+		db, err = local.OpenDB(filepath.Join(s.stateDir, "logging", project))
+	} else {
+		db, err = gcplocal.OpenProjectDB(s.stateDir, project)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +197,16 @@ func (s *Service) getLocked(project, kind, name string, m proto.Message) (bool, 
 	if err != nil {
 		return false, err
 	}
+	if kind == kindBucket || kind == kindView {
+		if err := s.purgeBucketsLocked(db); err != nil {
+			return false, err
+		}
+	}
+	if isBuiltinKind(kind) {
+		if err := s.initDefaultsLocked(project); err != nil {
+			return false, err
+		}
+	}
 	var spec []byte
 	err = db.QueryRow(`SELECT spec FROM logging_config WHERE kind = ? AND name = ?`, kind, name).Scan(&spec)
 	if err == sql.ErrNoRows {
@@ -192,7 +219,7 @@ func (s *Service) getLocked(project, kind, name string, m proto.Message) (bool, 
 			}
 			return ok, err
 		}
-		return builtin(project, kind, name, m), nil
+		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -205,6 +232,12 @@ func (s *Service) putLocked(project, kind, name string, m proto.Message) error {
 	if err != nil {
 		return err
 	}
+	return putConfig(db, kind, name, m)
+}
+
+func putConfig(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, kind, name string, m proto.Message) error {
 	spec, err := proto.Marshal(m)
 	if err != nil {
 		return err
@@ -224,11 +257,21 @@ func (s *Service) deleteLocked(project, kind, name string) error {
 }
 
 // listLocked returns a kind's specs whose names start with prefix, in name
-// order, with the built-ins not yet stored.
+// order, including each bucket’s implicit _AllLogs view.
 func listLocked[T proto.Message](s *Service, project, kind, prefix string, mk func() T) ([]T, error) {
 	db, err := s.db(project)
 	if err != nil {
 		return nil, err
+	}
+	if kind == kindBucket || kind == kindView {
+		if err := s.purgeBucketsLocked(db); err != nil {
+			return nil, err
+		}
+	}
+	if isBuiltinKind(kind) {
+		if err := s.initDefaultsLocked(project); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := db.Query(`SELECT name, spec FROM logging_config WHERE kind = ? AND name >= ? AND name < ? ORDER BY name`, kind, prefix, prefix+"\xff")
 	if err != nil {
@@ -240,7 +283,9 @@ func listLocked[T proto.Message](s *Service, project, kind, prefix string, mk fu
 	for rows.Next() {
 		var name string
 		var spec []byte
-		rows.Scan(&name, &spec)
+		if err := rows.Scan(&name, &spec); err != nil {
+			return nil, err
+		}
 		m := mk()
 		if err := proto.Unmarshal(spec, m); err != nil {
 			return nil, err
@@ -248,45 +293,23 @@ func listLocked[T proto.Message](s *Service, project, kind, prefix string, mk fu
 		stored[name] = true
 		out = append(out, m)
 	}
-	var builtins []T
-	names := builtinNames(project, kind)
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
 	if kind == kindView {
-		// Every bucket has an _AllLogs view.
 		bucket := strings.TrimSuffix(prefix, "/views/")
-		names = append(names, bucket+"/views/"+allLogs)
-	}
-	for _, name := range names {
-		if stored[name] {
-			continue
-		}
-		if kind == kindView {
+		name := bucket + "/views/" + allLogs
+		if !stored[name] {
 			m := mk()
-			if ok, _ := s.getLocked(project, kind, name, m); ok && strings.HasPrefix(name, prefix) {
-				builtins = append(builtins, m)
+			if ok, err := s.getLocked(project, kindView, name, m); err != nil {
+				return nil, err
+			} else if ok {
+				out = append(out, m)
 			}
-			continue
-		}
-		if len(name) >= len(prefix) && name[:len(prefix)] == prefix {
-			m := mk()
-			builtin(project, kind, name, m)
-			builtins = append(builtins, m)
 		}
 	}
-	return append(builtins, out...), nil
-}
-
-// builtinNames are the built-in configs every project has.
-func builtinNames(project, kind string) []string {
-	def, req := bucketName(project, "global", defaultID), bucketName(project, "global", requiredID)
-	switch kind {
-	case kindSink:
-		return []string{"projects/" + project + "/sinks/" + defaultID, "projects/" + project + "/sinks/" + requiredID}
-	case kindBucket:
-		return []string{def, req}
-	case kindView:
-		return []string{def + "/views/" + defaultID} // and each bucket's _AllLogs: see getLocked
-	}
-	return nil
+	return out, nil
 }
 
 // builtin fills m with a built-in config, reporting whether name is one.
@@ -297,10 +320,10 @@ func builtin(project, kind, name string, m proto.Message) bool {
 	case kindSink:
 		x := m.(*loggingpb.LogSink)
 		switch name {
-		case "projects/" + project + "/sinks/" + defaultID:
+		case scopeName(project) + "/sinks/" + defaultID:
 			proto.Merge(x, &loggingpb.LogSink{Name: defaultID, Destination: "logging.googleapis.com/" + def, Filter: defaultFilter, CreateTime: created, UpdateTime: created})
 			return true
-		case "projects/" + project + "/sinks/" + requiredID:
+		case scopeName(project) + "/sinks/" + requiredID:
 			proto.Merge(x, &loggingpb.LogSink{Name: requiredID, Destination: "logging.googleapis.com/" + req, Filter: requiredFilter, CreateTime: created, UpdateTime: created})
 			return true
 		}
@@ -318,7 +341,7 @@ func builtin(project, kind, name string, m proto.Message) bool {
 		x := m.(*loggingpb.LogView)
 		switch name {
 		case def + "/views/" + defaultID:
-			proto.Merge(x, &loggingpb.LogView{Name: name, Filter: `SOURCE("projects/` + project + `")`, CreateTime: created, UpdateTime: created})
+			proto.Merge(x, &loggingpb.LogView{Name: name, Filter: `SOURCE("` + scopeName(project) + `")`, CreateTime: created, UpdateTime: created})
 			return true
 		}
 	}

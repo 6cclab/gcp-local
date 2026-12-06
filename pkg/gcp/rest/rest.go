@@ -61,7 +61,10 @@ func WithAuthorizer(ctx context.Context, a Authorizer) context.Context {
 type Handler struct {
 	// MarshalOptions lets APIs with meaningful proto3 defaults emit them in REST responses.
 	MarshalOptions protojson.MarshalOptions
-	routes         []*route
+	// DecodeBody and EncodeBody optionally supplement the protobuf JSON schema.
+	DecodeBody func([]byte, proto.Message) error
+	EncodeBody func([]byte, proto.Message) ([]byte, error)
+	routes     []*route
 }
 
 type route struct {
@@ -246,7 +249,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if rt.httpMethod != r.Method {
 			continue
 		}
-		in, err := rt.decode(r, vars)
+		in, err := rt.decode(r, vars, h.DecodeBody)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -264,6 +267,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data, err := h.MarshalOptions.Marshal(out)
+		if err == nil && h.EncodeBody != nil {
+			data, err = h.EncodeBody(data, out)
+		}
 		if err != nil {
 			writeError(w, err)
 			return
@@ -283,7 +289,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // decode builds the request message from the body, path variables and query
 // parameters. Path variables win over the same fields in the body.
-func (rt *route) decode(r *http.Request, vars map[string]string) (proto.Message, error) {
+func (rt *route) decode(r *http.Request, vars map[string]string, decodeBody func([]byte, proto.Message) error) (proto.Message, error) {
 	msg := rt.input.New().Interface()
 	unmarshal := protojson.UnmarshalOptions{DiscardUnknown: true}
 
@@ -301,7 +307,11 @@ func (rt *route) decode(r *http.Request, vars map[string]string) (proto.Message,
 				}
 				target = msg.ProtoReflect().Mutable(fd).Message().Interface()
 			}
-			if err := unmarshal.Unmarshal(data, target); err != nil {
+			decode := unmarshal.Unmarshal
+			if decodeBody != nil {
+				decode = decodeBody
+			}
+			if err := decode(data, target); err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "Invalid JSON body: %v.", err)
 			}
 		}

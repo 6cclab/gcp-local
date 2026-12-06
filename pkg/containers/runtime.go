@@ -195,6 +195,15 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	return d.run(ctx, log, "pull", image)
 }
 
+// PullPlatform fetches an image for an explicitly selected architecture.
+func (d *Docker) PullPlatform(ctx context.Context, image, platform string, log *bytes.Buffer) error {
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image); err == nil && strings.TrimSpace(out.String()) == platform {
+		return nil
+	}
+	return d.run(ctx, log, "pull", "--platform", platform, image)
+}
+
 // HasImage reports whether Docker already has the named image.
 func (d *Docker) HasImage(ctx context.Context, image string) bool {
 	return d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil
@@ -373,6 +382,16 @@ func (d *Docker) Run(ctx context.Context, c Container, log io.Writer) (int, erro
 func (d *Docker) Stop(ctx context.Context, name string) error {
 	var out bytes.Buffer
 	err := d.run(ctx, &out, "rm", "-f", name)
+	if err != nil && strings.Contains(out.String(), "No such container") {
+		return nil
+	}
+	return err
+}
+
+// StopGraceful lets a database flush its persistent state before removal.
+func (d *Docker) StopGraceful(ctx context.Context, name string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "stop", "--time", "15", name)
 	if err != nil && strings.Contains(out.String(), "No such container") {
 		return nil
 	}

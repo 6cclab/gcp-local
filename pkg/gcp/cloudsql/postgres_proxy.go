@@ -13,11 +13,14 @@ import (
 )
 
 func (s *Service) relayDatabase(client, backend net.Conn, route connectorRoute, peer *x509.Certificate) {
-	if route.run.engine == "mysql" {
+	switch route.run.engine {
+	case "mysql":
 		s.relayMySQL(client, backend, route, certificateIdentity(peer))
-		return
+	case "postgres":
+		s.relayPostgres(client, backend, route, certificateIdentity(peer))
+	case "sqlserver":
+		relay(client, backend)
 	}
-	s.relayPostgres(client, backend, route, certificateIdentity(peer))
 }
 
 func (s *Service) relayPostgres(client, raw net.Conn, route connectorRoute, member string) {
