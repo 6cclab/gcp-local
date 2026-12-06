@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 // The readers below turn the bytes of an S3 object into the items of a
@@ -138,6 +141,91 @@ func mapKeys(m map[string]any) func(func(string) bool) {
 			}
 		}
 	}
+}
+
+// parseParquet reads every row of a Parquet file as a JSON object. Text
+// columns become strings, numbers become JSON numbers, and timestamps become
+// RFC 3339 strings.
+func parseParquet(body []byte) ([]any, error) {
+	file, err := parquet.OpenFile(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		return nil, fmt.Errorf("The Parquet file could not be read: %v", err)
+	}
+	reader := parquet.NewGenericReader[map[string]any](file, file.Schema())
+	defer reader.Close()
+	rows := make([]map[string]any, file.NumRows())
+	for i := range rows {
+		rows[i] = map[string]any{}
+	}
+	n, err := reader.Read(rows)
+	if err != nil && err != io.EOF {
+		return nil, fmt.Errorf("The Parquet file could not be read: %v", err)
+	}
+	items := make([]any, n)
+	for i, row := range rows[:n] {
+		items[i] = jsonValue(row)
+	}
+	return items, nil
+}
+
+// jsonValue converts a decoded Parquet value to the types a JSON document
+// decodes to.
+func jsonValue(value any) any {
+	switch v := value.(type) {
+	case nil, bool, string, float64:
+		return v
+	case []byte:
+		return string(v)
+	case time.Time:
+		return v.UTC().Format(time.RFC3339Nano)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, child := range v {
+			out[key] = jsonValue(child)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			out[i] = jsonValue(child)
+		}
+		return out
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		return fmt.Sprint(value)
+	}
+	return out
+}
+
+// athenaFile is one data file named by an Athena manifest.
+type athenaFile struct{ Bucket, Key string }
+
+// parseAthenaManifest reads an Athena manifest: the S3 URIs of the data
+// files, one s3://bucket/key per line.
+
+func parseAthenaManifest(body []byte) ([]athenaFile, error) {
+	var files []athenaFile
+	for number, line := range strings.Split(string(body), "\n") {
+		line = strings.Trim(strings.TrimSpace(line), `"`)
+		if line == "" {
+			continue
+		}
+		rest, ok := strings.CutPrefix(line, "s3://")
+		bucket, key, hasKey := strings.Cut(rest, "/")
+		if !ok || !hasKey || bucket == "" || key == "" {
+			return nil, fmt.Errorf("Line %d of the Athena manifest is not an s3://bucket/key URI: %s", number+1, line)
+		}
+		files = append(files, athenaFile{bucket, key})
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("The Athena manifest lists no data files")
+	}
+	return files, nil
 }
 
 // decompress unpacks a gzip object; other bytes pass through.

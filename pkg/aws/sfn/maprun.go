@@ -197,6 +197,9 @@ func (m *mapRun) startReader() {
 		m.list(args, "")
 	default:
 		m.fetch(args, func(body []byte) error {
+			if reader.ManifestType == "ATHENA_DATA" {
+				return m.readAthenaManifest(body)
+			}
 			if reader.InputType == "MANIFEST" {
 				return m.readManifest(body)
 			}
@@ -215,10 +218,16 @@ func (m *mapRun) add(items []any, args document) {
 }
 
 func (m *mapRun) parse(body []byte) ([]any, error) {
+	return m.parseAs(m.spec.Reader.InputType, body)
+}
+
+func (m *mapRun) parseAs(inputType string, body []byte) ([]any, error) {
 	reader := m.spec.Reader
-	switch reader.InputType {
+	switch inputType {
 	case "CSV":
 		return parseCSV(body, reader.Delimiter, reader.HeaderLocation, reader.Headers)
+	case "PARQUET":
+		return parseParquet(body)
 	case "JSON":
 		return parseJSONItems(body, reader.ItemsPointer)
 	case "JSONL":
@@ -286,6 +295,32 @@ func (m *mapRun) readManifest(body []byte) error {
 		object := document{"Bucket": manifest.Bucket, "Key": key}
 		m.fetch(object, func(body []byte) error {
 			items, err := parseCSV(body, "COMMA", "GIVEN", manifest.Schema)
+			m.add(items, object)
+			return err
+		})
+	}
+	return nil
+}
+
+// readAthenaManifest reads the data files an Athena manifest names. Their
+// format is the InputType (CSV, JSONL, JSON or PARQUET); with MANIFEST, or none,
+// a .parquet name means Parquet and anything else CSV.
+func (m *mapRun) readAthenaManifest(body []byte) error {
+	files, err := parseAthenaManifest(body)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		object := document{"Bucket": file.Bucket, "Key": file.Key}
+		inputType := m.spec.Reader.InputType
+		if inputType == "MANIFEST" || inputType == "" {
+			inputType = "CSV"
+			if strings.HasSuffix(strings.TrimSuffix(file.Key, ".gz"), ".parquet") {
+				inputType = "PARQUET"
+			}
+		}
+		m.fetch(object, func(body []byte) error {
+			items, err := m.parseAs(inputType, body)
 			m.add(items, object)
 			return err
 		})

@@ -34,6 +34,7 @@ type ReaderSpec struct {
 	Resource       string
 	Arguments      Object
 	InputType      string
+	ManifestType   string
 	Transformation string
 	HeaderLocation string
 	Headers        []string
@@ -225,7 +226,7 @@ func (r *Run) mapRunSpec(state Object) (*MapRunSpec, error) {
 		}
 		args, _ := resolved.(Object)
 		spec.Reader = &ReaderSpec{
-			Resource: String(reader, "Resource"), Arguments: args, InputType: String(options, "InputType"),
+			Resource: String(reader, "Resource"), Arguments: args, InputType: String(options, "InputType"), ManifestType: String(options, "ManifestType"),
 			Transformation: String(options, "Transformation"), HeaderLocation: String(options, "CSVHeaderLocation"),
 			Delimiter: String(options, "CSVDelimiter"), ItemsPointer: String(options, "ItemsPointer"),
 		}
