@@ -46,13 +46,12 @@ resource "google_kms_crypto_key_iam_member" "redis" {
 }
 
 resource "google_redis_instance" "sessions" {
-  name               = "sessions"
-  display_name       = "Web sessions"
-  tier               = "BASIC"
-  memory_size_gb     = 1
-  redis_version      = "REDIS_7_0"
-  auth_enabled       = true
-  authorized_network = google_compute_network.redis.id
+  name           = "sessions"
+  display_name   = "Web sessions"
+  tier           = "BASIC"
+  memory_size_gb = 1
+  redis_version  = "REDIS_7_0"
+  auth_enabled   = true
 
   redis_configs = {
     maxmemory-policy       = "allkeys-lru"

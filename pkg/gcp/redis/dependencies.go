@@ -16,8 +16,12 @@ type KeyChecker interface {
 }
 
 func (s *Service) checkDependencies(n instanceName, inst *redispb.Instance) error {
-	if s.opts.CheckNetwork != nil {
-		if err := s.opts.CheckNetwork(n.Project, inst.AuthorizedNetwork, inst.ReservedIpRange, inst.ConnectMode == redispb.Instance_PRIVATE_SERVICE_ACCESS); err != nil {
+	private := inst.ConnectMode == redispb.Instance_PRIVATE_SERVICE_ACCESS
+	// Every Google project starts with a default network, which gcp-local
+	// doesn't create, so the default is taken as there unless private
+	// service access needs its reserved range.
+	if s.opts.CheckNetwork != nil && (private || !isDefaultNetwork(inst.AuthorizedNetwork)) {
+		if err := s.opts.CheckNetwork(n.Project, inst.AuthorizedNetwork, inst.ReservedIpRange, private); err != nil {
 			return status.Errorf(codes.InvalidArgument, "%v", err)
 		}
 	}
@@ -48,4 +52,10 @@ func (s *Service) checkDependencies(n instanceName, inst *redispb.Instance) erro
 	default:
 		return nil
 	}
+}
+
+// isDefaultNetwork reports whether a network reference names a project's
+// default network.
+func isDefaultNetwork(network string) bool {
+	return network == "default" || strings.HasSuffix(network, "/global/networks/default")
 }

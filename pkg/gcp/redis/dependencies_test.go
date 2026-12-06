@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -57,4 +58,26 @@ func TestCMEKRequiresEnabledRegionalKeyAndServiceAgentGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, create(key.Name), codes.FailedPrecondition, "DISABLED")
+}
+
+// An instance without authorized_network gets the project's default network,
+// which every Google project has: Compute isn't asked about it. A named
+// network, or private service access, is checked.
+func TestDefaultNetworkIsNotChecked(t *testing.T) {
+	e := newEnv(t)
+	var asked []string
+	e.svc.opts.CheckNetwork = func(_, network, _ string, _ bool) error {
+		asked = append(asked, network)
+		return errors.New("no such network")
+	}
+	e.create("cache", &redispb.Instance{MemorySizeGb: 1})
+	_, err := e.client.CreateInstance(e.ctx, &redispb.CreateInstanceRequest{Parent: loc, InstanceId: "named",
+		Instance: &redispb.Instance{MemorySizeGb: 1, AuthorizedNetwork: "projects/my-project/global/networks/redis-net"}})
+	wantCode(t, err, codes.InvalidArgument, "no such network")
+	_, err = e.client.CreateInstance(e.ctx, &redispb.CreateInstanceRequest{Parent: loc, InstanceId: "private",
+		Instance: &redispb.Instance{MemorySizeGb: 1, ConnectMode: redispb.Instance_PRIVATE_SERVICE_ACCESS}})
+	wantCode(t, err, codes.InvalidArgument, "no such network")
+	if len(asked) != 2 || asked[0] != "projects/my-project/global/networks/redis-net" {
+		t.Fatalf("networks checked: %q", asked)
+	}
 }
