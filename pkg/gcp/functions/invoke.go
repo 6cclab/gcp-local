@@ -2,6 +2,7 @@ package functions
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcp/events"
@@ -145,7 +146,7 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	s.mu.Lock()
 	_, rec, err := s.loadLocked(n)
 	s.mu.Unlock()
-	if err != nil || rec.fn.GetEventTrigger() == nil || rec.trigger.Eventarc != "" {
+	if err != nil || rec.fn.GetEventTrigger() == nil {
 		// The function is gone: acknowledge, so Pub/Sub stops delivering.
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -153,6 +154,12 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	push, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
 	if err != nil {
 		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
+		return
+	}
+	if rec.trigger.Eventarc != "" && !fromConsole(push) {
+		// Eventarc delivers this trigger's events; a push here is from an
+		// older subscription, so acknowledge it rather than run it twice.
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	headers, body, err := events.FromPubSubPush(push, rec.fn.EventTrigger.PubsubTopic)
@@ -181,6 +188,18 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 	w.WriteHeader(rec2.code)
+}
+
+// consoleSubscription names the console's Invoke as the sender of a push
+// (web/src/lib/invoke.ts). It never exists in Pub/Sub.
+const consoleSubscription = "/subscriptions/gcp-local-console"
+
+// fromConsole reports whether a push came from the console's Invoke.
+func fromConsole(push []byte) bool {
+	var p struct {
+		Subscription string `json:"subscription"`
+	}
+	return json.Unmarshal(push, &p) == nil && strings.HasSuffix(p.Subscription, consoleSubscription)
 }
 
 // statusRecorder keeps only a response's status.
