@@ -60,10 +60,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # mattn/go-sqlite3 needs cgo.
-      - name: Install a C compiler
-        run: command -v gcc >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc libc6-dev; }
-
       - uses: hashicorp/setup-terraform@v3
         if: matrix.tool == 'terraform'
         with:
@@ -89,4 +85,5 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           GCP_LOCAL_IAC_TESTS: "1"
           GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
+          CGO_ENABLED: "0" # pure Go throughout (modernc.org/sqlite): no C compiler on the runner
         run: go test -v -count=1 -timeout 80m -run '^TestIaCAcceptance$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/

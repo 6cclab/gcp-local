@@ -64,7 +64,7 @@ second `plan` reports no changes, `import` works for the resources the provider 
 ## Tech Stack
 - **Language**: Go 1.23+
 - **CLI Framework**: `github.com/spf13/cobra`
-- **Database**: SQLite (via `mattn/go-sqlite3`)
+- **Database**: SQLite (via `modernc.org/sqlite`, pure Go)
 - **HTTP Server**: Standard library `net/http`, custom middleware. Unencrypted HTTP/2 is on, so gRPC
   clients connect to the same ports as REST clients
 - **gRPC**: `google.golang.org/grpc`, for APIs whose client libraries use gRPC (Pub/Sub). Their REST

@@ -9,7 +9,7 @@ It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). DynamoDB, Lambda, RDS, and EKS also need Docker.
+You need Go 1.26 or later; no C compiler (SQLite is pure Go). DynamoDB, Lambda, RDS, and EKS also need Docker.
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
