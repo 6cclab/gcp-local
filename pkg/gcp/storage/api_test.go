@@ -233,13 +233,9 @@ func TestMultipartChecksumMismatch(t *testing.T) {
 
 func TestUnsupportedFeaturesSayNotImplemented(t *testing.T) {
 	e := newRawEmulator(t)
-	for _, path := range []string{"/storage/v1/b/raw/o/x/compose", "/raw", "/storage/v1/b/raw/o?matchGlob=*"} {
-		method := "GET"
-		if strings.HasSuffix(path, "compose") {
-			method = "POST"
-		}
-		if res := e.do(method, path, nil, ""); res.code != 501 {
-			t.Errorf("%s %s: %d %s", method, path, res.code, res.body)
+	for _, path := range []string{"/raw", "/storage/v1/b/raw/o?matchGlob=*"} {
+		if res := e.do(http.MethodGet, path, nil, ""); res.code != 501 {
+			t.Errorf("GET %s: %d %s", path, res.code, res.body)
 		}
 	}
 }

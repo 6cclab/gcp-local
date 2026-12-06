@@ -372,11 +372,16 @@ func localAccessPointAlias(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	label, base, ok := strings.Cut(strings.ToLower(host), ".")
+	host = strings.ToLower(host)
+	_, rest, viaEndpoint := awslocal.SplitVPCEndpointHost(host)
+	if viaEndpoint {
+		host = rest + ".localhost" // NAME-ACCOUNT.s3.REGION
+	}
+	label, base, ok := strings.Cut(host, ".")
 	if !ok || len(label) <= 13 || label[len(label)-13] != '-' || !awslocal.ValidAccount(label[len(label)-12:]) {
 		return ""
 	}
-	if base != "localhost" && base != "s3.localhost" && !net.ParseIP(base).IsLoopback() {
+	if base != "localhost" && base != "s3.localhost" && !net.ParseIP(base).IsLoopback() && !(viaEndpoint && strings.HasPrefix(base, "s3.")) {
 		return ""
 	}
 	return label + "-s3alias"

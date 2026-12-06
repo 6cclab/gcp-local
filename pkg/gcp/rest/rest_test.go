@@ -139,3 +139,19 @@ func TestParseTemplate(t *testing.T) {
 		t.Fatalf("** match: %v %v", vars, ok)
 	}
 }
+
+// "**" matches one or more segments, so a collection path goes to the list
+// route rather than reading as a resource name with an empty tail.
+func TestDoubleWildcardNeedsASegment(t *testing.T) {
+	segs, _, err := parseTemplate("/v2/{name=projects/*/buckets/*/folders/**}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := &route{segments: segs}
+	if vars, ok := get.match([]string{"v2", "projects", "_", "buckets", "b", "folders", "a", "b"}, ""); !ok || vars["name"] != "projects/_/buckets/b/folders/a/b" {
+		t.Errorf("folder: %v %v", vars, ok)
+	}
+	if vars, ok := get.match([]string{"v2", "projects", "_", "buckets", "b", "folders"}, ""); ok {
+		t.Errorf("collection matched as a folder: %v", vars)
+	}
+}
