@@ -111,6 +111,7 @@ const (
 // memory and written through to each project's SQLite database; waiting
 // messages live only in SQLite.
 type Service struct {
+	metrics gcplocal.MetricRecorder
 	pubsubpb.UnimplementedPublisherServer
 	pubsubpb.UnimplementedSubscriberServer
 	pubsubpb.UnimplementedSchemaServiceServer

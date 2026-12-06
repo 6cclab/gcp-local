@@ -748,11 +748,25 @@ incident JSON 1.2; other types are logged. HTTP(S) and TCP uptime checks write `
 `request_latency`. Uptime checks and webhooks reach only this machine (`gcplocal.IsLocalHost`).
 `examples/gcp/terraform/monitoring-alerts`.
 
-Not emulated: SLO computation, MQL and PromQL alert conditions, forecast conditions, delivery for
-email, SMS, Slack, PagerDuty and Google Chat, uptime checks of other hosts and of resource groups,
-Google's own service metrics (`run.googleapis.com/request_count` and the like), MQL
-(`QueryTimeSeries`) and PromQL, metrics scopes (`google_monitoring_monitored_project`), DELTA and
-MONEY custom metrics, and synthetic monitors.
+Built later (wave 3): Monitoring computes request-based and windows-based SLIs from stored
+time series, including Cloud Run basic availability and latency. Health, compliance, budget
+fraction and burn rate are available as time-series selectors, and burn rate can drive a
+threshold alert. Forecast conditions use a linear fit over the condition window. PromQL
+queries, discovery endpoints and alert conditions use the upstream Prometheus engine and an
+adapter for stored numeric samples and distributions. MQL queries return UNIMPLEMENTED and MQL conditions are
+stored without evaluation.
+
+Email, SMS, Slack, PagerDuty and Google Chat payloads go to the notification outbox on the alert
+policy's console page. Slack and Google Chat can also send to local webhooks. Uptime checks
+resolve local group members, Cloud Run, load balancer listeners and private Service Directory
+endpoints declared in the state directory. The shared recorder writes read-only service metrics
+from Run, Functions, Pub/Sub, Tasks, Storage and Load Balancing. Metrics scopes include linked
+projects in time-series reads. Custom DELTA points require non-overlapping intervals. MONEY
+descriptors round-trip and the v3 point schema has no MONEY value field. The Monitoring Terraform
+example covers a burn-rate alert, a PromQL condition and a monitored project.
+
+Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, App Hub and Service
+Directory management.
 
 ### Phase 18: Cloud DNS
 - **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
