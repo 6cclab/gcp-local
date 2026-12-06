@@ -78,7 +78,7 @@ CREATE TABLE run_domains (
 	service TEXT NOT NULL,
 	spec TEXT NOT NULL
 );
-`}
+`, workerSchema}
 
 // Secrets resolves secret environment variables.
 type Secrets interface {
@@ -129,11 +129,15 @@ type Options struct {
 	// Run service of the same name, and tools set its invoker there
 	// (firebase-tools does); gcp-local keeps that policy with the function.
 	// Nil leaves such services not found.
-	Functions iampb.IAMPolicyServer
+	Functions    iampb.IAMPolicyServer
+	FunctionHost func(http.ResponseWriter, *http.Request) bool
 }
 
 // Service is the Cloud Run emulator.
 type Service struct {
+	workerMu sync.Mutex
+	workers  map[string][]workerInstance
+	runpb.UnimplementedWorkerPoolsServer
 	runpb.UnimplementedServicesServer
 	runpb.UnimplementedRevisionsServer
 	runpb.UnimplementedJobsServer
@@ -174,7 +178,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		internalKey: opts.InternalKey, opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
+		workers: make(map[string][]workerInstance), internalKey: opts.InternalKey, opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, executions: map[string]*running{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart, Now: opts.Now, After: opts.After},
 		ctx: ctx, cancel: cancel,
 	}
@@ -242,6 +246,9 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		s.workerMu.Lock()
+		s.stopWorkers(ctx, "")
+		s.workerMu.Unlock()
 		s.pool.StopPrefix(ctx, "")
 		s.opts.Runtime.StopAll(ctx, s.containerLabels())
 		cancel()
@@ -286,6 +293,7 @@ func (s *Service) db(project string) (*sql.DB, error) {
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	runpb.RegisterServicesServer(g, s)
+	runpb.RegisterWorkerPoolsServer(g, s)
 	runpb.RegisterRevisionsServer(g, s)
 	runpb.RegisterJobsServer(g, s)
 	runpb.RegisterExecutionsServer(g, s)
@@ -295,6 +303,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	r := &rest.Handler{}
 	for _, sd := range []protoreflect.ServiceDescriptor{
 		runpb.File_google_cloud_run_v2_service_proto.Services().ByName("Services"),
+		runpb.File_google_cloud_run_v2_worker_pool_proto.Services().ByName("WorkerPools"),
 		runpb.File_google_cloud_run_v2_revision_proto.Services().ByName("Revisions"),
 		runpb.File_google_cloud_run_v2_job_proto.Services().ByName("Jobs"),
 		runpb.File_google_cloud_run_v2_execution_proto.Services().ByName("Executions"),
@@ -332,6 +341,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if n, ok := s.mappedHost(req.Host); ok {
 			s.invoke(w, req, n, "", req.URL.Path)
+			return
+		}
+		if s.opts.FunctionHost != nil && s.opts.FunctionHost(w, req) {
 			return
 		}
 		if strings.HasPrefix(req.URL.Path, "/v2/") && strings.HasSuffix(req.URL.Path, "/builds:submit") {
@@ -757,7 +769,7 @@ func (s *Service) localImage(image string) string {
 func (s *Service) GetRevision(_ context.Context, r *runpb.GetRevisionRequest) (*runpb.Revision, error) {
 	name := r.GetName()
 	svcName, _, ok := strings.Cut(name, "/revisions/")
-	n, err := parseServiceName(svcName)
+	n, err := revisionParent(svcName)
 	if err != nil || !ok {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid revision name %q.", name)
 	}
@@ -768,6 +780,13 @@ func (s *Service) GetRevision(_ context.Context, r *runpb.GetRevisionRequest) (*
 		return nil, err
 	}
 	return revisionLocked(db, name)
+}
+
+func revisionParent(name string) (serviceName, error) {
+	if strings.Contains(name, "/workerPools/") {
+		return workerName(name)
+	}
+	return parseServiceName(name)
 }
 
 func revisionLocked(db *sql.DB, name string) (*runpb.Revision, error) {
@@ -782,7 +801,7 @@ func revisionLocked(db *sql.DB, name string) (*runpb.Revision, error) {
 }
 
 func (s *Service) ListRevisions(_ context.Context, r *runpb.ListRevisionsRequest) (*runpb.ListRevisionsResponse, error) {
-	n, err := parseServiceName(r.GetParent())
+	n, err := revisionParent(r.GetParent())
 	if err != nil {
 		return nil, err
 	}
@@ -792,7 +811,7 @@ func (s *Service) ListRevisions(_ context.Context, r *runpb.ListRevisionsRequest
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT spec FROM run_revisions WHERE service = ? ORDER BY name DESC`, n.String())
+	rows, err := db.Query(`SELECT spec FROM run_revisions WHERE service = ? ORDER BY json_extract(spec, '$.createTime') DESC, name DESC`, r.GetParent())
 	if err != nil {
 		return nil, err
 	}
@@ -816,6 +835,18 @@ func (s *Service) ListRevisions(_ context.Context, r *runpb.ListRevisionsRequest
 
 // policyDB finds the service or job a policy is on.
 func (s *Service) policyDB(resource string) (*sql.DB, error) {
+	if strings.Contains(resource, "/workerPools/") {
+		n, err := workerName(resource)
+		if err != nil {
+			return nil, err
+		}
+		db, err := s.db(n.Project)
+		if err != nil {
+			return nil, err
+		}
+		_, err = loadWorker(db, resource)
+		return db, err
+	}
 	if strings.Contains(resource, "/jobs/") {
 		n, err := parseJobName(resource)
 		if err != nil {

@@ -14,6 +14,8 @@ func TestAdmission(t *testing.T) {
 		{[]*instance{warm}, 2, 2, 0, false},
 		{[]*instance{warm}, 1, 2, -1, true},
 		{[]*instance{warm, {}}, 1, 2, -1, false},
+		{[]*instance{{addr: "ready", busy: 2}, {addr: "idle"}}, 2, 2, 1, false},
+		{[]*instance{{addr: "ready", busy: 2}}, 2, 1, -1, false},
 		{[]*instance{warm}, 0, 0, 0, false},
 	}
 	for _, tt := range tests {

@@ -32,3 +32,7 @@ functions.cloudEvent('auditOrder', async (event) => {
       contentType: 'application/json',
     });
 });
+
+functions.cloudEvent('onDocument', event => {
+  console.log(JSON.stringify({message: 'order document written', subject: event.subject}));
+});

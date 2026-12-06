@@ -43,7 +43,11 @@ when it isn't running, so scripts can wait for it:
 				if lbs := loadBalancers(rs.URL("compute")); len(lbs) > 0 {
 					fmt.Fprintln(out, "Load balancers:")
 					for _, lb := range lbs {
-						fmt.Fprintf(out, "  %-28s %s\n", lb.Project+"/"+lb.ForwardingRule, lb.URL)
+						fmt.Fprintf(out, "  %-28s %s", lb.Project+"/"+lb.ForwardingRule, lb.URL)
+						if lb.InternalURL != "" {
+							fmt.Fprintf(out, "  (containers: %s)", lb.InternalURL)
+						}
+						fmt.Fprintln(out)
 					}
 					fmt.Fprintln(out)
 				}

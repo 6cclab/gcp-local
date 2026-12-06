@@ -47,11 +47,18 @@ func (x *regionSSLCertificates) Insert(_ context.Context, r *computepb.InsertReg
 }
 
 func (x *regionSSLCertificates) Get(_ context.Context, r *computepb.GetRegionSslCertificateRequest) (*computepb.SslCertificate, error) {
-	return x.s.certs.get(r.GetProject(), r.GetRegion(), r.GetSslCertificate())
+	cert, err := x.s.certs.get(r.GetProject(), r.GetRegion(), r.GetSslCertificate())
+	if err == nil {
+		cert.PrivateKey = nil
+	}
+	return cert, err
 }
 
 func (x *regionSSLCertificates) List(_ context.Context, r *computepb.ListRegionSslCertificatesRequest) (*computepb.SslCertificateList, error) {
 	items, err := x.s.certs.list(r.GetProject(), r.GetRegion())
+	for _, cert := range items {
+		cert.PrivateKey = nil
+	}
 	return &computepb.SslCertificateList{Kind: proto.String("compute#sslCertificateList"), Items: items}, err
 }
 
@@ -158,11 +165,8 @@ func (x *regionHTTPSProxies) SetSslCertificates(_ context.Context, r *computepb.
 	})
 }
 
-func (x *regionBackendServices) GetHealth(_ context.Context, r *computepb.GetHealthRegionBackendServiceRequest) (*computepb.BackendServiceGroupHealth, error) {
-	if _, err := x.s.backends.get(r.GetProject(), r.GetRegion(), r.GetBackendService()); err != nil {
-		return nil, err
-	}
-	return &computepb.BackendServiceGroupHealth{Kind: proto.String("compute#backendServiceGroupHealth")}, nil
+func (x *regionBackendServices) GetHealth(ctx context.Context, r *computepb.GetHealthRegionBackendServiceRequest) (*computepb.BackendServiceGroupHealth, error) {
+	return x.s.backendHealth(ctx, r.GetProject(), r.GetRegion(), r.GetBackendService(), r.GetResourceGroupReferenceResource().GetGroup())
 }
 
 type regionalRules struct {

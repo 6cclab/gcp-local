@@ -29,6 +29,7 @@ type Provider struct {
 // emulated maps an endpoint setting to the gcp-local service that serves it
 // and the path the provider expects under that service's URL.
 var emulated = map[string]struct{ service, path string }{
+	"storage_insights_custom_endpoint":        {"storage", "/v1/"},
 	"storage_custom_endpoint":                 {"storage", "/storage/v1/"},
 	"pubsub_custom_endpoint":                  {"pubsub", "/v1/"},
 	"iam2_custom_endpoint":                    {"iam", "/v2/"},
@@ -40,6 +41,7 @@ var emulated = map[string]struct{ service, path string }{
 	"cloud_run_custom_endpoint":               {"run", "/"},
 	"cloud_run_v2_custom_endpoint":            {"run", "/v2/"},
 	"firestore_custom_endpoint":               {"firestore", "/v1/"},
+	"iap_custom_endpoint":                     {"gateway", "/iap/v1/"},
 	"compute_custom_endpoint":                 {"compute", "/compute/v1/"},
 	"cloud_tasks_custom_endpoint":             {"tasks", "/v2/"},
 	"cloud_scheduler_custom_endpoint":         {"scheduler", "/v1/"},

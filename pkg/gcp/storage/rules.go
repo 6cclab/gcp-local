@@ -418,12 +418,12 @@ func validateRole(role string, bucketScope bool) error {
 var (
 	bucketModeled = fieldSet("name", "location", "storageClass", "versioning", "labels", "iamConfiguration", "acl", "defaultObjectAcl")
 	bucketManaged = fieldSet("kind", "id", "selfLink", "projectNumber", "timeCreated", "updated", "metageneration",
-		"etag", "locationType", "owner", "generation", "satisfiesPZS", "satisfiesPZI")
+		"etag", "locationType", "owner", "generation", "satisfiesPZS", "satisfiesPZI", "softDeleteTime", "hardDeleteTime")
 	objectModeled = fieldSet("name", "bucket", "contentType", "contentEncoding", "contentDisposition", "contentLanguage",
 		"cacheControl", "metadata", "acl", "crc32c", "md5Hash")
 	objectManaged = fieldSet("kind", "id", "selfLink", "mediaLink", "generation", "metageneration", "size", "etag",
 		"timeCreated", "updated", "timeStorageClassUpdated", "timeDeleted", "owner", "componentCount",
-		"softDeleteTime", "hardDeleteTime", "restoreToken", "retentionExpirationTime", "kmsKeyName", "customerEncryption")
+		"softDeleteTime", "hardDeleteTime", "restoreToken", "retentionExpirationTime", "kmsKeyName", "customerEncryption", blobEncryption, autoclassAccess)
 )
 
 func fieldSet(names ...string) map[string]bool {

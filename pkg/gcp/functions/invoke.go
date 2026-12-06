@@ -7,7 +7,9 @@ import (
 	"gcp-local/pkg/gcp/events"
 	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/logging"
+	"gcp-local/pkg/gcp/run"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
+	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/status"
@@ -57,7 +60,15 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 4 {
 		path += parts[3]
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
+	s.serveHTTPBody(w, r, n, path)
+}
+
+func (s *Service) serveHTTPBody(w http.ResponseWriter, r *http.Request, n functionName, path string) {
+	var body []byte
+	var err error
+	if r.Body != nil {
+		body, err = io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
+	}
 	if err != nil {
 		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
 		return
@@ -66,7 +77,7 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The request body is larger than 32 MiB.", http.StatusRequestEntityTooLarge)
 		return
 	}
-	s.forward(w, r, n, path, r.Header, body)
+	s.invokeHTTP(w, r, n, path, body)
 }
 
 // serveFirestoreEvent passes a Firestore event to the function whose trigger
@@ -74,6 +85,10 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 // headers and decoded its protobuf data, and retries when this answers an
 // error and the function's retry policy asks for it.
 func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, project, id string) {
+	if s.opts.Invoker != nil && !run.IsInternal(r, s.opts.InternalKey) {
+		http.Error(w, "This function accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	s.mu.Lock()
 	var rec *record
 	if db, err := s.db(project); err == nil {
@@ -118,6 +133,10 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, pr
 // acknowledged anyway, as Eventarc does; with RETRY_POLICY_RETRY they're
 // returned to Pub/Sub, which redelivers with backoff.
 func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string) {
+	if s.opts.Invoker != nil && !run.IsInternal(r, s.opts.InternalKey) {
+		http.Error(w, "This function accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	n, err := parseFunctionName(name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -126,7 +145,7 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	s.mu.Lock()
 	_, rec, err := s.loadLocked(n)
 	s.mu.Unlock()
-	if err != nil || rec.fn.GetEventTrigger() == nil {
+	if err != nil || rec.fn.GetEventTrigger() == nil || rec.trigger.Eventarc != "" {
 		// The function is gone: acknowledge, so Pub/Sub stops delivering.
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -178,14 +197,52 @@ func (r *statusRecorder) WriteHeader(code int) {
 	}
 }
 
-// forward sends a request to the function's container, starting it first
-// if needed.
-func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName, path string, header http.Header, body []byte) {
+func (s *Service) invokeHTTP(w http.ResponseWriter, r *http.Request, n functionName, path string, body []byte) {
 	s.mu.Lock()
 	_, rec, err := s.loadLocked(n)
 	s.mu.Unlock()
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Function %s doesn't exist.", n.ID), http.StatusNotFound)
+		return
+	}
+	sc := rec.fn.GetServiceConfig()
+	ingress := runpb.IngressTraffic_INGRESS_TRAFFIC_ALL
+	switch sc.GetIngressSettings() {
+	case functionspb.ServiceConfig_ALLOW_INTERNAL_ONLY:
+		ingress = runpb.IngressTraffic_INGRESS_TRAFFIC_INTERNAL_ONLY
+	case functionspb.ServiceConfig_ALLOW_INTERNAL_AND_GCLB:
+		ingress = runpb.IngressTraffic_INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER
+	}
+	if !run.AllowsIngress(r, s.opts.InternalKey, ingress) {
+		http.NotFound(w, r)
+		return
+	}
+	permission := "run.routes.invoke"
+	if rec.fn.Environment == functionspb.Environment_GEN_1 {
+		permission = "cloudfunctions.functions.invoke"
+	}
+	if !iamcheck.AllowsInvoker(r, s.opts.Invoker, s.opts.IDTokens, permission, n.String(), "functions", sc.GetUri(), "https://"+functionHost(n)) {
+		http.Error(w, "Your client does not have permission to get URL "+r.URL.Path+" from this server.", http.StatusForbidden)
+		return
+	}
+	s.forwardRecord(w, r, n, rec, path, r.Header, body)
+}
+
+// forward sends a trusted event to the current function revision.
+func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName, path string, header http.Header, body []byte) {
+	s.mu.Lock()
+	_, rec, err := s.loadLocked(n)
+	s.mu.Unlock()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.forwardRecord(w, r, n, rec, path, header, body)
+}
+
+func (s *Service) forwardRecord(w http.ResponseWriter, r *http.Request, n functionName, rec *record, path string, header http.Header, body []byte) {
+	if rec.fn.State == functionspb.Function_DELETING {
+		http.NotFound(w, r)
 		return
 	}
 	if rec.image == "" {
@@ -197,30 +254,9 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, n functionName
 		return
 	}
 	src := functionSource(n, rec.fn)
-	req := containers.Request{
-		Label:        "Function " + n.ID,
-		Version:      rec.image,
-		Concurrency:  int(rec.fn.GetServiceConfig().GetMaxInstanceRequestConcurrency()),
-		MaxInstances: int(rec.fn.GetServiceConfig().GetMaxInstanceCount()),
-		Container: func(ctx context.Context) (containers.Container, error) {
-			env, err := s.containerEnv(ctx, n, rec.fn)
-			if err != nil {
-				return containers.Container{}, err
-			}
-			c := containers.Container{
-				Image: rec.image, Name: containerName(s.stateKey, n), Env: env,
-				Labels:   map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction, "gcp-local.function": n.String()},
-				Platform: "linux/amd64", // the buildpacks builder only makes amd64 images
-			}
-			if s.opts.Logs != nil {
-				c.Stdout = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stdout")
-				c.Stderr = logging.OutputWriter(s.opts.Logs, s.opts.Now, src, "stderr")
-			}
-			return c, nil
-		},
-		Path: path, RawQuery: r.URL.RawQuery, Header: header, Body: body,
-		Timeout: time.Duration(rec.fn.GetServiceConfig().GetTimeoutSeconds()) * time.Second,
-	}
+	req := s.instanceRequest(n, rec)
+	req.Path, req.RawQuery, req.Header, req.Body = path, r.URL.RawQuery, header, body
+	req.Timeout = time.Duration(rec.fn.GetServiceConfig().GetTimeoutSeconds()) * time.Second
 	if s.opts.Logs != nil {
 		req.Done = func(code int, size int64, latency time.Duration) {
 			ip := r.RemoteAddr

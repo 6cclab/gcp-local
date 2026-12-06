@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -274,7 +275,9 @@ func TestCustomerKeyHeaders(t *testing.T) {
 	if got, err := parseCustomerKey(http.Header{}, ""); got != nil || err != nil {
 		t.Errorf("no headers: %v, %v", got, err)
 	}
-	good, err := parseCustomerKey(h("AES256", b64, ""), "")
+	decoded, _ := base64.StdEncoding.DecodeString(b64)
+	sum := sha256.Sum256(decoded)
+	good, err := parseCustomerKey(h("AES256", b64, base64.StdEncoding.EncodeToString(sum[:])), "")
 	if err != nil || good == nil || good.SHA256 == "" {
 		t.Fatalf("good key: %+v, %v", good, err)
 	}
@@ -282,10 +285,11 @@ func TestCustomerKeyHeaders(t *testing.T) {
 		t.Errorf("with the right hash: %+v", again)
 	}
 	for name, hdr := range map[string]http.Header{
-		"algorithm":  h("AES128", b64, ""),
-		"short key":  h("AES256", base64.StdEncoding.EncodeToString([]byte("short")), ""),
-		"not base64": h("AES256", "***", ""),
-		"wrong hash": h("AES256", b64, base64.StdEncoding.EncodeToString([]byte("nope"))),
+		"algorithm":    h("AES128", b64, ""),
+		"short key":    h("AES256", base64.StdEncoding.EncodeToString([]byte("short")), ""),
+		"not base64":   h("AES256", "***", ""),
+		"missing hash": h("AES256", b64, ""),
+		"wrong hash":   h("AES256", b64, base64.StdEncoding.EncodeToString([]byte("nope"))),
 	} {
 		if _, err := parseCustomerKey(hdr, ""); codeOf(err) != 400 {
 			t.Errorf("%s: %v", name, err)
@@ -295,6 +299,7 @@ func TestCustomerKeyHeaders(t *testing.T) {
 	src := http.Header{}
 	src.Set("X-Goog-Copy-Source-Encryption-Algorithm", "AES256")
 	src.Set("X-Goog-Copy-Source-Encryption-Key", b64)
+	src.Set("X-Goog-Copy-Source-Encryption-Key-Sha256", good.SHA256)
 	if k, err := parseCustomerKey(src, "copy-source-"); err != nil || k == nil {
 		t.Errorf("copy-source key: %v", err)
 	}
