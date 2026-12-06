@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -54,7 +55,7 @@ const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
 
 func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
-		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (15 minutes or more). CI runs them nightly.")
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 17 minutes). CI runs them nightly.")
 	}
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
@@ -62,11 +63,33 @@ func TestIaCAcceptance(t *testing.T) {
 			if _, err := exec.LookPath(tool); err != nil {
 				t.Skipf("%s isn't installed", tool)
 			}
+			// Examples run side by side, each against its own instance, so a
+			// tool takes about as long as its slowest examples, not their sum.
+			workers := make(chan struct{}, iacWorkers(t))
 			for _, ex := range awsExamples {
-				t.Run(ex.dir, func(t *testing.T) { acceptance(t, tool, ex) })
+				t.Run(ex.dir, func(t *testing.T) {
+					t.Parallel()
+					workers <- struct{}{}
+					defer func() { <-workers }()
+					acceptance(t, tool, ex)
+				})
 			}
 		})
 	}
+}
+
+// iacWorkers is how many examples a tool runs at once: GCP_LOCAL_IAC_WORKERS,
+// or 4.
+func iacWorkers(t *testing.T) int {
+	v := os.Getenv("GCP_LOCAL_IAC_WORKERS")
+	if v == "" {
+		return 4
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		t.Fatalf("GCP_LOCAL_IAC_WORKERS=%q: want a number of examples to run at once, 1 or more", v)
+	}
+	return n
 }
 
 func pluginCache(t *testing.T, tool string) string {
@@ -156,9 +179,10 @@ func acceptance(t *testing.T, tool string, ex awsExample) {
 		return out
 	}
 
-	unlock := lockCache(t, tool)
-	tf("init", "-no-color", "-input=false")
-	unlock()
+	func() {
+		defer lockCache(t, tool)() // released even if init fails the test, or the other examples wait forever
+		tf("init", "-no-color", "-input=false")
+	}()
 	out := tf("apply", "-auto-approve", "-no-color", "-input=false")
 	if !strings.Contains(out, "Apply complete!") {
 		t.Fatalf("apply:\n%s", out)

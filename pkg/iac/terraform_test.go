@@ -87,6 +87,7 @@ func TestOverride(t *testing.T) {
 		`credentials = null`,
 		`storage_custom_endpoint = "http://localhost:9001/storage/v1/"`,
 		`compute_custom_endpoint = "http://localhost:9000/compute/v1/"`,
+		`batching { enable_batching = false }`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
