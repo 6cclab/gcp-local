@@ -173,6 +173,11 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 					if len(values) == 0 {
 						values = []string{caller.Account}
 					}
+					if service == "ssm" && strings.Contains(template, ":document/") {
+						if name, ok := fields["DocumentName"].(string); ok && strings.HasPrefix(name, "AWS-") {
+							values = []string{""}
+						}
+					}
 				case "GroupId", "LaunchConfigurationId":
 					if service == "autoscaling" && len(values) == 0 {
 						values = []string{"*"}
@@ -187,6 +192,11 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 				}
 				var updated []string
 				for _, value := range values {
+					if service == "ssm" && key == "InstanceId" {
+						if strings.HasPrefix(value, "i-") && strings.Contains(template, ":managed-instance/") || strings.HasPrefix(value, "mi-") && strings.Contains(template, ":instance/") {
+							continue
+						}
+					}
 					if strings.HasPrefix(value, "arn:") {
 						continue
 					}

@@ -78,6 +78,11 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			return a.failure(service, "aws-local doesn't know which IAM action "+service+"."+operation+" needs.")
 		}
 		fields := authorization.InputMap(input)
+		if service == "ssm" {
+			if err := a.stack.ssmResourceFields(ctx, operation, fields); err != nil {
+				return err
+			}
+		}
 		if service == "eks" {
 			if svc, ok := Lookup[*eks.Service](a.stack, "eks"); ok {
 				if arn := svc.AuthorizationResource(ctx, caller, operation, fields); arn != "" {
@@ -473,6 +478,12 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 	dest, err := awslocal.ParseARN(target)
 	if err != nil {
 		return err
+	}
+	// Systems Manager status changes are AWS service events on the local default bus.
+	if source.Service == "ssm" && strings.HasPrefix(source.Resource, "command/") &&
+		dest.Service == "events" && dest.Resource == "event-bus/default" &&
+		source.Account == dest.Account && source.Region == dest.Region {
+		return nil
 	}
 	// These service-linked roles can act on resources in the originating account.
 	if source.Region == dest.Region && source.Account != "" {

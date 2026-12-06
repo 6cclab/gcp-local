@@ -206,6 +206,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given, rotation through the rotation function's four steps (`createSecret`, `setSecret`, `testSecret`, `finishSecret`) | `RotateSecret` runs the steps before it returns, with `RotateImmediately` (the default), and the schedule (`AutomaticallyAfterDays`, or `ScheduleExpression` as `rate()` or `cron()`) runs them on the service clock. The function moves `AWSCURRENT` itself, as in AWS. A failed step stops the run, leaves `AWSPENDING` where the function put it and doesn't change `LastRotatedDate`; `RotateSecret` still succeeds and the failure is kept (Go: `RotationError`). A failed scheduled rotation waits an hour before the next try. Under IAM enforcement the function's resource policy must allow `secretsmanager.amazonaws.com`, or `RotateSecret` fails with `AccessDeniedException`. `Duration` is stored, not applied. Managed rotation for RDS-owned secrets isn't built: TODO once `pkg/aws/rds` exists, rotate the master password of an instance with `ManageMasterUserPassword` |
 | SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
 | CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS, Lambda, EC2 stop/terminate/reboot/recover and Auto Scaling policy actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| Systems Manager | Parameter Store with String, StringList and SecureString parameters, history, labels, paths and tags. Managed EC2 discovery, JSON and YAML documents with versions and sharing metadata, Run Command with S3 and CloudWatch Logs output, SNS and EventBridge notifications, Session Manager shells and port forwarding, Automation, State Manager schedules and execution history, and software inventory | Document sharing, activation records, attachments, Automation target fan-out and association calendars, alarms and dispatch role settings are stored, not applied. Automation runs `aws:executeAwsApi`, `aws:runCommand`, `aws:sleep`, `aws:branch` and `aws:approve`. `aws:executeScript` fails with a message naming the action. Patch execution, PowerShell on the Linux images, hybrid agent registration and inventory aggregation are unavailable. |
 | CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
@@ -369,6 +370,40 @@ compromised-password list is checked for password sign-in, sign-up and password 
 notifications, verification codes, temporary passwords and MFA codes are recorded in the Cognito
 outbox. Verification messages carry the code in `Attributes.Code`. Risk notifications carry
 `Attributes.EventId` and `Attributes.FeedbackToken`.
+
+## Systems Manager sessions
+
+Run an EC2 instance with an IAM instance profile and Docker enabled. When IAM enforcement is
+on, the instance role also needs `ssm:UpdateInstanceInformation`. The Terraform example in
+`examples/aws/terraform/ssm` creates a profiled instance, a Command document and a scheduled
+association.
+
+Install the AWS CLI and Session Manager plugin. Set the endpoint and local credentials, then
+find an online instance and open a shell. The additional stream host setting lets plugin
+versions that validate the WebSocket host connect to this local endpoint.
+
+```sh
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
+export AWS_DEFAULT_REGION=us-east-1
+export AWS_SSM_PLUGIN_ADDITIONAL_STREAM_HOSTS=localhost
+
+aws ssm describe-instance-information
+aws ssm start-session --target i-REPLACE_WITH_INSTANCE_ID
+```
+
+To forward local TCP port 8080 to port 80 inside the instance, start a service on that port
+and open a forwarding session.
+
+```sh
+aws ssm start-session --target i-REPLACE_WITH_INSTANCE_ID \
+  --document-name AWS-StartPortForwardingSession \
+  --parameters '{"portNumber":["80"],"localPortNumber":["8080"]}'
+```
+
+`AWS-StartSSHSession` forwards the plugin's standard input and output to an SSH server in
+the guest. The guest needs a running SSH server and credentials configured for it.
 
 ## Configuration
 

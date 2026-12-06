@@ -348,7 +348,7 @@
   },
   {
    "name": "ssm",
-   "title": "Parameter Store",
+   "title": "Systems Manager",
    "types": [
     {
      "key": "parameters",
@@ -391,6 +391,142 @@
        "defaults": {
         "Overwrite": true
        }
+      }
+     }
+    },
+    {
+     "key": "documents",
+     "name": "documents",
+     "parent": "",
+     "schema": "DocumentDescription",
+     "items": "DocumentIdentifiers",
+     "id": "Name",
+     "unwrap": "Document",
+     "methods": {
+      "create": {
+       "op": "CreateDocument",
+       "body": "CreateDocumentRequest",
+       "output": "CreateDocumentResult"
+      },
+      "delete": {
+       "op": "DeleteDocument",
+       "body": "DeleteDocumentRequest",
+       "output": "DeleteDocumentResult"
+      },
+      "get": {
+       "op": "DescribeDocument",
+       "body": "DescribeDocumentRequest",
+       "output": "DescribeDocumentResult"
+      },
+      "list": {
+       "op": "ListDocuments",
+       "body": "ListDocumentsRequest",
+       "output": "ListDocumentsResult",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateDocument",
+       "body": "UpdateDocumentRequest",
+       "output": "UpdateDocumentResult",
+       "defaults": {
+        "DocumentVersion": "$LATEST"
+       }
+      }
+     }
+    },
+    {
+     "key": "commands",
+     "name": "commands",
+     "parent": "",
+     "schema": "Command",
+     "items": "Commands",
+     "id": "CommandId",
+     "methods": {
+      "create": {
+       "op": "SendCommand",
+       "body": "SendCommandRequest",
+       "output": "SendCommandResult"
+      },
+      "delete": {
+       "op": "CancelCommand",
+       "body": "CancelCommandRequest",
+       "output": "CancelCommandResult"
+      },
+      "list": {
+       "op": "ListCommands",
+       "body": "ListCommandsRequest",
+       "output": "ListCommandsResult",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "sessions",
+     "name": "sessions",
+     "parent": "",
+     "schema": "Session",
+     "items": "Sessions",
+     "id": "SessionId",
+     "methods": {
+      "create": {
+       "op": "StartSession",
+       "body": "StartSessionRequest",
+       "output": "StartSessionResponse"
+      },
+      "delete": {
+       "op": "TerminateSession",
+       "body": "TerminateSessionRequest",
+       "output": "TerminateSessionResponse"
+      },
+      "list": {
+       "op": "DescribeSessions",
+       "body": "DescribeSessionsRequest",
+       "output": "DescribeSessionsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken",
+       "defaults": {
+        "State": "Active"
+       }
+      }
+     }
+    },
+    {
+     "key": "associations",
+     "name": "associations",
+     "parent": "",
+     "schema": "AssociationDescription",
+     "items": "Associations",
+     "id": "AssociationId",
+     "unwrap": "AssociationDescription",
+     "methods": {
+      "create": {
+       "op": "CreateAssociation",
+       "body": "CreateAssociationRequest",
+       "output": "CreateAssociationResult"
+      },
+      "delete": {
+       "op": "DeleteAssociation",
+       "body": "DeleteAssociationRequest",
+       "output": "DeleteAssociationResult"
+      },
+      "get": {
+       "op": "DescribeAssociation",
+       "body": "DescribeAssociationRequest",
+       "output": "DescribeAssociationResult"
+      },
+      "list": {
+       "op": "ListAssociations",
+       "body": "ListAssociationsRequest",
+       "output": "ListAssociationsResult",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateAssociation",
+       "body": "UpdateAssociationRequest",
+       "output": "UpdateAssociationResult"
       }
      }
     }
@@ -45595,6 +45731,790 @@
    }
   },
   "ssm": {
+   "Alarm": {
+    "type": "object",
+    "description": "A CloudWatch alarm you apply to an automation or command.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of your CloudWatch alarm."
+     }
+    },
+    "required": [
+     "Name"
+    ]
+   },
+   "AlarmConfiguration": {
+    "type": "object",
+    "description": "The details for the CloudWatch alarm you want to apply to an automation or command.",
+    "properties": {
+     "Alarms": {
+      "type": "array",
+      "description": "The name of the CloudWatch alarm specified in the configuration.",
+      "items": {
+       "$ref": "Alarm"
+      }
+     },
+     "IgnorePollAlarmFailure": {
+      "type": "boolean",
+      "description": "When this value is true, your automation or command continues to run in cases where we can’t retrieve alarm status information from CloudWatch. In cases where we successfully retrieve an alarm status of OK or INSUFFICIENT_DATA, the automation or command continues to run, regardless of this value. Default is false."
+     }
+    },
+    "required": [
+     "Alarms"
+    ]
+   },
+   "AlarmStateInformation": {
+    "type": "object",
+    "description": "The details about the state of your CloudWatch alarm.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of your CloudWatch alarm."
+     },
+     "State": {
+      "type": "string",
+      "description": "The state of your CloudWatch alarm.",
+      "enum": [
+       "ALARM",
+       "UNKNOWN"
+      ]
+     }
+    },
+    "required": [
+     "Name",
+     "State"
+    ]
+   },
+   "AssociationDescription": {
+    "type": "object",
+    "description": "Describes the parameters for a document.",
+    "properties": {
+     "AlarmConfiguration": {
+      "$ref": "AlarmConfiguration"
+     },
+     "ApplyOnlyAtCronInterval": {
+      "type": "boolean",
+      "description": "By default, when you create a new associations, the system runs it immediately after it is created and then according to the schedule you specified. Specify this option if you don't want an association to run immediately after you create it. This parameter isn't supported for rate expressions."
+     },
+     "AssociationDispatchAssumeRole": {
+      "type": "string",
+      "description": "A role used by association to take actions on your behalf. State Manager will assume this role and call required APIs when dispatching configurations to nodes. If not specified, service-linked role for Systems Manager will be used by default."
+     },
+     "AssociationId": {
+      "type": "string",
+      "description": "The association ID."
+     },
+     "AssociationName": {
+      "type": "string",
+      "description": "The association name."
+     },
+     "AssociationVersion": {
+      "type": "string",
+      "description": "The association version."
+     },
+     "AutomationTargetParameterName": {
+      "type": "string",
+      "description": "Choose the parameter that will define how your automation will branch out. This target is required for associations that use an Automation runbook and target resources by using rate controls. Automation is a tool in Amazon Web Services Systems Manager."
+     },
+     "CalendarNames": {
+      "type": "array",
+      "description": "The names or Amazon Resource Names (ARNs) of the Change Calendar type documents your associations are gated under. The associations only run when that change calendar is open. For more information, see Amazon Web Services Systems Manager Change Calendar in the Amazon Web Services Systems Manager User Guide.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ComplianceSeverity": {
+      "type": "string",
+      "description": "The severity level that is assigned to the association.",
+      "enum": [
+       "CRITICAL",
+       "HIGH",
+       "LOW",
+       "MEDIUM",
+       "UNSPECIFIED"
+      ]
+     },
+     "Date": {
+      "description": "The date when the association was made.",
+      "format": "timestamp"
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The document version."
+     },
+     "Duration": {
+      "type": "integer",
+      "description": "The number of hours that an association can run on specified targets. After the resulting cutoff time passes, associations that are currently running are cancelled, and no pending executions are started on remaining targets."
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The managed node ID."
+     },
+     "LastExecutionDate": {
+      "description": "The date on which the association was last run.",
+      "format": "timestamp"
+     },
+     "LastSuccessfulExecutionDate": {
+      "description": "The last date on which the association was successfully run.",
+      "format": "timestamp"
+     },
+     "LastUpdateAssociationDate": {
+      "description": "The date when the association was last updated.",
+      "format": "timestamp"
+     },
+     "MaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of targets allowed to run the association at the same time. You can specify a number, for example 10, or a percentage of the target set, for example 10%. The default value is 100%, which means all targets run the association at the same time. If a new managed node starts and attempts to run an…"
+     },
+     "MaxErrors": {
+      "type": "string",
+      "description": "The number of errors that are allowed before the system stops sending requests to run the association on additional targets. You can specify either an absolute number of errors, for example 10, or a percentage of the target set, for example 10%. If you specify 3, for example, the system stops sending requests when the…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document."
+     },
+     "OutputLocation": {
+      "description": "An S3 bucket where you want to store the output details of the request.",
+      "$ref": "InstanceAssociationOutputLocation"
+     },
+     "Overview": {
+      "description": "Information about the association.",
+      "$ref": "AssociationOverview"
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "A description of the parameters for a document.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "ScheduleExpression": {
+      "type": "string",
+      "description": "A cron expression that specifies a schedule when the association runs."
+     },
+     "ScheduleOffset": {
+      "type": "integer",
+      "description": "Number of days to wait after the scheduled day to run an association."
+     },
+     "Status": {
+      "description": "The association status.",
+      "$ref": "AssociationStatus"
+     },
+     "SyncCompliance": {
+      "type": "string",
+      "description": "The mode for generating association compliance. You can specify AUTO or MANUAL. In AUTO mode, the system uses the status of the association execution to determine the compliance status. If the association execution runs successfully, then the association is COMPLIANT. If the association execution doesn't run…",
+      "enum": [
+       "AUTO",
+       "MANUAL"
+      ]
+     },
+     "TargetLocations": {
+      "type": "array",
+      "description": "The combination of Amazon Web Services Regions and Amazon Web Services accounts where you want to run the association.",
+      "items": {
+       "$ref": "TargetLocation"
+      }
+     },
+     "TargetMaps": {
+      "type": "array",
+      "description": "A key-value mapping of document parameters to target resources. Both Targets and TargetMaps can't be specified together.",
+      "items": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "Targets": {
+      "type": "array",
+      "description": "The managed nodes targeted by the request.",
+      "items": {
+       "$ref": "Target"
+      }
+     },
+     "TriggeredAlarms": {
+      "type": "array",
+      "description": "The CloudWatch alarm that was invoked during the association.",
+      "items": {
+       "$ref": "AlarmStateInformation"
+      }
+     }
+    }
+   },
+   "AssociationFilter": {
+    "type": "object",
+    "description": "Describes a filter.",
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "The name of the filter. InstanceId has been deprecated.",
+      "enum": [
+       "AssociationId",
+       "AssociationName",
+       "AssociationStatusName",
+       "CloudConnectorId",
+       "InstanceId",
+       "LastExecutedAfter",
+       "LastExecutedBefore",
+       "Name",
+       "ResourceGroupName"
+      ]
+     },
+     "value": {
+      "type": "string",
+      "description": "The filter value."
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ]
+   },
+   "AssociationOverview": {
+    "type": "object",
+    "description": "Information about the association.",
+    "properties": {
+     "AssociationStatusAggregatedCount": {
+      "type": "object",
+      "description": "Returns the number of targets for the association status. For example, if you created an association with two managed nodes, and one of them was successful, this would return the count of managed nodes by status.",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "DetailedStatus": {
+      "type": "string",
+      "description": "A detailed status of the association."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the association. Status can be: Pending, Success, or Failed."
+     }
+    }
+   },
+   "AssociationStatus": {
+    "type": "object",
+    "description": "Describes an association status.",
+    "properties": {
+     "AdditionalInfo": {
+      "type": "string",
+      "description": "A user-defined string."
+     },
+     "Date": {
+      "description": "The date when the status changed.",
+      "format": "timestamp"
+     },
+     "Message": {
+      "type": "string",
+      "description": "The reason for the status."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The status.",
+      "enum": [
+       "Failed",
+       "Pending",
+       "Success"
+      ]
+     }
+    },
+    "required": [
+     "Date",
+     "Message",
+     "Name"
+    ]
+   },
+   "AttachmentInformation": {
+    "type": "object",
+    "description": "An attribute of an attachment, such as the attachment name.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the attachment."
+     }
+    }
+   },
+   "AttachmentsSource": {
+    "type": "object",
+    "description": "Identifying information about a document attachment, including the file name and a key-value pair that identifies the location of an attachment to a document.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The key of a key-value pair that identifies the location of an attachment to a document.",
+      "enum": [
+       "AttachmentReference",
+       "S3FileUrl",
+       "SourceUrl"
+      ]
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the document attachment file."
+     },
+     "Values": {
+      "type": "array",
+      "description": "The value of a key-value pair that identifies the location of an attachment to a document. The format for Value depends on the type of key you specify. For the key SourceUrl, the value is an S3 bucket location. For example: \"Values\": [ \"s3://amzn-s3-demo-bucket/my-prefix\" ] For the key S3FileUrl, the value is a file…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "CancelCommandRequest": {
+    "type": "object",
+    "properties": {
+     "CommandId": {
+      "type": "string",
+      "description": "The ID of the command you want to cancel."
+     },
+     "InstanceIds": {
+      "type": "array",
+      "description": "(Optional) A list of managed node IDs on which you want to cancel the command. If not provided, the command is canceled on every node on which it was requested.",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "CommandId"
+    ]
+   },
+   "CloudWatchOutputConfig": {
+    "type": "object",
+    "description": "Configuration options for sending command output to Amazon CloudWatch Logs.",
+    "properties": {
+     "CloudWatchLogGroupName": {
+      "type": "string",
+      "description": "The name of the CloudWatch Logs log group where you want to send command output. If you don't specify a group name, Amazon Web Services Systems Manager automatically creates a log group for you. The log group uses the following naming format: aws/ssm/ SystemsManagerDocumentName"
+     },
+     "CloudWatchOutputEnabled": {
+      "type": "boolean",
+      "description": "Enables Systems Manager to send command output to CloudWatch Logs."
+     }
+    }
+   },
+   "Command": {
+    "type": "object",
+    "description": "Describes a command request.",
+    "properties": {
+     "AlarmConfiguration": {
+      "description": "The details for the CloudWatch alarm applied to your command.",
+      "$ref": "AlarmConfiguration"
+     },
+     "CloudWatchOutputConfig": {
+      "description": "Amazon CloudWatch Logs information where you want Amazon Web Services Systems Manager to send the command output.",
+      "$ref": "CloudWatchOutputConfig"
+     },
+     "CommandId": {
+      "type": "string",
+      "description": "A unique identifier for this command."
+     },
+     "Comment": {
+      "type": "string",
+      "description": "User-specified information about the command, such as a brief description of what the command should do."
+     },
+     "CompletedCount": {
+      "type": "integer",
+      "description": "The number of targets for which the command invocation reached a terminal state. Terminal states include the following: Success, Failed, Execution Timed Out, Delivery Timed Out, Cancelled, Terminated, or Undeliverable."
+     },
+     "DeliveryTimedOutCount": {
+      "type": "integer",
+      "description": "The number of targets for which the status is Delivery Timed Out."
+     },
+     "DocumentName": {
+      "type": "string",
+      "description": "The name of the document requested for execution."
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The Systems Manager document (SSM document) version."
+     },
+     "ErrorCount": {
+      "type": "integer",
+      "description": "The number of targets for which the status is Failed or Execution Timed Out."
+     },
+     "ExpiresAfter": {
+      "description": "If a command expires, it changes status to DeliveryTimedOut for all invocations that have the status InProgress, Pending, or Delayed. ExpiresAfter is calculated based on the total timeout for the overall command. For more information, see Understanding command timeout values in the Amazon Web Services Systems Manager…",
+      "format": "timestamp"
+     },
+     "InstanceIds": {
+      "type": "array",
+      "description": "The managed node IDs against which this command was requested.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of managed nodes that are allowed to run the command at the same time. You can specify a number of managed nodes, such as 10, or a percentage of nodes, such as 10%. The default value is 50. For more information about how to use MaxConcurrency, see Amazon Web Services Systems Manager Run Command in…"
+     },
+     "MaxErrors": {
+      "type": "string",
+      "description": "The maximum number of errors allowed before the system stops sending the command to additional targets. You can specify a number of errors, such as 10, or a percentage or errors, such as 10%. The default value is 0. For more information about how to use MaxErrors, see Amazon Web Services Systems Manager Run Command in…"
+     },
+     "NotificationConfig": {
+      "description": "Configurations for sending notifications about command status changes.",
+      "$ref": "NotificationConfig"
+     },
+     "OutputS3BucketName": {
+      "type": "string",
+      "description": "The S3 bucket where the responses to the command executions should be stored. This was requested when issuing the command."
+     },
+     "OutputS3KeyPrefix": {
+      "type": "string",
+      "description": "The S3 directory path inside the bucket where the responses to the command executions should be stored. This was requested when issuing the command."
+     },
+     "OutputS3Region": {
+      "type": "string",
+      "description": "(Deprecated) You can no longer specify this parameter. The system ignores it. Instead, Systems Manager automatically determines the Amazon Web Services Region of the S3 bucket."
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "The parameter values to be inserted in the document when running the command.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "RequestedDateTime": {
+      "description": "The date and time the command was requested.",
+      "format": "timestamp"
+     },
+     "ServiceRole": {
+      "type": "string",
+      "description": "The Identity and Access Management (IAM) service role that Run Command, a tool in Amazon Web Services Systems Manager, uses to act on your behalf when sending notifications about command status changes."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the command.",
+      "enum": [
+       "Cancelled",
+       "Cancelling",
+       "Failed",
+       "InProgress",
+       "Pending",
+       "Success",
+       "TimedOut"
+      ]
+     },
+     "StatusDetails": {
+      "type": "string",
+      "description": "A detailed status of the command execution. StatusDetails includes more information than Status because it includes states resulting from error and concurrency control parameters. StatusDetails can show different results than Status. For more information about these statuses, see Understanding command statuses in the…"
+     },
+     "TargetCount": {
+      "type": "integer",
+      "description": "The number of targets for the command."
+     },
+     "Targets": {
+      "type": "array",
+      "description": "An array of search criteria that targets managed nodes using a Key,Value combination that you specify. Targets is required if you don't provide one or more managed node IDs in the call.",
+      "items": {
+       "$ref": "Target"
+      }
+     },
+     "TimeoutSeconds": {
+      "type": "integer",
+      "description": "The TimeoutSeconds value specified for a command."
+     },
+     "TriggeredAlarms": {
+      "type": "array",
+      "description": "The CloudWatch alarm that was invoked by the command.",
+      "items": {
+       "$ref": "AlarmStateInformation"
+      }
+     }
+    }
+   },
+   "CommandFilter": {
+    "type": "object",
+    "description": "Describes a command filter. A managed node ID can't be specified when a command status is Pending because the command hasn't run on the node yet.",
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "The name of the filter. The ExecutionStage filter can't be used with the ListCommandInvocations operation, only with ListCommands.",
+      "enum": [
+       "DocumentName",
+       "ExecutionStage",
+       "InvokedAfter",
+       "InvokedBefore",
+       "Status"
+      ]
+     },
+     "value": {
+      "type": "string",
+      "description": "The filter value. Valid values for each filter key are as follows: InvokedAfter : Specify a timestamp to limit your results. For example, specify 2024-07-07T00:00:00Z to see a list of command executions occurring July 7, 2021, and later. InvokedBefore : Specify a timestamp to limit your results. For example, specify…"
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ]
+   },
+   "CreateAssociationRequest": {
+    "type": "object",
+    "properties": {
+     "AlarmConfiguration": {
+      "$ref": "AlarmConfiguration"
+     },
+     "ApplyOnlyAtCronInterval": {
+      "type": "boolean",
+      "description": "By default, when you create a new association, the system runs it immediately after it is created and then according to the schedule you specified and when target changes are detected. Specify true for ApplyOnlyAtCronInterval if you want the association to run only according to the schedule you specified. For more…"
+     },
+     "AssociationDispatchAssumeRole": {
+      "type": "string",
+      "description": "A role used by association to take actions on your behalf. State Manager will assume this role and call required APIs when dispatching configurations to nodes. If not specified, service-linked role for Systems Manager will be used by default. It is recommended that you define a custom IAM role so that you have full…"
+     },
+     "AssociationName": {
+      "type": "string",
+      "description": "Specify a descriptive name for the association."
+     },
+     "AutomationTargetParameterName": {
+      "type": "string",
+      "description": "Choose the parameter that will define how your automation will branch out. This target is required for associations that use an Automation runbook and target resources by using rate controls. Automation is a tool in Amazon Web Services Systems Manager."
+     },
+     "CalendarNames": {
+      "type": "array",
+      "description": "The names of Amazon Resource Names (ARNs) of the Change Calendar type documents you want to gate your associations under. The associations only run when that change calendar is open. For more information, see Amazon Web Services Systems Manager Change Calendar in the Amazon Web Services Systems Manager User Guide.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ComplianceSeverity": {
+      "type": "string",
+      "description": "The severity level to assign to the association.",
+      "enum": [
+       "CRITICAL",
+       "HIGH",
+       "LOW",
+       "MEDIUM",
+       "UNSPECIFIED"
+      ]
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The document version you want to associate with the targets. Can be a specific version or the default version. State Manager doesn't support running associations that use a new version of a document if that document is shared from another account. State Manager always runs the default version of a document if shared…"
+     },
+     "Duration": {
+      "type": "integer",
+      "description": "The number of hours the association can run before it is canceled. Duration applies to associations that are currently running, and any pending and in progress commands on all targets. If a target was taken offline for the association to run, it is made available again immediately, without a reboot. The Duration…"
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The managed node ID. InstanceId has been deprecated. To specify a managed node ID for an association, use the Targets parameter. Requests that include the parameter InstanceID with Systems Manager documents (SSM documents) that use schema version 2.0 or later will fail. In addition, if you use the parameter…"
+     },
+     "MaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of targets allowed to run the association at the same time. You can specify a number, for example 10, or a percentage of the target set, for example 10%. The default value is 100%, which means all targets run the association at the same time. If a new managed node starts and attempts to run an…"
+     },
+     "MaxErrors": {
+      "type": "string",
+      "description": "The number of errors that are allowed before the system stops sending requests to run the association on additional targets. You can specify either an absolute number of errors, for example 10, or a percentage of the target set, for example 10%. If you specify 3, for example, the system stops sending requests when the…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM Command document or Automation runbook that contains the configuration information for the managed node. You can specify Amazon Web Services-predefined documents, documents you created, or a document that is shared with you from another Amazon Web Services account. For Systems Manager documents…"
+     },
+     "OutputLocation": {
+      "description": "An Amazon Simple Storage Service (Amazon S3) bucket where you want to store the output details of the request.",
+      "$ref": "InstanceAssociationOutputLocation"
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "The parameters for the runtime configuration of the document.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "ScheduleExpression": {
+      "type": "string",
+      "description": "A cron expression when the association will be applied to the targets."
+     },
+     "ScheduleOffset": {
+      "type": "integer",
+      "description": "Number of days to wait after the scheduled day to run an association. For example, if you specified a cron schedule of cron(0 0 ? * THU#2 *), you could specify an offset of 3 to run the association each Sunday after the second Thursday of the month. For more information about cron schedules for associations, see…"
+     },
+     "SyncCompliance": {
+      "type": "string",
+      "description": "The mode for generating association compliance. You can specify AUTO or MANUAL. In AUTO mode, the system uses the status of the association execution to determine the compliance status. If the association execution runs successfully, then the association is COMPLIANT. If the association execution doesn't run…",
+      "enum": [
+       "AUTO",
+       "MANUAL"
+      ]
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Adds or overwrites one or more tags for a State Manager association. Tags are metadata that you can assign to your Amazon Web Services resources. Tags enable you to categorize your resources in different ways, for example, by purpose, owner, or environment. Each tag consists of a key and an optional value, both of…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TargetLocations": {
+      "type": "array",
+      "description": "A location is a combination of Amazon Web Services Regions and Amazon Web Services accounts where you want to run the association. Use this action to create an association in multiple Regions and multiple accounts. The TargetLocationAlarmConfiguration parameter is not supported by State Manager.",
+      "items": {
+       "$ref": "TargetLocation"
+      }
+     },
+     "TargetMaps": {
+      "type": "array",
+      "description": "A key-value mapping of document parameters to target resources. Both Targets and TargetMaps can't be specified together.",
+      "items": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "Targets": {
+      "type": "array",
+      "description": "The targets for the association. You can target managed nodes by using tags, Amazon Web Services resource groups, all managed nodes in an Amazon Web Services account, or individual managed node IDs. You can target all managed nodes in an Amazon Web Services account by specifying the InstanceIds key with a value of *.…",
+      "items": {
+       "$ref": "Target"
+      }
+     }
+    },
+    "required": [
+     "Name"
+    ]
+   },
+   "CreateDocumentRequest": {
+    "type": "object",
+    "properties": {
+     "Attachments": {
+      "type": "array",
+      "description": "A list of key-value pairs that describe attachments to a version of a document.",
+      "items": {
+       "$ref": "AttachmentsSource"
+      }
+     },
+     "Content": {
+      "type": "string",
+      "description": "The content for the new SSM document in JSON or YAML format. The content of the document must not exceed 64KB. This quota also includes the content specified for input parameters at runtime. We recommend storing the contents for your new document in an external JSON or YAML file and referencing the file in a command.…"
+     },
+     "DisplayName": {
+      "type": "string",
+      "description": "An optional field where you can specify a friendly name for the SSM document. This value can differ for each version of the document. You can update this value at a later time using the UpdateDocument operation."
+     },
+     "DocumentFormat": {
+      "type": "string",
+      "description": "Specify the document format for the request. The document format can be JSON, YAML, or TEXT. JSON is the default format.",
+      "enum": [
+       "JSON",
+       "TEXT",
+       "YAML"
+      ]
+     },
+     "DocumentType": {
+      "type": "string",
+      "description": "The type of document to create. The DeploymentStrategy document type is an internal-use-only document type reserved for AppConfig.",
+      "enum": [
+       "ApplicationConfiguration",
+       "ApplicationConfigurationSchema",
+       "AutoApprovalPolicy",
+       "Automation",
+       "Automation.ChangeTemplate",
+       "ChangeCalendar",
+       "CloudFormation",
+       "Command",
+       "ConformancePackTemplate",
+       "DeploymentStrategy",
+       "ManualApprovalPolicy",
+       "Package",
+       "Policy",
+       "ProblemAnalysis",
+       "ProblemAnalysisTemplate",
+       "QuickSetup",
+       "Session"
+      ]
+     },
+     "Name": {
+      "type": "string",
+      "description": "A name for the SSM document. You can't use the following strings as document name prefixes. These are reserved by Amazon Web Services for use as document name prefixes: aws amazon amzn AWSEC2 AWSConfigRemediation AWSSupport"
+     },
+     "Requires": {
+      "type": "array",
+      "description": "A list of SSM documents required by a document. This parameter is used exclusively by AppConfig. When a user creates an AppConfig configuration in an SSM document, the user must also specify a required document for validation purposes. In this case, an ApplicationConfiguration document requires an…",
+      "items": {
+       "$ref": "DocumentRequires"
+      }
+     },
+     "Tags": {
+      "type": "array",
+      "description": "Optional metadata that you assign to a resource. Tags enable you to categorize a resource in different ways, such as by purpose, owner, or environment. For example, you might want to tag an SSM document to identify the types of targets or the environment where it will run. In this case, you could specify the following…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TargetType": {
+      "type": "string",
+      "description": "Specify a target type to define the kinds of resources the document can run on. For example, to run a document on EC2 instances, specify the following value: /AWS::EC2::Instance. If you specify a value of '/' the document can run on all types of resources. If you don't specify a value, the document can't run on any…"
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "An optional field specifying the version of the artifact you are creating with the document. For example, Release12.1. This value is unique across all versions of a document, and can't be changed."
+     }
+    },
+    "required": [
+     "Content",
+     "Name"
+    ]
+   },
+   "DeleteAssociationRequest": {
+    "type": "object",
+    "properties": {
+     "AssociationId": {
+      "type": "string",
+      "description": "The association ID that you want to delete."
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The managed node ID. InstanceId has been deprecated. To specify a managed node ID for an association, use the Targets parameter. Requests that include the parameter InstanceID with Systems Manager documents (SSM documents) that use schema version 2.0 or later will fail. In addition, if you use the parameter…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document."
+     }
+    }
+   },
+   "DeleteDocumentRequest": {
+    "type": "object",
+    "properties": {
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The version of the document that you want to delete. If not provided, all versions of the document are deleted."
+     },
+     "Force": {
+      "type": "boolean",
+      "description": "Some SSM document types require that you specify a Force flag before you can delete the document. For example, you must specify a Force flag to delete a document of type ApplicationConfigurationSchema. You can restrict access to the Force flag in an Identity and Access Management (IAM) policy."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the document."
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "The version name of the document that you want to delete. If not provided, all versions of the document are deleted."
+     }
+    },
+    "required": [
+     "Name"
+    ]
+   },
    "DeleteParameterRequest": {
     "type": "object",
     "properties": {
@@ -45606,6 +46526,65 @@
     "required": [
      "Name"
     ]
+   },
+   "DescribeAssociationRequest": {
+    "type": "object",
+    "properties": {
+     "AssociationId": {
+      "type": "string",
+      "description": "The association ID for which you want information."
+     },
+     "AssociationVersion": {
+      "type": "string",
+      "description": "Specify the association version to retrieve. To view the latest version, either specify $LATEST for this parameter, or omit this parameter. To view a list of all associations for a managed node, use ListAssociations. To get a list of versions for a specific association, use ListAssociationVersions."
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The managed node ID."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document."
+     }
+    }
+   },
+   "DescribeAssociationResult": {
+    "type": "object",
+    "properties": {
+     "AssociationDescription": {
+      "description": "Information about the association.",
+      "$ref": "AssociationDescription"
+     }
+    }
+   },
+   "DescribeDocumentRequest": {
+    "type": "object",
+    "properties": {
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The document version for which you want information. Can be a specific version or the default version."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document. If you're calling a shared SSM document from a different Amazon Web Services account, Name is the full Amazon Resource Name (ARN) of the document."
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "An optional field specifying the version of the artifact associated with the document. For example, 12.6. This value is unique across all versions of a document, and can't be changed."
+     }
+    },
+    "required": [
+     "Name"
+    ]
+   },
+   "DescribeDocumentResult": {
+    "type": "object",
+    "properties": {
+     "Document": {
+      "description": "Information about the SSM document.",
+      "$ref": "DocumentDescription"
+     }
+    }
    },
    "DescribeParametersRequest": {
     "type": "object",
@@ -45638,6 +46617,325 @@
      }
     }
    },
+   "DescribeSessionsRequest": {
+    "type": "object",
+    "properties": {
+     "Filters": {
+      "type": "array",
+      "description": "One or more filters to limit the type of sessions returned by the request.",
+      "items": {
+       "$ref": "SessionFilter"
+      }
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return for this call. The call also returns a token that you can specify in a subsequent call to get the next set of results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "State": {
+      "type": "string",
+      "description": "The session status to retrieve a list of sessions for. For example, \"Active\".",
+      "enum": [
+       "Active",
+       "History"
+      ]
+     }
+    },
+    "required": [
+     "State"
+    ]
+   },
+   "DocumentDescription": {
+    "type": "object",
+    "description": "Describes an Amazon Web Services Systems Manager document (SSM document).",
+    "properties": {
+     "ApprovedVersion": {
+      "type": "string",
+      "description": "The version of the document currently approved for use in the organization."
+     },
+     "AttachmentsInformation": {
+      "type": "array",
+      "description": "Details about the document attachments, including names, locations, sizes, and so on.",
+      "items": {
+       "$ref": "AttachmentInformation"
+      }
+     },
+     "Author": {
+      "type": "string",
+      "description": "The user in your organization who created the document."
+     },
+     "Category": {
+      "type": "array",
+      "description": "The classification of a document to help you identify and categorize its use.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CategoryEnum": {
+      "type": "array",
+      "description": "The value that identifies a document's category.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CreatedDate": {
+      "description": "The date when the document was created.",
+      "format": "timestamp"
+     },
+     "DefaultVersion": {
+      "type": "string",
+      "description": "The default version."
+     },
+     "Description": {
+      "type": "string",
+      "description": "A description of the document."
+     },
+     "DisplayName": {
+      "type": "string",
+      "description": "The friendly name of the SSM document. This value can differ for each version of the document. If you want to update this value, see UpdateDocument."
+     },
+     "DocumentFormat": {
+      "type": "string",
+      "description": "The document format, either JSON or YAML.",
+      "enum": [
+       "JSON",
+       "TEXT",
+       "YAML"
+      ]
+     },
+     "DocumentType": {
+      "type": "string",
+      "description": "The type of document.",
+      "enum": [
+       "ApplicationConfiguration",
+       "ApplicationConfigurationSchema",
+       "AutoApprovalPolicy",
+       "Automation",
+       "Automation.ChangeTemplate",
+       "ChangeCalendar",
+       "CloudFormation",
+       "Command",
+       "ConformancePackTemplate",
+       "DeploymentStrategy",
+       "ManualApprovalPolicy",
+       "Package",
+       "Policy",
+       "ProblemAnalysis",
+       "ProblemAnalysisTemplate",
+       "QuickSetup",
+       "Session"
+      ]
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The document version."
+     },
+     "Hash": {
+      "type": "string",
+      "description": "The Sha256 or Sha1 hash created by the system when the document was created. Sha1 hashes have been deprecated."
+     },
+     "HashType": {
+      "type": "string",
+      "description": "The hash type of the document. Valid values include Sha256 or Sha1. Sha1 hashes have been deprecated.",
+      "enum": [
+       "Sha1",
+       "Sha256"
+      ]
+     },
+     "LatestVersion": {
+      "type": "string",
+      "description": "The latest version of the document."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document."
+     },
+     "Owner": {
+      "type": "string",
+      "description": "The Amazon Web Services user that created the document."
+     },
+     "Parameters": {
+      "type": "array",
+      "description": "A description of the parameters for a document.",
+      "items": {
+       "$ref": "DocumentParameter"
+      }
+     },
+     "PendingReviewVersion": {
+      "type": "string",
+      "description": "The version of the document that is currently under review."
+     },
+     "PlatformTypes": {
+      "type": "array",
+      "description": "The list of operating system (OS) platforms compatible with this SSM document.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "Linux",
+        "MacOS",
+        "Windows"
+       ]
+      }
+     },
+     "Requires": {
+      "type": "array",
+      "description": "A list of SSM documents required by a document. For example, an ApplicationConfiguration document requires an ApplicationConfigurationSchema document.",
+      "items": {
+       "$ref": "DocumentRequires"
+      }
+     },
+     "ReviewInformation": {
+      "type": "array",
+      "description": "Details about the review of a document.",
+      "items": {
+       "$ref": "ReviewInformation"
+      }
+     },
+     "ReviewStatus": {
+      "type": "string",
+      "description": "The current status of the review.",
+      "enum": [
+       "APPROVED",
+       "NOT_REVIEWED",
+       "PENDING",
+       "REJECTED"
+      ]
+     },
+     "SchemaVersion": {
+      "type": "string",
+      "description": "The schema version."
+     },
+     "Sha1": {
+      "type": "string",
+      "description": "The SHA1 hash of the document, which you can use for verification."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the SSM document.",
+      "enum": [
+       "Active",
+       "Creating",
+       "Deleting",
+       "Failed",
+       "Updating"
+      ]
+     },
+     "StatusInformation": {
+      "type": "string",
+      "description": "A message returned by Amazon Web Services Systems Manager that explains the Status value. For example, a Failed status might be explained by the StatusInformation message, \"The specified S3 bucket doesn't exist. Verify that the URL of the S3 bucket is correct.\""
+     },
+     "Tags": {
+      "type": "array",
+      "description": "The tags, or metadata, that have been applied to the document.",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TargetType": {
+      "type": "string",
+      "description": "The target type which defines the kinds of resources the document can run on. For example, /AWS::EC2::Instance. For a list of valid resource types, see Amazon Web Services resource and property types reference in the CloudFormation User Guide."
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "The version of the artifact associated with the document."
+     }
+    }
+   },
+   "DocumentFilter": {
+    "type": "object",
+    "description": "This data type is deprecated. Instead, use DocumentKeyValuesFilter.",
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "The name of the filter.",
+      "enum": [
+       "DocumentType",
+       "Name",
+       "Owner",
+       "PlatformTypes"
+      ]
+     },
+     "value": {
+      "type": "string",
+      "description": "The value of the filter."
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ]
+   },
+   "DocumentKeyValuesFilter": {
+    "type": "object",
+    "description": "One or more filters. Use a filter to return a more specific list of documents. For keys, you can specify one or more tags that have been applied to a document. You can also use Amazon Web Services-provided keys, some of which have specific allowed values. These keys and their associated values are as follows:…",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The name of the filter key."
+     },
+     "Values": {
+      "type": "array",
+      "description": "The value for the filter key.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "DocumentParameter": {
+    "type": "object",
+    "description": "Parameters specified in a Systems Manager document that run on the server when the command is run.",
+    "properties": {
+     "DefaultValue": {
+      "type": "string",
+      "description": "If specified, the default values for the parameters. Parameters without a default value are required. Parameters with a default value are optional."
+     },
+     "Description": {
+      "type": "string",
+      "description": "A description of what the parameter does, how to use it, the default value, and whether or not the parameter is optional."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the parameter."
+     },
+     "Type": {
+      "type": "string",
+      "description": "The type of parameter. The type can be either String or StringList.",
+      "enum": [
+       "String",
+       "StringList"
+      ]
+     }
+    }
+   },
+   "DocumentRequires": {
+    "type": "object",
+    "description": "An SSM document required by the current document.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the required SSM document. The name can be an Amazon Resource Name (ARN)."
+     },
+     "RequireType": {
+      "type": "string",
+      "description": "The document type of the required SSM document."
+     },
+     "Version": {
+      "type": "string",
+      "description": "The document version required by the current document."
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "An optional field specifying the version of the artifact associated with the document. For example, 12.6. This value is unique across all versions of a document, and can't be changed."
+     }
+    },
+    "required": [
+     "Name"
+    ]
+   },
    "GetParameterRequest": {
     "type": "object",
     "properties": {
@@ -45660,6 +46958,124 @@
      "Parameter": {
       "description": "Information about a parameter.",
       "$ref": "Parameter"
+     }
+    }
+   },
+   "InstanceAssociationOutputLocation": {
+    "type": "object",
+    "description": "An S3 bucket where you want to store the results of this request. For the minimal permissions required to enable Amazon S3 output for an association, see Create an association (console) in the Systems Manager User Guide.",
+    "properties": {
+     "S3Location": {
+      "description": "An S3 bucket where you want to store the results of this request.",
+      "$ref": "S3OutputLocation"
+     }
+    }
+   },
+   "ListAssociationsRequest": {
+    "type": "object",
+    "properties": {
+     "AssociationFilterList": {
+      "type": "array",
+      "description": "One or more filters. Use a filter to return a more specific list of results. Filtering associations using the InstanceID attribute only returns legacy associations created using the InstanceID attribute. Associations targeting the managed node that are part of the Target Attributes ResourceGroup or Tags aren't…",
+      "items": {
+       "$ref": "AssociationFilter"
+      }
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return for this call. The call also returns a token that you can specify in a subsequent call to get the next set of results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "ListCommandsRequest": {
+    "type": "object",
+    "properties": {
+     "CommandId": {
+      "type": "string",
+      "description": "(Optional) If provided, lists only the specified command."
+     },
+     "Filters": {
+      "type": "array",
+      "description": "(Optional) One or more filters. Use a filter to return a more specific list of results.",
+      "items": {
+       "$ref": "CommandFilter"
+      }
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "(Optional) Lists commands issued against this managed node ID. You can't specify a managed node ID in the same command that you specify Status = Pending. This is because the command hasn't reached the managed node yet."
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "(Optional) The maximum number of items to return for this call. The call also returns a token that you can specify in a subsequent call to get the next set of results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "(Optional) The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "ListDocumentsRequest": {
+    "type": "object",
+    "properties": {
+     "DocumentFilterList": {
+      "type": "array",
+      "description": "This data type is deprecated. Instead, use Filters.",
+      "items": {
+       "$ref": "DocumentFilter"
+      }
+     },
+     "Filters": {
+      "type": "array",
+      "description": "One or more DocumentKeyValuesFilter objects. Use a filter to return a more specific list of results. For keys, you can specify one or more key-value pair tags that have been applied to a document. Other valid keys include Owner, Name, PlatformTypes, DocumentType, and TargetType. For example, to return documents you…",
+      "items": {
+       "$ref": "DocumentKeyValuesFilter"
+      }
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return for this call. The call also returns a token that you can specify in a subsequent call to get the next set of results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "NotificationConfig": {
+    "type": "object",
+    "description": "Configurations for sending notifications.",
+    "properties": {
+     "NotificationArn": {
+      "type": "string",
+      "description": "An Amazon Resource Name (ARN) for an Amazon Simple Notification Service (Amazon SNS) topic. Run Command pushes notifications about command status changes to this topic."
+     },
+     "NotificationEvents": {
+      "type": "array",
+      "description": "The different events for which you can receive notifications. To learn more about these events, see Monitoring Systems Manager status changes using Amazon SNS notifications in the Amazon Web Services Systems Manager User Guide.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "All",
+        "Cancelled",
+        "Failed",
+        "InProgress",
+        "Success",
+        "TimedOut"
+       ]
+      }
+     },
+     "NotificationType": {
+      "type": "string",
+      "description": "The type of notification. Command : Receive notification when the status of a command changes. Invocation : For commands sent to multiple managed nodes, receive notification on a per-node basis when the status of a command changes.",
+      "enum": [
+       "Command",
+       "Invocation"
+      ]
      }
     }
    },
@@ -45826,6 +47242,281 @@
      "Value"
     ]
    },
+   "ReviewInformation": {
+    "type": "object",
+    "description": "Information about the result of a document review request.",
+    "properties": {
+     "ReviewedTime": {
+      "description": "The time that the reviewer took action on the document review request.",
+      "format": "timestamp"
+     },
+     "Reviewer": {
+      "type": "string",
+      "description": "The reviewer assigned to take action on the document review request."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The current status of the document review request.",
+      "enum": [
+       "APPROVED",
+       "NOT_REVIEWED",
+       "PENDING",
+       "REJECTED"
+      ]
+     }
+    }
+   },
+   "S3OutputLocation": {
+    "type": "object",
+    "description": "An S3 bucket where you want to store the results of this request.",
+    "properties": {
+     "OutputS3BucketName": {
+      "type": "string",
+      "description": "The name of the S3 bucket."
+     },
+     "OutputS3KeyPrefix": {
+      "type": "string",
+      "description": "The S3 bucket subfolder."
+     },
+     "OutputS3Region": {
+      "type": "string",
+      "description": "The Amazon Web Services Region of the S3 bucket."
+     }
+    }
+   },
+   "SendCommandRequest": {
+    "type": "object",
+    "properties": {
+     "AlarmConfiguration": {
+      "description": "The CloudWatch alarm you want to apply to your command.",
+      "$ref": "AlarmConfiguration"
+     },
+     "CloudWatchOutputConfig": {
+      "description": "Enables Amazon Web Services Systems Manager to send Run Command output to Amazon CloudWatch Logs. Run Command is a tool in Amazon Web Services Systems Manager.",
+      "$ref": "CloudWatchOutputConfig"
+     },
+     "Comment": {
+      "type": "string",
+      "description": "User-specified information about the command, such as a brief description of what the command should do."
+     },
+     "DocumentHash": {
+      "type": "string",
+      "description": "The Sha256 or Sha1 hash created by the system when the document was created. Sha1 hashes have been deprecated."
+     },
+     "DocumentHashType": {
+      "type": "string",
+      "description": "Sha256 or Sha1. Sha1 hashes have been deprecated.",
+      "enum": [
+       "Sha1",
+       "Sha256"
+      ]
+     },
+     "DocumentName": {
+      "type": "string",
+      "description": "The name of the Amazon Web Services Systems Manager document (SSM document) to run. This can be a public document or a custom document. To run a shared document belonging to another account, specify the document Amazon Resource Name (ARN). For more information about how to use shared documents, see Sharing SSM…"
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The SSM document version to use in the request. You can specify $DEFAULT, $LATEST, or a specific version number. If you run commands by using the Command Line Interface (Amazon Web Services CLI), then you must escape the first two options by using a backslash. If you specify a version number, then you don't need to…"
+     },
+     "InstanceIds": {
+      "type": "array",
+      "description": "The IDs of the managed nodes where the command should run. Specifying managed node IDs is most useful when you are targeting a limited number of managed nodes, though you can specify up to 50 IDs. To target a larger number of managed nodes, or if you prefer not to list individual node IDs, we recommend using the…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MaxConcurrency": {
+      "type": "string",
+      "description": "(Optional) The maximum number of managed nodes that are allowed to run the command at the same time. You can specify a number such as 10 or a percentage such as 10%. The default value is 50. For more information about how to use MaxConcurrency, see Using concurrency controls in the Amazon Web Services Systems Manager…"
+     },
+     "MaxErrors": {
+      "type": "string",
+      "description": "The maximum number of errors allowed without the command failing. When the command fails one more time beyond the value of MaxErrors, the systems stops sending the command to additional targets. You can specify a number like 10 or a percentage like 10%. The default value is 0. For more information about how to use…"
+     },
+     "NotificationConfig": {
+      "description": "Configurations for sending notifications.",
+      "$ref": "NotificationConfig"
+     },
+     "OutputS3BucketName": {
+      "type": "string",
+      "description": "The name of the S3 bucket where command execution responses should be stored."
+     },
+     "OutputS3KeyPrefix": {
+      "type": "string",
+      "description": "The directory structure within the S3 bucket where the responses should be stored."
+     },
+     "OutputS3Region": {
+      "type": "string",
+      "description": "(Deprecated) You can no longer specify this parameter. The system ignores it. Instead, Systems Manager automatically determines the Amazon Web Services Region of the S3 bucket."
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "The required and optional parameters specified in the document being run.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "ServiceRoleArn": {
+      "type": "string",
+      "description": "The ARN of the Identity and Access Management (IAM) service role to use to publish Amazon Simple Notification Service (Amazon SNS) notifications for Run Command commands. This role must provide the sns:Publish permission for your notification topic. For information about creating and using this service role, see…"
+     },
+     "Targets": {
+      "type": "array",
+      "description": "An array of search criteria that targets managed nodes using a Key,Value combination that you specify. Specifying targets is most useful when you want to send a command to a large number of managed nodes at once. Using Targets, which accepts tag key-value pairs to identify managed nodes, you can send a command to…",
+      "items": {
+       "$ref": "Target"
+      }
+     },
+     "TimeoutSeconds": {
+      "type": "integer",
+      "description": "If this time is reached and the command hasn't already started running, it won't run."
+     }
+    },
+    "required": [
+     "DocumentName"
+    ]
+   },
+   "Session": {
+    "type": "object",
+    "description": "Information about a Session Manager connection to a managed node.",
+    "properties": {
+     "AccessType": {
+      "type": "string",
+      "description": "Standard access type is the default for Session Manager sessions. JustInTime is the access type for Just-in-time node access.",
+      "enum": [
+       "JustInTime",
+       "Standard"
+      ]
+     },
+     "Details": {
+      "type": "string",
+      "description": "Reserved for future use."
+     },
+     "DocumentName": {
+      "type": "string",
+      "description": "The name of the Session Manager SSM document used to define the parameters and plugin settings for the session. For example, SSM-SessionManagerRunShell."
+     },
+     "EndDate": {
+      "description": "The date and time, in ISO-8601 Extended format, when the session was terminated.",
+      "format": "timestamp"
+     },
+     "MaxSessionDuration": {
+      "type": "string",
+      "description": "The maximum duration of a session before it terminates."
+     },
+     "OutputUrl": {
+      "description": "Reserved for future use.",
+      "$ref": "SessionManagerOutputUrl"
+     },
+     "Owner": {
+      "type": "string",
+      "description": "The ID of the Amazon Web Services user that started the session."
+     },
+     "Reason": {
+      "type": "string",
+      "description": "The reason for connecting to the instance."
+     },
+     "SessionId": {
+      "type": "string",
+      "description": "The ID of the session."
+     },
+     "StartDate": {
+      "description": "The date and time, in ISO-8601 Extended format, when the session began.",
+      "format": "timestamp"
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the session. For example, \"Connected\" or \"Terminated\".",
+      "enum": [
+       "Connected",
+       "Connecting",
+       "Disconnected",
+       "Failed",
+       "Terminated",
+       "Terminating"
+      ]
+     },
+     "Target": {
+      "type": "string",
+      "description": "The managed node that the Session Manager session connected to."
+     }
+    }
+   },
+   "SessionFilter": {
+    "type": "object",
+    "description": "Describes a filter for Session Manager information.",
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "The name of the filter.",
+      "enum": [
+       "AccessType",
+       "InvokedAfter",
+       "InvokedBefore",
+       "Owner",
+       "SessionId",
+       "Status",
+       "Target"
+      ]
+     },
+     "value": {
+      "type": "string",
+      "description": "The filter value. Valid values for each filter key are as follows: InvokedAfter: Specify a timestamp to limit your results. For example, specify 2024-08-29T00:00:00Z to see sessions that started August 29, 2024, and later. InvokedBefore: Specify a timestamp to limit your results. For example, specify…"
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ]
+   },
+   "SessionManagerOutputUrl": {
+    "type": "object",
+    "description": "Reserved for future use.",
+    "properties": {
+     "CloudWatchOutputUrl": {
+      "type": "string",
+      "description": "Reserved for future use."
+     },
+     "S3OutputUrl": {
+      "type": "string",
+      "description": "Reserved for future use."
+     }
+    }
+   },
+   "StartSessionRequest": {
+    "type": "object",
+    "properties": {
+     "DocumentName": {
+      "type": "string",
+      "description": "The name of the SSM document you want to use to define the type of session, input parameters, or preferences for the session. For example, SSM-SessionManagerRunShell. You can call the GetDocument API to verify the document exists before attempting to start a session. If no document name is provided, a shell to the…"
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "The values you want to specify for the parameters defined in the Session document. For more information about these parameters, see Create a Session Manager preferences document in the Amazon Web Services Systems Manager User Guide.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "Reason": {
+      "type": "string",
+      "description": "The reason for connecting to the instance. This value is included in the details for the Amazon CloudWatch Events event created when you start the session."
+     },
+     "Target": {
+      "type": "string",
+      "description": "The managed node to connect to for the session."
+     }
+    },
+    "required": [
+     "Target"
+    ]
+   },
    "Tag": {
     "type": "object",
     "description": "Metadata that you assign to your Amazon Web Services resources. Tags enable you to categorize your resources in different ways, for example, by purpose, owner, or environment. In Amazon Web Services Systems Manager, you can apply tags to Systems Manager documents (SSM documents), managed nodes, maintenance windows,…",
@@ -45842,6 +47533,275 @@
     "required": [
      "Key",
      "Value"
+    ]
+   },
+   "Target": {
+    "type": "object",
+    "description": "An array of search criteria that targets managed nodes using a key-value pair that you specify. One or more targets must be specified for maintenance window Run Command-type tasks. Depending on the task, targets are optional for other maintenance window task types (Automation, Lambda, and Step Functions). For more…",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "User-defined criteria for sending commands that target managed nodes that meet the criteria."
+     },
+     "Values": {
+      "type": "array",
+      "description": "User-defined criteria that maps to Key. For example, if you specified tag:ServerRole, you could specify value:WebServer to run a command on instances that include EC2 tags of ServerRole,WebServer. Depending on the type of target, the maximum number of values for a key might be lower than the global maximum of 50.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "TargetLocation": {
+    "type": "object",
+    "description": "The combination of Amazon Web Services Regions and Amazon Web Services accounts targeted by the current Automation execution.",
+    "properties": {
+     "Accounts": {
+      "type": "array",
+      "description": "The Amazon Web Services accounts targeted by the current Automation execution.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ExcludeAccounts": {
+      "type": "array",
+      "description": "Amazon Web Services accounts or organizational units to exclude as expanded targets.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ExecutionRoleName": {
+      "type": "string",
+      "description": "The Automation execution role used by the currently running Automation. If not specified, the default value is AWS-SystemsManager-AutomationExecutionRole."
+     },
+     "IncludeChildOrganizationUnits": {
+      "type": "boolean",
+      "description": "Indicates whether to include child organizational units (OUs) that are children of the targeted OUs. The default is false."
+     },
+     "Regions": {
+      "type": "array",
+      "description": "The Amazon Web Services Regions targeted by the current Automation execution.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "TargetLocationAlarmConfiguration": {
+      "$ref": "AlarmConfiguration"
+     },
+     "TargetLocationMaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of Amazon Web Services Regions and Amazon Web Services accounts allowed to run the Automation concurrently. TargetLocationMaxConcurrency has a default value of 1."
+     },
+     "TargetLocationMaxErrors": {
+      "type": "string",
+      "description": "The maximum number of errors allowed before the system stops queueing additional Automation executions for the currently running Automation. TargetLocationMaxErrors has a default value of 0."
+     },
+     "Targets": {
+      "type": "array",
+      "description": "A list of key-value mappings to target resources. If you specify values for this data type, you must also specify a value for TargetParameterName. This Targets parameter takes precedence over the StartAutomationExecution:Targets parameter if both are supplied.",
+      "items": {
+       "$ref": "Target"
+      }
+     },
+     "TargetsMaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of targets allowed to run this task in parallel. This TargetsMaxConcurrency takes precedence over the StartAutomationExecution:MaxConcurrency parameter if both are supplied."
+     },
+     "TargetsMaxErrors": {
+      "type": "string",
+      "description": "The maximum number of errors that are allowed before the system stops running the automation on additional targets. This TargetsMaxErrors parameter takes precedence over the StartAutomationExecution:MaxErrors parameter if both are supplied."
+     }
+    }
+   },
+   "TerminateSessionRequest": {
+    "type": "object",
+    "properties": {
+     "SessionId": {
+      "type": "string",
+      "description": "The ID of the session to terminate."
+     }
+    },
+    "required": [
+     "SessionId"
+    ]
+   },
+   "UpdateAssociationRequest": {
+    "type": "object",
+    "properties": {
+     "AlarmConfiguration": {
+      "$ref": "AlarmConfiguration"
+     },
+     "ApplyOnlyAtCronInterval": {
+      "type": "boolean",
+      "description": "By default, when you update an association, the system runs it immediately after it is updated and then according to the schedule you specified. Specify true for ApplyOnlyAtCronInterval if you want the association to run only according to the schedule you specified. If you chose this option when you created an…"
+     },
+     "AssociationDispatchAssumeRole": {
+      "type": "string",
+      "description": "A role used by association to take actions on your behalf. State Manager will assume this role and call required APIs when dispatching configurations to nodes. If not specified, service-linked role for Systems Manager will be used by default. It is recommended that you define a custom IAM role so that you have full…"
+     },
+     "AssociationId": {
+      "type": "string",
+      "description": "The ID of the association you want to update."
+     },
+     "AssociationName": {
+      "type": "string",
+      "description": "The name of the association that you want to update."
+     },
+     "AssociationVersion": {
+      "type": "string",
+      "description": "This parameter is provided for concurrency control purposes. You must specify the latest association version in the service. If you want to ensure that this request succeeds, either specify $LATEST, or omit this parameter."
+     },
+     "AutomationTargetParameterName": {
+      "type": "string",
+      "description": "Choose the parameter that will define how your automation will branch out. This target is required for associations that use an Automation runbook and target resources by using rate controls. Automation is a tool in Amazon Web Services Systems Manager."
+     },
+     "CalendarNames": {
+      "type": "array",
+      "description": "The names or Amazon Resource Names (ARNs) of the Change Calendar type documents you want to gate your associations under. The associations only run when that change calendar is open. For more information, see Amazon Web Services Systems Manager Change Calendar in the Amazon Web Services Systems Manager User Guide.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ComplianceSeverity": {
+      "type": "string",
+      "description": "The severity level to assign to the association.",
+      "enum": [
+       "CRITICAL",
+       "HIGH",
+       "LOW",
+       "MEDIUM",
+       "UNSPECIFIED"
+      ]
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The document version you want update for the association. State Manager doesn't support running associations that use a new version of a document if that document is shared from another account. State Manager always runs the default version of a document if shared from another account, even though the Systems Manager…"
+     },
+     "Duration": {
+      "type": "integer",
+      "description": "The number of hours the association can run before it is canceled. Duration applies to associations that are currently running, and any pending and in progress commands on all targets. If a target was taken offline for the association to run, it is made available again immediately, without a reboot. The Duration…"
+     },
+     "MaxConcurrency": {
+      "type": "string",
+      "description": "The maximum number of targets allowed to run the association at the same time. You can specify a number, for example 10, or a percentage of the target set, for example 10%. The default value is 100%, which means all targets run the association at the same time. If a new managed node starts and attempts to run an…"
+     },
+     "MaxErrors": {
+      "type": "string",
+      "description": "The number of errors that are allowed before the system stops sending requests to run the association on additional targets. You can specify either an absolute number of errors, for example 10, or a percentage of the target set, for example 10%. If you specify 3, for example, the system stops sending requests when the…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM Command document or Automation runbook that contains the configuration information for the managed node. You can specify Amazon Web Services-predefined documents, documents you created, or a document that is shared with you from another account. For Systems Manager document (SSM document) that are…"
+     },
+     "OutputLocation": {
+      "description": "An S3 bucket where you want to store the results of this request.",
+      "$ref": "InstanceAssociationOutputLocation"
+     },
+     "Parameters": {
+      "type": "object",
+      "description": "The parameters you want to update for the association. If you create a parameter using Parameter Store, a tool in Amazon Web Services Systems Manager, you can reference the parameter using {{ssm:parameter-name}}.",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "ScheduleExpression": {
+      "type": "string",
+      "description": "The cron expression used to schedule the association that you want to update."
+     },
+     "ScheduleOffset": {
+      "type": "integer",
+      "description": "Number of days to wait after the scheduled day to run an association. For example, if you specified a cron schedule of cron(0 0 ? * THU#2 *), you could specify an offset of 3 to run the association each Sunday after the second Thursday of the month. For more information about cron schedules for associations, see…"
+     },
+     "SyncCompliance": {
+      "type": "string",
+      "description": "The mode for generating association compliance. You can specify AUTO or MANUAL. In AUTO mode, the system uses the status of the association execution to determine the compliance status. If the association execution runs successfully, then the association is COMPLIANT. If the association execution doesn't run…",
+      "enum": [
+       "AUTO",
+       "MANUAL"
+      ]
+     },
+     "TargetLocations": {
+      "type": "array",
+      "description": "A location is a combination of Amazon Web Services Regions and Amazon Web Services accounts where you want to run the association. Use this action to update an association in multiple Regions and multiple accounts. The TargetLocationAlarmConfiguration parameter is not supported by State Manager.",
+      "items": {
+       "$ref": "TargetLocation"
+      }
+     },
+     "TargetMaps": {
+      "type": "array",
+      "description": "A key-value mapping of document parameters to target resources. Both Targets and TargetMaps can't be specified together.",
+      "items": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "Targets": {
+      "type": "array",
+      "description": "The targets of the association.",
+      "items": {
+       "$ref": "Target"
+      }
+     }
+    },
+    "required": [
+     "AssociationId"
+    ]
+   },
+   "UpdateDocumentRequest": {
+    "type": "object",
+    "properties": {
+     "Attachments": {
+      "type": "array",
+      "description": "A list of key-value pairs that describe attachments to a version of a document.",
+      "items": {
+       "$ref": "AttachmentsSource"
+      }
+     },
+     "Content": {
+      "type": "string",
+      "description": "A valid JSON or YAML string."
+     },
+     "DisplayName": {
+      "type": "string",
+      "description": "The friendly name of the SSM document that you want to update. This value can differ for each version of the document. If you don't specify a value for this parameter in your request, the existing value is applied to the new document version."
+     },
+     "DocumentFormat": {
+      "type": "string",
+      "description": "Specify the document format for the new document version. The document format can be JSON, YAML, or TEXT. JSON is the default format.",
+      "enum": [
+       "JSON",
+       "TEXT",
+       "YAML"
+      ]
+     },
+     "DocumentVersion": {
+      "type": "string",
+      "description": "The version of the document that you want to update. Currently, Systems Manager supports updating only the latest version of the document. You can specify the version number of the latest version or use the $LATEST variable. If you change a document version for a State Manager association, Systems Manager immediately…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the SSM document that you want to update."
+     },
+     "TargetType": {
+      "type": "string",
+      "description": "Specify a new target type for the document."
+     },
+     "VersionName": {
+      "type": "string",
+      "description": "An optional field specifying the version of the artifact you are updating with the document. For example, 12.6. This value is unique across all versions of a document, and can't be changed."
+     }
+    },
+    "required": [
+     "Content",
+     "Name"
     ]
    }
   },

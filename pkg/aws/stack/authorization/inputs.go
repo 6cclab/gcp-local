@@ -152,6 +152,43 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 		}
 	case "ssm":
+		alias("DocumentName", "Name")
+		alias("BucketName", "OutputS3BucketName")
+		alias("AssociationId", "AssociationIds")
+		alias("InstanceId", "InstanceIds", "Target")
+		if fields["InstanceId"] == nil {
+			if targets, ok := fields["Targets"].([]any); ok {
+				var ids []string
+				for _, target := range targets {
+					t, _ := target.(map[string]any)
+					if key, _ := t["Key"].(string); strings.EqualFold(key, "InstanceIds") {
+						for _, id := range stringsFrom(t["Values"]) {
+							if id != "*" {
+								ids = append(ids, id)
+							}
+						}
+					}
+				}
+				fields["InstanceId"] = ids
+			}
+		}
+		if operation == "StartAutomationExecution" {
+			alias("AutomationDefinitionName", "DocumentName")
+			alias("VersionId", "DocumentVersion")
+			if fields["VersionId"] == nil {
+				fields["VersionId"] = "$DEFAULT"
+			}
+		}
+		if kind, ok := fields["ResourceType"].(string); ok {
+			switch kind {
+			case "Document":
+				alias("DocumentName", "ResourceId")
+			case "Association":
+				alias("AssociationId", "ResourceId")
+			case "Parameter":
+				alias("ParameterNameWithoutLeadingSlash", "ResourceId")
+			}
+		}
 		alias("ParameterNameWithoutLeadingSlash", "Name", "Names", "Path")
 		for _, name := range stringsFrom(fields["ParameterNameWithoutLeadingSlash"]) {
 			if operation == "GetParametersByPath" {
