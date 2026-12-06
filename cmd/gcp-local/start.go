@@ -542,7 +542,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var sqlHandler http.Handler
 	var sqlSvc *cloudsql.Service
 	if cfg.Services["sql"].Enabled {
-		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress}
+		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress, AllowDeletedNameReuse: cfg.CloudSQL.AllowDeletedNameReuse}
+		if cfg.Services["storage"].Enabled {
+			sqlOptions.Storage = store
+		}
 		if enforce.on {
 			sqlOptions.Allowed = func(member, permission, resource string) bool {
 				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"instances"}) == nil
@@ -888,6 +891,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 				}
 			}
 		}()
+	}
+	if sqlSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := sqlSvc.Tick(); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Run Cloud SQL backup schedule:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
 	}
 	if gkeSvc != nil {
 		worker, stopWorker := context.WithCancel(ctx)

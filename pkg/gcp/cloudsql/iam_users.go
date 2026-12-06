@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -56,6 +57,9 @@ func (s *Service) userIAM(project, instance string, u User) (typ, email string) 
 	db, err := s.db(project)
 	if err != nil {
 		return builtin, ""
+	}
+	if r, err := s.getLocked(project, instance); err == nil {
+		instance = orDefault(str(r.spec, "masterInstanceName"), instance)
 	}
 	if db.QueryRow("SELECT type,iam_email FROM sql_iam_users WHERE instance=? AND name=? AND host=?", instance, u.Name, u.Host).Scan(&typ, &email) != nil {
 		return builtin, ""
@@ -110,6 +114,9 @@ func (s *Service) createUser(r *http.Request, sv Server, u User, typ, password s
 	engine := versions[str(row.spec, "databaseVersion")].engine.name
 	iamEmail := ""
 	if typ != builtin {
+		if engine == "sqlserver" {
+			return invalid("SQL Server supports built-in database logins.")
+		}
 		if u.Name == adminUser || password != "" {
 			return invalid("Invalid request: IAM database users cannot have a password.")
 		}
@@ -245,4 +252,10 @@ func iamMatches(engine, name, typ, member string) bool {
 		email, _, _ = strings.Cut(email, "@")
 	}
 	return email != "" && strings.EqualFold(name, email)
+}
+
+func copyIAMUsers(db *sql.DB, source, destination string) error {
+	_, err := db.Exec(`INSERT OR REPLACE INTO sql_iam_users(instance,name,host,type,iam_email)
+ SELECT ?,name,host,type,iam_email FROM sql_iam_users WHERE instance=?`, destination, source)
+	return err
 }
