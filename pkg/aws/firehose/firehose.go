@@ -107,7 +107,30 @@ type Service struct {
 	writer  ObjectWriter
 	targets *awslocal.Targets
 	kinesis KinesisReader
+	keys    KeyService
 	tickMu  sync.Mutex
+}
+
+// KeyService is KMS, as stream encryption uses it.
+type KeyService interface {
+	// CheckKey fails when the key is missing, disabled or pending deletion.
+	CheckKey(ctx context.Context, account, region, keyID string) error
+	// UseKey is CheckKey after the IAM check of action on the caller.
+	UseKey(ctx context.Context, account, region, keyID, action string) error
+}
+
+// SetKeyService says where customer managed keys are looked up. Without it,
+// a stream's key isn't checked.
+func (s *Service) SetKeyService(k KeyService) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keys = k
+}
+
+func (s *Service) keyService() KeyService {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keys
 }
 
 // Open opens the service's state.
@@ -384,7 +407,11 @@ func (s *Service) create(ctx context.Context, in *object) (*createOut, error) {
 		case k == "MSKSourceConfiguration" && isObj:
 			rec.Source = object{"MSKSourceDescription": withTimestamp(cfg, now)}
 		case k == "DeliveryStreamEncryptionConfigurationInput" && isObj:
-			rec.Encryption = encryptionOf("ENABLED", cfg)
+			enc, err := s.beginEncryption(ctx, cfg, now)
+			if err != nil {
+				return nil, err
+			}
+			rec.Encryption = enc
 		}
 	}
 	if len(rec.Dests) == 0 {
@@ -457,6 +484,116 @@ func encryptionOf(status string, cfg object) object {
 	return out
 }
 
+// encryptionDelay is how long a stream stays ENABLING.
+const encryptionDelay = time.Second
+
+// beginEncryption validates an encryption configuration and returns the
+// stream's ENABLING state. The stream turns ENABLED, or ENABLING_FAILED when
+// its customer managed key can't be used, on a later tick.
+func (s *Service) beginEncryption(ctx context.Context, cfg object, now time.Time) (object, error) {
+	keyType := str(cfg, "KeyType")
+	if keyType == "" {
+		keyType = "AWS_OWNED_CMK"
+	}
+	if keyType != "AWS_OWNED_CMK" && keyType != "CUSTOMER_MANAGED_CMK" {
+		return nil, invalidArg("1 validation error detected: Value '%s' at 'deliveryStreamEncryptionConfigurationInput.keyType' failed to satisfy constraint: Member must satisfy enum value set: [CUSTOMER_MANAGED_CMK, AWS_OWNED_CMK]", keyType)
+	}
+	enc := encryptionOf("ENABLING", cfg)
+	enc["KeyType"] = keyType
+	enc["Since"] = float64(now.UnixMilli())
+	if keyType == "AWS_OWNED_CMK" {
+		delete(enc, "KeyARN")
+		return enc, nil
+	}
+	arn, err := awslocal.ParseARN(str(cfg, "KeyARN"))
+	if err != nil || arn.Service != "kms" {
+		return nil, invalidArg("KeyARN must be the ARN of a KMS key when KeyType is CUSTOMER_MANAGED_CMK.")
+	}
+	if keys := s.keyService(); keys != nil {
+		// Firehose creates a KMS grant for itself, which takes the caller's
+		// kms:CreateGrant. A key that is missing or disabled fails the stream
+		// later, as ENABLING_FAILED.
+		ctx = awslocal.WithForwardedCall(ctx, awslocal.ForwardedCall{Service: "firehose"})
+		if err := keys.UseKey(ctx, arn.Account, arn.Region, str(cfg, "KeyARN"), "kms:CreateGrant"); err != nil && !keyUnusable(err) {
+			return nil, err
+		}
+	}
+	return enc, nil
+}
+
+func keyUnusable(err error) bool {
+	var e *protocol.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Code {
+	case "NotFoundException", "DisabledException", "KMSInvalidStateException":
+		return true
+	}
+	return false
+}
+
+// settleEncryption finishes the ENABLING streams of an account that have been
+// enabling long enough.
+func (s *Service) settleEncryption(ctx context.Context, db *sql.DB) {
+	rows, err := db.QueryContext(ctx, `SELECT region, name FROM firehose_streams WHERE data LIKE '%"ENABLING"%'`)
+	if err != nil {
+		return
+	}
+	type ref struct{ region, name string }
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if rows.Scan(&r.region, &r.name) == nil {
+			refs = append(refs, r)
+		}
+	}
+	rows.Close()
+	now := s.now().UnixMilli()
+	for _, ref := range refs {
+		r, ok, err := getStream(ctx, db, ref.region, ref.name)
+		if err != nil || !ok || r.Encryption["Status"] != "ENABLING" {
+			continue
+		}
+		if since, _ := r.Encryption["Since"].(float64); now < int64(since)+encryptionDelay.Milliseconds() {
+			continue
+		}
+		r.Encryption["Status"] = "ENABLED"
+		if keys := s.keyService(); keys != nil && r.Encryption["KeyType"] == "CUSTOMER_MANAGED_CMK" {
+			arn, err := awslocal.ParseARN(str(r.Encryption, "KeyARN"))
+			if err == nil {
+				err = keys.CheckKey(ctx, arn.Account, arn.Region, str(r.Encryption, "KeyARN"))
+			}
+			if err != nil {
+				r.Encryption["Status"] = "ENABLING_FAILED"
+				r.Encryption["FailureDescription"] = object{"Type": keyFailureType(err), "Details": err.Error()}
+			}
+		}
+		logDeliveryError(putStream(ctx, db, ref.region, ref.name, r))
+	}
+}
+
+func keyFailureType(err error) string {
+	var e *protocol.Error
+	if errors.As(err, &e) {
+		switch e.Code {
+		case "NotFoundException":
+			return "KMS_KEY_NOT_FOUND"
+		case "DisabledException":
+			return "DISABLED_KMS_KEY"
+		}
+	}
+	return "INVALID_KMS_KEY"
+}
+
+// describeEncryption is a stream's encryption as DescribeDeliveryStream
+// returns it, without the aws-local bookkeeping.
+func describeEncryption(enc object) object {
+	out := copyObject(enc)
+	delete(out, "Since")
+	return out
+}
+
 func copyObject(o object) object {
 	out := make(object, len(o))
 	for k, v := range o {
@@ -506,6 +643,7 @@ func (s *Service) describeStream(c protocol.Caller, name string, r streamRec) ob
 	if enc == nil {
 		enc = object{"Status": "DISABLED"}
 	}
+	enc = describeEncryption(enc)
 	d := object{
 		"DeliveryStreamName": name, "DeliveryStreamARN": streamARN(c.Region, c.Account, name),
 		// Creation is instant here, so Terraform never waits for ACTIVE.
@@ -738,7 +876,15 @@ func (s *Service) add(ctx context.Context, account, region, name string, records
 			}
 		}
 	}
-	return r.Encryption != nil && r.Encryption["Status"] == "ENABLED", tx.Commit()
+	encrypted = r.Encryption["Status"] == "ENABLED"
+	if keys := s.keyService(); encrypted && keys != nil && r.Encryption["KeyType"] == "CUSTOMER_MANAGED_CMK" {
+		if arn, err := awslocal.ParseARN(str(r.Encryption, "KeyARN")); err == nil {
+			if err := keys.CheckKey(ctx, arn.Account, arn.Region, str(r.Encryption, "KeyARN")); err != nil {
+				return false, protocol.Errorf(http.StatusBadRequest, "InvalidKMSResourceException", "Firehose can't use the key %s for %s: %s", str(r.Encryption, "KeyARN"), name, err.Error())
+			}
+		}
+	}
+	return encrypted, tx.Commit()
 }
 
 // Receive takes records sent to a delivery stream ARN: an EventBridge target
@@ -832,9 +978,11 @@ func (s *Service) listTags(ctx context.Context, in *listTagsIn) (*listTagsOut, e
 }
 
 func (s *Service) startEncryption(ctx context.Context, in *encryptionIn) (*empty, error) {
-	return nil, s.edit(ctx, in.DeliveryStreamName, func(r *streamRec) {
-		r.Encryption = encryptionOf("ENABLED", in.DeliveryStreamEncryptionConfigurationInput)
-	})
+	enc, err := s.beginEncryption(ctx, in.DeliveryStreamEncryptionConfigurationInput, s.now())
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.edit(ctx, in.DeliveryStreamName, func(r *streamRec) { r.Encryption = enc })
 }
 
 func (s *Service) stopEncryption(ctx context.Context, in *nameIn) (*empty, error) {
@@ -873,6 +1021,7 @@ func (s *Service) Tick(ctx context.Context) {
 		if reader != nil {
 			s.pollKinesisSources(ctx, reader, db, account)
 		}
+		s.settleEncryption(ctx, db)
 		rows, err := db.QueryContext(ctx, `SELECT region, stream, COUNT(*), SUM(LENGTH(data)), MIN(ts) FROM firehose_buffer GROUP BY region, stream`)
 		if err != nil {
 			continue

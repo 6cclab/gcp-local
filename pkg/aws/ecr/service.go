@@ -41,6 +41,10 @@ type Service struct {
 	now      func() time.Time
 	table    *protocol.Table
 	endpoint func() string
+
+	authorizeReplication ReplicationAuthorizer
+	replicationErrors    map[string]string
+	secrets              SecretReader
 }
 
 func Open(stateDir string, now func() time.Time) *Service {
@@ -207,7 +211,7 @@ func (s *Service) Registry() http.Handler {
 			}
 			db, err := s.db(ref.account)
 			if err == nil {
-				_, err = repository(db, ref)
+				err = s.resolveRepository(r, p, db, ref)
 			}
 			return ref.registryRepo(), err
 		},

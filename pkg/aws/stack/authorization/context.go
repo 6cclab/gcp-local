@@ -30,6 +30,8 @@ var conditionFields = map[string]string{
 	"autoscaling:LaunchConfigurationName":   "LaunchConfigurationName",
 	"autoscaling:LoadBalancerNames":         "LoadBalancerNames",
 	"autoscaling:TargetGroupARNs":           "TargetGroupARNs",
+	"organizations:PolicyType":              "PolicyType",
+	"account:AlternateContactTypes":         "AlternateContactType",
 }
 
 // ConditionInputs supplies modeled request parameters for condition keys

@@ -115,7 +115,7 @@ func TestAssumeRoleWithMFA(t *testing.T) {
 // by ResyncMFADevice, with two consecutive codes from the device.
 func TestResyncMFADevice(t *testing.T) {
 	ctx := t.Context()
-	e := openIAM(t, "off", nil)
+	e := openIAM(t, "log", nil) // codes are checked where policies are
 	admin := e.iam(e.edge.Config())
 	_, userCfg := e.user(t, "")
 	device := mustOK[*iam.CreateVirtualMFADeviceOutput](t)(admin.CreateVirtualMFADevice(ctx, &iam.CreateVirtualMFADeviceInput{VirtualMFADeviceName: aws.String("phone")})).VirtualMFADevice
@@ -138,4 +138,15 @@ func TestResyncMFADevice(t *testing.T) {
 
 	e.clock.Advance(30 * time.Second)
 	mustOK[*sts.GetSessionTokenOutput](t)(tokens.GetSessionToken(ctx, &sts.GetSessionTokenInput{SerialNumber: serial, TokenCode: at(ahead)}))
+}
+
+// With enforcement off nothing reads MFA conditions, so STS takes any
+// six-digit code, as it did before devices were kept.
+func TestMFACodesUncheckedWithoutEnforcement(t *testing.T) {
+	ctx := t.Context()
+	e := openIAM(t, "off", nil)
+	admin := e.iam(e.edge.Config())
+	_, userCfg := e.user(t, "")
+	device := mustOK[*iam.CreateVirtualMFADeviceOutput](t)(admin.CreateVirtualMFADevice(ctx, &iam.CreateVirtualMFADeviceInput{VirtualMFADeviceName: aws.String("phone")})).VirtualMFADevice
+	mustOK[*sts.GetSessionTokenOutput](t)(e.sts(userCfg).GetSessionToken(ctx, &sts.GetSessionTokenInput{SerialNumber: device.SerialNumber, TokenCode: aws.String("123456")}))
 }

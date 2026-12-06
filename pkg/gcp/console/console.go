@@ -94,6 +94,19 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.serveText(w, c.Services.BuildLog, r.URL.Query().Get("function"), "This function has no build log.")
 	case rest == "task-log":
 		c.serveText(w, c.Services.TaskLog, r.URL.Query().Get("task"), "This task has no log.")
+	case rest == "monitoring-outbox":
+		policy := r.URL.Query().Get("policy")
+		parts := strings.Split(policy, "/")
+		if len(parts) != 4 || parts[0] != "projects" || parts[2] != "alertPolicies" || gcplocal.ValidateProjectID(parts[1]) != nil || c.Services == nil || c.Services.Monitoring == nil {
+			console.WriteError(w, http.StatusNotFound, "Alert policy outbox unavailable.")
+			return
+		}
+		items, err := c.Services.Monitoring.Outbox(parts[1], policy, 100)
+		if err != nil {
+			console.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		console.WriteJSON(w, items)
 	case rest == "incidents":
 		console.WriteJSON(w, c.Services.PolicyIncidents(r.URL.Query().Get("policy")))
 	case len(parts) == 3 && parts[0] == "projects" && (parts[2] == "summary" || parts[2] == "locations"):

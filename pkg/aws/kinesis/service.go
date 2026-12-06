@@ -83,6 +83,7 @@ type Service struct {
 	now      func() time.Time
 	table    *protocol.Table
 	key      string
+	keys     KeyService
 
 	// Serialize read-modify-write operations, including delivery and trimming.
 	mu sync.Mutex
@@ -202,7 +203,9 @@ func (r streamRef) resolve(ctx context.Context) (location, error) {
 	if suffix != "" || (r.StreamName != "" && r.StreamName != a.Name) {
 		return a, invalid("Invalid stream ARN: %s", r.StreamARN)
 	}
-	if a.Account != c.Account || a.Region != c.Region {
+	// A stream of another account is reachable when its resource policy says
+	// so; the edge has checked it, and without IAM enforcement nothing checks.
+	if a.Region != c.Region {
 		return a, missing(a)
 	}
 	return a, nil

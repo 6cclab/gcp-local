@@ -3,6 +3,7 @@ package stack
 import (
 	"gcp-local/pkg/aws/firehose"
 	"gcp-local/pkg/aws/kinesis"
+	"gcp-local/pkg/aws/kms"
 	"gcp-local/pkg/aws/s3"
 )
 
@@ -14,6 +15,9 @@ func init() {
 			svc.SetKinesisReader(source)
 		}
 		svc.SetTargets(s.Targets)
+		if keys := Get[*kms.Service](s, "kms"); keys != nil {
+			svc.SetKeyService(keys)
+		}
 		svc.SetObjectWriter(Get[*s3.Service](s, "s3"))
 		s.OnClose(svc.Close)
 		s.OnTick(svc)

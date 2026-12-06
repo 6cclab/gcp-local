@@ -68,6 +68,7 @@ type Backends struct {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	Metrics  gcplocal.MetricRecorder
 	VM       VMOptions
 	Backends Backends
 	// ListenHost is the interface load balancer ports listen on.

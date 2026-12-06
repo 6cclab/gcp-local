@@ -210,7 +210,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 
 [`examples/gcp/terraform`](examples/gcp/terraform) has configs for each service:
 [Cloud Storage](examples/gcp/terraform/storage), [Pub/Sub](examples/gcp/terraform/pubsub),
-[IAM and Secret Manager](examples/gcp/terraform/iam), [functions](examples/gcp/terraform/functions),
+[IAM and Secret Manager](examples/gcp/terraform/iam), [secret rotation, expiry and regional secrets](examples/gcp/terraform/secretmanager), [workload identity federation](examples/gcp/terraform/iam-federation), [functions](examples/gcp/terraform/functions),
 [Cloud Run](examples/gcp/terraform/run), [Firestore](examples/gcp/terraform/firestore), a
 [load balancer](examples/gcp/terraform/loadbalancer), an [internal load balancer](examples/gcp/terraform/internal-lb),
 a [VPC network](examples/gcp/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/gcp/terraform/network-apis), a
@@ -767,54 +767,81 @@ log says so), where Cloud Logging reports it in the project's logs.
 
 ## Cloud Monitoring
 
-Custom metrics (`custom.googleapis.com/`, `workload.googleapis.com/` and the like) written with
-`CreateTimeSeries` are kept for six weeks and read back with `ListTimeSeries`: filtered on metric and
-resource labels, aligned (`ALIGN_RATE`, `ALIGN_DELTA`, `ALIGN_MEAN` and the other common aligners) and
-reduced across series with `group_by_fields`. The first write of a metric creates its descriptor, as
-in Google Cloud. Log-based metrics from Cloud Logging read as `logging.googleapis.com/user/NAME`, one
-point per minute, with their label and value extractors applied.
+Custom metrics written with `CreateTimeSeries` are kept for six weeks. Use `ListTimeSeries` to
+filter on metric and resource labels, align points and reduce across series. GAUGE, CUMULATIVE and
+DELTA points are supported. Each DELTA point has a start and end time and can abut the previous
+point. A MONEY descriptor can be stored and read back. Monitoring v3's `TypedValue` has no
+money field, so there is no MONEY point encoding. [Monitoring TypedValue](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/TypedValue)
 
-Alert policies, notification channels, groups, uptime checks, services and SLOs, snoozes and
-dashboards are stored, validated and returned as Cloud Monitoring returns them, so Terraform manages
-them without drift. `GetNotificationChannelVerificationCode` returns gcp-local's code, `G-000000`, for
-`VerifyNotificationChannel`. SLOs aren't computed. Google's metrics for its own services
-(`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
+Cloud Logging metrics are read as `logging.googleapis.com/user/NAME`, with label and value
+extractors applied. gcp-local also records these read-only Google service metrics.
 
-Alerting runs: about every 10 seconds, gcp-local judges each enabled alert policy against the
-series it stores, opens and closes incidents, notifies channels, and runs the uptime checks that are
-due.
+| Service | Metrics |
+| --- | --- |
+| Cloud Run | `request_count`, `request_latencies`, `container/instance_count` |
+| Cloud Functions | `function/execution_count`, `function/execution_times` |
+| Pub/Sub | `topic/send_message_operation_count`, `subscription/num_undelivered_messages`, `subscription/oldest_unacked_message_age` |
+| Cloud Tasks | `queue/depth` |
+| Cloud Storage | `api/request_count` for bucket requests |
+| Load Balancing | `https/request_count` |
 
-- **Conditions**: `conditionThreshold` (filter, aggregations, comparison, threshold, duration, trigger
-  count or percent, `denominatorFilter`, `evaluationMissingData`), `conditionAbsent` and
-  `conditionMatchedLog` (with the policy's `notificationRateLimit`). An `OR` policy opens an incident
-  per condition and per series (per `group_by_fields` label set); an `AND` policy opens one incident
-  once every condition is violated.
-- **Incidents** open when a condition is violated for its whole `duration`, and close when it isn't.
-  An incident whose series stops reporting stays open until `alertStrategy.autoClose` (7 days by
-  default). Disabling or deleting a policy closes its incidents. Open incidents survive a restart.
-  Cloud Monitoring has no public incidents API, so each opening, closing and notification goes to
-  the Cloud Logging log `gcp-local-alerts` (`logName="projects/PROJECT/logs/gcp-local-alerts"`).
-- **Notifications** go out when an incident opens, and when it closes unless
-  `alertStrategy.notificationPrompts` says otherwise (a log match incident only when it opens).
-  `webhook_tokenauth` and `webhook_basicauth` channels get a POST of Google's incident JSON (version
-  1.2), and `pubsub` channels get the same JSON published to their topic. `email`, `sms`, `slack`,
-  `pagerduty` and `google_chat` channels are recorded in the log, not sent. A snoozed policy still
-  opens incidents but notifies nobody.
-- **Uptime checks** run on their `period` against the `host` of their `monitored_resource`, with the
-  `http_check` port and path (or the `tcp_check` port): accepted status codes (any 2xx by default),
-  content matchers, basic auth, headers, method and body. Each run writes
-  `uptime_check/check_passed` and `request_latency`, so alert policies on them work.
-- **Only this machine is contacted.** Uptime checks run only against hosts on this machine (localhost,
-  `*.localhost`, loopback addresses), and webhooks are sent only there, so a config copied from a real
-  project can't probe production or page a real on-call system. A check of another host doesn't run,
-  and the log says so once; a webhook to another host is logged as not sent.
+Service metrics become visible when the request finishes or at the next Monitoring pass for
+queue and subscription snapshots. Cloud Run instance counts are sampled at request completion.
+A project's metrics scope includes its own series and those of projects added through
+`locations/global/metricsScopes/PROJECT/projects`. Terraform manages these memberships with
+`google_monitoring_monitored_project`. [Google Cloud metric catalog](https://docs.cloud.google.com/monitoring/api/metrics_gcp), [Metrics scopes API](https://docs.cloud.google.com/monitoring/settings/manage-api)
 
-Not emulated in alerting: MQL and PromQL conditions (logged as unsupported; they never fire), forecast
-conditions, `notificationChannelStrategy`, label extractors on log match conditions, aggregations on
-absence conditions, aligners and reducers beyond those `ListTimeSeries` has, uptime checks of resource
-groups, JSON path content matchers and SSL certificate checks. `AND_WITH_MATCHING_RESOURCE` is judged
-like `AND`. [`examples/gcp/terraform/monitoring-alerts`](examples/gcp/terraform/monitoring-alerts) alerts on a
-custom metric through Pub/Sub and a webhook, and on an uptime check.
+SLOs compute request ratios, distribution cuts, and windows based on boolean success, metric
+means and sums, or request ratios. A window without observations is omitted. Distribution cuts
+estimate partial buckets from their overlap. Basic availability and latency SLIs use the Cloud
+Run revision's service metrics. `ListTimeSeries` accepts `select_slo_health`,
+`select_slo_compliance`, `select_slo_budget_fraction` and `select_slo_burn_rate`. Burn-rate
+threshold alerts use a lookback supplied as the selector's second argument. [SLO time series selectors](https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring/api/timeseries-selectors)
+
+PromQL uses the upstream Apache-2.0 Prometheus engine over stored numeric samples and distributions.
+Under `/v1/projects/PROJECT/location/global/prometheus/api/v1/`, the API serves `query`,
+`query_range`, `series`, `labels` and `label/NAME/values`. The adapter maps
+`custom.googleapis.com/foo` to `custom_googleapis_com:foo` and
+`prometheus.googleapis.com/NAME/gauge` to `NAME`. It exposes resource and metric labels and
+uses the `metric_` prefix when they collide. DELTA samples retain their stored interval
+values. Stored distributions are exposed as native histograms with custom bucket boundaries.
+Series computed from logs are available through `ListTimeSeries`.
+`QueryTimeSeries` returns `UNIMPLEMENTED` for MQL. MQL alert conditions are stored and reported
+as unsupported during evaluation. [Google Cloud PromQL mapping](https://docs.cloud.google.com/monitoring/promql), [MQL deprecation](https://docs.cloud.google.com/stackdriver/docs/deprecations/mql)
+
+About every 10 seconds, gcp-local evaluates enabled alert policies and runs due uptime checks.
+
+- **Conditions** support thresholds, ratios, metric absence, log match and PromQL. Thresholds
+  support aggregations, trigger counts or percentages, and missing-data settings. Forecast
+  options fit a straight line to the timestamped samples in the condition's duration window
+  and compare the value at the forecast horizon. PromQL conditions alert while the expression
+  returns a series for the configured duration.
+- **Incidents** and notifications are recorded in the `gcp-local-alerts` log. Open incidents
+  survive restarts. Disabling or deleting a policy closes its incidents. Snoozes suppress
+  notifications.
+- **Notifications** use incident JSON 1.2 for webhook and Pub/Sub channels. Email, SMS, Slack,
+  PagerDuty and Google Chat payloads are stored in the local notification outbox, visible on
+  the alert policy's console page. Slack and Google Chat also POST to a local webhook when the
+  channel has a local `url` label. Provider credentials stay out of outbox payloads.
+- **Uptime checks** probe local HTTP(S) and TCP endpoints and write `check_passed` and
+  `request_latency`. A resource group probes each locally resolvable member. Checks can use a
+  Cloud Run service URL or a load balancer listener URL directly, or select the corresponding
+  monitored resource. Private Service Directory checks resolve endpoint URLs from
+  `service-directory.json` in gcp-local's state directory. Keys are full Service Directory
+  service names, and values are lists of local URLs. For example,
+  `{"projects/my-project/locations/us-central1/namespaces/internal/services/checkout":["http://localhost:8080"]}`.
+  Uptime checks and webhook redirects stay on this machine.
+
+The Service Directory management API, synthetic monitors, Prometheus collection, Application
+Monitoring and App Hub are outside this emulation. Alerting stores
+`notificationChannelStrategy`, log-match label extractors, and absence aggregations without
+applying them. Uptime JSON path matchers are also stored without evaluation.
+`AND_WITH_MATCHING_RESOURCE` is evaluated as `AND`.
+
+The [Monitoring Terraform example](examples/gcp/terraform/monitoring) includes an SLO, a
+burn-rate alert, a PromQL alert and a monitored project. The
+[Monitoring alerts example](examples/gcp/terraform/monitoring-alerts) delivers to Pub/Sub and
+a local webhook.
 
 ## Cloud DNS
 
@@ -1392,6 +1419,75 @@ Terraform sees no drift:
 `gcp-local terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
 and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
 balancers: a target HTTPS proxy still serves plain HTTP.
+
+## Secret Manager
+
+Secrets and versions work as in Secret Manager, over gRPC and REST on port 9005. Beyond the basics:
+
+- **Regional secrets** (`projects/P/locations/L/secrets/S`) are served by the same port, so a client or
+  Terraform's `secret_manager_regional_custom_endpoint` pointed at it works. A regional secret has no
+  replication policy; its ID is a separate namespace from global secrets'.
+- **Project numbers**: names the API returns carry the project number
+  (`projects/123456789012/secrets/s`), as Google's do. Requests take the ID or the number. To get IDs
+  back, set `"secret_manager": {"project_ids": true}` in the config file. With `iam.enforce`, policies are
+  matched on either form.
+- **Notifications**: a secret with `topics` publishes to them in gcp-local's Pub/Sub (when it runs):
+  `SECRET_CREATE`, `SECRET_UPDATE`, `SECRET_DELETE` (with `deleteType` `REQUESTED` or `EXPIRATION`),
+  `SECRET_VERSION_ADD`, `_ENABLE`, `_DISABLE`, `_DESTROY` and `_DESTROY_SCHEDULED`, and `SECRET_ROTATE`.
+  Attributes are Google's: `eventType`, `dataFormat` (`JSON_API_V1`), `secretId`, `timestamp`, and
+  `versionId` on version events. The data is the JSON of the secret or version. A topic that doesn't
+  exist is skipped without an error.
+- **Rotation**: at `rotation.next_rotation_time` the secret publishes `SECRET_ROTATE`, then
+  `next_rotation_time` moves to the next whole `rotation_period` after now. With no period the rotation
+  happens once and `rotation` is cleared. Rotation needs a topic, and a period of at least an hour.
+- **Expiry**: a secret is deleted at `expire_time` (or `ttl` after creation or update).
+- **Delayed destruction**: with `version_destroy_ttl` (at least 24 hours), destroying a version
+  disables it and sets `scheduled_destroy_time`; the version is destroyed then. Enabling it first
+  cancels the destruction. (Google's API has no `DESTROY_SCHEDULED` state: the version reads `DISABLED`.)
+- **List filters** on secrets and versions use Google's syntax: `name:`, `labels.k=v`, `create_time>`,
+  `state:(ENABLED OR DISABLED)`, `NOT`, `-`, `AND`, `OR` (binding tighter than `AND`), parentheses, and
+  `field:*` for "is set". There are no regular expressions, as in the REST API. With a filter,
+  `total_size` is 0, as in Google's.
+
+Everything timed runs on the service clock once a second (`Tick` in tests). Secret CMEK is stored
+without checking the key.
+
+## Service account keys, signing and workload identity federation
+
+- **Google-managed keys**: each service account has an RSA key pair gcp-local keeps, listed by
+  `keys.list` as `SYSTEM_MANAGED` (it can't be deleted or disabled and never rotates). Its public half
+  is served by the gateway where Google serves it, so verifiers work with a certs URL pointed at the
+  gateway: `/service_accounts/v1/jwk/EMAIL`, `/service_accounts/v1/metadata/x509/EMAIL` and
+  `/robot/v1/metadata/x509/EMAIL`. Keys uploaded or made by `keys.create` are served too, until disabled.
+- **IAM Credentials** on the gateway (`/iam_credentials/v1/projects/-/serviceAccounts/EMAIL:VERB`, also
+  without enforcement): `generateAccessToken`, `signBlob` and `signJwt`. The last two sign with the
+  account's system-managed key (RS256), so `signJwt` output checks out against the JWK above. They need
+  `iam.serviceAccounts.signBlob` and `signJwt` when IAM is enforced (the Token Creator role). Delegation
+  chains (`delegates`) answer 501.
+- **Key upload** (`keys.upload`) takes an RSA public key in a PEM X.509 certificate. A JWT signed with the
+  private half is accepted as the account.
+- **Undelete**: deleting a service account keeps it for 30 days on the IAM clock. `serviceAccounts.undelete`
+  takes its unique ID and restores the email and ID, not its keys or policy. The email can be reused
+  meanwhile; then undelete fails with `ALREADY_EXISTS`.
+- **Workload identity federation**: workload identity pools and providers
+  (`projects/N/locations/global/workloadIdentityPools/...`, on the IAM port, so Terraform's
+  `iam_beta_custom_endpoint` reaches them). OIDC providers (issuer and allowed audiences, with the issuer's
+  keys from `jwks_json` or fetched from its `/.well-known/openid-configuration` over HTTP, local and private
+  addresses included) and AWS providers (account ID) exchange tokens. SAML and X.509 providers are stored
+  without evaluation. Attribute mappings and attribute conditions are CEL on `assertion`, `google` and
+  `attribute`, with `extract` and the string functions. Deleted pools and providers can be undeleted for
+  30 days. Pool and provider calls aren't permission-checked.
+- **Token exchange**: the gateway serves `POST /sts/v1/token` (RFC 8693). Point a credential
+  configuration's `token_url` at it. An OIDC token is verified against the provider, mapped, checked
+  against the condition and exchanged for an access token that is the principal
+  `principal://iam.googleapis.com/projects/N/locations/global/workloadIdentityPools/POOL/subject/SUBJECT`,
+  and so a member of `principalSet://.../POOL/*`, `/group/G` and `/attribute.NAME/VALUE`. Policies can name
+  any of these, and with `roles/iam.workloadIdentityUser` on a service account the token can call
+  `generateAccessToken` for it.
+- **AWS identities**: gcp-local never calls AWS. It sends the signed `GetCallerIdentity` request to the
+  address in `AWS_ENDPOINT_URL_STS` or `AWS_ENDPOINT_URL` (aws-local's) and uses that answer, so aws-local
+  checks the signature. With neither set, AWS exchanges are refused. An address under `amazonaws.com` is
+  refused too.
 
 ## Enforcing IAM
 
