@@ -857,10 +857,20 @@ func checkTasks(t *testing.T, base int, output func(string) string) {
 // checkNetwork reads what Terraform built: the peering is active on both
 // sides, and the internal address came from the subnetwork.
 func checkNetwork(t *testing.T, base int, output func(string) string) {
-	if ip := output("db_proxy_ip"); ip != "10.10.0.2" {
-		t.Errorf("db_proxy_ip: %s", ip)
+	// The address and the PSC forwarding rule both take an IP from the
+	// workloads subnetwork, created at the same time: between them they hold
+	// the first two after the gateway, in whichever order Terraform made them.
+	res, err := http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/regions/europe-west1/forwardingRules/psc-producer", base+8))
+	if err != nil {
+		t.Fatal(err)
 	}
-	res, err := http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8))
+	var rule struct{ IPAddress string }
+	json.NewDecoder(res.Body).Decode(&rule)
+	res.Body.Close()
+	if got := []string{output("db_proxy_ip"), rule.IPAddress}; !slices.Equal(got, []string{"10.10.0.2", "10.10.0.3"}) && !slices.Equal(got, []string{"10.10.0.3", "10.10.0.2"}) {
+		t.Errorf("db_proxy_ip and the PSC forwarding rule's IP: %v, want 10.10.0.2 and 10.10.0.3", got)
+	}
+	res, err = http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8))
 	if err != nil {
 		t.Fatal(err)
 	}
