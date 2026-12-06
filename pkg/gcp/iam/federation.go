@@ -51,6 +51,7 @@ type wifPool struct {
 	DisplayName string `json:"displayName,omitempty"`
 	Description string `json:"description,omitempty"`
 	State       string `json:"state"`
+	Mode        string `json:"mode,omitempty"`
 	Disabled    bool   `json:"disabled,omitempty"`
 	ExpireTime  string `json:"expireTime,omitempty"`
 }
@@ -89,7 +90,7 @@ type wifPath struct {
 	Provider  string // "" unless the path is under providers
 	Providers bool   // the providers collection of Pool
 	Operation string
-	Verb      string // "undelete"
+	Verb      string // "undelete" or "listAttestationRules"
 }
 
 // parseWIFPath recognises the workload identity federation routes:
@@ -105,7 +106,7 @@ func parseWIFPath(path string) (wifPath, bool) {
 	p := wifPath{Project: segs[1]}
 	last := segs[len(segs)-1]
 	if name, verb, ok := strings.Cut(last, ":"); ok {
-		if verb != "undelete" {
+		if verb != "undelete" && verb != "listAttestationRules" {
 			return wifPath{}, false
 		}
 		segs[len(segs)-1], p.Verb = name, verb
@@ -232,6 +233,13 @@ func (s *Service) federationCall(db *sql.DB, project string, p wifPath, r *http.
 				return nil, err
 			}
 			return presentPool(pool, project), nil
+		case r.Method == http.MethodGet && p.Verb == "listAttestationRules":
+			// The provider reads a pool's attestation rules (trust domain
+			// pools). gcp-local has none to keep.
+			if _, err := s.loadPool(db, p.poolName(project)); err != nil {
+				return nil, err
+			}
+			return map[string]any{"attestationRules": []any{}}, nil
 		case r.Method == http.MethodPatch && p.Verb == "":
 			return s.patchPool(db, project, p, q.Get("updateMask"), body)
 		case r.Method == http.MethodDelete && p.Verb == "":
@@ -334,7 +342,10 @@ func (s *Service) createPool(db *sql.DB, project, id string, body map[string]any
 		return nil, e
 	}
 	p := &wifPool{Name: "projects/" + project + "/locations/global/workloadIdentityPools/" + id,
-		DisplayName: in.DisplayName, Description: in.Description, Disabled: in.Disabled, State: "ACTIVE"}
+		DisplayName: in.DisplayName, Description: in.Description, Disabled: in.Disabled, State: "ACTIVE", Mode: in.Mode}
+	if p.Mode == "" {
+		p.Mode = "FEDERATION_ONLY"
+	}
 	if _, e := s.loadPool(db, p.Name); e == nil {
 		return nil, wifErr(409, "ALREADY_EXISTS", "Requested entity already exists")
 	}
