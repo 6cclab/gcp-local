@@ -115,6 +115,7 @@ require (
 require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 
 require (
+	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
 	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3

@@ -3,11 +3,10 @@ package artifactregistry
 // apt: a Debian repository whose distribution is the repository's ID and
 // whose one component is main, the way Artifact Registry lays it out:
 //
-//	deb [trusted=yes] http://localhost:PORT/apt/projects/PROJECT REPOSITORY main
+//	deb http://localhost:PORT/apt/projects/PROJECT REPOSITORY main
 //
 // Packages come in through the API's aptArtifacts:create upload. Release and
 // the Packages indexes are built from the stored packages on each request.
-// gcp-local doesn't sign them; mark the source trusted=yes.
 
 import (
 	"archive/tar"
@@ -23,6 +22,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"github.com/klauspost/compress/zstd"
@@ -44,9 +44,9 @@ func debControl(deb []byte) (string, error) {
 	for len(rest) >= 60 {
 		name := strings.TrimRight(strings.TrimSpace(string(rest[:16])), "/")
 		var size int
-		fmt.Sscanf(strings.TrimSpace(string(rest[48:58])), "%d", &size)
+		_, err := fmt.Sscanf(strings.TrimSpace(string(rest[48:58])), "%d", &size)
 		body := rest[60:]
-		if size > len(body) {
+		if err != nil || size < 0 || size > len(body) {
 			return "", fmt.Errorf("truncated archive")
 		}
 		body, rest = body[:size], body[size:]
@@ -123,6 +123,10 @@ func (s *Service) uploadApt(db *sql.DB, repo *artifactregistrypb.Repository, n r
 	if len(data) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "The upload is empty: send the .deb as the request body.")
 	}
+	return s.storeApt(db, repo, n, data, filename, false)
+}
+
+func (s *Service) storeApt(db *sql.DB, repo *artifactregistrypb.Repository, n repoName, data []byte, filename string, fetched bool) (proto.Message, error) {
 	control, err := debControl(data)
 	fields := controlFields(control)
 	if err != nil || fields["Package"] == "" {
@@ -144,7 +148,7 @@ func (s *Service) uploadApt(db *sql.DB, repo *artifactregistrypb.Repository, n r
 	if _, ok := loadFile(db, repo.Name, pkg, version, name); ok {
 		return nil, status.Errorf(codes.AlreadyExists, "%s already exists in %s.", name, n.ID)
 	}
-	if _, err := s.putFileLocked(db, repo.Name, pkg, version, name, data, false); err != nil {
+	if _, err := s.putFileLocked(db, repo.Name, pkg, version, name, data, fetched); err != nil {
 		return nil, err
 	}
 	setFileMeta(db, repo.Name, fileRow{Pkg: pkg, Version: version, Name: name}, strings.TrimRight(control, "\n"))
@@ -161,23 +165,38 @@ func (a *artReq) serveApt() {
 		a.plain(405, "Method not allowed")
 		return
 	}
-	if a.repo.Mode != artifactregistrypb.Repository_STANDARD_REPOSITORY {
-		a.plain(404, "gcp-local serves standard apt repositories only.")
+	kind, rest, _ := strings.Cut(a.rest, "/")
+	if a.remote() {
+		rel := rest
+		switch kind {
+		case "dists":
+			rel = "dists/" + a.n.ID + "/" + rest
+		case "pool":
+			rel = "pool/" + rest
+		}
+		a.aptRemote(rel)
 		return
 	}
-	kind, rest, _ := strings.Cut(a.rest, "/")
+	if kind == "upstream" {
+		a.plain(404, "Not found")
+		return
+	}
 	if kind == "pool" {
 		a.aptPool(rest)
 		return
 	}
-	files, err := filesWithMeta(a.db, a.repo.Name)
+	files, err := a.osFiles(aptIdentity)
 	if err != nil {
 		a.plain(500, err.Error())
 		return
 	}
 	archs := map[string]bool{}
+	date := a.repo.GetUpdateTime().AsTime()
 	for _, f := range files {
 		archs[aptArch(f.Meta)] = true
+		if f.Created.After(date) {
+			date = f.Created
+		}
 	}
 	index := func(arch string) []byte {
 		var b bytes.Buffer
@@ -199,9 +218,15 @@ func (a *artReq) serveApt() {
 		list = append(list, "amd64")
 	}
 	sort.Strings(list)
-	// There is no InRelease: gcp-local doesn't sign, and apt falls back to Release.
-	if rest == "Release" {
-		a.bytes("text/plain; charset=utf-8", a.aptRelease(list, index))
+	switch rest {
+	case "Release":
+		a.bytes("text/plain; charset=utf-8", a.aptRelease(list, index, date))
+		return
+	case "InRelease", "Release.gpg":
+		a.aptSigned(rest, a.aptRelease(list, index, date))
+		return
+	case "repo-signing-key.gpg":
+		a.aptPublicKey()
 		return
 	}
 	for _, arch := range list {
@@ -222,8 +247,8 @@ func aptArch(control string) string { return controlFields(control)["Architectur
 
 // aptStanza is a package's entry in Packages: its control fields, where to
 // fetch it and its checksums.
-func (a *artReq) aptStanza(f metaFile) string {
-	content, ok := loadFile(a.db, a.repo.Name, f.Pkg, f.Version, f.Name)
+func (a *artReq) aptStanza(f osFile) string {
+	content, ok := loadFile(f.leaf.db, f.leaf.repo.Name, f.Pkg, f.Version, f.Name)
 	if !ok {
 		return ""
 	}
@@ -234,10 +259,10 @@ func (a *artReq) aptStanza(f metaFile) string {
 			hex.EncodeToString(m5[:]), hex.EncodeToString(s1[:]), hex.EncodeToString(s256[:]))
 }
 
-func (a *artReq) aptRelease(archs []string, index func(string) []byte) []byte {
+func (a *artReq) aptRelease(archs []string, index func(string) []byte, date time.Time) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "Origin: gcp-local\nLabel: %s\nSuite: %s\nCodename: %s\nDate: %s\nArchitectures: %s\nComponents: %s\nDescription: Artifact Registry repository %s\n",
-		a.n.ID, a.n.ID, a.n.ID, a.s.now().UTC().Format("Mon, 02 Jan 2006 15:04:05 UTC"), strings.Join(archs, " "), aptComponent, a.n.ID)
+		a.n.ID, a.n.ID, a.n.ID, date.UTC().Format("Mon, 02 Jan 2006 15:04:05 UTC"), strings.Join(archs, " "), aptComponent, a.n.ID)
 	type entry struct {
 		path string
 		data []byte
@@ -272,14 +297,40 @@ func gz(b []byte) []byte {
 
 func (a *artReq) aptPool(rest string) {
 	file := strings.ReplaceAll(rest, ":", "%3a")
-	files, _ := filesWithMeta(a.db, a.repo.Name)
+	files, _ := a.osFiles(aptIdentity)
 	for _, f := range files {
 		if f.Name == file {
-			if c, ok := loadFile(a.db, a.repo.Name, f.Pkg, f.Version, f.Name); ok {
+			if c, ok := loadFile(f.leaf.db, f.leaf.repo.Name, f.Pkg, f.Version, f.Name); ok {
 				a.bytes("application/vnd.debian.binary-package", c.Content)
 				return
 			}
 		}
 	}
 	a.plain(404, "Not found")
+}
+
+func aptIdentity(f metaFile) string {
+	return f.Pkg + "\000" + f.Version + "\000" + aptArch(f.Meta)
+}
+
+// aptRemote preserves upstream signatures and paths under the remote prefix.
+func (a *artReq) aptRemote(rel string) {
+	if rel == "" || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "../") || path.Clean(rel) != rel {
+		a.plain(404, "Not found")
+		return
+	}
+	ttl := 2 * time.Minute
+	deb := strings.HasSuffix(rel, ".deb")
+	if deb {
+		ttl = 100 * 365 * 24 * time.Hour
+	}
+	body, ctype, ok := a.upstreamDoc(escapeURLPath(rel), "", ttl)
+	if !ok {
+		a.plain(404, "Not found")
+		return
+	}
+	if deb {
+		a.s.storeApt(a.db, a.repo, a.n, body, path.Base(rel), true)
+	}
+	a.bytes(ctype, body)
 }

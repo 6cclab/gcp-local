@@ -277,7 +277,7 @@ var examples = []example{
 		afterApply: checkRunJob,
 	},
 	{
-		dir: "artifactregistry", files: []string{"main.tf"}, resources: 6,
+		dir: "artifactregistry", files: []string{"main.tf"}, resources: 9,
 		imports: []importCheck{{"google_artifact_registry_repository.releases", "projects/my-project/locations/europe-west1/repositories/releases",
 			[]string{"immutable_tags = true", `"europe-west1-docker.pkg.dev/my-project/releases"`}}},
 		applyAfterImport: true,
