@@ -167,7 +167,7 @@ without editing your configuration. For the length of the command they add
 with a placeholder key and sends every AWS API call to aws-local. Calls to any other host are
 blocked, except during `init`, which downloads providers and modules. Run `init` once first.
 
-The examples in `examples/aws/terraform/` (S3, messaging, DynamoDB, Lambda, ECS, Kinesis, IAM, secrets,
+The examples in `examples/aws/terraform/` (S3, S3 access points in a VPC, messaging, DynamoDB, Lambda, ECS, Kinesis, IAM, IAM virtual MFA devices, secrets,
 events) each apply, show no changes on a second plan, import, and destroy cleanly with both tools;
 the acceptance tests in `cmd/aws-local` check that.
 
@@ -192,9 +192,9 @@ isn't running and how to start it. The account and region pickers set the scope.
 
 | Service | What works | What doesn't |
 |---|---|---|
-| IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers; `GetCallerIdentity`, `AssumeRole` and its siblings | Policy and trust checks depend on the IAM mode |
-| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves and access point VPC settings are stored without being applied. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
-| VPC | Default VPC and three default subnets per account and region, CIDRs, DNS attributes, private IPv4 allocation, ENIs, Elastic IPs, route tables, gateways, security groups and rules, ACLs, endpoints, peering, DHCP options, prefix lists, and flow log configuration | Routing, filtering, and flow log delivery are stored configuration only. Docker guests use Docker networking. |
+| IAM, STS | Users, groups, roles, policies, instance profiles, access keys, OIDC providers, virtual MFA devices (`CreateVirtualMFADevice`, `EnableMFADevice`, `ResyncMFADevice`, `DeactivateMFADevice`, `ListMFADevices`, `ListVirtualMFADevices`, `DeleteVirtualMFADevice`, tags); `GetCallerIdentity`, `AssumeRole` and its siblings. `GetSessionToken` and `AssumeRole` with `SerialNumber` and `TokenCode` check a real time-based one-time password (RFC 6238, SHA-1, six digits) on the service clock | Policy and trust checks depend on the IAM mode. A code is right for its own 30-second step and the one on either side, and works once; `EnableMFADevice` takes two consecutive codes. `QRCodePNG` is empty (the seed is in `Base32StringSeed`). Only virtual devices exist: no hardware MFA, U2F or passkeys, and no MFA for the account root. Without IAM, STS takes any six-digit code |
+| S3 | Buckets, versioned objects, multipart uploads, presigned URLs (expiry checked), tags, CORS, access points addressed by alias or ARN, bucket and object ACLs, and notifications to SQS, SNS, Lambda and EventBridge. The service clock applies lifecycle expiration, storage-class transitions and multipart aborts. GET and HEAD report expiration dates and rule IDs | Intelligent-Tiering access-pattern moves are stored without being applied. An access point with a `VpcConfiguration` answers only requests through a VPC endpoint in that VPC (see [VPC endpoints](#vpc-endpoints)), and, with IAM enforcement on, a VPC endpoint's policy must allow the access point's ARN. Multi-Region Access Points, Object Lambda, S3 Batch Operations, S3 Tables and Express One Zone directory buckets are outside the emulator scope |
+| VPC | Default VPC and three default subnets per account and region, CIDRs, DNS attributes, private IPv4 allocation, ENIs, Elastic IPs, route tables, gateways, security groups and rules, ACLs, endpoints (a request to an endpoint's name carries `aws:SourceVpce` and `aws:SourceVpc`, is checked against the endpoint's policy, and reaches S3 access points that take only VPC traffic; see [VPC endpoints](#vpc-endpoints)), peering, DHCP options, prefix lists, and flow log configuration | Routing, filtering, and flow log delivery are stored configuration only. Docker guests use Docker networking. A request is "through" an endpoint only by the host name it uses; aws-local doesn't tell which VPC or container sent it. |
 | EC2 | Instance lifecycle, Docker boot scripts and console output, IMDSv2 with instance-profile STS credentials, public and registered AMIs, key pairs, EBS metadata and launch templates | Docker mounts the boot volume at `/mnt/disks/boot`. Additional EBS volumes, attachments, snapshots, and custom AMIs track metadata without copying disk contents. User data runs as a root shell script on first boot. |
 | EC2 Auto Scaling | Docker-backed groups from EC2 launch templates or launch configurations, AZ-aware resizing, EC2 health replacement, standby and instance attachment, scale-in protection and termination policies, scaling activities, simple, step and target tracking policies, timezone-aware schedules, lifecycle hooks, SNS notifications, EventBridge events, rolling instance refresh and warm pools | Launches use the first mixed-instances override. The rest of the mixed instances policy, predictive scaling, capacity reservations, ELB health and attachments, group metric collection settings, and advanced instance refresh preferences including checkpoints are stored. A hibernated warm-pool instance uses EC2 stop and start without preserving memory. |
 | SQS | Standard and FIFO queues, delays, visibility, long polling, dead-letter redrive, message move tasks; JSON and query protocols | |
@@ -214,7 +214,7 @@ isn't running and how to start it. The account and region pickers set the scope.
 | Data Firehose | Direct PUT and Kinesis sources, buffered delivery to S3, HTTP endpoints and Splunk HEC, retries and S3 backup, Redshift staging in S3, Lambda data transformation on all destinations | Redshift loading and delivery to OpenSearch, Elasticsearch, Snowflake, Iceberg and other destinations are stored, not applied. Splunk HEC indexer acknowledgment, format conversion, dynamic partitioning and server-side encryption are stored, not applied |
 | ECR | Private repositories, Docker login/push/pull, image and layer APIs, tag immutability, lifecycle expiration and previews, repository tags | Replication, scanning settings, creation templates and pull-through cache rules are stored, not applied. Repository policies are evaluated in IAM modes. Scans report COMPLETE with empty findings. |
 | Elastic Load Balancing v2 | Application and Network Load Balancers, listeners, rules, target groups, registrations, attributes and tags. ALB handles host, path, header, method, query and source-IP conditions and forwards to Lambda and local or private IPs. Supports weighted groups, load-balancer cookies, fixed responses, redirects, and Cognito or OIDC authentication. NLB forwards TCP to IP targets. HTTP, HTTPS and TCP health checks run on the service clock, and unhealthy targets leave rotation. | HTTPS listeners serve plain HTTP and TLS listeners forward plain TCP. Instance registrations are stored as unused. This checkout has no EC2 address resolver or ECS task registration. Networking settings, access logs, certificates, trust stores, rule transforms, application-cookie stickiness and advanced routing attributes are stored, not applied. Classic and Gateway Load Balancers, UDP forwarding and WAF are outside the emulator's scope. |
-| RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam. MySQL and MariaDB use password authentication. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
+| RDS | Docker-backed PostgreSQL, MySQL and MariaDB; one server per Aurora cluster, with shared writer and reader endpoints; database dumps and restores; parameter, subnet and option groups; tags | Read replicas are independent point-in-time copies. Networking, Multi-AZ, storage sizing, encryption and option groups are stored as configuration. Snapshots contain database objects and data. PostgreSQL IAM database authentication verifies signed tokens for members of rds_iam and, with IAM enforcement on, checks `rds-db:connect` on `arn:aws:rds-db:REGION:ACCOUNT:dbuser:DbiResourceId/USER` for the principal that signed the token (`DbClusterResourceId` for a cluster). MySQL and MariaDB use password authentication: IAM database authentication isn't built for them, because it needs a MySQL protocol proxy for the cleartext-plugin handshake. Oracle, SQL Server, Db2, RDS Proxy, Blue/Green deployments, global clusters, Performance Insights and the RDS Data API are unsupported. |
 | ECS | Clusters, capacity providers, account settings, task definition revisions, EC2 and Fargate tasks, and replica services. Tasks share a Docker network namespace and publish mapped ports on loopback. Task definitions support environment variables, Secrets Manager and SSM parameters, volumes, container dependencies and health checks. Task roles use local STS, execution roles can pull from local ECR and write to CloudWatch Logs, and the service controller replaces stopped tasks and rolls out revisions with circuit-breaker rollback. Without Docker the control plane still advances tasks to RUNNING. | CPU and memory, load balancer associations, Cloud Map configuration, Service Connect, placement settings, and ExecuteCommand requests are stored without applying their effects. StartTask records the supplied instance IDs and runs on the local Docker host. The [Terraform example](../examples/aws/terraform/ecs/) runs two tasks and reads container output from CloudWatch Logs. |
 | ElastiCache | Redis OSS, Valkey and multi-node Memcached clusters in Docker. Redis OSS and Valkey replication groups have real replicas, manual failover and Redis Cluster sharding. Serverless caches run one Redis OSS or Valkey node. Supports AUTH tokens, named ACL users and user groups, local RDB snapshots with copy and restore, parameter groups, subnet groups, security groups and tags. | The API returns `localhost` and mapped ports. Connections use plain TCP even when transit encryption is enabled. Network placement, security groups, encryption settings, maintenance, automatic failover settings and managed backup schedules are stored without applying AWS infrastructure behavior. Supported runtime parameters are applied with Redis `CONFIG SET`. |
 | Lambda | Zip and image functions, versions, aliases, permissions, ZIP layers mounted read-only at `/opt`, function URLs with payload format 2.0 and CORS, sync, async and dry-run invokes, output in CloudWatch Logs, event source mappings for SQS, DynamoDB Streams and Kinesis. `InvokeWithResponseStream` answers with `PayloadChunk` and `InvokeComplete` events. `RESPONSE_STREAM` function URLs answer in chunks and read the `awslambda.HttpResponseStream.from` status, headers and cookies | Response streaming is not live. The Runtime Interface Emulator in AWS's base images returns a streaming function's output only when the function finishes, so aws-local frames that output as a stream (32 KiB chunks) and the first byte arrives after the function returns. On a `RESPONSE_STREAM` URL, output with no `HttpResponseStream` prelude is read as a payload format 2.0 response when it parses as one, and sent as the body otherwise |
@@ -470,10 +470,8 @@ delegation to access points. Bucket and object ACL grants contribute resource pe
 canonical accounts and public groups when object ownership permits ACLs. Explicit policy denies
 take precedence. `BucketOwnerEnforced` disables ACL grants.
 
-The emulator omits SCPs, RCPs, IAM Identity Center, VPC endpoint policies, `aws:SourceVpc`,
-and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
-with `AdministratorAccess` available for evaluation. The IAM evaluator checks MFA presence via
-a token code on `GetSessionToken`. It accepts that code without validating it. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
+The emulator omits SCPs, RCPs, IAM Identity Center and SigV4A. AWS-managed policy ARNs are accepted as placeholders,
+with `AdministratorAccess` available for evaluation. In `log` and `enforce` modes, STS checks the issuer, signature, audience,
 and expiry of web identity tokens before evaluating role trust. It verifies local Cognito tokens
 in-process. Other issuers' signing keys come from their OpenID discovery document, over HTTPS
 (plain HTTP only from local and private addresses), and are cached for an hour. Step Functions exposes
@@ -491,6 +489,37 @@ Calls to a WebSocket connection's `@connections` API are `execute-api:ManageConn
 method is `execute-api:InvalidateCache` on `API/STAGE/METHOD/PATH`. Requests to an API's own
 methods aren't checked as `execute-api:Invoke`: an `AWS_IAM` method lets in any signed request.
 Only a private API's resource policy is evaluated.
+
+### MFA
+
+`CreateVirtualMFADevice` returns the device's base32 seed. `EnableMFADevice` needs two consecutive codes
+from it, `GetSessionToken` and `AssumeRole` need one (`SerialNumber` and `TokenCode`, for the IAM user
+that owns the device), and a wrong, reused or out-of-window code is `AccessDenied`. Codes are checked on
+the service clock, so a test that steps the clock decides which code is right. A session issued with a
+code carries `aws:MultiFactorAuthPresent` and `aws:MultiFactorAuthAge` (seconds since the code was
+checked, on the service clock). A trust policy that asks for MFA is satisfied by an `AssumeRole` call with
+a code, or by a caller whose own session used one. A role session doesn't pass MFA on to the next
+role it assumes.
+
+### VPC endpoints
+
+A request is through a VPC endpoint when it goes to the endpoint's name:
+`vpce-ID.SERVICE.REGION.vpce.localhost` (S3 adds the bucket or access point label in front:
+`NAME.vpce-ID.s3.REGION.vpce.localhost`). Send an SDK there with a custom endpoint URL, as for
+private REST APIs. The edge looks the endpoint up in EC2, in any account, and then:
+
+- `aws:SourceVpce` and `aws:SourceVpc` hold the endpoint's and its VPC's ids, and `aws:SourceIp` is
+  replaced by `aws:VpcSourceIp`;
+- with IAM enforcement on, the endpoint's policy document is evaluated as an extra layer: a request needs
+  an allowing statement there as well as in its identity and resource policies, and an explicit deny in
+  any of them wins. An endpoint with no policy allows everything. `ModifyVpcEndpoint` changes take effect on
+  the next request. Through an S3 access point, the policy must allow the access point's ARN;
+- an S3 access point created with a `VpcConfiguration` refuses, with `AccessDenied`, a request that isn't
+  through an endpoint in that VPC. This holds with IAM enforcement off too.
+
+aws-local doesn't see which container or VPC a request came from, so a request to the plain host is never
+"through" an endpoint, even from an EC2 instance container in the endpoint's VPC. Gateway and interface
+endpoints are treated the same, and the endpoint isn't checked against the service named in the host.
 
 ## Reset
 

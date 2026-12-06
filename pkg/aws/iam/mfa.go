@@ -96,6 +96,21 @@ type listMFADevicesOut struct {
 	pageOut
 }
 
+type tagMFADeviceIn struct {
+	SerialNumber string `json:"SerialNumber"`
+	Tags         []Tag  `json:"Tags"`
+}
+
+type untagMFADeviceIn struct {
+	SerialNumber string   `json:"SerialNumber"`
+	TagKeys      []string `json:"TagKeys"`
+}
+
+type listMFADeviceTagsIn struct {
+	SerialNumber string `json:"SerialNumber"`
+	pageIn
+}
+
 type listVirtualMFADevicesIn struct {
 	AssignmentStatus string `json:"AssignmentStatus"`
 	pageIn
@@ -154,6 +169,26 @@ func (s *Service) registerMFA() {
 			}
 			return remove(ctx, tx, kindMFA, in.SerialNumber)
 		})
+	})
+	protocol.Register(t, "TagMFADevice", func(ctx context.Context, in *tagMFADeviceIn) (*struct{}, error) {
+		return nil, update(s, ctx, kindMFA, in.SerialNumber, func(d *mfaRec, _ *sql.Tx, _ protocol.Caller) (err error) {
+			d.Tags, err = addTags(d.Tags, in.Tags)
+			return err
+		})
+	})
+	protocol.Register(t, "UntagMFADevice", func(ctx context.Context, in *untagMFADeviceIn) (*struct{}, error) {
+		return nil, update(s, ctx, kindMFA, in.SerialNumber, func(d *mfaRec, _ *sql.Tx, _ protocol.Caller) error {
+			d.Tags = removeTags(d.Tags, in.TagKeys)
+			return nil
+		})
+	})
+	protocol.Register(t, "ListMFADeviceTags", func(ctx context.Context, in *listMFADeviceTagsIn) (*listTagsOut, error) {
+		d, _, err := read[mfaRec](s, ctx, kindMFA, in.SerialNumber)
+		if err != nil {
+			return nil, noSuchDevice(in.SerialNumber)
+		}
+		items, po, err := page(d.Tags, in.pageIn)
+		return &listTagsOut{Tags: items, pageOut: po}, err
 	})
 	protocol.Register(t, "ListVirtualMFADevices", func(ctx context.Context, in *listVirtualMFADevicesIn) (*listVirtualMFADevicesOut, error) {
 		switch in.AssignmentStatus {
