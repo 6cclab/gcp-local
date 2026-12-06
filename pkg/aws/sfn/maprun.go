@@ -451,6 +451,14 @@ func (m *mapRun) prepare(now time.Time) {
 	m.items = len(selected)
 	m.inputs = selected
 	m.sizes = slices.Repeat([]int{1}, len(selected))
+	if m.spec.Batcher == nil {
+		for i, input := range selected {
+			if err := asl.CheckItemInput(m.spec.State, i, input); err != nil {
+				m.finish(now, asl.FailureFor(err))
+				return
+			}
+		}
+	}
 	if batcher := m.spec.Batcher; batcher != nil {
 		batches, err := batchItems(selected, batcher.MaxItems, batcher.MaxBytes, batcher.BatchInput)
 		if err != nil {
@@ -515,10 +523,7 @@ func (m *mapRun) pollChildren(now time.Time) bool {
 }
 
 func (m *mapRun) exceeded(failed int) bool {
-	if failed == 0 {
-		return false
-	}
-	return float64(failed) > m.toleratedCount || 100*float64(failed)/float64(max(m.items, 1)) > m.toleratedPercent
+	return asl.ToleranceExceeded(failed, m.items, m.toleratedCount, m.toleratedPercent)
 }
 
 func (m *mapRun) startChild(index int, now time.Time) error {
@@ -586,7 +591,7 @@ func (m *mapRun) counts(executions bool) map[string]int {
 		case m.awaiting != nil && m.awaiting[index]:
 			out["pendingRedrive"] += weight
 			continue
-		case !m.started[index]:
+		case index >= len(m.started) || !m.started[index]: // the run failed before it started any child
 			out["pending"] += weight
 			continue
 		}
