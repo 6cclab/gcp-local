@@ -1,4 +1,5 @@
 // Package lambda implements the Lambda control plane and invokes functions through the Runtime Interface Emulator.
+// Streaming invocations run behind a Runtime API that aws-local hosts (runtimeapi.go), so output is live.
 package lambda
 
 import (
