@@ -1,16 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { envFor } from "./setup";
 
 test.beforeAll(() => {
   const dir = process.env.E2E_DIR!;
-  const cfg = mkdtempSync(join(dir, "drift-network-"));
-  cpSync(resolve(import.meta.dirname, "../../examples/gcp/terraform/network"), cfg, { recursive: true });
+  // One directory per run, so a repeat re-applies the same state: that also
+  // undoes the previous repeat's API change.
+  const cfg = join(dir, "drift-network");
   const options = { cwd: cfg, env: envFor(dir), stdio: "inherit" } as const;
   const binary = join(dir, "gcp-local");
-  execFileSync(binary, ["terraform", "init", "-input=false"], options);
+  if (!existsSync(cfg)) {
+    cpSync(resolve(import.meta.dirname, "../../examples/gcp/terraform/network"), cfg, { recursive: true });
+    execFileSync(binary, ["terraform", "init", "-input=false"], options);
+  }
   execFileSync(binary, ["terraform", "apply", "-auto-approve", "-input=false", "-target=google_compute_subnetwork.workloads"], options);
 });
 
