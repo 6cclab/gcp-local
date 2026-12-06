@@ -177,10 +177,6 @@ func (a *artReq) serveYum() {
 		a.plain(405, "Method not allowed")
 		return
 	}
-	if a.repo.Mode == artifactregistrypb.Repository_VIRTUAL_REPOSITORY {
-		a.plain(404, "gcp-local serves standard and remote yum repositories only.")
-		return
-	}
 	if a.remote() {
 		a.yumRemote()
 		return
@@ -217,10 +213,10 @@ func (a *artReq) serveYum() {
 		a.bytes("application/gzip", gz(primary))
 	case strings.HasPrefix(a.rest, "Packages/"):
 		name := path.Base(a.rest)
-		files, _ := filesWithMeta(a.db, a.repo.Name)
+		files, _ := a.osFiles(yumIdentity)
 		for _, f := range files {
 			if f.Name == name {
-				if c, ok := loadFile(a.db, a.repo.Name, f.Pkg, f.Version, f.Name); ok {
+				if c, ok := loadFile(f.leaf.db, f.leaf.repo.Name, f.Pkg, f.Version, f.Name); ok {
 					a.bytes("application/x-rpm", c.Content)
 					return
 				}
@@ -234,7 +230,7 @@ func (a *artReq) serveYum() {
 
 // yumPrimary builds primary.xml: one entry per stored rpm.
 func (a *artReq) yumPrimary() ([]byte, error) {
-	files, err := filesWithMeta(a.db, a.repo.Name)
+	files, err := a.osFiles(yumIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -312,4 +308,10 @@ func (a *artReq) yumRemote() {
 		return
 	}
 	a.bytes(ctype, body)
+}
+
+func yumIdentity(f metaFile) string {
+	var info rpmInfo
+	json.Unmarshal([]byte(f.Meta), &info)
+	return f.Pkg + "\000" + f.Version + "\000" + info.Arch
 }

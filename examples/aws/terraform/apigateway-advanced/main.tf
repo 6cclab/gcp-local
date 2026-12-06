@@ -80,6 +80,9 @@ resource "aws_api_gateway_integration_response" "hello_ok" {
   http_method = aws_api_gateway_method.hello.http_method
   status_code = aws_api_gateway_method_response.hello_ok.status_code
 
+  # The integration has to exist first; nothing else in this block refers to it.
+  depends_on = [aws_api_gateway_integration.hello]
+
   # $context.requestTimeEpoch changes with each request the integration answers, so
   # a cached response shows by repeating it.
   response_templates = {
