@@ -179,6 +179,9 @@ func target(r *http.Request) (bucket, key string) {
 		host = h
 	}
 	host = strings.ToLower(host)
+	if _, rest, ok := awslocal.SplitVPCEndpointHost(host); ok {
+		host = rest // a VPC endpoint's name: NAME.vpce-ID.s3.REGION.vpce.localhost
+	}
 	vhost := ""
 	if ap := accessPointHost(host); ap != "" {
 		vhost = ap
@@ -402,6 +405,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ap != nil {
+		// An access point with a VPC configuration answers only requests through a
+		// VPC endpoint in that VPC.
+		if ap.VPC != "" {
+			if endpoint, ok := awslocal.VPCEndpointFrom(rq.ctx); !ok || endpoint.VPC != ap.VPC {
+				writeError(w, r, s3Errorf(403, "AccessDenied", "Access Denied"))
+				return
+			}
+		}
 		rq.accessPoint, rq.bucket = ap, ap.Bucket
 	}
 	if r.Method == http.MethodOptions {

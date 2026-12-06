@@ -54,6 +54,7 @@ func init() {
 		Get[*ssm.Service](s, "ssm").SetPublicParameterResolver(ec2.PublicParameter)
 		svc := ec2.Open(s.StateDir(), s.Clock(), opts)
 		s.OnClose(svc.Close)
+		s.Edge.SetVPCEndpoints(svc.LookupVPCEndpoint)
 		s.OnTick(ec2Ticker{svc})
 		s.Add("ec2", svc.Table(), svc.Handler())
 		s.Provide("ec2", svc)
