@@ -82,6 +82,11 @@ type Options struct {
 	// Client sends http.* calls and connector calls; nil means a plain
 	// HTTP client.
 	Client *http.Client
+	// ConnectorToken returns an access token for a workflow's service
+	// account (projects/P/serviceAccounts/EMAIL), which its connector calls
+	// carry, so a service that enforces IAM checks them as that account. Nil
+	// sends no token: gcp-local isn't enforcing IAM.
+	ConnectorToken func(serviceAccount string) (string, error)
 	// Logs receives sys.log output and call logs; nil drops them.
 	Logs logging.Writer
 }
@@ -650,7 +655,14 @@ func (s *Service) envFor(w *workflowspb.Workflow, ex *executionspb.Execution) *E
 	vars["GOOGLE_CLOUD_WORKFLOW_ID"] = n.Workflow.ID
 	vars["GOOGLE_CLOUD_WORKFLOW_REVISION_ID"] = w.RevisionId
 	vars["GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID"] = n.ID
-	env := &Env{Now: s.opts.Now, Sleep: s.opts.Sleep, HTTP: s.opts.Client, Vars: vars, Connect: s.conn.Call}
+	conn := s.conn
+	if s.opts.ConnectorToken != nil {
+		// Connector calls are the workflow's service account's.
+		c := *s.conn
+		c.Token = func() (string, error) { return s.opts.ConnectorToken(w.GetServiceAccount()) }
+		conn = &c
+	}
+	env := &Env{Now: s.opts.Now, Sleep: s.opts.Sleep, HTTP: s.opts.Client, Vars: vars, Connect: conn.Call}
 	if s.opts.Logs != nil {
 		env.Log = func(severity string, payload any) {
 			s.writeLog(n, w, "workflows.googleapis.com/executions", severity, payload)

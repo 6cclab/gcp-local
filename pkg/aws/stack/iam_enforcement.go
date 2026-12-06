@@ -422,6 +422,9 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 	if err := a.organizationContext(ctx, &req, &policies); err != nil {
 		return a.failure(service, "aws-local couldn't evaluate the organization policies.")
 	}
+	if err := a.endpointPolicy(ctx, service, req); err != nil {
+		return err
+	}
 	result := policy.Evaluate(req, policies)
 	if result.Allowed {
 		return nil
@@ -431,6 +434,40 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 	}
 	message := "User: " + req.Principal + " is not authorized to perform: " + req.Action + " on resource: " + req.Resource + " " + result.Reason(req.Action)
 	return a.failure(service, message)
+}
+
+// endpointPolicy applies the policy of the VPC endpoint a request came
+// through, on top of the other policies: it can only take access away. An
+// endpoint with no policy allows everything. Passing a role isn't a call
+// through the endpoint, so it isn't checked.
+func (a iamAuthorization) endpointPolicy(ctx context.Context, service string, req policy.Request) error {
+	endpoint, ok := awslocal.VPCEndpointFrom(ctx)
+	if !ok || endpoint.Policy == "" || req.Action == "iam:PassRole" {
+		return nil
+	}
+	doc, err := policy.Parse(endpoint.Policy)
+	if err != nil {
+		return a.failure(service, "aws-local couldn't evaluate the VPC endpoint's policy.")
+	}
+	req.Context = maps.Clone(req.Context)
+	req.Context["aws:SourceVpce"] = []string{endpoint.ID}
+	req.Context["aws:SourceVpc"] = []string{endpoint.VPC}
+	result := policy.Evaluate(withEndpointRequest(req), policy.Policies{Resource: []policy.Document{doc}})
+	if result.Allowed {
+		return nil
+	}
+	reason := "because no VPC endpoint policy allows the " + req.Action + " action"
+	if result.Explicit {
+		reason = "with an explicit deny in a VPC endpoint policy"
+	}
+	return a.failure(service, "User: "+req.Principal+" is not authorized to perform: "+req.Action+" on resource: "+req.Resource+" "+reason)
+}
+
+// withEndpointRequest makes the endpoint policy the only grant that counts: the
+// caller needs a matching statement, whatever account it is in.
+func withEndpointRequest(req policy.Request) policy.Request {
+	req.RequireResource, req.Root = true, true
+	return req
 }
 
 func resourceMissing(err error) bool {
@@ -477,6 +514,13 @@ func (a iamAuthorization) trust(ctx context.Context, trust sts.TrustRequest) err
 		caller.Arn = "anonymous"
 	}
 	keys := contextKeys(caller, principal, a.stack.Now())
+	if trust.PrincipalType == "" && ok {
+		// The caller's own session counts: a trust policy can require a caller
+		// that signed in with MFA.
+		if session, found := a.session(ctx, caller.AccessKey); found {
+			a.mfaKeys(keys, session)
+		}
+	}
 	for k, v := range trust.Context {
 		keys[k] = v
 	}
@@ -663,8 +707,18 @@ func (a iamAuthorization) requestContext(ctx context.Context, r *http.Request, c
 		scope["aws:SourceIp"] = []string{address}
 	}
 	scope["aws:SecureTransport"] = []string{strconv.FormatBool(r.TLS != nil)}
+	if endpoint, ok := awslocal.VPCEndpointFrom(ctx); ok {
+		// A request through a VPC endpoint has a private source address, which
+		// IAM reports as aws:VpcSourceIp, not aws:SourceIp.
+		if ip, found := scope["aws:SourceIp"]; found {
+			scope["aws:VpcSourceIp"] = ip
+			delete(scope, "aws:SourceIp")
+		}
+		scope["aws:SourceVpce"] = []string{endpoint.ID}
+		scope["aws:SourceVpc"] = []string{endpoint.VPC}
+	}
 	if session, ok := a.session(ctx, caller.AccessKey); ok {
-		scope["aws:MultiFactorAuthPresent"] = []string{strconv.FormatBool(session.MFA)}
+		a.mfaKeys(scope, session)
 	}
 	if authType, ok := lambda.FunctionURLAuthType(ctx); service == "lambda" && ok {
 		scope["lambda:FunctionUrlAuthType"] = []string{authType}
@@ -673,6 +727,15 @@ func (a iamAuthorization) requestContext(ctx context.Context, r *http.Request, c
 	inputContext(service, r, fields, scope)
 
 	return scope
+}
+
+// mfaKeys sets the MFA condition keys from a session: whether a one-time code
+// was checked when it was issued, and how long ago.
+func (a iamAuthorization) mfaKeys(keys map[string][]string, session awslocal.Session) {
+	keys["aws:MultiFactorAuthPresent"] = []string{strconv.FormatBool(session.MFA)}
+	if session.MFA && session.MFATime > 0 {
+		keys["aws:MultiFactorAuthAge"] = []string{strconv.FormatInt(max(a.stack.Now().Unix()-session.MFATime, 0), 10)}
+	}
 }
 
 // These APIs authenticate through their own token or a confirmation token.

@@ -93,6 +93,10 @@ type Options struct {
 	PrepareBuildImage func(context.Context, string) (string, error)
 
 	Invoker *iamcheck.Guard
+	// WrapAPI wraps the Admin API (gRPC, and REST under /v2/), which gcp-local
+	// guards when it enforces IAM. Invoking a service isn't wrapped: Invoker
+	// checks it. Nil leaves the API as it is.
+	WrapAPI func(http.Handler) http.Handler
 	// IDTokens verifies the identity tokens invoker checks accept: gcp-local's
 	// OIDC signer, which also signs the tokens Tasks, Scheduler and IAM issue.
 	IDTokens interface {
@@ -331,6 +335,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		}
 	}
 	api := rest.Mux(g, r)
+	if s.opts.WrapAPI != nil {
+		api = s.opts.WrapAPI(api)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if n, ok := s.mappedHost(req.Host); ok {
 			s.invoke(w, req, n, "", req.URL.Path)

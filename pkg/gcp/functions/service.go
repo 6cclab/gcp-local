@@ -125,6 +125,10 @@ type Options struct {
 	ContainerEnv map[string]string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// WrapAPI wraps the Admin API (gRPC, and REST under /v2/), which gcp-local
+	// guards when it enforces IAM; calling a function isn't wrapped. Nil
+	// leaves the API as it is.
+	WrapAPI func(http.Handler) http.Handler
 	// ColdStart caps how long a call waits for a new container to listen.
 	ColdStart time.Duration
 	// Logs receives what functions print and a request log per call; nil
@@ -300,6 +304,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		}
 	}
 	api := rest.Mux(g, r)
+	if s.opts.WrapAPI != nil {
+		api = s.opts.WrapAPI(api)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if s.ServeHost(w, req) {
 			return
