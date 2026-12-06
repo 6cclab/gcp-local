@@ -37,6 +37,7 @@ import (
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/gke"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/kms"
@@ -184,7 +185,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open the OIDC signing key: %w", err)
 	}
 	accounts.SetIDTokens(idSigner)
-	enforce := newEnforcement(cfg, store, accounts)
+	// Folders, the organization and Cloud Identity groups.
+	hier := hierarchy.Open(hierarchy.Options{StateDir: cfg.StateDir, Organization: cfg.Organization})
+	defer hier.Close()
+	accounts.SetHierarchy(hier)
+	enforce := newEnforcement(cfg, store, accounts, hier)
 	defer enforce.Close()
 	if cfg.Services["pubsub"].Enabled {
 		// Bucket notifications publish to Pub/Sub.
@@ -522,6 +527,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	gw := gateway.New(cfg.StateDir)
+	gw.SetHierarchy(hier)
 	defer gw.Close()
 	bill, err := billing.Open(cfg.StateDir)
 	if err != nil {

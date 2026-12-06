@@ -28,7 +28,7 @@ var pages = []string{"storage", "secretmanager", "cloudkms", "cloudtasks", "iam"
 
 // keep are the permission prefixes gcp-local can check.
 var keep = []string{"storage.", "secretmanager.", "cloudkms.", "cloudtasks.", "iam.serviceAccounts.",
-	"cloudsql.instances.connect", "cloudsql.instances.get", "cloudsql.instances.login", "iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects.", "run.routes.invoke"}
+	"cloudsql.instances.connect", "cloudsql.instances.get", "cloudsql.instances.login", "iam.serviceAccountKeys.", "iam.roles.", "iam.denypolicies.", "pubsub.", "resourcemanager.projects.", "run.routes.invoke", "resourcemanager.folders.", "resourcemanager.organizations."}
 
 const out = "pkg/gcp/iamcheck/roles.json"
 

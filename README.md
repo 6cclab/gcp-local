@@ -1399,13 +1399,16 @@ match `resource.name` with `startsWith`, `endsWith` or `extract`, and check `res
 `api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', [])` contains the roles whose grants
 the request changes. Resource tags are unavailable, so `matchTag` and `matchTagId` return false.
 
-IAM v2 deny policies attach to projects. Matching deny rules take precedence over allow bindings and
-honor principal and permission exceptions. User and service account principals and the public
-principal set are evaluated. Other principal sets are stored without evaluation. Denial conditions
+IAM v2 deny policies attach to projects, folders and the organization (see
+[Organization, folders and groups](#organization-folders-and-groups)), and the ones along a resource's
+chain all apply. Matching deny rules take precedence over allow bindings and
+honor principal and permission exceptions. User and service account principals, the public
+principal set and `principalSet://goog/group/EMAIL` are evaluated. Other principal sets are stored
+without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: groups, organization and folder policies, and `actAs`. Predefined roles are generated
+Not emulated: `actAs`. Predefined roles are generated
 from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
@@ -1413,6 +1416,53 @@ management and project changes. `testIamPermissions` applies the same allow, con
 checks. With enforcement off, it returns all requested permissions. Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked.
+
+## Organization, folders and groups
+
+gcp-local can have one organization, with folders under it, projects in the folders, and Cloud
+Identity groups as IAM principals. Set the organization in the config file:
+
+```json
+{ "organization": { "id": "123456789012", "display_name": "example.com" } }
+```
+
+Without it there's no organization: folders can't be created, and a project's `parent` is stored as
+sent, as before. The gateway (port 9000) serves:
+
+- **Organizations** (Resource Manager v1 and v3): `get`, `search` (`domain:example.com`,
+  `directoryCustomerId:...`), and the IAM policy methods. `google_organization` works.
+- **Folders** (v2 and v3): create under the organization or another folder (up to 10 levels deep),
+  `get`, `list`, `search`, `patch` of the display name, `move`, `delete`, `undelete`, and the IAM policy
+  methods. Create, move, delete and undelete are operations that are done when they return. Display names
+  are unique among siblings, 3 to 30 characters. A folder with a folder or an active project in it
+  can't be deleted. Deleting is soft: the folder becomes `DELETE_REQUESTED` and `undelete` brings it back.
+  gcp-local never purges it.
+- **Projects**: create (v1 `parent: {"type": "folder", "id": "123"}`, v3 `parent: "folders/123"`) and v3
+  `move`, `projects.search` and `list` by `parent`, v1 `list` with `parent.type` and `parent.id` filters,
+  and v1 `getAncestry`. The parent is kept in the project's metadata. An update that doesn't name
+  the parent keeps it. With an organization set, a parent that doesn't exist is refused.
+- **Cloud Identity groups** (`cloudidentity.googleapis.com/v1`; the Terraform setting is
+  `cloud_identity_custom_endpoint`): groups keyed by email, with memberships whose members are users,
+  service accounts or other groups. `google_cloud_identity_group` and
+  `google_cloud_identity_group_membership` work. Group search beyond `parent`, role changes and
+  transitive membership searches aren't emulated, and the API isn't checked against IAM policies:
+  Google gates it with Workspace admin roles.
+
+Policies inherit as in Google Cloud. With [IAM enforcement](#enforcing-iam) on, a caller holds a
+permission on a resource when a binding on the resource, its project, any folder above it or the
+organization gives it, so a role granted on a folder reaches every project below it and none outside.
+A `group:EMAIL` member matches a caller in the group directly or through nested groups. Deny policies
+on any of those levels are checked first, and conditions work at every level. `testIamPermissions` on a
+project counts the inherited grants. Folder and organization methods need `resourcemanager.folders.*`
+or `resourcemanager.organizations.*` (`get`, `list`, `create`, `update`, `move`, `delete`,
+`undelete`, `getIamPolicy`, `setIamPolicy`); creating a project under a parent needs
+`resourcemanager.projects.create` on it, and moving one needs `resourcemanager.projects.move` on the
+project and `resourcemanager.projects.create` on the destination.
+
+Not emulated: organization policies (constraints), tags and tag bindings, liens, VPC Service
+Controls, Essential Contacts and billing account hierarchy. The
+[hierarchy example](examples/gcp/terraform/hierarchy/) applies, plans, imports and destroys folders,
+a project in them, a group with a member, and folder and organization grants.
 
 ## Commands
 
@@ -1489,7 +1539,8 @@ run `gcp-local start` first. Its tools:
 
 gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
 hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
-a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+a service agent's, or a `project_number` variable. `organization` gives the home an organization
+(see [Organization, folders and groups](#organization-folders-and-groups)). Set a project's number before you use the project: whatever
 already has the old number in it, such as a default account gcp-local created, keeps it until
 `gcp-local reset --project my-project`.
 

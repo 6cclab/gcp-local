@@ -1,6 +1,6 @@
 {
  "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run}",
- "fetched": "2026-12-05",
+ "fetched": "2026-12-06",
  "roles": {
   "roles/cloudkms.admin": [
    "cloudkms.autokeyConfigs.*",
@@ -612,6 +612,8 @@
    "iam.roles.listTagBindings",
    "iam.roles.undelete",
    "iam.roles.update",
+   "resourcemanager.organizations.get",
+   "resourcemanager.organizations.getIamPolicy",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list"
@@ -621,6 +623,8 @@
    "iam.roles.list",
    "iam.roles.listEffectiveTags",
    "iam.roles.listTagBindings",
+   "resourcemanager.organizations.get",
+   "resourcemanager.organizations.getIamPolicy",
    "resourcemanager.projects.get",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list"
@@ -695,6 +699,11 @@
    "pubsub.topics.getIamPolicy",
    "pubsub.topics.list",
    "pubsub.topics.setIamPolicy",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.list",
+   "resourcemanager.folders.setIamPolicy",
+   "resourcemanager.organizations.getIamPolicy",
+   "resourcemanager.organizations.setIamPolicy",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list",
    "resourcemanager.projects.setIamPolicy",
@@ -757,6 +766,9 @@
    "pubsub.subscriptions.list",
    "pubsub.topics.getIamPolicy",
    "pubsub.topics.list",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.list",
+   "resourcemanager.organizations.getIamPolicy",
    "resourcemanager.projects.getIamPolicy",
    "resourcemanager.projects.list",
    "secretmanager.backups.list",
@@ -1040,6 +1052,13 @@
    "resourcemanager.projects.get"
   ],
   "roles/resourcemanager.editor": [
+   "resourcemanager.folders.create",
+   "resourcemanager.folders.delete",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.list",
+   "resourcemanager.folders.undelete",
+   "resourcemanager.folders.update",
+   "resourcemanager.organizations.get",
    "resourcemanager.projects.associateToCapabilityConfig",
    "resourcemanager.projects.create",
    "resourcemanager.projects.get",
@@ -1048,6 +1067,20 @@
    "resourcemanager.projects.update"
   ],
   "roles/resourcemanager.folderAdmin": [
+   "resourcemanager.folders.*",
+   "resourcemanager.folders.create",
+   "resourcemanager.folders.createPolicyBinding",
+   "resourcemanager.folders.delete",
+   "resourcemanager.folders.deletePolicyBinding",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.list",
+   "resourcemanager.folders.move",
+   "resourcemanager.folders.searchPolicyBindings",
+   "resourcemanager.folders.setIamPolicy",
+   "resourcemanager.folders.undelete",
+   "resourcemanager.folders.update",
+   "resourcemanager.folders.updatePolicyBinding",
    "resourcemanager.projects.createPolicyBinding",
    "resourcemanager.projects.deletePolicyBinding",
    "resourcemanager.projects.get",
@@ -1059,17 +1092,39 @@
    "resourcemanager.projects.updatePolicyBinding"
   ],
   "roles/resourcemanager.folderCreator": [
+   "resourcemanager.folders.create",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.list",
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
   "roles/resourcemanager.folderEditor": [
+   "resourcemanager.folders.delete",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.list",
+   "resourcemanager.folders.searchPolicyBindings",
+   "resourcemanager.folders.undelete",
+   "resourcemanager.folders.update",
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
+  "roles/resourcemanager.folderIamAdmin": [
+   "resourcemanager.folders.createPolicyBinding",
+   "resourcemanager.folders.deletePolicyBinding",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.searchPolicyBindings",
+   "resourcemanager.folders.setIamPolicy",
+   "resourcemanager.folders.updatePolicyBinding"
+  ],
   "roles/resourcemanager.folderMover": [
+   "resourcemanager.folders.move",
    "resourcemanager.projects.move"
   ],
   "roles/resourcemanager.folderViewer": [
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.list",
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
@@ -1077,6 +1132,22 @@
    "resourcemanager.projects.updateLiens"
   ],
   "roles/resourcemanager.organizationAdmin": [
+   "resourcemanager.folders.createPolicyBinding",
+   "resourcemanager.folders.deletePolicyBinding",
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.getIamPolicy",
+   "resourcemanager.folders.list",
+   "resourcemanager.folders.searchPolicyBindings",
+   "resourcemanager.folders.setIamPolicy",
+   "resourcemanager.folders.updatePolicyBinding",
+   "resourcemanager.organizations.*",
+   "resourcemanager.organizations.createPolicyBinding",
+   "resourcemanager.organizations.deletePolicyBinding",
+   "resourcemanager.organizations.get",
+   "resourcemanager.organizations.getIamPolicy",
+   "resourcemanager.organizations.searchPolicyBindings",
+   "resourcemanager.organizations.setIamPolicy",
+   "resourcemanager.organizations.updatePolicyBinding",
    "resourcemanager.projects.createPolicyBinding",
    "resourcemanager.projects.deletePolicyBinding",
    "resourcemanager.projects.get",
@@ -1086,7 +1157,11 @@
    "resourcemanager.projects.setIamPolicy",
    "resourcemanager.projects.updatePolicyBinding"
   ],
+  "roles/resourcemanager.organizationViewer": [
+   "resourcemanager.organizations.get"
+  ],
   "roles/resourcemanager.projectCreator": [
+   "resourcemanager.organizations.get",
    "resourcemanager.projects.create"
   ],
   "roles/resourcemanager.projectDeleter": [
@@ -1160,6 +1235,9 @@
    "storage.buckets.listTagBindings"
   ],
   "roles/resourcemanager.viewer": [
+   "resourcemanager.folders.get",
+   "resourcemanager.folders.list",
+   "resourcemanager.organizations.get",
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
