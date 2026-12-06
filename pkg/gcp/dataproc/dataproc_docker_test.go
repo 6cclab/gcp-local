@@ -11,9 +11,14 @@ import (
 
 	dataproc "cloud.google.com/go/dataproc/v2/apiv1"
 	pb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
+	opb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	cloudstorage "cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/local"
@@ -23,7 +28,7 @@ func TestDockerSpark(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Spark in Docker")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	docker := &containers.Docker{}
 	if err := docker.Available(ctx); err != nil {
@@ -133,6 +138,45 @@ spark = SparkSession.builder.appName("Word count").getOrCreate()
 	if output := readOutput(t, store, batch.RuntimeInfo.OutputUri); batch.State != pb.Batch_SUCCEEDED || !strings.Contains(output, "\n42\n") {
 		t.Fatalf("batch %v\n%s", batch, output)
 	}
+	t.Run("DependentPySparkWorkflow", func(t *testing.T) {
+		conn := result(grpc.NewClient(server.Listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials())))(t)
+		defer conn.Close()
+		templates := pb.NewWorkflowTemplateServiceClient(conn)
+		uri := "gs://" + bucket
+		sparkStep := func(name, input, output string, prerequisites ...string) *pb.OrderedJob {
+			return &pb.OrderedJob{StepId: name, PrerequisiteStepIds: prerequisites,
+				JobType: &pb.OrderedJob_PysparkJob{PysparkJob: &pb.PySparkJob{
+					MainPythonFileUri: uri + "/words.py", Args: []string{uri + "/" + input, uri + "/" + output},
+				}},
+			}
+		}
+		template := result(templates.CreateWorkflowTemplate(ctx, &pb.CreateWorkflowTemplateRequest{Parent: testParent, Template: &pb.WorkflowTemplate{
+			Id: "dependent", Placement: &pb.WorkflowTemplatePlacement{Placement: &pb.WorkflowTemplatePlacement_ManagedCluster{
+				ManagedCluster: &pb.ManagedCluster{ClusterName: "workflow-managed", Config: singleCluster().Cluster.Config},
+			}},
+			Jobs: []*pb.OrderedJob{sparkStep("second", "workflow-first", "workflow-second", "first"), sparkStep("first", "words.txt", "workflow-first")},
+		}}))(t)
+		op := result(templates.InstantiateWorkflowTemplate(ctx, &pb.InstantiateWorkflowTemplateRequest{Name: template.Name}))(t)
+		done := result(service.waitWorkflowOperation(ctx, &opb.Operation{Name: op.GetName()}))(t)
+		var metadata pb.WorkflowMetadata
+		if err := done.Metadata.UnmarshalTo(&metadata); err != nil {
+			t.Fatal(err)
+		}
+		if metadata.State != pb.WorkflowMetadata_DONE || !metadata.GetDeleteCluster().GetDone() ||
+			metadata.Graph.Nodes[0].State != pb.WorkflowNode_COMPLETED || metadata.Graph.Nodes[1].State != pb.WorkflowNode_COMPLETED {
+			t.Fatalf("workflow metadata: %v", &metadata)
+		}
+		if _, err := clusters.GetCluster(ctx, &pb.GetClusterRequest{ProjectId: testProject, Region: testRegion, ClusterName: "workflow-managed"}); status.Code(err) != codes.NotFound {
+			if err == nil || !strings.Contains(err.Error(), "404") {
+				t.Fatalf("managed cluster was not deleted: %v", err)
+			}
+		}
+		objects := client.Bucket(bucket).Objects(ctx, &cloudstorage.Query{Prefix: "workflow-second/part-"})
+		if _, err := objects.Next(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	deleted := result(clusters.DeleteCluster(ctx, &pb.DeleteClusterRequest{ProjectId: testProject, Region: testRegion, ClusterName: "spark"}))(t)
 	if err := deleted.Wait(ctx); err != nil {
 		t.Fatal(err)

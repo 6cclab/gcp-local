@@ -2,6 +2,7 @@ package compute
 
 import (
 	"database/sql"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +69,7 @@ func (s *Service) imageContainerLocked(img *computepb.Image) (string, error) {
 }
 
 func (s *Service) prepareDiskLocked(project, scope string, disk *computepb.Disk) (string, error) {
+	disk.SourceImageId, disk.SourceSnapshotId = nil, nil
 	if disk.GetSourceImage() != "" && disk.GetSourceSnapshot() != "" {
 		return "", status.Error(codes.InvalidArgument, "Specify only one of sourceImage and sourceSnapshot.")
 	}
@@ -89,22 +91,11 @@ func (s *Service) prepareDiskLocked(project, scope string, disk *computepb.Disk)
 		}
 	}
 	if disk.GetSourceSnapshot() != "" {
-		link := canonical(project, disk.GetSourceSnapshot())
-		if !strings.Contains(link, "/") {
-			link = selfLink(project, "global", "snapshots", link)
-		}
-		r, ok := parseRef(link)
-		if !ok || r.Collection != "snapshots" {
-			return "", status.Errorf(codes.InvalidArgument, "Invalid source snapshot %q.", link)
-		}
-		db, err := s.db(r.Project)
+		snap, err := s.snapshotLocked(project, disk.GetSourceSnapshot())
 		if err != nil {
 			return "", err
 		}
-		snap, err := loadResource(s.vm.snapshots, db, r.Project, r.Scope, r.Name)
-		if err != nil {
-			return "", err
-		}
+		r, _ := parseRef(snap.GetSelfLink())
 		minimum = snap.GetDiskSizeGb()
 		disk.SourceSnapshot = snap.SelfLink
 		disk.SourceSnapshotId = proto.String(strconv.FormatUint(snap.GetId(), 10))
@@ -163,6 +154,9 @@ func (s *Service) insertDisk(project, scope string, body *computepb.Disk, source
 	}
 	return runVMTransaction(db, func(tx *sql.Tx) (*computepb.Operation, error) {
 		if err := s.vm.disks.initResource(tx, project, scope, disk); err != nil {
+			return nil, err
+		}
+		if err := s.seedDisk(disk); err != nil {
 			return nil, err
 		}
 		if err := s.vm.disks.save(tx, scope, disk); err != nil {
@@ -263,6 +257,12 @@ func (s *Service) createSnapshot(project, scope, name string, body *computepb.Sn
 		if err := s.vm.snapshots.initResource(tx, project, "global", snap); err != nil {
 			return nil, err
 		}
+		if err := s.captureDisk(disk, snap.GetId()); err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(s.archivePath(snap.GetId())); err == nil {
+			snap.StorageBytes = proto.Int64(info.Size())
+		}
 		if err := s.vm.snapshots.save(tx, "global", snap); err != nil {
 			return nil, err
 		}
@@ -286,12 +286,16 @@ func (s *Service) deleteArtifact(project, name string, isImage bool) (*computepb
 	if err != nil {
 		return nil, err
 	}
-	return runVMTransaction(db, func(tx *sql.Tx) (*computepb.Operation, error) {
+	op, err := runVMTransaction(db, func(tx *sql.Tx) (*computepb.Operation, error) {
 		if isImage {
 			return deleteVMArtifact(s.vm.images, tx, project, name)
 		}
 		return deleteVMArtifact(s.vm.snapshots, tx, project, name)
 	})
+	if err == nil {
+		_ = os.Remove(s.archivePath(op.GetTargetId()))
+	}
+	return op, err
 }
 
 func deleteVMArtifact[T proto.Message](c collection[T], tx *sql.Tx, project, name string) (*computepb.Operation, error) {
@@ -317,4 +321,24 @@ func updateDiskUser(disk *computepb.Disk, instance, now string, attach bool) {
 	} else {
 		disk.LastDetachTimestamp = proto.String(now)
 	}
+}
+
+func (s *Service) snapshotLocked(project, source string) (*computepb.Snapshot, error) {
+	link := canonical(project, source)
+	if !strings.Contains(link, "/") {
+		link = selfLink(project, "global", "snapshots", link)
+	}
+	r, ok := parseRef(link)
+	if !ok || r.Collection != "snapshots" {
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid source snapshot %q.", link)
+	}
+	db, err := s.db(r.Project)
+	if err != nil {
+		return nil, err
+	}
+	snap, err := loadResource(s.vm.snapshots, db, r.Project, r.Scope, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	return snap, nil
 }

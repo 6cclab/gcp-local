@@ -38,6 +38,7 @@ type VMRuntime = vmbox.Runtime
 // instance states without starting containers.
 type VMOptions struct {
 	Runtime    VMRuntime
+	Monitoring MonitoringReader
 	Logs       logging.Writer
 	Tokens     *iamcheck.Tokens
 	Account    func(string) (string, bool)
@@ -94,7 +95,8 @@ func metadataValue(vm *computepb.Instance, key string) string {
 func (s *Service) vmStartupScripts(project string, vm *computepb.Instance, serial io.Writer) (string, error) {
 	inline := metadataValue(vm, "startup-script")
 	source := metadataValue(vm, "startup-script-url")
-	if inline == "" && source == "" {
+	sshEnabled := vmSSHEnabled(vm)
+	if inline == "" && source == "" && !sshEnabled {
 		return "", nil
 	}
 	root, err := filepath.Abs(gcplocal.ProjectDir(s.stateDir, project))
@@ -104,6 +106,12 @@ func (s *Service) vmStartupScripts(project string, vm *computepb.Instance, seria
 	dir, err := os.MkdirTemp(root, ".vm-startup-")
 	if err != nil {
 		return "", err
+	}
+	if sshEnabled {
+		if err := os.WriteFile(filepath.Join(dir, "90-ssh"), []byte(vmSSHStartup), 0o700); err != nil {
+			os.RemoveAll(dir)
+			return "", err
+		}
 	}
 	if inline != "" {
 		if err := os.WriteFile(filepath.Join(dir, "10-startup-script"), []byte(inline), 0o700); err != nil {
@@ -212,6 +220,8 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 	}
 	volume := s.vmVolumeName(boot)
 	labels := s.vmLabels(project)
+	labels["gcp-local.compute-instance"] = vm.GetName()
+	labels["gcp-local.compute-zone"] = resourceName(vm.GetZone())
 	output := func(stream string) io.Writer {
 		if s.opts.VM.Logs == nil {
 			return serial
@@ -225,6 +235,9 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 		return vmLogWriter{io.MultiWriter(serial, writer), writer}
 	}
 	ports := []string{"80", "443", "8080", "8443"}
+	if vmSSHEnabled(vm) {
+		ports = append(ports, "22")
+	}
 	for _, field := range strings.Split(metadataValue(vm, "gcp-local-publish-ports"), ",") {
 		raw, proto, _ := strings.Cut(strings.TrimSpace(field), "/")
 		port, err := strconv.ParseUint(raw, 10, 16)
@@ -241,11 +254,26 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 	}
 	args := containers.Container{
 		ExtraPorts: ports,
+		Mounts:     map[string]string{},
 		Name:       container.name, Image: image, Labels: labels,
 		Env: map[string]string{
 			"GCE_METADATA_HOST": net.JoinHostPort(vmbox.GuestHost, strconv.Itoa(port)),
 		},
 		Stdout: output("stdout"), Stderr: output("stderr"),
+	}
+	if d, ok := s.opts.VM.Runtime.(*containers.Docker); ok {
+		for _, attach := range vm.Disks {
+			_, disk, err := s.diskReferenceLocked(project, "", attach.GetSource())
+			if err != nil {
+				return err
+			}
+			if err := s.ensureDiskVolume(ctx, d, disk, labels); err != nil {
+				return err
+			}
+			if !attach.GetBoot() {
+				args.Mounts[s.vmVolumeName(disk)] = "/mnt/disks/" + attach.GetDeviceName()
+			}
+		}
 	}
 	// Serve metadata before Docker launches the startup scripts.
 	go container.server.Serve(listener)
@@ -286,6 +314,7 @@ func (s *Service) stopVMContainerLocked(link string) error {
 }
 
 func (s *Service) removeVMVolume(disk *computepb.Disk) {
+	_ = os.Remove(s.archivePath(disk.GetId()))
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := vmbox.RemoveVolume(ctx, s.opts.VM.Runtime, s.vmVolumeName(disk)); err != nil {
@@ -332,10 +361,9 @@ func (s *Service) tickVMs() error {
 			continue
 		}
 		for _, vm := range instances {
-			if err := s.tickInstanceLocked(project, vm, now); err != nil {
-				errs = append(errs, err)
-			}
+			errs = append(errs, s.tickInstanceLocked(project, vm, now))
 		}
+		errs = append(errs, s.tickManagersLocked(db, project, now))
 	}
 	return errors.Join(errs...)
 }

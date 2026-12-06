@@ -1441,39 +1441,45 @@ allocations share the subnetwork allocator with internal addresses and forwardin
 With Docker, a running VM uses its mapped container image and a named boot volume. Each start
 runs the startup script, with per-instance metadata and IAM access tokens available to the
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
-also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
-metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. The global load balancer extension adds VM workload ports and instance group traffic.
-SSH is outside this phase.
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Boot and data disk
+volumes can be snapshotted to tar archives and restored through snapshots and custom images.
+Opt-in OpenSSH reads instance metadata keys and uses a published loopback port.
+Zonal and regional managed groups scale from CPU, Cloud Monitoring and schedules, with
+cooldown, scale-in controls and mode. Proactive template updates enforce surge and
+unavailability budgets. Opportunistic updates apply on new instances. Load balancing
+utilization, scheduling and shielded settings are stored. OS Login is outside the emulation.
 
-The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
-REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
-token and serial output.
+The Terraform example covers an autoscaler, a snapshot and a restored disk. Stepped REST
+tests cover resizing and rollout. Docker tests cover restored files and metadata SSH.
 
 ### Phase 37: GKE
 
 Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
 a pinned k3s server and agent containers in Docker. Autopilot runs on the server. Cluster
-and pool operations are persisted, report progress from Kubernetes readiness checks, and
-survive emulator restarts. Docker volumes retain Kubernetes state until cluster deletion
-or reset. The Kubernetes bearer-token webhook checks project IAM when enforcement is enabled.
-The Terraform example creates and imports a cluster and a node pool, creates Kubernetes
-resources through the cluster endpoint, and destroys them again.
+and pool operations are persisted and report progress from Kubernetes readiness checks.
+Docker volumes retain Kubernetes state until cluster deletion or reset. Pools add agents
+for unschedulable pods and remove idle agents after ten minutes. Workload Identity serves
+local IAM tokens through a pinned cluster relay after checking the bound Kubernetes
+service account. GCE-class HTTP ingress provisions Compute load balancers with NodePort
+backends and updates Ingress status. Terraform covers Workload Identity bindings and an
+autoscaling node pool.
 
-GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
-settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+GKE networking, logging, monitoring, maintenance and node auto-provisioning settings are
+stored. Ingress TLS and host-network Workload Identity are outside this implementation.
 
 ### Phase 38: Dataproc
 
 Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
-long-running operations. Spark standalone clusters use Docker and check the master UI
-for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
-use the pinned Apache Spark Python image and Google Cloud Storage connector, with
-staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
-and workflow template CRUD persist their definitions. Workflow instantiation returns
-“not emulated.” Machine, disk, network, retry and graceful decommission settings are
-stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
-an autoscaling policy.
+long-running operations. Spark standalone clusters use Docker. PySpark, Spark JAR, Spark
+SQL and Hive jobs use the pinned Apache Spark Python image and Cloud Storage connector.
+Serverless batches run in local mode. Workflows instantiate stored or inline templates,
+select a labeled cluster or create a managed one, run jobs in DAG order, and report
+graph progress and managed-cluster cleanup. Terraform covers a two-step workflow template.
+
+Machine, disk, network, retry and graceful decommission settings and autoscaling policies
+are stored. Hadoop MapReduce, Pig, SparkR, Presto, Trino and Flink return a job-specific
+error. The emulator uses one Spark image and keeps the additional runtimes out of cluster
+startup. Template parameters and workflow DAG timeouts are outside this implementation.
 
 ### Phase 39: Resource hierarchy and groups
 
