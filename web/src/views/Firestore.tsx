@@ -10,11 +10,15 @@ import { JsonField } from "@/components/code-editor";
 import { AppDialog, ConfirmDialog } from "@/components/dialogs";
 import { ImportJsonDialog } from "@/components/import-json-dialog";
 import { JsonEditPanel } from "@/components/json-edit-panel";
-import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/page";
+import { PathBreadcrumb } from "@/components/path-breadcrumb";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { saveFile } from "@/lib/download";
 import { useApp } from "../App";
 import { chunks, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields, type FSValue } from "../lib/firestore";
 import { Link, navigate, notify } from "../ui";
@@ -35,23 +39,12 @@ export function Documents({ database, path }: { database: string; path: string }
   const go = (p: string) => navigate({ page: "documents", scope, database, path: p });
   return (
     <Work service="firestore">
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <div className="crumb">{project} / Firestore / {database}</div>
-          <h1>{isDoc ? segs[segs.length - 1] : segs.length ? segs[segs.length - 1] : "Collections"}</h1>
-          <div className="objpath" style={{ marginTop: 6 }}>
-            <a onClick={() => go("")}>documents</a>
-            {segs.map((s, i) => (
-              <span key={i} style={{ display: "contents" }}>
-                <span className="faint">/</span>
-                <a onClick={() => go(segs.slice(0, i + 1).join("/"))}>{s}</a>
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="spacer"></div>
-        <Link to={{ page: "list", scope, service: "firestore", type: "projects.databases", params: {} }} className="btn">Databases</Link>
-      </div>
+      <PageHeader
+        crumb={`${project} / Firestore / ${database}`}
+        title={segs.length ? segs[segs.length - 1] : "Collections"}
+        below={<PathBreadcrumb root="documents" segments={segs} onPick={(n) => go(segs.slice(0, n).join("/"))} />}
+        actions={<Link to={{ page: "list", scope, service: "firestore", type: "projects.databases", params: {} }} className={buttonVariants()}>Databases</Link>}
+      />
       {isDoc ? <Document root={root} path={path} go={go} /> : <Collection root={root} name={name} path={path} go={go} />}
     </Work>
   );
@@ -81,59 +74,81 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
     }
   };
   return (
-    <section className="panel" style={{ flex: 1 }}>
-      <div className="ph">
-        <h2>{path ? "Documents" : "Collections"}</h2>
-        {path && docs.data && <span className="faint mono" style={{ fontSize: 11 }}>{docs.data.length === 300 ? "first 300 documents" : plural(docs.data.length)}</span>}
-        <span className="spacer"></span>
-        <button className="btn" onClick={() => { cols.reload(); docs.reload(); }} title="Refresh"><RefreshCwIcon /></button>
-        {path && (
-          <button className="btn" onClick={() => download(root, path).catch((e) => notify((e as Error).message, true))} title="Download this collection's documents as JSON">
-            Download JSON
-            <DownloadIcon />
-          </button>
+    <Card className="flex-1">
+      <CardHeader>
+        <CardTitle>{path ? "Documents" : "Collections"}</CardTitle>
+        {path && docs.data && <span className="font-mono text-xs text-faint">{docs.data.length === 300 ? "first 300 documents" : plural(docs.data.length)}</span>}
+        <CardAction>
+          <Button onClick={() => { cols.reload(); docs.reload(); }} title="Refresh"><RefreshCwIcon /></Button>
+          {path && (
+            <Button onClick={() => download(root, path).catch((e) => notify((e as Error).message, true))} title="Download this collection's documents as JSON">
+              Download JSON
+              <DownloadIcon data-icon="inline-end" />
+            </Button>
+          )}
+          {path && (
+            <Button onClick={() => setImporting(true)}>
+              Import JSON
+              <UploadIcon data-icon="inline-end" />
+            </Button>
+          )}
+          {path && (
+            <Button variant="default" onClick={() => setCreating(true)}>
+              Add document
+              <PlusIcon data-icon="inline-end" />
+            </Button>
+          )}
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {!!cols.data?.length && (
+          <Table aria-label="Collections">
+            <colgroup>
+              <col className="w-[42px]" />
+              <col />
+            </colgroup>
+            <TableBody>
+              {cols.data.map((c) => (
+                <TableRow key={c} className="cursor-pointer hover:bg-accent" onClick={() => go(c)}>
+                  <TableCell><FolderIcon className="size-3.5" /></TableCell>
+                  <TableCell className="font-mono">{c}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
-        {path && (
-          <button className="btn" onClick={() => setImporting(true)}>
-            Import JSON
-            <UploadIcon />
-          </button>
-        )}
-        {path && (
-          <button className="btn primary" onClick={() => setCreating(true)}>
-            Add document
-            <PlusIcon />
-          </button>
-        )}
-      </div>
-      <div className="table scroll">
-        {(cols.data ?? []).map((c) => (
-          <div key={c} className="tr click" style={{ gridTemplateColumns: "20px 1fr" }} onClick={() => go(c)}>
-            <FolderIcon size={14} />
-            <span className="mono">{c}</span>
-          </div>
-        ))}
         {path && !!docs.data?.length && (
-          <div className="tr th" style={{ gridTemplateColumns: "minmax(0,180px) minmax(0,1fr) 92px" }}>
-            <span>document id</span>
-            <span>fields</span>
-            <span style={{ textAlign: "right" }}>updated</span>
-          </div>
+          <Table aria-label={`Documents in ${path}`}>
+            <colgroup>
+              <col className="w-[202px]" />
+              <col />
+              <col className="w-[114px]" />
+            </colgroup>
+            <TableHeader>
+              <TableRow className="h-[34px]">
+                <TableHead>document id</TableHead>
+                <TableHead>fields</TableHead>
+                <TableHead className="text-right">updated</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {docs.data.map((d) => {
+                const id = d.name.split("/").pop()!;
+                return (
+                  <TableRow key={d.name} className="cursor-pointer hover:bg-accent" onClick={() => go(`${path}/${id}`)}>
+                    <TableCell className="font-mono">{id}</TableCell>
+                    <TableCell className="font-mono text-faint">{JSON.stringify(fromFields(d.fields ?? {}))}</TableCell>
+                    <TableCell className="text-right font-mono text-xs text-faint">{d.updateTime && new Date(d.updateTime).toLocaleTimeString()}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         )}
-        {(docs.data ?? []).map((d) => {
-          const id = d.name.split("/").pop()!;
-          return (
-            <div key={d.name} className="tr click" style={{ gridTemplateColumns: "minmax(0,180px) minmax(0,1fr) 92px" }} onClick={() => go(`${path}/${id}`)}>
-              <span className="mono ell">{id}</span>
-              <span className="mono faint ell">{JSON.stringify(fromFields(d.fields ?? {}))}</span>
-              <span className="mono faint" style={{ fontSize: 11, textAlign: "right" }}>{d.updateTime && new Date(d.updateTime).toLocaleTimeString()}</span>
-            </div>
-          );
-        })}
-        {!path && cols.data?.length === 0 && <div className="empty">No collections yet. Write a document with a client library, or open a collection by its path.</div>}
-        {path && docs.data?.length === 0 && <div className="empty">No documents in {path}. Add one, or import a JSON file.</div>}
-        {(cols.error || docs.error) && <div className="empty err">{cols.error || docs.error}</div>}
-      </div>
+        {!path && cols.data?.length === 0 && <Empty>No collections yet. Write a document with a client library, or open a collection by its path.</Empty>}
+        {path && docs.data?.length === 0 && <Empty>No documents in {path}. Add one, or import a JSON file.</Empty>}
+        {(cols.error || docs.error) && <Empty tone="error">{cols.error || docs.error}</Empty>}
+      </CardContent>
       {!path && <OpenPath go={go} />}
       {importing && <Import root={root} name={name} path={path} onClose={() => setImporting(false)} onDone={() => { setImporting(false); docs.reload(); }} />}
       {creating && (
@@ -161,7 +176,7 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
           </FieldGroup>
         </AppDialog>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -175,12 +190,7 @@ async function download(root: string, path: string) {
     all.push(...(r.documents ?? []));
     token = r.nextPageToken ?? "";
   } while (token);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(exportDocs(all), null, 2)], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${path.replaceAll("/", "-")}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile(JSON.stringify(exportDocs(all), null, 2), `${path.replaceAll("/", "-")}.json`);
 }
 
 /** Writes the documents in a JSON file to a collection, 500 to a commit
@@ -219,12 +229,10 @@ function Import({ root, name, path, onClose, onDone }: { root: string; name: str
 function OpenPath({ go }: { go: (p: string) => void }) {
   const [p, setP] = useState("");
   return (
-    <div className="foot">
-      <div className="input mono" style={{ flex: 1 }}>
-        <input value={p} onChange={(e) => setP(e.target.value)} placeholder="orders or orders/1041/items" onKeyDown={(e) => e.key === "Enter" && p && go(p.replace(/^\/+|\/+$/g, ""))} aria-label="Collection or document path" />
-      </div>
-      <button className="btn" disabled={!p} onClick={() => go(p.replace(/^\/+|\/+$/g, ""))}>Open</button>
-    </div>
+    <CardFooter>
+      <Input className="flex-1 font-mono" value={p} onChange={(e) => setP(e.target.value)} placeholder="orders or orders/1041/items" onKeyDown={(e) => e.key === "Enter" && p && go(p.replace(/^\/+|\/+$/g, ""))} aria-label="Collection or document path" />
+      <Button disabled={!p} onClick={() => go(p.replace(/^\/+|\/+$/g, ""))}>Open</Button>
+    </CardFooter>
   );
 }
 
@@ -270,16 +278,30 @@ function Document({ root, path, go }: { root: string; path: string; go: (p: stri
           {doc.error ? <Empty tone="error">{doc.error}</Empty> : <Empty>Loading…</Empty>}
         </Card>
       )}
-      <section className="panel">
-        <div className="ph"><h2>Subcollections</h2></div>
-        {(subs.data ?? []).map((c) => (
-          <div key={c} className="tr click" style={{ gridTemplateColumns: "20px 1fr" }} onClick={() => go(`${path}/${c}`)}>
-            <FolderIcon size={14} />
-            <span className="mono">{c}</span>
-          </div>
-        ))}
-        {subs.data?.length === 0 && <div className="empty">No subcollections.</div>}
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>Subcollections</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!!subs.data?.length && (
+            <Table aria-label="Subcollections">
+              <colgroup>
+                <col className="w-[42px]" />
+                <col />
+              </colgroup>
+              <TableBody>
+                {subs.data.map((c) => (
+                  <TableRow key={c} className="cursor-pointer hover:bg-accent" onClick={() => go(`${path}/${c}`)}>
+                    <TableCell><FolderIcon className="size-3.5" /></TableCell>
+                    <TableCell className="font-mono">{c}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {subs.data?.length === 0 && <Empty>No subcollections.</Empty>}
+        </CardContent>
+      </Card>
       {confirm && (
         <ConfirmDialog title={`Delete ${path.split("/").pop()}?`} onConfirm={del} onClose={() => setConfirm(false)}>
           This deletes the document <span className="font-mono">{path}</span>. Its subcollections stay. It can't be undone.
