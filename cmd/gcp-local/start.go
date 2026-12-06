@@ -328,6 +328,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	defer registry.Close()
 	registry.SetAPIGuard(enforce.api("artifactregistry"))
+	registry.SetConnections(registryConnections(enforce, store, secrets, logWriter))
 	registryHandler, err := registry.Handler()
 	if err != nil {
 		return err

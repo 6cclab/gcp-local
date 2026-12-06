@@ -624,27 +624,34 @@ Built:
   `/apt/`, `/yum/`), each in its own file in `pkg/gcp/artifactregistry`: the npm registry API
   (publish, packument, tarballs, dist-tags), Maven paths with generated `maven-metadata.xml` and
   checksums (version policy and release immutability enforced), the Python simple index (HTML and
-  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from the stored packages,
-  unsigned), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
+  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from stored packages), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
   protocol. apt packages, rpms and Go modules are uploaded through the REST media-upload endpoints
   (`aptArtifacts:create`, `yumArtifacts:create`, `goModules:create`). All of them keep packages,
   versions, files and tags in one generic store, so the API's `packages`, `versions`, `files`,
   `tags`, `npmPackages`, `pythonPackages` and `mavenArtifacts` show what a tool uploaded, and a
   delete through the API removes what the tool sees.
-- **Remote repositories** (npm, Maven, Python, yum) fetch from their upstream (npmjs, Maven Central,
-  PyPI or a custom URL) and cache files for good; index documents are fetched again after ten
-  minutes on the service clock. **Virtual repositories** (npm, Maven, Python) read through their
-  upstream policies by priority and merge indexes.
-- **Cleanup policies** (delete and keep conditions, most recent versions, dry run) run once a day per
-  repository on the service clock, for every format including Docker; `Service.Tick` is called every
-  minute by `gcp-local start`. Dry runs only record what would be deleted (`Service.CleanupLog`).
+- **Remote repositories** for Docker, npm, Maven, Python, apt and yum cache upstream artifacts.
+  Docker Hub, npmjs, Maven Central, PyPI and apt presets are supported along with custom URIs.
+  Cache misses require network access to the upstream. Configured upstream credentials come from
+  a local Secret Manager version. With IAM enforcement, the Artifact Registry service agent needs
+  `secretmanager.versions.access`.
+- **Virtual repositories** for Docker, npm, Maven, Python, apt, yum and Go read member repositories by
+  priority. apt and yum merge standard members. The format endpoints check repository IAM when
+  enforcement is enabled.
+- **OS package imports and signing** cover apt and yum imports from local Cloud Storage URIs with
+  wildcards and per-file errors. Standard and virtual apt repositories sign `InRelease` and
+  `Release.gpg` with persisted per-repository keys.
+- **Generic and KFP repositories** serve versioned uploads and downloads. KFP templates also
+  resolve by tag.
+- **Cleanup policies** run daily on the service clock. Delete conditions match tag state, prefixes
+  and age. Keep conditions and most-recent-version rules take precedence. Dry runs record
+  candidates in `Service.CleanupLog` and Cloud Logging's Data Access audit log.
 - **Rules and attachments** are stored and served through the API.
-- **IaC**: `examples/gcp/terraform/artifactregistry-formats`: npm, Maven and Python repositories, a
-  remote npm repository, a virtual one and a cleanup policy.
+- **IaC** covers custom and Docker Hub upstreams, virtual Docker, generic repositories and cleanup
+  conditions in `examples/gcp/terraform/artifactregistry`. The formats example covers npm, Maven
+  and Python.
 
-Not emulated: remote and virtual Docker repositories, remote apt, virtual apt/yum/Go, upstream
-credentials, apt signing, import of apt and yum artifacts from Cloud Storage, generic and KFP
-repositories (stored and listed, not served), rule conditions, vulnerability scanning.
+Not emulated: remote Go serving, rule-resource CEL expressions, and vulnerability scanning.
 
 ### Phase 14: Cloud Run jobs
 - **Jobs** that run tasks to completion, for batch work
@@ -1657,7 +1664,7 @@ Built:
 
 Built: with `iam.enforce` on, the APIs of Cloud Run (Admin API), Cloud Run functions, Cloud Scheduler,
 Workflows, Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring,
-Artifact Registry (API), Compute Engine, Cloud DNS, BigQuery, Firestore, Datastore, Spanner and Bigtable
+Artifact Registry, Compute Engine, Cloud DNS, BigQuery, Firestore, Datastore, Spanner and Bigtable
 check callers, the last four also on their data planes. `pkg/gcp/iamcheck/derive.go` derives a method's
 permission from its name as Google does (service prefix, the collection from the noun, the verb:
 `Services.GetService` is `run.services.get`, `RunJob` is `run.jobs.run`), `apis.go` lists the services
@@ -1670,8 +1677,9 @@ checked service (`genroles` fetches 26 reference pages; its `keep` list names th
 descriptors for the gRPC-only ones) and fails for a derived permission that no predefined role has, or
 for a method with none. Where each handler is guarded: proto services with `Guard.Wrap` (gRPC by the
 first message, REST by the `rest.Authorizer` hook); ports that also serve other traffic (Cloud Run,
-functions, Eventarc, Artifact Registry) guard only the API (`WrapAPI` option), so invoking, pushed
-events and the Docker registry keep their own checks; the emulators' proxies (`WrapRoutes`) match a REST
+functions, Eventarc, Artifact Registry) use `WrapAPI` for Admin API traffic. Artifact Registry
+checks repository download, upload and delete permissions on format paths. The emulators' proxies
+(`WrapRoutes`) match a REST
 request to its method with the proto annotations (`rest.Handler.Match`) and check it as the gRPC call;
 Cloud DNS and BigQuery map paths by hand (`routes.go`). A query job needs `bigquery.tables.getData` on
 the tables read after `FROM` and `JOIN` (a pattern, not a SQL parser).
