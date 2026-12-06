@@ -1,8 +1,10 @@
 // Package iamcheck is gcp-local's opt-in IAM enforcement ("iam": {"enforce":
 // true}). It identifies the caller from the Authorization bearer token, maps
-// each API method of Cloud Storage, Secret Manager, Cloud KMS, Cloud Tasks,
-// IAM and Pub/Sub to the permission Google requires, and evaluates the
-// policies gcp-local stores for the resource and its ancestors.
+// each API method of the services it guards to the permission Google
+// requires (by hand for the first six, derived from the method's name for the
+// rest: derive.go), and evaluates the policies gcp-local stores for the
+// resource and its ancestors. Creating a resource that runs as a service
+// account also needs iam.serviceAccounts.actAs on it (actas.go).
 package iamcheck
 
 import (

@@ -38,7 +38,10 @@ var (
 	queueCollections  = []string{"queues"}
 	saCollections     = []string{"serviceAccounts"}
 	pubsubCollections = []string{"topics", "subscriptions"}
-	allCollections    = []string{"secrets", "keyRings", "cryptoKeys", "importJobs", "queues", "serviceAccounts", "topics", "subscriptions"}
+	// allCollections are every kind of resource that has a policy of its
+	// own, for testIamPermissions and for checks made as a service agent.
+	allCollections = []string{"secrets", "keyRings", "cryptoKeys", "importJobs", "queues", "serviceAccounts", "topics", "subscriptions",
+		"services", "jobs", "functions", "repositories", "instances", "databases", "tables", "backups"}
 )
 
 // methods is keyed by the method's full name, "package.Service.Method".

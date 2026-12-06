@@ -9,7 +9,7 @@ import (
 //
 // Google names a method's permission from the service, the kind of resource
 // and the verb: google.cloud.run.v2.Services.GetService needs
-// run.services.get. For the services in apis, Derive follows that rule, so no
+// run.services.get. For the services in apis, derive follows that rule, so no
 // table lists their hundreds of methods: only the methods that break the
 // convention have an entry (api.over), and a test (catalog_test.go) checks
 // every derived permission against Google's role reference (roles.json).
@@ -135,26 +135,6 @@ func plural(noun string) string {
 		return noun + "es"
 	}
 	return noun + "s"
-}
-
-// Derive is the permission a method needs, derived from its name by Google's
-// convention, for a method of a service gcp-local derives permissions for.
-// ok is false when the method needs only a caller (or isn't one of those
-// services'). The IAM policy methods of the service's own are derived
-// from the resource they name, so Derive returns "" for them.
-func Derive(fullMethod string) (perm string, ok bool) {
-	service, name, found := splitMethod(fullMethod)
-	if !found {
-		return "", false
-	}
-	a := apiFor(service)
-	if a == nil {
-		return "", false
-	}
-	if isIAMMethod(name) {
-		return "", false
-	}
-	return a.derive(service, name)
 }
 
 func splitMethod(full string) (service, name string, ok bool) {
