@@ -179,14 +179,8 @@ rest with the retry backoff. BigQuery through `pkg/gcp/bigquery/insert.go` (`Tab
 into an existing table, never creating or widening it): `data`, `write_metadata`, `use_table_schema`,
 `use_topic_schema` (Avro and proto), `drop_unknown_fields` (top level). Cloud Storage: batches by
 `max_duration`, `max_bytes` and `max_messages` on the service clock, kept in memory and flushed on stop;
-text or Avro. Each config's `state`: `ACTIVE`, `NOT_FOUND`, `SCHEMA_MISMATCH`. Wired with
-`ps.SetBigQuery` and `ps.SetStorage` in `cmd/gcp-local/start.go`. Not emulated: Bigtable subscriptions,
-`service_account_email`, Avro files from a proto topic schema, `write_metadata` with
-`use_topic_schema` in Avro, change data capture, `PERMISSION_DENIED` and location states.
-Topic and subscription IAM is Phase 3; seek and snapshots, schemas and exactly-once delivery are
-Phase 25. Stored and returned but without effect: subscription expiration (subscriptions never
-expire), message storage policy, KMS keys, and push authentication (no OIDC token is sent). Topic
-retention and `retain_acked_messages` have effect since Phase 25.
+text or Avro. Phase 39 builds on these export and delivery paths. Topic and subscription IAM was
+added in Phase 3. Topic retention, `retain_acked_messages`, seek and snapshots arrived in Phase 25.
 
 ### Phase 3: Secret Manager + IAM
 - **Secret Manager** — secret CRUD, versioning, encrypted storage
@@ -1101,13 +1095,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
   with an acceptance check.
 
-Not emulated: ack and deadline confirmations on the
-streaming-pull stream itself for exactly-once subscriptions (the Go client acks with unary calls, which do
-report results). Guesses, not checked against Google Cloud: the `ErrorInfo` reason
-(`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors beyond the "Invalid data in message: Message
-failed schema validation" prefix, publishes to a topic whose schema was deleted (not validated here), and
-the 7-day cap on `UpdateSnapshot`'s expire time. Stored and returned but without effect: subscription
-expiration, message storage policy, KMS keys, push authentication.
+Phase 39 adds acknowledgments and deadline confirmations on streaming pull. The unary
+`ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema error details and the
+7-day cap on `UpdateSnapshot` are emulator choices.
 
 ### Phase 26: Cloud Storage data protection
 - **Retention, holds, soft delete and encryption keys** for `pkg/gcp/storage`, the way buckets that need
@@ -1510,6 +1500,23 @@ Not emulated: VPC Service Controls, organization policies (constraints; not even
 tag bindings, Essential Contacts, billing account hierarchy, purging of deleted
 folders after 30 days, Cloud Identity group search beyond `parent`, transitive membership search and
 `modifyMembershipRoles`, access control on the Cloud Identity API.
+
+### Phase 41: Pub/Sub delivery and topic policies
+
+Built: push signs OIDC tokens using the gateway's persisted RSA key. Subscription expiration
+records activity in SQLite and applies the TTL on the service clock, including after restart.
+Publish checks customer-managed key usability and in-transit storage policies for recognized
+regional endpoint hosts. Requests whose host leaves the region unknown are allowed. Bigtable
+writes and reads through the existing emulator, using the message ID as the row key, the
+`data` family for payloads and optional `pubsub_metadata` cells. BigQuery and Cloud Storage
+check explicit export accounts under IAM enforcement and keep denied messages queued.
+Cloud Storage writes Avro files from protobuf descriptors and appends metadata to topic schema
+records when requested. Exactly-once streams return per-ID ack and deadline confirmations.
+The Pub/Sub Terraform example exercises the new topic, push, expiration and Bigtable settings.
+
+Bigtable's custom service account setting is stored without enforcement. Change data capture,
+custom Bigtable column family mappings and export location states are outside the implemented
+behavior. Topic CMEK validation checks usability of the key.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

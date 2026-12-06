@@ -430,6 +430,9 @@ func (s *Service) Seek(_ context.Context, r *pubsubpb.SeekRequest) (*pubsubpb.Se
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	if err := s.touchSubscriptionLocked(sub.Name); err != nil {
+		return nil, err
+	}
 	s.notifyLocked()
 	return &pubsubpb.SeekResponse{}, nil
 }

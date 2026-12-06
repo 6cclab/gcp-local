@@ -6,6 +6,7 @@ package pubsub
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -215,5 +216,72 @@ func TestExactlyOnceReceiveAckResults(t *testing.T) {
 	// The second delivery acks first (the first one is still held).
 	if results[0] != pubsub.AcknowledgeStatusSuccess || results[1] != pubsub.AcknowledgeStatusInvalidAckID {
 		t.Errorf("ack results: %v, want [Success InvalidAckID]", results)
+	}
+}
+
+func TestStreamingPullExactlyOnceConfirmations(t *testing.T) {
+	e := newEmulator(t)
+	e.topic("event")
+	e.eodSub("consumer", "event")
+	e.publish("event", &pubsub.Message{Data: []byte("order")})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stream, err := e.client.SubscriptionAdminClient.StreamingPull(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&pubsubpb.StreamingPullRequest{Subscription: subName("consumer"), StreamAckDeadlineSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := stream.Recv()
+	if err != nil || len(res.GetReceivedMessages()) != 1 || !res.GetSubscriptionProperties().GetExactlyOnceDeliveryEnabled() {
+		t.Fatalf("delivery: %v, %v", res, err)
+	}
+	id := res.ReceivedMessages[0].AckId
+	if err := stream.Send(&pubsubpb.StreamingPullRequest{
+		ModifyDeadlineAckIds: []string{id, "invalid"}, ModifyDeadlineSeconds: []int32{60, 60},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = stream.Recv()
+	if c := res.GetModifyAckDeadlineConfirmation(); err != nil || !slices.Equal(c.GetAckIds(), []string{id}) || !slices.Equal(c.GetInvalidAckIds(), []string{"invalid"}) {
+		t.Fatalf("deadline confirmation: %v, %v", res, err)
+	}
+	e.advance(11 * time.Second)
+	e.svc.mu.Lock()
+	db, err := e.svc.db(project)
+	if err == nil {
+		_, err = db.Exec(`CREATE TRIGGER fail_ack BEFORE DELETE ON pubsub_deliveries BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END`)
+	}
+	e.svc.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&pubsubpb.StreamingPullRequest{AckIds: []string{id}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = stream.Recv()
+	if c := res.GetAcknowledgeConfirmation(); err != nil || !slices.Equal(c.GetTemporaryFailedAckIds(), []string{id}) {
+		t.Fatalf("temporary ack failure: %v, %v", res, err)
+	}
+	e.svc.mu.Lock()
+	_, err = db.Exec(`DROP TRIGGER fail_ack`)
+	e.svc.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(&pubsubpb.StreamingPullRequest{AckIds: []string{id, "invalid"}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = stream.Recv()
+	if c := res.GetAcknowledgeConfirmation(); err != nil || !slices.Equal(c.GetAckIds(), []string{id}) || !slices.Equal(c.GetInvalidAckIds(), []string{"invalid"}) {
+		t.Fatalf("ack confirmation: %v, %v", res, err)
+	}
+	if err := stream.Send(&pubsubpb.StreamingPullRequest{AckIds: []string{id}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = stream.Recv()
+	if c := res.GetAcknowledgeConfirmation(); err != nil || !slices.Equal(c.GetInvalidAckIds(), []string{id}) {
+		t.Fatalf("repeated ack confirmation: %v, %v", res, err)
 	}
 }

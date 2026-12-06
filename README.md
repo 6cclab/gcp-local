@@ -287,7 +287,21 @@ and bulk restore.
 
 Publishers and subscribers use gRPC (`PUBSUB_EMULATOR_HOST`) or REST on one port. Pull, streaming pull
 and push work, with ack deadlines, retry backoff, dead-letter topics, subscription filters and
-ordering keys. Three things are added to that:
+ordering keys. Push subscriptions with an `oidc_token` send a locally signed bearer token for
+the configured service account. The audience defaults to the push endpoint, and the gateway serves
+the verification keys at `/oauth2/v3/certs`.
+
+Subscriptions expire after 31 days without activity by default. Set `expiration_policy.ttl` to
+change that interval, or send an empty expiration policy to keep a subscription indefinitely.
+Open streaming pulls keep a subscription active. Pulls, acknowledgments, successful deliveries,
+seeks and subscription updates reset the timer on the service clock.
+
+A topic's `kms_key_name` must refer to an existing Cloud KMS encryption key with an enabled
+primary version. Publishes fail with `FAILED_PRECONDITION` if that primary version is unavailable.
+This checks key usability. Message bytes use the emulator's usual storage.
+With `message_storage_policy.enforce_in_transit`, publishes through a recognized regional or
+locational endpoint host outside `allowed_persistence_regions` fail with `FAILED_PRECONDITION`.
+The emulator treats global and local endpoint hosts as having an unknown region and allows them.
 
 - **Snapshots and seek.** `CreateSnapshot`, `GetSnapshot`, `ListSnapshots`, `UpdateSnapshot` (labels and
   expire time), `DeleteSnapshot`, `ListTopicSnapshots` and `Seek`. A snapshot keeps the messages the
@@ -314,8 +328,8 @@ ordering keys. Three things are added to that:
   `FAILED_PRECONDITION` with an `ErrorInfo` detail naming each failed ack ID
   (`PERMANENT_FAILURE_INVALID_ACK_ID`), which is how a client library's `AckWithResult` learns an ack
   didn't count. It works with pull subscriptions only, as in Google Cloud: a push endpoint is refused.
-  Acks sent on the streaming-pull stream itself get no confirmation. The Go client acks with unary
-  calls, which do.
+  Acks and deadline changes sent over streaming pull get per-ID confirmations on the same stream.
+  The Go client uses the unary calls.
 
 Topics and subscriptions can be in different projects, as when `shop-dev` publishes and `shop-prod`
 subscribes: a subscription names a topic in any project, and so can its dead-letter policy. The
@@ -325,8 +339,8 @@ project's subscriptions. IAM grants on either side (such as the subscriber's ser
 publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/gcp/terraform/pubsub-cross-project`](examples/gcp/terraform/pubsub-cross-project)
 sets one up.
 
-**BigQuery and Cloud Storage subscriptions.** A subscription with `bigquery_config` or
-`cloud_storage_config` writes its messages to a table or to objects instead of waiting to be pulled.
+**Export subscriptions.** A subscription with `bigquery_config`, `cloud_storage_config` or
+`bigtable_config` writes its messages to the configured destination.
 
 - **BigQuery** needs the `bigquery` service (Docker), and the table must exist. Without a schema option
   each row has a `data` column (STRING, BYTES or JSON); `write_metadata` adds `subscription_name`,
@@ -338,18 +352,29 @@ sets one up.
   (5 minutes by default), `max_bytes` or `max_messages`, whichever comes first; an open batch is
   written when gcp-local stops. Objects are named `<filename_prefix><datetime>_<random><filename_suffix>`,
   with `filename_datetime_format` (default `YYYY-MM-DDThh:mm:ss+00:00`). Text files hold one message per
-  line. Avro files hold Pub/Sub's message records (with metadata when `write_metadata` is set), or the
-  topic's Avro schema with `use_topic_schema`.
+  line. Avro files hold Pub/Sub message records or, with `use_topic_schema`, records from the topic's
+  Avro or Protocol Buffers schema. `write_metadata` adds the subscription, message ID, publish time
+  and attributes to the output record. For protobuf, nested messages become records, repeated fields
+  become arrays, maps use string keys, and unsigned 64-bit integers use decimal strings.
+- **Bigtable** needs the `bigtable` service (Docker) and an existing table with a `data` column
+  family. Each row uses the message ID as its key. The payload uses an empty qualifier in `data`,
+  and cells use the publish timestamp at Bigtable's millisecond precision. Enable `write_metadata`
+  to add the subscription name, message ID, publish time and attributes under `pubsub_metadata`.
+  A named app profile must use single-cluster routing.
+- With IAM enforcement on, an explicit BigQuery or Cloud Storage `service_account_email` needs
+  `bigquery.tables.updateData` on the table or `storage.objects.create` on the bucket. A denied write
+  leaves messages queued and reports `PERMISSION_DENIED` until delivery succeeds.
 - A message is acknowledged once it's written. If the table or bucket is missing, or the table can't
   take it, it stays in the subscription and is retried with the retry policy's backoff, and the
   config's `state` says why (`NOT_FOUND`, `SCHEMA_MISMATCH`) until a write works again. If gcp-local is
   killed mid-batch, that batch is delivered again, so an object can hold duplicates.
 - Pull, streaming pull and push on an export subscription are refused with `FAILED_PRECONDITION`.
 
-[`examples/gcp/terraform/pubsub-export`](examples/gcp/terraform/pubsub-export) sets up both. Not emulated:
-Bigtable subscriptions, `service_account_email` (ignored), change data capture, `PERMISSION_DENIED` and
-location-restriction states, and checking that the table or bucket exists when the subscription is
-created.
+[`examples/gcp/terraform/pubsub-export`](examples/gcp/terraform/pubsub-export) configures BigQuery
+and Cloud Storage subscriptions. [`examples/gcp/terraform/pubsub`](examples/gcp/terraform/pubsub)
+includes a Bigtable subscription, authenticated push, expiration and topic policies. The emulator
+stores Bigtable's custom service account setting. Change data capture, custom Bigtable column family
+mappings and location-restriction states are outside the implemented export behavior.
 
 Guesses, not checked against Google: the refusal code for pulling an export subscription, the
 `attributes` column being a JSON string, the default datetime format, the
