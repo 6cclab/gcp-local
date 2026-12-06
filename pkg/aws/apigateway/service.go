@@ -2,7 +2,9 @@
 // API): the control plane, and serving deployed stages over HTTP with Lambda
 // proxy, Lambda custom, HTTP, AWS service and mock integrations, Velocity
 // mapping templates, authorizers, request validation, API keys and usage
-// plans.
+// plans. HTTP APIs and WebSocket APIs (the apigatewayv2 API) share the
+// execute-api routing, which also serves custom domain names, private APIs
+// and the @connections API.
 //
 // A REST API is one JSON document with its resources, methods, authorizers,
 // models and so on inside it. Deploying copies that document, and a stage
@@ -62,6 +64,12 @@ type Options struct {
 	// Dial replaces the HTTP integrations' network, for tests; nil makes
 	// the client that only reaches local and private addresses.
 	Client *http.Client
+	// Rand returns a random number in [0, 1), to split traffic between a
+	// stage's deployment and its canary; nil is math/rand.
+	Rand func() float64
+	// VPCEndpoint says whether a VPC endpoint exists in EC2, and which VPC it
+	// is in. A nil func accepts any endpoint ID and knows no VPC.
+	VPCEndpoint func(account, region, id string) (vpcID string, ok bool)
 }
 
 // Service is API Gateway.
@@ -84,6 +92,10 @@ type Service struct {
 	client  *http.Client
 	locs    sync.Map // API id -> location
 	compile sync.Map // account/region/api/deployment -> *snapshot
+
+	cache   responseCache
+	domains domainIndex
+	ws      wsHub
 
 	closeMu sync.Mutex
 	closing bool
@@ -143,6 +155,7 @@ func (s *Service) Close() error {
 	clear(s.deadlines)
 	s.deadlinesMu.Unlock()
 	s.closeMu.Unlock()
+	s.ws.closeAll(1001, "Going away")
 	s.active.Wait()
 	return s.dbs.Close()
 }

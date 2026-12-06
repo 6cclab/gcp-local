@@ -179,14 +179,8 @@ rest with the retry backoff. BigQuery through `pkg/gcp/bigquery/insert.go` (`Tab
 into an existing table, never creating or widening it): `data`, `write_metadata`, `use_table_schema`,
 `use_topic_schema` (Avro and proto), `drop_unknown_fields` (top level). Cloud Storage: batches by
 `max_duration`, `max_bytes` and `max_messages` on the service clock, kept in memory and flushed on stop;
-text or Avro. Each config's `state`: `ACTIVE`, `NOT_FOUND`, `SCHEMA_MISMATCH`. Wired with
-`ps.SetBigQuery` and `ps.SetStorage` in `cmd/gcp-local/start.go`. Not emulated: Bigtable subscriptions,
-`service_account_email`, Avro files from a proto topic schema, `write_metadata` with
-`use_topic_schema` in Avro, change data capture, `PERMISSION_DENIED` and location states.
-Topic and subscription IAM is Phase 3; seek and snapshots, schemas and exactly-once delivery are
-Phase 25. Stored and returned but without effect: subscription expiration (subscriptions never
-expire), message storage policy, KMS keys, and push authentication (no OIDC token is sent). Topic
-retention and `retain_acked_messages` have effect since Phase 25.
+text or Avro. Phase 39 builds on these export and delivery paths. Topic and subscription IAM was
+added in Phase 3. Topic retention, `retain_acked_messages`, seek and snapshots arrived in Phase 25.
 
 ### Phase 3: Secret Manager + IAM
 - **Secret Manager** — secret CRUD, versioning, encrypted storage
@@ -344,8 +338,9 @@ Built:
   empty folder for one it may not share.
 - **Admin API** (gRPC and REST): databases (create, get, list, update, delete, with delete
   protection; deleting one clears its documents), indexes (ending on `__name__`, duplicates
-  refused) and fields (index config, TTL), all as finished operations under
-  `projects/P/databases/D/operations`. Stored and returned, not enforced.
+  refused) and fields (index config, TTL). Operations are recorded under
+  `projects/P/databases/D/operations`. See the Firestore and Datastore Admin phase below for
+  index enforcement and operations that now advance on the clock.
 - **Triggers**: functions take `google.cloud.firestore.document.v1.{created,updated,deleted,written}`
   (and `.withAuthContext`) with `database`, `document` (exact or `match-path-pattern`) and
   `namespace` filters. gcp-local registers each with the emulator's trigger API, and again each
@@ -359,9 +354,8 @@ TTL (wave 2): `ttlConfig` fields are swept every minute (`Options.TTLInterval`, 
 the emulator runs; expired documents are deleted through its REST API (`pkg/gcp/firestore/ttl.go`), so
 delete triggers fire. Field paths with backticks or dots weren't tried.
 
-Not emulated: index requirements (queries run without them), removing a trigger from a
-running emulator (its events are dropped until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
-mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
+The Firestore and Datastore Admin phase adds index requirements, backups, managed transfers,
+named database coverage, and rules persistence. MongoDB compatibility is out of scope.
 
 ### Phase 8: Load balancers
 - **External Application Load Balancer** — the Compute resources Terraform makes one from, and the
@@ -393,11 +387,19 @@ Built:
 - **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
-Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
-active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
-groups, App Engine, path template matches and rewrites, regional and internal load balancers,
-target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
-retries, fault injection, mirroring, CORS policies and session affinity.
+Built (global external load balancer extension): HTTPS forwarding rules terminate TLS with SNI,
+self-managed certificates, managed certificates issued by the local CA (`lb-ca.pem` in the state
+directory), Certificate Manager maps and SSL policies. VM instance groups and zonal
+`GCE_VM_IP_PORT` endpoints receive traffic over published ports. Health checks run on Compute's tick
+and backend service `getHealth` reports their state. Traffic excludes unhealthy endpoints while
+healthy endpoints are available. Serverless NEG URL masks, path templates, retries, CORS, cookie
+and header affinity, client IP affinity, fault injection and mirroring are implemented. The
+`loadbalancer-vm` Terraform example covers the global Compute resources.
+
+Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
+backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
+this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
+without enforcement.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -976,9 +978,8 @@ Not emulated: backups, authorized, logical and materialized views,
 memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
 change streams, automated backup policies and row key schemas, CMEK, data
 placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. For Datastore: the Datastore Admin API (indexes,
-managed exports and imports), named databases other than the default one (their data is the
-emulator's but isn't saved), and index requirements.
+without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
+phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1093,13 +1094,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
   with an acceptance check.
 
-Not emulated: ack and deadline confirmations on the
-streaming-pull stream itself for exactly-once subscriptions (the Go client acks with unary calls, which do
-report results). Guesses, not checked against Google Cloud: the `ErrorInfo` reason
-(`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors beyond the "Invalid data in message: Message
-failed schema validation" prefix, publishes to a topic whose schema was deleted (not validated here), and
-the 7-day cap on `UpdateSnapshot`'s expire time. Stored and returned but without effect: subscription
-expiration, message storage policy, KMS keys, push authentication.
+Phase 39 adds acknowledgments and deadline confirmations on streaming pull. The unary
+`ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema error details and the
+7-day cap on `UpdateSnapshot` are emulator choices.
 
 ### Phase 26: Cloud Storage data protection
 - **Retention, holds, soft delete and encryption keys** for `pkg/gcp/storage`, the way buckets that need
@@ -1151,9 +1148,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/firestore` adds a `google_eventarc_trigger` (type `written`, document pattern
   `orders/{orderId}`) to a Cloud Run service, next to the function.
 
-Not emulated: Datastore mode triggers, auth context on `.withAuthContext` events (the emulator sends
-none), retries that survive a restart, and removing a trigger from a running emulator. Databases other
-than `(default)` haven't been tried.
+The Firestore and Datastore Admin phase adds Datastore entity triggers, auth context and
+named database coverage. Trigger retries remain in memory. The running emulator keeps a removed
+Firestore trigger registered until restart, and gcp-local drops its events.
 
 ### Phase 28: Cloud Workflows
 - **Cloud Workflows** (`pkg/gcp/workflows`, service `workflows`, port index 23): deploy a workflow, run it,
@@ -1297,7 +1294,7 @@ operations and checks deny rules before evaluating allow bindings. User and serv
 principals and the public principal set are evaluated. The Terraform `iam-advanced` example
 applies, plans, imports and destroys all three resources.
 
-Not emulated: groups, organization and folder hierarchy, VPC
+Not emulated: VPC
 Service Controls, `actAs`, the dead-letter publishing identity, Workflows connectors calling as the
 workflow's service account, and enforcement on other services. Roles:
 `pkg/gcp/iamcheck/roles.json`, generated by `pkg/gcp/iamcheck/genroles` from
@@ -1435,7 +1432,8 @@ runs the startup script, with per-instance metadata and IAM access tokens availa
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
 also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
 metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+readback. The global load balancer extension adds VM workload ports and instance group traffic.
+SSH is outside this phase.
 
 The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
 REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
@@ -1465,6 +1463,87 @@ and workflow template CRUD persist their definitions. Workflow instantiation ret
 “not emulated.” Machine, disk, network, retry and graceful decommission settings are
 stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
 an autoscaling policy.
+
+### Phase 39: Resource hierarchy and groups
+
+Built: one organization per home (config `organization: {id, display_name}`; none by default, which
+keeps projects' `parent` stored as sent), folders under it, and Cloud Identity groups. `pkg/gcp/hierarchy`
+keeps them in `<state>/hierarchy/` (organization and folder IAM policies, folders, groups, memberships,
+operations) and serves them on the gateway: Resource Manager organizations (v1, v3), folders (v2, v3:
+create, get, list, search, patch, move, soft delete as `DELETE_REQUESTED`, undelete, IAM; 10 levels, unique
+sibling names, delete only when empty) and Cloud Identity v1 groups and memberships. Projects
+(`pkg/gcp/gateway/projects.go`) take a `parent` on create (v1 `{type, id}` and v3 `folders/N`; stored in
+the v1 shape in the project's metadata, where Autokey reads it), and get `projects.move`, v3 and v1
+search and list by parent, and `getAncestry`. The folders' operations are stored and done when returned;
+Cloud Identity's carry no name, because the Terraform provider takes a group's ID from it when it has one.
+
+IAM evaluation changes only what `iamcheck` gathers: `Options.Hierarchy` (an interface the store
+implements) gives a resource's ancestors and a caller's groups. A resource's policies are its own, its
+project's, then each folder's and the organization's, nearest first; deny policies along the same chain
+are checked before allow; conditions run at every level. `group:EMAIL` members match the caller's
+groups, direct or nested (`hierarchy.Closure`), and `principalSet://goog/group/EMAIL` works in deny
+rules. `Principal` keeps its groups in a string so it stays comparable. Folder and organization methods
+check `resourcemanager.folders.*` and `resourcemanager.organizations.*` (roles.json regenerated with those
+prefixes); IAM v2 deny policies attach to folders and the organization, kept in the hierarchy database
+under ids prefixed with the attachment, with their operations filed under
+`gcplocal.HierarchyProject`. Lookup order and locking: the gateway never calls the store while holding
+its own lock; the store calls the gateway (`Projects`) without holding its own for project parents.
+Tests: pure-function tests of the chain, nested groups and policy gathering; enforcement through Cloud
+Storage with Google's client (grant on a folder reaches the project below and not one outside, an
+organization deny policy, nested group grants, conditions); Google's Go clients for Resource Manager
+v1 and v3 and Cloud Identity against the gateway; the Terraform `hierarchy` example (folders, nested
+folder, a project in it, folder and organization IAM members, a group and a membership) applies, plans
+clean, imports and destroys.
+
+Not emulated: VPC Service Controls, organization policies (constraints; not even stored), tags and
+tag bindings, Essential Contacts, billing account hierarchy, purging of deleted
+folders after 30 days, Cloud Identity group search beyond `parent`, transitive membership search and
+`modifyMembershipRoles`, access control on the Cloud Identity API.
+
+### Phase 41: Pub/Sub delivery and topic policies
+
+Built: push signs OIDC tokens using the gateway's persisted RSA key. Subscription expiration
+records activity in SQLite and applies the TTL on the service clock, including after restart.
+Publish checks customer-managed key usability and in-transit storage policies for recognized
+regional endpoint hosts. Requests whose host leaves the region unknown are allowed. Bigtable
+writes and reads through the existing emulator, using the message ID as the row key, the
+`data` family for payloads and optional `pubsub_metadata` cells. BigQuery and Cloud Storage
+check explicit export accounts under IAM enforcement and keep denied messages queued.
+Cloud Storage writes Avro files from protobuf descriptors and appends metadata to topic schema
+records when requested. Exactly-once streams return per-ID ack and deadline confirmations.
+The Pub/Sub Terraform example exercises the new topic, push, expiration and Bigtable settings.
+
+Bigtable's custom service account setting is stored without enforcement. Change data capture,
+custom Bigtable column family mappings and export location states are outside the implemented
+behavior. Topic CMEK validation checks usability of the key.
+
+### Phase 42: Firestore and Datastore Admin
+
+Built:
+
+- Structured queries and aggregations check for required indexes before reaching the emulator.
+  Firestore resolves single-field overrides and collection-group scope. Both Admin APIs advance
+  composite indexes from `CREATING` to `READY` on the clock. `firestore.require_indexes` defaults
+  to true and controls both proxies. [Firestore index types](https://firebase.google.com/docs/firestore/query-data/index-overview)
+- Default and named databases keep separate restart snapshots. The Firestore Admin API manages
+  daily and weekly backup schedules, retention, backup retrieval and deletion, and restores into a
+  new database. Backups contain emulator exports and index configurations. The Datastore-mode
+  emulator supplies snapshots for Firestore Admin operations on `DATASTORE_MODE` databases.
+  TTL policies and rules are independent of backup data. [Firestore backups](https://docs.cloud.google.com/firestore/native/docs/backups)
+- Managed transfers stream the emulator's export files to and from local Cloud Storage. Firestore
+  accepts collection filters. Datastore accepts kind and namespace filters. Import rewrites document
+  or entity keys to the destination project and database. Google Cloud byte compatibility has not
+  been verified.
+- Datastore commits generate entity events with the old and new snapshots for functions and
+  Eventarc. Firestore correlates emulator events with proxied writes to fill `authtype` and
+  `authid` on `.withAuthContext` events. Direct emulator rule updates and Firebase Rules releases
+  are persisted and replayed by database at startup. [Datastore entity triggers](https://docs.cloud.google.com/datastore/docs/extend-with-functions-2nd-gen)
+- The Firestore Terraform example includes a composite index, an index exemption on a named
+  database, and a daily backup schedule. Docker tests cover query rejection and index readiness,
+  cross-database transfers, backup and restore, Datastore function events, and rules replay.
+
+The Admin API stores PITR and CMEK settings for IaC. MongoDB compatibility, point-in-time reads,
+and CMEK encryption are outside this phase.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

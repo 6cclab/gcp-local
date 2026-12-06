@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/snapshot"
 )
 
@@ -186,6 +187,9 @@ func applyOp(ctx context.Context, cfg *gcplocal.Config, req opRequest) opResult 
 	default: // reset
 		if req.All {
 			if err := os.RemoveAll(gcplocal.ProjectsDir(cfg.StateDir)); err != nil {
+				return opResult{Error: err.Error()}
+			}
+			if err := os.RemoveAll(hierarchy.Dir(cfg.StateDir)); err != nil {
 				return opResult{Error: err.Error()}
 			}
 			removeFunctionImages(ctx, cfg.StateDir, "")

@@ -1,9 +1,6 @@
 package firestore
 
-// The Firestore Admin API: databases, indexes and fields. The emulator
-// doesn't serve it, and doesn't need it (any database works, and queries run
-// without indexes), so it's stored for IaC and the console, not enforced.
-// Every change finishes at once, as a done long-running operation.
+// The Firestore Admin API for databases, indexes and fields.
 
 import (
 	"context"
@@ -35,7 +32,10 @@ type adminServer struct {
 	s *Service
 }
 
-var databaseIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
+var (
+	databaseIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
+	locationIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+)
 
 func validDatabaseID(id string) bool { return id == "(default)" || databaseIDPattern.MatchString(id) }
 
@@ -95,7 +95,11 @@ func load(db *sql.DB, table, name string, m proto.Message) (bool, error) {
 	return true, protojson.Unmarshal([]byte(spec), m)
 }
 
-func save(db *sql.DB, table, name string, m proto.Message) error {
+type resourceWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func save(db resourceWriter, table, name string, m proto.Message) error {
 	data, err := protojson.Marshal(m)
 	if err != nil {
 		return err
@@ -106,7 +110,7 @@ func save(db *sql.DB, table, name string, m proto.Message) error {
 
 // list reads the stored resources whose names start with prefix, in name order.
 func list[T proto.Message](db *sql.DB, table, prefix string, newT func() T) ([]T, error) {
-	rows, err := db.Query(`SELECT spec FROM `+table+` WHERE name LIKE ? ORDER BY name`, prefix+"%")
+	rows, err := db.Query(`SELECT spec FROM `+table+` WHERE substr(name, 1, length(?)) = ? ORDER BY name`, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -151,9 +155,11 @@ func (a *adminServer) CreateDatabase(_ context.Context, r *adminpb.CreateDatabas
 		return nil, err
 	}
 	in := r.GetDatabase()
-	if in.GetLocationId() == "" {
+	if !locationIDPattern.MatchString(in.GetLocationId()) {
 		return nil, status.Error(codes.InvalidArgument, "The database needs a location_id, such as eur3 or europe-west1.")
 	}
+	a.s.tickMu.Lock()
+	defer a.s.tickMu.Unlock()
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	db, err := a.s.db(project)
@@ -165,6 +171,20 @@ func (a *adminServer) CreateDatabase(_ context.Context, r *adminpb.CreateDatabas
 	} else if found {
 		return nil, status.Errorf(codes.AlreadyExists, "Database %s already exists.", r.GetDatabaseId())
 	}
+	if err := checkPendingRestore(db, name); err != nil {
+		return nil, err
+	}
+	d := a.newDatabase(name, in)
+	if err := a.putDatabase(db, d); err != nil {
+		return nil, err
+	}
+	if d.GetType() != adminpb.Database_DATASTORE_MODE {
+		a.s.seen[d.Name] = true
+	}
+	return a.doneOp(db, name, &adminpb.CreateDatabaseMetadata{}, d)
+}
+
+func (a *adminServer) newDatabase(name string, in *adminpb.Database) *adminpb.Database {
 	d := proto.Clone(in).(*adminpb.Database)
 	now := timestamppb.New(a.s.opts.Now())
 	d.Name, d.Uid, d.CreateTime, d.UpdateTime, d.EarliestVersionTime = name, randomUUID(), now, now, now
@@ -188,13 +208,20 @@ func (a *adminServer) CreateDatabase(_ context.Context, r *adminpb.CreateDatabas
 	}
 	d.VersionRetentionPeriod = durationpb.New(retention(d))
 	d.Etag = etag(d)
-	if err := save(db, "fs_databases", name, d); err != nil {
-		return nil, err
+	return d
+}
+
+func (a *adminServer) putDatabase(db resourceWriter, d *adminpb.Database) error {
+	if err := save(db, "fs_databases", d.Name, d); err != nil {
+		return err
 	}
-	if _, err := db.Exec(`INSERT OR IGNORE INTO fs_seen (database) VALUES (?)`, name); err == nil {
-		a.s.seen[name] = true
+	if d.GetType() == adminpb.Database_DATASTORE_MODE {
+		return nil
 	}
-	return a.doneOp(db, name, &adminpb.CreateDatabaseMetadata{}, d)
+	if _, err := db.Exec(`INSERT OR IGNORE INTO fs_seen (database) VALUES (?)`, d.Name); err != nil {
+		return err
+	}
+	return nil
 }
 
 // retention is how long Firestore keeps versions: 7 days with point-in-time
@@ -296,6 +323,8 @@ func (a *adminServer) UpdateDatabase(_ context.Context, r *adminpb.UpdateDatabas
 }
 
 func (a *adminServer) DeleteDatabase(_ context.Context, r *adminpb.DeleteDatabaseRequest) (*longrunningpb.Operation, error) {
+	a.s.tickMu.Lock()
+	defer a.s.tickMu.Unlock()
 	a.s.mu.Lock()
 	db, d, err := a.loadDatabase(r.GetName())
 	if err != nil {
@@ -310,10 +339,24 @@ func (a *adminServer) DeleteDatabase(_ context.Context, r *adminpb.DeleteDatabas
 		a.s.mu.Unlock()
 		return nil, status.Errorf(codes.FailedPrecondition, "Database %s has delete protection on. Turn it off first.", databaseID(d.Name))
 	}
-	for _, table := range []string{"fs_indexes", "fs_fields"} {
+	if d.GetType() == adminpb.Database_DATASTORE_MODE {
+		backend := a.s.datastoreSnapshots
+		if backend != nil {
+			a.s.mu.Unlock()
+			err := backend.DeleteSnapshotDatabase(a.s.ctx, d.Name)
+			a.s.mu.Lock()
+			if err != nil {
+				a.s.mu.Unlock()
+				return nil, err
+			}
+		}
+	}
+	for _, table := range []string{"fs_indexes", "fs_fields", "fs_schedules"} {
 		db.Exec(`DELETE FROM `+table+` WHERE name LIKE ?`, d.Name+"/%")
 	}
 	db.Exec(`DELETE FROM fs_databases WHERE name = ?`, d.Name)
+	db.Exec(`DELETE FROM fs_seen WHERE database = ?`, d.Name)
+	delete(a.s.seen, d.Name)
 	d.DeleteTime = timestamppb.New(a.s.opts.Now())
 	op, err := a.doneOp(db, d.Name, &adminpb.DeleteDatabaseMetadata{}, d)
 	a.s.mu.Unlock()
@@ -331,12 +374,12 @@ func (a *adminServer) CreateIndex(_ context.Context, r *adminpb.CreateIndexReque
 	if err != nil {
 		return nil, err
 	}
-	idx := proto.Clone(r.GetIndex()).(*adminpb.Index)
-	if len(idx.Fields) == 0 {
+	if len(r.GetIndex().GetFields()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "The index needs at least one field.")
 	}
+	idx := proto.Clone(r.GetIndex()).(*adminpb.Index)
 	for _, f := range idx.Fields {
-		if f.FieldPath == "" || f.ValueMode == nil {
+		if f.GetFieldPath() == "" || f.ValueMode == nil {
 			return nil, status.Error(codes.InvalidArgument, "Each index field needs a field_path and an order, array_config or vector_config.")
 		}
 	}
@@ -355,7 +398,7 @@ func (a *adminServer) CreateIndex(_ context.Context, r *adminpb.CreateIndexReque
 		}
 		idx.Fields = append(idx.Fields, &adminpb.Index_IndexField{FieldPath: "__name__", ValueMode: &adminpb.Index_IndexField_Order_{Order: order}})
 	}
-	idx.State = adminpb.Index_READY
+	idx.State = adminpb.Index_CREATING
 
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
@@ -369,7 +412,7 @@ func (a *adminServer) CreateIndex(_ context.Context, r *adminpb.CreateIndexReque
 	}
 	for _, e := range existing {
 		other := proto.Clone(e).(*adminpb.Index)
-		other.Name = ""
+		other.Name, other.State = "", idx.State
 		if proto.Equal(other, idx) {
 			return nil, status.Error(codes.AlreadyExists, "This index already exists.")
 		}
@@ -378,7 +421,9 @@ func (a *adminServer) CreateIndex(_ context.Context, r *adminpb.CreateIndexReque
 	if err := save(db, "fs_indexes", idx.Name, idx); err != nil {
 		return nil, err
 	}
-	return a.doneOp(db, database, &adminpb.IndexOperationMetadata{Index: idx.Name, State: adminpb.OperationState_SUCCESSFUL}, idx)
+	return a.startOp(db, database, &adminpb.IndexOperationMetadata{
+		Index: idx.Name, State: adminpb.OperationState_PROCESSING, StartTime: timestamppb.New(a.s.opts.Now()),
+	})
 }
 
 // indexDB checks projects/P/databases/D/collectionGroups/C/indexes/I.
@@ -516,13 +561,8 @@ func (a *adminServer) UpdateField(_ context.Context, r *adminpb.UpdateFieldReque
 	for _, p := range paths {
 		switch p {
 		case "index_config", "indexConfig":
-			if in.GetIndexConfig() == nil || len(in.GetIndexConfig().GetIndexes()) == 0 && !in.GetIndexConfig().GetUsesAncestorConfig() {
-				// No indexes of its own: back to the database's (an empty
-				// config turns the field's indexes off).
-				f.IndexConfig = &adminpb.Field_IndexConfig{}
-				if in.GetIndexConfig() == nil {
-					f.IndexConfig = defaultField(in.GetName()).IndexConfig
-				}
+			if in.GetIndexConfig() == nil || in.GetIndexConfig().GetUsesAncestorConfig() {
+				f.IndexConfig = defaultField(in.GetName()).IndexConfig
 			} else {
 				f.IndexConfig = proto.Clone(in.GetIndexConfig()).(*adminpb.Field_IndexConfig)
 				for _, idx := range f.IndexConfig.Indexes {

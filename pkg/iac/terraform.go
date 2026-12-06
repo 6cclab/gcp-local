@@ -38,6 +38,7 @@ var emulated = map[string]struct{ service, path string }{
 	"cloudfunctions2_custom_endpoint":        {"functions", "/v2/"},
 	"cloud_run_custom_endpoint":              {"run", "/"},
 	"cloud_run_v2_custom_endpoint":           {"run", "/v2/"},
+	"firebaserules_custom_endpoint":          {"gateway", "/firebaserules/v1/"},
 	"firestore_custom_endpoint":              {"firestore", "/v1/"},
 	"compute_custom_endpoint":                {"compute", "/compute/v1/"},
 	"cloud_tasks_custom_endpoint":            {"tasks", "/v2/"},

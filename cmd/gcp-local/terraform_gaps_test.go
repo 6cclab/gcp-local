@@ -28,7 +28,9 @@ func init() {
 				checkLegacySchedule(t, port)
 			}
 		case "kms":
-			ex.resources += 6 // raw key, import job, import-only key, project, Autokey config, key handle
+			ex.resources += 7 // raw key, import job, import-only key, folder, project, Autokey config, key handle
+			// The Autokey folder sits under the organization gcp-local's config names.
+			ex.config = map[string]any{"organization": map[string]string{"id": "123456789012", "display_name": "example.com"}}
 			base := ex.afterApply
 			ex.afterApply = func(t *testing.T, port int, output func(string) string) {
 				base(t, port, output)

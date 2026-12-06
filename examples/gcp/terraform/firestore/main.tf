@@ -182,3 +182,25 @@ resource "google_eventarc_trigger" "order_written" {
 
   depends_on = [google_project_iam_member.events_receive]
 }
+
+resource "google_firestore_database" "archive" {
+  name            = "archive"
+  location_id     = "eur3"
+  type            = "FIRESTORE_NATIVE"
+  deletion_policy = "DELETE"
+}
+
+resource "google_firestore_field" "unindexed_payload" {
+  database   = google_firestore_database.archive.name
+  collection = "orders"
+  field      = "payload"
+
+  index_config {}
+}
+
+resource "google_firestore_backup_schedule" "archive_daily" {
+  database  = google_firestore_database.archive.name
+  retention = "604800s"
+
+  daily_recurrence {}
+}

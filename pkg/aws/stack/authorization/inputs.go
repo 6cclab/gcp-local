@@ -30,6 +30,18 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "scheduler":
+		switch operation {
+		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":
+			alias("GroupName", "Name")
+		case "ListTagsForResource", "TagResource", "UntagResource":
+			alias("GroupName", "ResourceArn")
+		default:
+			alias("ScheduleName", "Name")
+			if fields["GroupName"] == nil || fields["GroupName"] == "" {
+				fields["GroupName"] = "default"
+			}
+		}
 	case "route53":
 		route53ResourceFields(fields, operation)
 	case "ecs":

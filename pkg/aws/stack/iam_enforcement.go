@@ -214,6 +214,12 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 		}
 		passedTo, roles := authorization.PassedRoles(service, operation, fields)
 		for _, role := range roles {
+			if service == "scheduler" {
+				arn, err := awslocal.ParseARN(role)
+				if err != nil || arn.Account != caller.Account {
+					return a.failure(service, "Cross-account pass role is not allowed.")
+				}
+			}
 			scope["iam:PassedToService"] = []string{passedTo}
 			if err := a.check(ctx, service, makeRequest(caller, principal, "iam:PassRole", role, scope), principal.Policies); err != nil {
 				return err
@@ -426,7 +432,7 @@ func (a iamAuthorization) failure(service, message string) error {
 		status, code = http.StatusBadRequest, "AccessDeniedException"
 	case "sns":
 		code = "AuthorizationError"
-	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity":
+	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "scheduler":
 		code = "AccessDeniedException"
 	}
 	return protocol.Errorf(status, code, "%s", message)
@@ -548,7 +554,11 @@ type serviceCallKey struct{}
 type serviceCall struct{ arn, account, principal string }
 
 func (a iamAuthorization) roleCaller(ctx context.Context, role string, call serviceCall, region string) (protocol.Caller, error) {
-	credentials, err := Get[*sts.Service](a.stack, "sts").IssueServiceRoleCredentials(ctx, role, call.principal, call.arn, call.account)
+	source := call.arn
+	if call.principal == "scheduler.amazonaws.com" {
+		source = schedulerGroupSource(source)
+	}
+	credentials, err := Get[*sts.Service](a.stack, "sts").IssueServiceRoleCredentials(ctx, role, call.principal, source, call.account)
 	if err != nil {
 		return protocol.Caller{}, err
 	}

@@ -29,7 +29,7 @@ type event struct {
 	data    *firestoredata.DocumentEventData
 }
 
-func TestRealEmulator(t *testing.T) {
+func TestDockerEmulator(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
@@ -202,6 +202,8 @@ func TestRealEmulator(t *testing.T) {
 
 	// Saved on stop, loaded on start; the triggers are kept and registered
 	// with the new emulator.
+	it.Stop()
+	c.Close()
 	svc.Close()
 	srv.Close()
 	svc, srv = start()
