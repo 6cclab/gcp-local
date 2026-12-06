@@ -45,3 +45,23 @@ func (s *Service) SQLPrivateRange(project, network, name string) (netip.Prefix, 
 	}
 	return netip.Prefix{}, fmt.Errorf("no VPC peering range is reserved for %q", network)
 }
+
+// CheckServiceNetwork validates a VPC reference and, for private service
+// access, checks that Compute has a matching peering allocation.
+func (s *Service) CheckServiceNetwork(project, network, name string, private bool) error {
+	ref, ok := parseRef(network)
+	if !ok {
+		ref, ok = parseRef("projects/" + project + "/" + network)
+	}
+	if !ok || ref.Collection != "networks" || ref.Scope != "global" {
+		return fmt.Errorf("invalid authorized network %q", network)
+	}
+	if _, err := s.networks.get(ref.Project, "", ref.Name); err != nil {
+		return err
+	}
+	if private {
+		_, err := s.SQLPrivateRange(project, network, name)
+		return err
+	}
+	return nil
+}

@@ -803,43 +803,35 @@ against Compute, and a private zone answers every client), project quotas (`proj
   connect to
 
 Built:
-- **Memorystore for Redis API v1** (gRPC and REST on port 9017, operations under `/v1/`): create, get,
-  list (a region, or `-` for all), update with a mask (display name, labels, memory size,
-  `redis_configs`, replica settings, persistence config, AUTH on or off, maintenance policy),
-  delete, `GetInstanceAuthString`, upgrade, failover.
-- **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
-  `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
-  the instance), data under the state directory, and the published port (6379 first, any free one if that's taken, then
-  kept across restarts and upgrades) reported as `port` with
-  `host` = `gcp-local.localhost`: the host resolves `*.localhost` to loopback, and every
-  container gcp-local runs maps the name to the host (`--add-host ...:host-gateway`).
-- **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
-  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when gcp-local stops,
-  since Docker kills the server. An upgrade saves first, so the new version loads the data. Create, upgrade and restart run in
-  the background; the operation stays open until the server answers `PING` and has its settings.
-  A failed create removes the instance and finishes the operation with the reason.
-- **Settings**: `redis_configs` (`maxmemory-policy`, `notify-keyspace-events`, `activedefrag`,
-  `lfu-decay-time`, `lfu-log-factor`, `stream-node-max-bytes`, `stream-node-max-entries`,
-  `maxmemory-gb`) are checked, applied with `CONFIG SET` at start and on update, and reset to
-  Memorystore's defaults when dropped. `maxmemory` follows `memory_size_gb`.
-- **Fields Terraform reads back**: defaults for tier, version, connect mode, TLS, read replicas and
-  persistence; `current_location_id`, `alternative_location_id`, `nodes`, `replica_count`,
-  `reserved_ip_range`, `secondary_ip_range`, `authorized_network`, `persistence_iam_identity`,
-  `read_endpoint` and port (the server itself), so a re-plan shows no drift.
-- **Restarts**: instances restart when gcp-local starts (REPAIRING until the server answers, the
-  failure shown in `status_message`); ones still being created are removed and their operation
-  fails; containers are stopped when gcp-local stops.
-- **Dashboard**: instances with state, version, tier, memory and address.
-- **IaC**: `examples/gcp/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
-  `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
-  settings and the read endpoint against the real servers.
-
-Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is empty), export and
-import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
-(a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
-(Memorystore for Redis has only RDB), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `gcp-local.localhost` from a
-container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
+- **API v1** (gRPC and REST on port 9017, operations under `/v1/`) supports create,
+  get, list, update, delete, `GetInstanceAuthString`, upgrade, failover, Cloud Storage
+  export and import, and maintenance rescheduling.
+- **Servers** run the requested official Redis image in Docker, from Redis 3.2 through
+  7.2. The reported host is `gcp-local.localhost`. Standard Tier runs real replicas on
+  a private Docker bridge. Stable TCP endpoints route to the primary and, when enabled,
+  balance connections across read replicas. Failover promotes a replica and repoints
+  the others. Limited-data-loss failover checks replication offsets against a 30 MB
+  threshold. Forced failover skips the lag check.
+- **TLS and AUTH** work on both endpoints and across replica connections. TLS requires
+  Redis 6.0 or later and returns a per-instance CA in `server_ca_certs`. Certificates
+  persist across restarts. Certificate rotation is outside the local lifecycle.
+- **Data and settings** include configurable RDB persistence, snapshot-based upgrades,
+  and export to and import from existing local Cloud Storage buckets. Import replaces
+  the dataset while the instance restarts and rejects RDB files from newer Redis
+  releases. Standard Tier reserves 10% of capacity for replication. Redis reports
+  the applied limit through `CONFIG GET maxmemory`.
+- **Maintenance** uses the service clock and a weekly UTC policy. Scheduled maintenance
+  snapshots the dataset, restarts the topology on the existing Docker image, and
+  advances the local maintenance version. The API accepts immediate, next-window,
+  and specific-time rescheduling.
+- **Dependencies** include Compute VPC and Private Service Access range validation
+  when Compute is enabled, and regional Cloud KMS key checks with the Memorystore
+  service agent's IAM grant when enforcement is on. VPC settings are stored as sent
+  with Compute disabled. Data traffic uses local endpoints and data is stored without
+  CMEK encryption.
+- **IaC and dashboard** expose the instance state and endpoints. The Terraform example
+  covers AUTH, verified TLS, read replicas, RDB persistence, a maintenance policy, and
+  a regional Cloud KMS key.
 
 ### Phase 20: Cloud SQL
 - **Real PostgreSQL and MySQL servers**: `google_sql_database_instance`, `google_sql_database` and

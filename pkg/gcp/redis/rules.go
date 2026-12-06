@@ -198,11 +198,8 @@ func configCommands(old, inst *redispb.Instance) [][]string {
 	if old == nil || saveSetting(old) != saveSetting(inst) {
 		set("save", saveSetting(inst))
 	}
-	gb := float64(inst.MemorySizeGb)
-	if v, ok := inst.RedisConfigs["maxmemory-gb"]; ok {
-		gb, _ = strconv.ParseFloat(v, 64)
-	}
-	set("maxmemory", strconv.FormatInt(int64(gb*(1<<30)), 10))
+	limit := memoryLimit(inst.MemorySizeGb, inst.Tier, inst.RedisConfigs["maxmemory-gb"])
+	set("maxmemory", strconv.FormatInt(limit, 10))
 	keys := map[string]bool{}
 	for k := range inst.RedisConfigs {
 		if k != "maxmemory-gb" {
@@ -272,8 +269,12 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 	switch inst.TransitEncryptionMode {
 	case redispb.Instance_TRANSIT_ENCRYPTION_MODE_UNSPECIFIED, redispb.Instance_DISABLED:
 		inst.TransitEncryptionMode = redispb.Instance_DISABLED
+	case redispb.Instance_SERVER_AUTHENTICATION:
+		if versionIndex(inst.RedisVersion) < versionIndex("REDIS_6_X") {
+			return status.Error(codes.InvalidArgument, "In-transit encryption requires Redis version 6.0 or later.")
+		}
 	default:
-		return status.Error(codes.Unimplemented, "transit_encryption_mode SERVER_AUTHENTICATION isn't emulated: gcp-local's Redis servers don't use TLS. Use DISABLED.")
+		return status.Error(codes.InvalidArgument, "Invalid transit_encryption_mode.")
 	}
 
 	// Replicas.
@@ -317,7 +318,7 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 		}
 	case inst.AlternativeLocationId != "" && !zoneIn(n.Location, inst.AlternativeLocationId):
 		return status.Errorf(codes.InvalidArgument, "Invalid alternative_location_id %q: use a zone in %s.", inst.AlternativeLocationId, n.Location)
-	case inst.AlternativeLocationId == inst.LocationId:
+	case cur == nil && inst.AlternativeLocationId == inst.LocationId:
 		return status.Error(codes.InvalidArgument, "location_id and alternative_location_id must be different zones.")
 	}
 	if cur == nil {
@@ -362,13 +363,7 @@ func prepare(n instanceName, inst *redispb.Instance, cur *redispb.Instance, now 
 	if inst.CreateTime == nil {
 		inst.CreateTime = timestamppb.New(now)
 	}
-	if mp := inst.MaintenancePolicy; mp != nil {
-		if mp.CreateTime == nil {
-			mp.CreateTime = timestamppb.New(now)
-		}
-		mp.UpdateTime = timestamppb.New(now)
-	}
-	return nil
+	return prepareMaintenance(inst, cur, now)
 }
 
 // nodesFor lists an instance's nodes: one for BASIC, a primary and its
@@ -379,13 +374,16 @@ func nodesFor(inst *redispb.Instance) []*redispb.NodeInfo {
 		count += int(inst.ReplicaCount)
 	}
 	zones := []string{inst.CurrentLocationId, inst.AlternativeLocationId}
-	var nodes []*redispb.NodeInfo
-	for i := 0; i < count; i++ {
-		zone := zones[i%2]
-		if zone == "" {
-			zone = zones[0]
+	nodes := inst.Nodes
+	if len(nodes) > count {
+		return nodes[:count]
+	}
+	for i := 0; len(nodes) < count; i++ {
+		id := "node-" + strconv.Itoa(i)
+		if slices.ContainsFunc(nodes, func(n *redispb.NodeInfo) bool { return n.Id == id }) {
+			continue
 		}
-		nodes = append(nodes, &redispb.NodeInfo{Id: "node-" + strconv.Itoa(i), Zone: zone})
+		nodes = append(nodes, &redispb.NodeInfo{Id: id, Zone: zones[len(nodes)%2]})
 	}
 	return nodes
 }
@@ -419,4 +417,17 @@ func checkMask(paths []string) error {
 		}
 	}
 	return nil
+}
+
+// memoryLimit reserves the documented Standard Tier replication buffer.
+// An explicit maxmemory-gb can lower the resulting limit.
+func memoryLimit(gb int32, tier redispb.Instance_Tier, configured string) int64 {
+	capacity := int64(gb) << 30
+	if tier == redispb.Instance_STANDARD_HA {
+		capacity = capacity * 9 / 10
+	}
+	if limit, err := strconv.ParseFloat(configured, 64); err == nil && limit > 0 && limit < float64(capacity)/(1<<30) {
+		return int64(limit * (1 << 30))
+	}
+	return capacity
 }

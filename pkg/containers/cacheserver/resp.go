@@ -3,6 +3,7 @@ package cacheserver
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +23,7 @@ type Client interface {
 }
 
 // RESP talks the Redis protocol over TCP.
-type RESP struct{}
+type RESP struct{ TLSConfig *tls.Config }
 
 // callTimeout bounds one command, so a server that accepts connections and
 // never answers (Docker's port proxy before Redis starts) fails the call.
@@ -33,11 +34,15 @@ func (r RESP) Do(ctx context.Context, addr, password string, args ...string) (st
 }
 
 // DoAs authenticates a named Redis ACL user before issuing the command.
-func (RESP) DoAs(ctx context.Context, addr, username, password string, args ...string) (string, error) {
+func (resp RESP) DoAs(ctx context.Context, addr, username, password string, args ...string) (string, error) {
 	var d net.Dialer
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	dial := d.DialContext
+	if resp.TLSConfig != nil {
+		dial = (&tls.Dialer{NetDialer: &d, Config: resp.TLSConfig}).DialContext
+	}
+	conn, err := dial(ctx, "tcp", addr)
 	if err != nil {
 		return "", err
 	}

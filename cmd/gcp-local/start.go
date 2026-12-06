@@ -566,7 +566,17 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
 	if cfg.Services["redis"].Enabled {
-		if redisSvc, err = redis.Open(cfg.StateDir, redis.Options{Runtime: docker}); err != nil {
+		redisOpts := redis.Options{Runtime: docker, EnforceIAM: enforce.on}
+		if cfg.Services["storage"].Enabled {
+			redisOpts.Storage = store
+		}
+		if cfg.Services["kms"].Enabled {
+			redisOpts.Keys = keys
+		}
+		if lbs != nil {
+			redisOpts.CheckNetwork = lbs.CheckServiceNetwork
+		}
+		if redisSvc, err = redis.Open(cfg.StateDir, redisOpts); err != nil {
 			return fmt.Errorf("open Memorystore state: %w", err)
 		}
 		defer redisSvc.Close()
@@ -916,6 +926,24 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if redisSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					redisSvc.Tick()
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
 	if cfg.Services["storage"].Enabled {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})
