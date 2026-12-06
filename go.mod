@@ -115,19 +115,28 @@ require (
 require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 
 require (
+	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
 	github.com/aws/aws-sdk-go-v2/service/eks v1.106.0
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
+	github.com/aws/aws-sdk-go-v2/service/identitystore v1.50.4
+	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
+	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
+	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8
 	github.com/blues/jsonata-go v1.5.4
 	github.com/cloudflare/circl v1.6.5
+	github.com/itchyny/gojq v0.12.17
+	github.com/parquet-go/parquet-go v0.25.1
 	github.com/prometheus/prometheus v0.307.3
 	github.com/syndtr/goleveldb v1.0.0
 )
 
 require (
+	github.com/andybalholm/brotli v1.2.8 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/dennwc/varint v1.0.0 // indirect
 	github.com/edsrzf/mmap-go v1.2.0 // indirect
@@ -136,6 +145,7 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/grafana/regexp v0.0.0-20250905093917-f7b3be9d1853 // indirect
+	github.com/itchyny/timefmt-go v0.1.6 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/prometheus/client_golang v1.23.2 // indirect
