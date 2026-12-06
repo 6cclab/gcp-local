@@ -26,6 +26,8 @@ func b64decode(s string) ([]byte, error) {
 
 // finish writes the request's access and execution logs.
 func (inv *invocation) finish() {
+	inv.s.requestMetrics(inv.r.Context(), inv.loc, "ApiName", str(inv.snap.api, "name"), inv.stageName, inv.w.status, inv.started)
+
 	if inv.s.opts.Logs == nil {
 		return
 	}

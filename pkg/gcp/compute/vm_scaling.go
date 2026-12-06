@@ -137,7 +137,9 @@ func (s *Service) metricDemand(ctx context.Context, project string, size int32, 
 		}
 		byName := make(map[string]float64, len(stats))
 		for _, stat := range stats {
-			byName[stat.Name] = stat.CPUPercent
+			if stat.CPUPercent != nil { // a container without a reading doesn't count toward the average
+				byName[stat.Name] = *stat.CPUPercent
+			}
 		}
 		var total float64
 		var count int

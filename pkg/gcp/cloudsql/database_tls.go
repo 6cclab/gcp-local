@@ -2,6 +2,8 @@ package cloudsql
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -24,7 +26,7 @@ func sslMode(sp spec) string {
 	return mode
 }
 
-func configureTLS(c *containers.Container, dir string, sp spec, rn *run, ca *dbserver.CA, crl []byte) error {
+func prepareConnectorCert(sp spec, rn *run, ca *dbserver.CA) error {
 	rn.engine = versions[str(sp, "databaseVersion")].engine.name
 	rn.connectionName = str(sp, "connectionName")
 	rn.dns = connectorDNS(&row{spec: sp})
@@ -32,18 +34,52 @@ func configureTLS(c *containers.Container, dir string, sp spec, rn *run, ca *dbs
 	if err != nil {
 		return err
 	}
-	pair, err := ca.KeyPair(clientCertificate("gcp-local database tunnel", ca.Root.NotAfter))
+	rn.ca, rn.certificate = ca, cert
+	return nil
+}
+
+func configureTLS(c *containers.Container, dir string, sp spec, rn *run, ca *dbserver.CA, crl []byte) error {
+	if err := prepareConnectorCert(sp, rn, ca); err != nil {
+		return err
+	}
+	serverCert := rn.certificate
+	keyPair := ca.KeyPair
+	if str(sp, "databaseVersion") == "MYSQL_5_7" {
+		// MySQL 5.7's stock OpenSSL configuration negotiates RSA server keys.
+		keyPair = func(template *x509.Certificate) (tls.Certificate, error) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				return tls.Certificate{}, err
+			}
+			cert, err := ca.Issue(template, key.Public())
+			if err != nil {
+				return tls.Certificate{}, err
+			}
+			return tls.Certificate{Certificate: [][]byte{cert.Raw}, PrivateKey: key, Leaf: cert}, nil
+		}
+		var err error
+		serverCert, err = keyPair(dbserver.ServerCertificate(str(sp, "project")+":"+str(sp, "name"), rn.dns))
+		if err != nil {
+			return err
+		}
+	}
+	pair, err := keyPair(clientCertificate("gcp-local database tunnel", ca.Root.NotAfter))
 	if err != nil {
 		return err
 	}
-	rn.ca, rn.certificate = ca, cert
+
 	rn.backendTLS = &tls.Config{RootCAs: ca.Trust(), ServerName: "localhost", MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
+	if str(sp, "databaseVersion") == "MYSQL_5_7" {
+		// The pinned 5.7 image offers DHE or RSA, without ECDHE. Go's
+		// default suites omit both, so opt in to AES-GCM with RSA for 5.7.
+		rn.backendTLS.CipherSuites = []uint16{tls.TLS_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_RSA_WITH_AES_256_GCM_SHA384}
+	}
 
 	configDir := filepath.Join(dir, "tls")
 	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return err
 	}
-	if err := dbserver.WriteTLSFiles(configDir, ca, cert); err != nil {
+	if err := dbserver.WriteTLSFiles(configDir, ca, serverCert); err != nil {
 		return err
 	}
 	crlFile := filepath.Join(configDir, "client.crl")
@@ -69,6 +105,7 @@ func configureTLS(c *containers.Container, dir string, sp spec, rn *run, ca *dbs
 		// The fallback TLS certificate is different from the database certificate.
 		// Request the password over TLS inside the container for those tunnels,
 		// since SCRAM channel binding cannot cross the two TLS sessions.
+		hba += "hostssl replication " + adminUser + " all scram-sha-256\n"
 		hba += "hostssl all all 127.0.0.1/32 password clientcert=verify-ca\n"
 		switch mode {
 		case "ENCRYPTED_ONLY":

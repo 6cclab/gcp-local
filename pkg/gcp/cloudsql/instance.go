@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -128,8 +129,8 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 	if _, ok := versions[version]; !ok {
 		return nil, "", &userError{501, "unimplemented", fmt.Sprintf("gcp-local runs %s. databaseVersion %q isn't one of them.", supportedVersions, version)}
 	}
-	if str(req, "masterInstanceName") != "" || path(req, "replicaConfiguration") != nil {
-		return nil, "", &userError{501, "unimplemented", "gcp-local doesn't run read replicas."}
+	if str(req, "masterInstanceName") == "" && str(req, "instanceType") == "READ_REPLICA_INSTANCE" {
+		return nil, "", invalid("Invalid request: Missing parameter: masterInstanceName.")
 	}
 	settings := defaultSettings()
 	if s, ok := req["settings"].(spec); ok {
@@ -139,6 +140,12 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 		return nil, "", invalid("Invalid request: Missing parameter: Tier.")
 	}
 	if err := validateSSLMode(settings); err != nil {
+		return nil, "", err
+	}
+	if _, err := flagArguments(version, settings["databaseFlags"]); err != nil {
+		return nil, "", err
+	}
+	if _, err := backupSchedule(settings, now); err != nil {
 		return nil, "", err
 	}
 	settings["settingsVersion"] = "1"
@@ -153,7 +160,11 @@ func newSpec(project string, req spec, now time.Time) (spec, string, error) {
 	s["kind"], s["name"], s["project"], s["region"], s["databaseVersion"] = "sql#instance", name, project, region, version
 	s["connectionName"] = connectionName(project, region, name)
 	s["backendType"], s["instanceType"] = "SECOND_GEN", "CLOUD_SQL_INSTANCE"
-	s["gceZone"] = region + "-b"
+	if str(s, "masterInstanceName") != "" {
+		s["instanceType"] = "READ_REPLICA_INSTANCE"
+	}
+	s["gceZone"] = orDefault(str(settings, "locationPreference", "zone"), region+"-b")
+	setSecondaryZone(s)
 	s["serviceAccountEmailAddress"] = serviceAccount(project, name)
 	s["createTime"] = now.UTC().Format("2006-01-02T15:04:05.000Z")
 	s["state"] = statePending
@@ -176,8 +187,8 @@ func serviceAccount(project, name string) string {
 // defaults. Either way the settings version has to be the current one, if the
 // request names one, and goes up by one.
 func update(cur, req spec, replace bool) (spec, error) {
-	if v := str(req, "databaseVersion"); v != "" && v != str(cur, "databaseVersion") {
-		return nil, &userError{501, "unimplemented", "gcp-local can't change an instance's databaseVersion. Create a new instance with the version you want."}
+	if v := str(req, "databaseVersion"); v != "" && v != str(cur, "databaseVersion") && !canUpgrade(str(cur, "databaseVersion"), v) {
+		return nil, &userError{501, "unimplemented", "Unsupported Cloud SQL database version upgrade."}
 	}
 	req = clone(req)
 	delete(req, "rootPassword")
@@ -198,7 +209,7 @@ func update(cur, req spec, replace bool) (spec, error) {
 		merge(out, req)
 	}
 	// What the client can't change.
-	for _, k := range []string{"kind", "name", "project", "region", "connectionName", "backendType", "instanceType", "gceZone", "serviceAccountEmailAddress", "createTime", "state", "databaseVersion"} {
+	for _, k := range []string{"kind", "name", "project", "region", "connectionName", "backendType", "instanceType", "gceZone", "serviceAccountEmailAddress", "createTime", "state", "masterInstanceName", "replicaNames", "secondaryGceZone"} {
 		out[k] = cur[k]
 	}
 	settings, _ := out["settings"].(spec)
@@ -208,6 +219,19 @@ func update(cur, req spec, replace bool) (spec, error) {
 	if err := validateSSLMode(settings); err != nil {
 		return nil, err
 	}
+	if str(out, "databaseVersion") == "" {
+		out["databaseVersion"] = cur["databaseVersion"]
+	}
+	if str(out, "databaseVersion") != str(cur, "databaseVersion") || !reflect.DeepEqual(path(cur, "settings", "databaseFlags"), settings["databaseFlags"]) {
+		if _, err := flagArguments(str(out, "databaseVersion"), settings["databaseFlags"]); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := backupSchedule(settings, time.Time{}); err != nil {
+		return nil, err
+	}
+	setSecondaryZone(out)
 	var n int
 	fmt.Sscan(version, &n)
 	settings["settingsVersion"] = fmt.Sprint(n + 1)
@@ -253,6 +277,8 @@ func initSQL(e engine, adminPassword, rootPassword string) string {
 		// The root password goes here, not in MYSQL_ROOT_PASSWORD: the
 		// image breaks on a quote in that.
 		sql := fmt.Sprintf("CREATE USER '%s'@'%%' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON *.* TO '%s'@'%%' WITH GRANT OPTION;\n", adminUser, adminPassword, adminUser)
+		sql += fmt.Sprintf("CREATE USER 'gcp_local_replication'@'%%' IDENTIFIED BY '%s' REQUIRE SSL;\nGRANT REPLICATION SLAVE ON *.* TO 'gcp_local_replication'@'%%';\n", adminPassword)
+
 		if rootPassword != "" {
 			sql += "ALTER USER 'root'@'%' IDENTIFIED BY '" + strings.NewReplacer(`\`, `\\`, `'`, `''`).Replace(rootPassword) + "';\n"
 		}

@@ -2,14 +2,14 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Dataproc, Memorystore for Redis, Cloud
+Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc, Memorystore for Redis, Cloud
 Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
 Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
 state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
 Terraform work against it.
 
 It's a development tool: by default there's no authentication, and IAM policies are stored but not
-checked. [Enforcing IAM](#enforcing-iam) turns checking on for the services that hold data.
+checked. [Enforcing IAM](#enforcing-iam) turns checking on for most services.
 
 The same repo builds **aws-local**, which does this for AWS: S3, SQS, SNS, DynamoDB, Lambda, Kinesis
 and more on one port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
@@ -529,7 +529,8 @@ Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lack
 - Updating an instance (a label, display name or node count), which Terraform does. gcp-local
   keeps the instance's settings; the emulator doesn't use them.
 - IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
-  `google_spanner_database_iam_*`. They're stored and returned, and not enforced.
+  `google_spanner_database_iam_*`. They're stored and returned, and checked when
+  [IAM is enforced](#enforcing-iam).
 
 Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
 capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
@@ -542,8 +543,8 @@ image (the one Firestore uses). The emulator has no instance administration, so 
 the Instance Admin API itself:
 
 - Instances, clusters (with autoscaling settings), app profiles and instance IAM policies, for
-  Terraform and the client libraries. They're stored and returned, not enforced: a cluster doesn't
-  copy rows, an app profile doesn't route.
+  Terraform and the client libraries. They're stored and returned, and checked when
+  [IAM is enforced](#enforcing-iam). A cluster doesn't copy rows, an app profile doesn't route.
 - Tables and rows last. gcp-local records each table's column families, garbage-collection rules
   and deletion protection, and creates the tables again when the emulator starts. Rows, every cell
   with its timestamp, are saved a few seconds after a write and when gcp-local stops, and loaded back
@@ -585,8 +586,8 @@ gcp-local adds what the emulator lacks:
 
 - A dataset's access list, creation and modification times, and etag, which Terraform reads. A new
   dataset gets BigQuery's default access list (owners, writers and readers of the project).
-- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and not
-  enforced, like dataset access lists.
+- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and checked
+  when [IAM is enforced](#enforcing-iam). Dataset access lists aren't.
 - Load jobs from gcp-local's Cloud Storage (`gs://bucket/file.csv`), and from a file the client
   uploads.
 - `projects.getServiceAccount`, for `google_bigquery_default_service_account`.
@@ -750,20 +751,43 @@ and what `hash.compute_hmac` and `retry.default_backoff` return.
 
 ## Cloud Logging
 
-Entries written with Google's logging libraries or `entries:write` are kept per project and read back
-with the Logging query language, through `ListLogEntries` or the console. Cloud Run services,
-functions and job tasks log what they print as Cloud Run does: each line in
-`run.googleapis.com/stdout` or `stderr`, a JSON line as a structured entry (its `severity`,
-`message`, `logging.googleapis.com/labels`, `logging.googleapis.com/trace` and so on), and one entry per
-request in `run.googleapis.com/requests`. Sinks route them
-as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
-Cloud Storage buckets, as one file per log and hour, and BigQuery datasets, as a table per log
-(`run_googleapis_com_stderr_20261204`, or one partitioned table with `use_partitioned_tables`) whose
-columns grow with the fields entries bring. Exclusions, views, retention and locked buckets work;
-`TailLogEntries` streams new entries. Log-based metrics count in Cloud Monitoring. A deleted log
-bucket is gone at once, where Google Cloud keeps it for 7 days. In BigQuery, `protoPayload` isn't
-exported, numbers are FLOATs, and an entry whose field changed type is left out (gcp-local's own
-log says so), where Cloud Logging reports it in the project's logs.
+Entries written with Google's logging libraries or `entries:write` are read back with the Logging
+query language through `ListLogEntries` or the console. `TailLogEntries` streams new entries.
+Projects, folders, organizations and billing accounts have their own logs, buckets, views, sinks,
+exclusions and settings.
+
+Cloud Run services, functions and job tasks log what they print. Each line goes to
+`run.googleapis.com/stdout` or `stderr`. A JSON line becomes a structured entry with fields such as
+`severity`, `message`, `logging.googleapis.com/labels` and `logging.googleapis.com/trace`. Each
+request also gets an entry in `run.googleapis.com/requests`.
+
+- Folder and organization sinks with `includeChildren` route logs from descendant projects. A
+  matching intercepting sink forwards to its destination project and suppresses descendant sinks
+  while preserving the originating resource's `_Required` sink. The REST API exposes
+  `interceptChildren`. Logging snapshots inherited default bucket location and default sink
+  configuration when it first provisions a resource's built-in buckets and sinks.
+  [Aggregated sinks](https://docs.cloud.google.com/logging/docs/export/aggregated_sinks_overview)
+- Sinks can deliver across projects to log buckets, Pub/Sub topics, Cloud Storage buckets and
+  BigQuery datasets. With IAM enforcement enabled, grant the sink's `writerIdentity` write access
+  on the destination. Denied deliveries write a `logging.googleapis.com/sink_error` entry.
+- `CopyLogEntries` returns an operation with the number of matched entries copied. It uses the same
+  newline-delimited JSON files as Cloud Storage sinks, grouped by log ID and UTC hour under
+  `LOG_ID/YYYY/MM/DD/HH:00:00_HH:59:59_S0.json`. A deleted log bucket reserves its name in
+  `DELETE_REQUESTED` for seven days on the service clock and can be undeleted during that window. Sinks continue to deliver during the window.
+  Remove the link before deleting a linked bucket. [Log bucket lifecycle](https://docs.cloud.google.com/logging/docs/buckets#delete_bucket)
+- Bucket CMEK (`cmekSettings.kmsKeyName`) and Logging CMEK settings validate that the named Cloud KMS key is usable. A disabled
+  bucket key blocks new deliveries to that bucket. Log entries remain plaintext.
+- For an analytics-enabled project bucket, create a link to expose a read-only `_AllLogs` view.
+  Query it in BigQuery as `PROJECT.DATASET._AllLogs` with the full name in backticks. With BigQuery
+  enabled, `POST /v2/projects/PROJECT:queryData` accepts a JSON `query` containing a GoogleSQL
+  `SELECT`. Reference a bucket or view by its full Logging resource name in backticks, or use
+  `PROJECT.LOCATION.BUCKET.VIEW`. The response uses the BigQuery query result format. Both paths
+  expand a snapshot into the query text, with a 1 MB expanded SQL limit and the BigQuery emulator's
+  SQL support. Linked datasets expose `_AllLogs` only. Query the Logging view directly via
+  `queryData` to apply its filter.
+- BigQuery sink exports use one table per log and day, or one partitioned table with
+  `use_partitioned_tables`. Sink exports omit `protoPayload`, use FLOAT for numbers and skip
+  entries whose fields change type. Cloud Monitoring reads the log-based metrics.
 
 ## Cloud Monitoring
 
@@ -903,14 +927,17 @@ server; failover swaps the zones the instance reports. A container gcp-local did
 ## Cloud SQL
 
 `google_sql_database_instance`, `google_sql_database` and `google_sql_user` (or the Cloud SQL Admin
-API, v1beta4) create a real server in Docker: `postgres:14`, `15` or `16` for `POSTGRES_14` to
-`POSTGRES_16`, and `mysql:8.0` for `MYSQL_8_0`. The first instance of a version pulls its image.
-Databases and users are made inside the server, so they work as they would in Cloud SQL: log in with
-the user's name and password, create tables. `root_password` is the password of `postgres` (or MySQL's
-`root`). Data lives under the state directory and is there again when gcp-local restarts.
+API, v1beta4) create databases and logins on real servers in Docker. Available versions are
+`POSTGRES_12` through `POSTGRES_17`, `MYSQL_5_7`, `MYSQL_8_0`, `MYSQL_8_4`, and the
+`SQLSERVER_2019_*` and `SQLSERVER_2022_*` editions. Each version uses a pinned official image.
+MySQL 5.7 and SQL Server need a Docker runtime that can run Linux amd64 images. On arm64 that
+requires working emulation. SQL Server also needs at least 2 GiB of memory. It runs the Microsoft
+Developer edition locally and exposes a `sqlserver` login when you set `root_password`.
+For PostgreSQL or MySQL, `root_password` configures `postgres` or `root`, respectively.
+Data lives under the state directory and survives gcp-local restarts.
 
 For a public instance, connect to `127.0.0.1` and the instance port. A new server takes its engine's usual
-port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
+port (5432, 3306 or 1433) if that's free, and any free port if not, and keeps the port it got. The port is
 in the console and in the instance's `gcpLocalPort` field (`GET
 /sql/v1beta4/projects/PROJECT/instances/NAME`).
 
@@ -959,8 +986,9 @@ needs both `cloudsql.instances.connect` and `cloudsql.instances.login`. IAM grou
 without group membership or login support.
 
 When a private network is set, the instance gets a private IP from that network's global
-`VPC_PEERING` allocation. With `ipv4Enabled: false`, the database container has only loopback networking and Docker publishes
-no database port. The
+`VPC_PEERING` allocation. With `ipv4Enabled: false`, Docker publishes no database port. Standalone
+private instances use loopback networking. Replicas and their primaries share a local Docker bridge
+for replication. The
 allocated IP appears in the instance API as metadata. The local host does not route packets to that
 VPC address. Select `--private-ip` in the proxy or `WithPrivateIP()` in Go. The connector API returns
 the local tunnel address as the `PRIVATE` endpoint. The Cloud Run socket remains available on
@@ -988,11 +1016,52 @@ containers {
 }
 ```
 
-Tiers, disk size, flags other than IAM authentication, backups, maintenance windows and the like are stored and returned, so a
-re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
-applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
-Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
-directory (under `~/.gcp-local/projects/PROJECT/sql/`) that only root can remove.
+### Cloud SQL operations
+
+- Set `master_instance_name` in Terraform or `masterInstanceName` in the Admin API to create a
+  read replica in the same project and at the same database version. PostgreSQL streams WAL and
+  MySQL uses GTID replication. Replicas reject writes and use the same connector and Auth Proxy
+  entry points as a primary. The primary reports `replicaNames`. Use `promoteReplica` to make a
+  replica writable and independent. Replication stays on the local Docker host.
+- `REGIONAL` instances support `failover`. Locally this restarts the one instance container,
+  swaps `gceZone` and `secondaryGceZone`, and records the operation. Connections drop during
+  the restart.
+- `instances.clone` creates a new PostgreSQL or MySQL instance from a current logical dump.
+  Requests for `pointInTime` or binary log coordinates return an error because gcp-local has
+  no point-in-time recovery archive.
+- `backupRuns.insert` creates an on-demand logical dump under the state directory.
+  `backupRuns.list`, `get` and `delete` manage those dumps. With
+  `settings.backupConfiguration.enabled`, gcp-local takes one automated backup per day
+  at `startTime` (UTC) while the service runs. Configure the retention count in
+  `backupRetentionSettings.retainedBackups`. The default retains seven successful automated
+  backups. `instances.restoreBackup` replaces the data of a same-version primary from a
+  successful backup, including backups from another instance.
+- `instances.export` and `instances.import` transfer SQL dumps and CSV files through local
+  Cloud Storage at `gs://BUCKET/OBJECT`. Use `.gz` for compressed files. For CSV, specify a
+  SELECT query for export and an existing destination table for import. CSV operations use
+  the default comma-separated format. PostgreSQL SQL imports run as `postgres` by default
+  and honor `importUser`.
+- `flags.list` shows the curated flags and valid values for each engine. PostgreSQL supports
+  `max_connections`, `log_min_duration_statement` and `work_mem`. MySQL supports
+  `max_connections`, `slow_query_log` and `character_set_server`. Both support their IAM
+  authentication flag. Changing `settings.databaseFlags` restarts the database container.
+- Patching `databaseVersion` upgrades PostgreSQL to a newer supported major and MySQL from
+  5.7 to 8.0 or from 8.0 to 8.4. The operation dumps the data and restores it into a new
+  volume. Pause application writes before starting an upgrade and remove any replica
+  relationships first. The upgrade keeps the original data if the restore fails.
+
+SQL Server supports instance lifecycle, SQL logins, database creation and deletion, and the
+Auth Proxy tunnel. SQL Server uses its own native TLS settings. The logical backup, clone,
+replication, upgrade and file transfer operations above apply to PostgreSQL and MySQL.
+
+Tiers, disk size, maintenance windows, Insights and CMEK are stored as instance settings.
+Changes to a database's charset or collation are unsupported. `settingsVersion` goes up with
+each settings change, and updates with a stale version fail.
+
+Deleting an instance removes its data and reserves its name for seven days. To allow immediate
+name reuse, set `"cloud_sql": {"allow_deleted_name_reuse": true}` in the gcp-local configuration.
+The [Cloud SQL Terraform example](examples/gcp/terraform/sql) includes a PostgreSQL replica,
+automated backups, flags and a MySQL 8.4 instance.
 
 ## Dataproc
 
@@ -1547,10 +1616,53 @@ turn checking on in the config file:
 { "iam": { "enforce": true } }
 ```
 
-or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Cloud Storage, Pub/Sub, Secret
-Manager, Cloud KMS, Cloud Tasks and IAM (service accounts, keys, roles and policies) then check each covered
-call against the policy of the resource and the ones above it (a key ring's for its keys, the
-project's for everything). Other services aren't checked.
+or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Most services then check each
+call against the policy of the resource and the ones above it (a key ring's for its keys, a Cloud Run
+service's, the project's for everything):
+
+- **Checked**: Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM, Cloud Run (the Admin
+  API; invoking a service is checked as before), Cloud Run functions, Cloud Scheduler, Workflows,
+  Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring, Artifact
+  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Cloud DNS, BigQuery,
+  Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
+  sessions and queries, rows, and BigQuery jobs with the tables they read and write.
+- **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
+  endpoints (domain mappings, Knative services) and its source builds, Workflows callbacks, the
+  Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
+  Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
+
+**Where the permissions come from.** Google names a method's permission from its service, the kind of
+resource and the verb: `google.cloud.run.v2.Services.GetService` needs `run.services.get`, `RunJob` needs
+`run.jobs.run`, and `Create`, `Get`, `List`, `Update` and `Delete` are `create`, `get`, `list`, `update`
+and `delete`. gcp-local derives the permission of each method of these services from its name the same
+way (`pkg/gcp/iamcheck/derive.go`), and lists by hand only the methods that break the rule (`apis.go`),
+such as Compute's `Insert` (`compute.instances.create`) or Cloud Scheduler's `ResumeJob`
+(`cloudscheduler.jobs.enable`). A test checks every permission of every method the services register
+against Google's role reference (`roles.json`), so a method with no real permission fails the build
+until it has an entry. Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM keep their hand-written
+tables, and the derivation covers the methods those leave out. Methods that need only a caller
+(operations, `testIamPermissions`) are marked as such.
+
+The data planes are mapped by hand because their methods aren't named for what they do. Firestore and
+Datastore reads need `datastore.entities.get` or `list`; a commit needs `create`, `update` or `delete`
+for what it writes. Spanner needs `spanner.sessions.create` for a session and `spanner.databases.select`,
+`read` or `write` for statements, reads and commits (a read-only transaction needs
+`beginReadOnlyTransaction`). Bigtable needs `bigtable.tables.readRows` or `mutateRows`. A BigQuery job
+needs `bigquery.jobs.create`, `bigquery.tables.getData` on the tables a query, copy or extract reads, and
+`bigquery.tables.updateData` on the ones a load, copy or query writes to. gcp-local finds a query's
+tables by reading the names after `FROM` and `JOIN`, not by parsing the SQL: a table named any other way
+isn't checked. Dataset access lists aren't evaluated for BigQuery; table and routine policies are.
+The roles are Google's: for example `roles/run.developer`, `roles/datastore.user`,
+`roles/spanner.databaseUser`, and `roles/bigquery.dataViewer` with `roles/bigquery.jobUser`.
+
+**Acting as a service account.** Creating or updating a resource that runs as a service account needs
+`iam.serviceAccounts.actAs` on that account (`roles/iam.serviceAccountUser`), on the account, its
+project or above: Cloud Run services and jobs, functions, Compute instances and instance
+templates, Cloud Tasks tasks and Cloud Scheduler jobs with an OIDC or OAuth token, Workflows, Pub/Sub
+subscriptions that push with an OIDC token or export to BigQuery or Cloud Storage, Dataproc clusters,
+GKE clusters and node pools, and Eventarc triggers. A caller without it gets `403` ("Permission
+'iam.serviceAccounts.actAs' denied on service account ..."). Updates are checked whenever they carry
+the account, as Cloud Run's are.
 
 Callers say who they are with a bearer token:
 
@@ -1586,7 +1698,9 @@ A new project's policy is empty, so the first grants come from `gcp-local:admin`
 runs as `gcp-local:admin`; to run it as a deployer account, set
 `GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
 `gcp-local firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
-local addresses. Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
+local addresses. A workflow's connector steps (`googleapis.*`) call as the workflow's service account, so
+it needs, say, `roles/pubsub.publisher` to publish; its `http.*` steps and BigQuery call gcp-local's other
+services as `gcp-local:admin`. Cloud Tasks and Cloud
 Scheduler call as Google does: a task or job with an `oauth_token` calls as that service account (so it
 needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
 by gcp-local's APIs, which, like Google's, take only access tokens.
@@ -1610,14 +1724,22 @@ without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: `actAs`. Predefined roles are generated
-from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
+Predefined roles are generated
+from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog, which covers
+the pages for every checked service).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
 management and project changes. `testIamPermissions` applies the same allow, condition and deny
-checks. With enforcement off, it returns all requested permissions. Dead letters are
-forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
-checked.
+checks. With enforcement off, it returns all requested permissions.
+
+With enforcement on, a subscription's dead-letter policy works only if the project's Pub/Sub service
+agent (`service-PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com`) holds `pubsub.topics.publish` on the
+dead-letter topic (`roles/pubsub.publisher`) and `pubsub.subscriptions.consume` on the subscription
+(`roles/pubsub.subscriber`). Without both, messages aren't forwarded and are delivered again, as Google
+documents. With enforcement off, dead letters are forwarded without an identity.
+
+Still not emulated: VPC Service Controls, organization policy constraints, and IAM conditions on resource
+attributes beyond the ones above.
 
 ## Organization, folders and groups
 

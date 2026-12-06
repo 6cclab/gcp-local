@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
@@ -125,6 +126,7 @@ type Service struct {
 	opts               Options
 	table              *protocol.Table
 	runs               map[string]*server
+	connect            atomic.Pointer[ConnectAuthorizer]
 }
 
 func Open(stateDir string, now func() time.Time, opts Options) *Service {

@@ -21,6 +21,15 @@ type Method struct {
 	// ByCollection picks the permission by the deepest of Collections in the
 	// resource name, for the IAM policy methods every service shares.
 	ByCollection map[string]string
+	// Dynamic lists the permissions a request needs, all of them, when they
+	// depend on what it does (a commit that deletes needs delete). It
+	// replaces Perm.
+	Dynamic func(in proto.Message) []string
+	// Possible lists the permissions Dynamic may return, for tests.
+	Possible []string
+	// compute marks Compute Engine's methods: the resource is the project in
+	// the request's project field.
+	compute bool
 }
 
 var (
@@ -29,7 +38,10 @@ var (
 	queueCollections  = []string{"queues"}
 	saCollections     = []string{"serviceAccounts"}
 	pubsubCollections = []string{"topics", "subscriptions"}
-	allCollections    = []string{"secrets", "keyRings", "cryptoKeys", "importJobs", "queues", "serviceAccounts", "topics", "subscriptions"}
+	// allCollections are every kind of resource that has a policy of its
+	// own, for testIamPermissions and for checks made as a service agent.
+	allCollections = []string{"secrets", "keyRings", "cryptoKeys", "importJobs", "queues", "serviceAccounts", "topics", "subscriptions",
+		"services", "jobs", "functions", "repositories", "instances", "databases", "tables", "backups"}
 )
 
 // methods is keyed by the method's full name, "package.Service.Method".
@@ -137,11 +149,39 @@ var requestFields = []protoreflect.Name{"name", "resource", "parent", "topic", "
 // requestFields that is set, else the name of the first embedded resource
 // (UpdateSecretRequest.secret.name).
 func resourceName(msg proto.Message) string {
+	name := requestResource(msg)
+	// A metrics scope is named after its scoping project, outside projects/.
+	if rest, ok := strings.CutPrefix(name, "locations/global/metricsScopes/"); ok {
+		project, _, _ := strings.Cut(rest, "/")
+		return "projects/" + project
+	}
+	return name
+}
+
+func requestResource(msg proto.Message) string {
 	m := msg.ProtoReflect()
 	fields := m.Descriptor().Fields()
 	for _, n := range requestFields {
 		if fd := fields.ByName(n); fd != nil && fd.Kind() == protoreflect.StringKind && !fd.IsList() {
 			if v := m.Get(fd).String(); v != "" {
+				return v
+			}
+		}
+	}
+	// Any other string field that holds a resource name: a database, a
+	// session, a table, a sink (the first, in the order the proto declares).
+	for i := 0; i < fields.Len(); i++ {
+		fd := fields.Get(i)
+		if fd.Kind() == protoreflect.StringKind && !fd.IsList() {
+			if v := m.Get(fd).String(); strings.HasPrefix(v, "projects/") {
+				return v
+			}
+		}
+	}
+	for i := 0; i < fields.Len(); i++ { // resource_names, on log queries
+		fd := fields.Get(i)
+		if fd.Kind() == protoreflect.StringKind && fd.IsList() && m.Get(fd).List().Len() > 0 {
+			if v := m.Get(fd).List().Get(0).String(); strings.HasPrefix(v, "projects/") {
 				return v
 			}
 		}
@@ -155,6 +195,24 @@ func resourceName(msg proto.Message) string {
 			if v := m.Get(fd).Message().Get(nested).String(); v != "" {
 				return v
 			}
+		}
+	}
+	// A bare project ID: Datastore's project_id, Dataproc's, GKE's.
+	if fd := fields.ByName("project_id"); fd != nil && fd.Kind() == protoreflect.StringKind {
+		if v := m.Get(fd).String(); v != "" {
+			return "projects/" + v
+		}
+	}
+	return ""
+}
+
+// computeResource is the project of a Compute Engine request, whose
+// resource field is an instance, a disk or a firewall, not a name to check.
+func computeResource(msg proto.Message) string {
+	m := msg.ProtoReflect()
+	if fd := m.Descriptor().Fields().ByName("project"); fd != nil && fd.Kind() == protoreflect.StringKind {
+		if v := m.Get(fd).String(); v != "" {
+			return "projects/" + v
 		}
 	}
 	return ""

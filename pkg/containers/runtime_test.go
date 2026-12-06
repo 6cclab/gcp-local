@@ -39,7 +39,7 @@ ps) echo "$@" > "$dir/ps-args"
   printf 'gcp-local-fn-k1-p-eu-f\tgcp-local.function=projects/p/locations/eu/functions/f,gcp-local.kind=function,gcp-local.state=k1,other=x\n'
   printf 'gcp-local-firestore-k1\tgcp-local.kind=firestore,gcp-local.state=k1\n'; exit 0 ;;
 stats) echo "$@" > "$dir/stats-args"
-  printf 'gcp-local-fn-k1-p-eu-f\t25.50%%\t72.5MiB / 3.894GiB\ngcp-local-firestore-k1\t0.00%%\t1.5GiB / 3.894GiB\n'; exit 0 ;;
+  printf 'gcp-local-fn-k1-p-eu-f\t72.5MiB / 3.894GiB\t12.50%%\ngcp-local-firestore-k1\t1.5GiB / 3.894GiB\n'; exit 0 ;;
 run)
   [ "$2" = "-d" ] && { echo "$*" > "$dir/run-args"; echo container-id; exit 0; }
   for last; do :; done
@@ -201,8 +201,15 @@ func TestDockerStats(t *testing.T) {
 	if !strings.Contains(string(ps), "--filter label="+LabelState+"=k1") {
 		t.Errorf("docker %s", ps)
 	}
+	// The columns the fake prints are the ones Stats asks docker for, in
+	// that order: memory, then CPU.
+	args, _ := os.ReadFile(filepath.Join(dir, "stats-args"))
+	if m, c := strings.Index(string(args), "{{.MemUsage}}"), strings.Index(string(args), "{{.CPUPerc}}"); m < 0 || c < m {
+		t.Errorf("docker %s", args)
+	}
+	cpu := 12.5
 	want := []Stat{
-		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, CPUPercent: 25.5, MemoryMB: 72.5},
+		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5, CPUPercent: &cpu},
 		{Name: "gcp-local-firestore-k1", Kind: "firestore", Labels: map[string]string{LabelKind: "firestore", LabelState: "k1"}, MemoryMB: 1536},
 	}
 	if !reflect.DeepEqual(stats, want) {

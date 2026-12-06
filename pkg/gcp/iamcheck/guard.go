@@ -123,15 +123,29 @@ func denial(p Principal, perm, resource string) *Error {
 		return unauthError(perm, resource, p, unauthenticated)
 	}
 	var msg string
+	_, account, isAccount := strings.Cut(resource, "/serviceAccounts/")
 	switch service, _, _ := strings.Cut(perm, "."); service {
+	case "iam":
+		if perm == ActAsPermission && isAccount {
+			msg = fmt.Sprintf("Permission '%s' denied on service account %s (or it may not exist).", perm, account)
+		} else {
+			msg = fmt.Sprintf("Permission '%s' denied on resource (or it may not exist).", perm)
+		}
+	case "compute":
+		msg = fmt.Sprintf("Required '%s' permission for '%s'", perm, resource)
+	case "spanner":
+		msg = fmt.Sprintf("Caller is missing IAM permission %s on resource %s.", perm, resource)
+	case "datastore":
+		msg = "Missing or insufficient permissions."
+	case "bigquery":
+		project, _, _ := strings.Cut(strings.TrimPrefix(resource, "projects/"), "/")
+		msg = fmt.Sprintf("Access Denied: Project %s: User does not have %s permission in project %s.", project, perm, project)
 	case "secretmanager":
 		msg = fmt.Sprintf("Permission '%s' denied for resource '%s' (or it may not exist).", perm, resource)
 	case "cloudkms":
 		msg = fmt.Sprintf("Permission '%s' denied on resource '%s' (or it may not exist).", perm, resource)
 	case "cloudtasks":
 		msg = fmt.Sprintf("The principal (user or service account) lacks IAM permission \"%s\" for the resource \"%s\" (or the resource may not exist).", perm, resource)
-	case "iam":
-		msg = fmt.Sprintf("Permission '%s' denied on resource (or it may not exist).", perm)
 	case "pubsub":
 		msg = "User not authorized to perform this action."
 	case "storage":
@@ -313,7 +327,10 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 	if p.Admin {
 		return nil
 	}
-	mt, ok := methods[fullMethod]
+	mt, ok := lookup(fullMethod)
+	if hint, _ := ctx.Value(apiHintKey{}).(string); hint != "" && strings.HasPrefix(fullMethod, "google.iam.v1.IAMPolicy.") {
+		mt, ok = hintedIAM(hint, fullMethod)
+	}
 	if !ok {
 		// Long-running operations, testIamPermissions: any known caller.
 		if p.Anonymous() {
@@ -322,6 +339,9 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 		return nil
 	}
 	resource := resourceName(in)
+	if mt.compute {
+		resource = computeResource(in)
+	}
 	if strings.HasPrefix(fullMethod, "google.iam.v2.Policies.") {
 		attachment, _, ok := DenyAttachment(resource)
 		if !ok {
@@ -334,16 +354,21 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 			return nil
 		}
 	}
-	perm := mt.permissionFor(resource)
-	if perm == "" {
+	perms := []string{mt.permissionFor(resource)}
+	if mt.Dynamic != nil {
+		perms = mt.Dynamic(in)
+	}
+	if perms[0] == "" {
 		return denial(p, mt.Perm, resource).GRPC()
 	}
 	var change *policyChange
 	if request, ok := in.(*iampb.SetIamPolicyRequest); ok {
 		change = &policyChange{ctx, request}
 	}
-	if e := g.check(p, perm, resource, mt.Collections, change); e != nil {
-		return e.GRPC()
+	for _, perm := range perms {
+		if e := g.check(p, perm, resource, mt.Collections, change); e != nil {
+			return e.GRPC()
+		}
 	}
 	// A subscription can live in another project than its topic: attaching
 	// it is checked on the topic, against the topic's own project.
@@ -352,6 +377,9 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 		if e := g.Check(p, "pubsub.topics.attachSubscription", topic, pubsubCollections); e != nil {
 			return e.GRPC()
 		}
+	}
+	if e := g.checkActAs(ctx, p, fullMethod, in); e != nil {
+		return e.GRPC()
 	}
 	return nil
 }
@@ -364,16 +392,19 @@ var _ rest.Authorizer = (*Guard)(nil)
 // port): it identifies the caller, rejects a bad token, checks gRPC requests
 // and has the REST handlers check theirs.
 func (g *Guard) Wrap(next http.Handler) http.Handler {
-	return g.wrap(next, nil)
+	return g.wrap(next, nil, "")
 }
 
 // WrapStorage guards Cloud Storage, whose JSON and XML routes are written
 // by hand, so storageRoute maps them to permissions.
 func (g *Guard) WrapStorage(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkStorage)
+	return g.wrap(next, g.checkStorage, "")
 }
 
-func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Error) http.Handler {
+// wrap is Wrap with a check for the REST routes that aren't proto-based,
+// and the permission prefix of the API behind it (apiHintKey), for the IAM
+// policy methods several APIs share.
+func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Error, hint string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isGRPC := r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc")
 		p, err := g.Principal(r)
@@ -382,6 +413,9 @@ func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Er
 			return
 		}
 		ctx := rest.WithAuthorizer(iampolicy.WithTester(WithPrincipal(r.Context(), p), g), g)
+		if hint != "" {
+			ctx = context.WithValue(ctx, apiHintKey{}, hint)
+		}
 		r = r.WithContext(iampolicy.WithPolicyCheck(ctx))
 		switch {
 		case isGRPC:
@@ -410,7 +444,7 @@ func (g *Guard) checkGRPC(w http.ResponseWriter, r *http.Request, p Principal) *
 	service, method, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	full := service + "." + method
 	var in proto.Message
-	if _, ok := methods[full]; ok {
+	if _, ok := lookup(full); ok {
 		desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service))
 		sd, isService := desc.(protoreflect.ServiceDescriptor)
 		if err != nil || !isService || sd.Methods().ByName(protoreflect.Name(method)) == nil {

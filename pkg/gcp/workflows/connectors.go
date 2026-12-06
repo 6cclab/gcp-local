@@ -89,6 +89,9 @@ type Connectors struct {
 	// (http://localhost:9023).
 	Endpoints map[string]string
 	Client    *http.Client
+	// Token returns the access token connector calls carry: the workflow's
+	// service account's. Nil sends none (gcp-local doesn't enforce IAM).
+	Token func() (string, error)
 	// Sleep waits on the clock, between polls of a finished execution.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -195,6 +198,13 @@ func (c *Connectors) send(ctx context.Context, name string, r route, args map[st
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	if c.Token != nil {
+		token, err := c.Token()
+		if err != nil {
+			return nil, newErr("AuthError", "%s: couldn't get an access token for the workflow's service account: %s", name, err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := c.Client
 	if client == nil {

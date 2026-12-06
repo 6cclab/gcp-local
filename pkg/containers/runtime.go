@@ -195,6 +195,15 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	return d.run(ctx, log, "pull", image)
 }
 
+// PullPlatform fetches an image for an explicitly selected architecture.
+func (d *Docker) PullPlatform(ctx context.Context, image, platform string, log *bytes.Buffer) error {
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image); err == nil && strings.TrimSpace(out.String()) == platform {
+		return nil
+	}
+	return d.run(ctx, log, "pull", "--platform", platform, image)
+}
+
 // HasImage reports whether Docker already has the named image.
 func (d *Docker) HasImage(ctx context.Context, image string) bool {
 	return d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil
@@ -379,6 +388,16 @@ func (d *Docker) Stop(ctx context.Context, name string) error {
 	return err
 }
 
+// StopGraceful lets a database flush its persistent state before removal.
+func (d *Docker) StopGraceful(ctx context.Context, name string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "stop", "--time", "15", name)
+	if err != nil && strings.Contains(out.String(), "No such container") {
+		return nil
+	}
+	return err
+}
+
 func (d *Docker) RemoveImage(ctx context.Context, image string) error {
 	var out bytes.Buffer
 	err := d.run(ctx, &out, "rmi", "-f", image)
@@ -412,7 +431,7 @@ type Stat struct {
 	Name       string            `json:"name"`
 	Kind       string            `json:"kind"`   // its LabelKind
 	Labels     map[string]string `json:"labels"` // its gcp-local.* labels
-	CPUPercent float64           `json:"cpuPercent"`
+	CPUPercent *float64          `json:"-"`
 	MemoryMB   float64           `json:"memoryMB"`
 }
 
@@ -450,22 +469,26 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		return stats, nil
 	}
 	out.Reset()
-	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}`}, names...)...); err != nil {
+	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}`}, names...)...); err != nil {
 		return nil, err
 	}
-	byName := make(map[string]*Stat, len(stats))
-	for i := range stats {
-		byName[stats[i].Name] = &stats[i]
-	}
+	mem := map[string]float64{}
+	cpu := map[string]*float64{}
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 || byName[fields[0]] == nil {
-			continue
+		if name, usage, ok := strings.Cut(line, "\t"); ok {
+			usage, percent, _ := strings.Cut(usage, "\t")
+			if raw, ok := strings.CutSuffix(strings.TrimSpace(percent), "%"); ok {
+				if v, err := strconv.ParseFloat(raw, 64); err == nil {
+					cpu[name] = &v
+				}
+			}
+			used, _, _ := strings.Cut(usage, "/")
+			mem[name] = ParseMemory(strings.TrimSpace(used))
 		}
-		item := byName[fields[0]]
-		item.CPUPercent, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(fields[1]), "%"), 64)
-		used, _, _ := strings.Cut(fields[2], "/")
-		item.MemoryMB = ParseMemory(strings.TrimSpace(used))
+	}
+	for i := range stats {
+		stats[i].MemoryMB = mem[stats[i].Name]
+		stats[i].CPUPercent = cpu[stats[i].Name]
 	}
 	return stats, nil
 }

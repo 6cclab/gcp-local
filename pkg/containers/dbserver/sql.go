@@ -180,7 +180,16 @@ func (s *pgServer) CreateDatabase(ctx context.Context, d Database) error {
 }
 
 func (s *pgServer) DeleteDatabase(ctx context.Context, name string) error {
-	return pgErr(s.exec(ctx, "DROP DATABASE %I WITH (FORCE)", name))
+	err := s.exec(ctx, "DROP DATABASE %I WITH (FORCE)", name)
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) && state.SQLState() == "42601" {
+		// PostgreSQL 12 does not have DROP DATABASE WITH (FORCE).
+		if _, err = s.db.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()", name); err != nil {
+			return pgErr(err)
+		}
+		err = s.exec(ctx, "DROP DATABASE %I", name)
+	}
+	return pgErr(err)
 }
 
 func (s *pgServer) Users(ctx context.Context) ([]User, error) {
@@ -291,7 +300,7 @@ func (s *mysqlServer) DeleteDatabase(ctx context.Context, name string) error {
 
 func (s *mysqlServer) Users(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT User, Host FROM mysql.user
-		WHERE User NOT IN ('mysql.sys', 'mysql.session', 'mysql.infoschema', ?)
+		WHERE User NOT IN ('mysql.sys', 'mysql.session', 'mysql.infoschema', 'gcp_local_replication', ?)
 		AND NOT (User = 'root' AND Host IN ('localhost', '127.0.0.1', '::1')) ORDER BY User, Host`, s.admin)
 	if err != nil {
 		return nil, err

@@ -77,7 +77,8 @@ type scalingRuntime struct {
 func (r *scalingRuntime) Stats(context.Context, map[string]string) ([]containers.Stat, error) {
 	var stats []containers.Stat
 	for _, c := range r.starts {
-		stats = append(stats, containers.Stat{Name: c.Name, CPUPercent: r.cpu})
+		cpu := r.cpu
+		stats = append(stats, containers.Stat{Name: c.Name, CPUPercent: &cpu})
 	}
 	return stats, nil
 }
