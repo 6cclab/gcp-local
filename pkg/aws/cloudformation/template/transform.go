@@ -19,6 +19,18 @@ type TransformOptions struct {
 	Values map[string]string
 	SSM    func(string) (string, error)
 	Pseudo Object
+	// Macro runs the Lambda-backed macro with that name over a fragment and
+	// returns the fragment it answers with. Without it, only the built-in
+	// transforms run.
+	Macro func(name string, call MacroCall) (any, error)
+}
+
+// MacroCall is what a macro receives besides the fragment itself.
+type MacroCall struct {
+	Fragment any
+	Params   Object
+	// Values are the template's parameter values.
+	Values Object
 }
 
 const (
@@ -65,7 +77,7 @@ func Transform(body string, opts TransformOptions) (string, error) {
 	delete(doc, "Transform")
 	t := &transformer{doc: doc, opts: opts}
 	for _, spec := range specs {
-		if spec.name != transformInclude && spec.name != transformSAM && spec.name != transformLangExt {
+		if !builtinTransform(spec.name) && opts.Macro == nil {
 			return "", fmt.Errorf("Template format error: aws-local doesn't run the %s transform. It runs %s, %s and %s", spec.name, transformSAM, transformInclude, transformLangExt)
 		}
 	}
@@ -91,13 +103,19 @@ func Transform(body string, opts TransformOptions) (string, error) {
 		return "", err
 	}
 	t.doc = value.(map[string]any)
-	if slices.ContainsFunc(specs, func(s transformSpec) bool { return s.name == transformLangExt }) {
-		if err := t.languageExtensions(); err != nil {
-			return "", err
+	// The transforms run in the order the template lists them.
+	for _, spec := range specs {
+		var err error
+		switch spec.name {
+		case transformInclude:
+		case transformLangExt:
+			err = t.languageExtensions()
+		case transformSAM:
+			err = t.sam()
+		default:
+			err = t.macro(spec)
 		}
-	}
-	if slices.ContainsFunc(specs, func(s transformSpec) bool { return s.name == transformSAM }) {
-		if err := t.sam(); err != nil {
+		if err != nil {
 			return "", err
 		}
 	}
@@ -109,6 +127,66 @@ func Transform(body string, opts TransformOptions) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+func builtinTransform(name string) bool {
+	return name == transformInclude || name == transformSAM || name == transformLangExt
+}
+
+// macroParams evaluates the Parameters a template passes to a macro.
+func (t *transformer) macroParams(spec transformSpec) (Object, error) {
+	if spec.params == nil {
+		return Object{}, nil
+	}
+	value, err := t.environment().Eval(spec.params)
+	if err != nil {
+		return nil, err
+	}
+	params, _ := value.(map[string]any)
+	return params, nil
+}
+
+// macro runs a Lambda-backed macro over the whole template (the part outside
+// the Transform section) and replaces the template with its answer.
+func (t *transformer) macro(spec transformSpec) error {
+	params, err := t.macroParams(spec)
+	if err != nil {
+		return err
+	}
+	fragment, err := t.opts.Macro(spec.name, MacroCall{Fragment: t.doc, Params: params, Values: t.environment().Parameters})
+	if err != nil {
+		return err
+	}
+	doc, ok := fragment.(map[string]any)
+	if !ok {
+		return fmt.Errorf("Transform %s returned a fragment that isn't an object.", spec.name)
+	}
+	t.doc = doc
+	return nil
+}
+
+// fragmentMacro runs a macro named by Fn::Transform over the keys beside it
+// and returns what the macro answers in place of the whole object.
+func (t *transformer) fragmentMacro(spec transformSpec, object map[string]any, depth int) (any, error) {
+	if t.opts.Macro == nil {
+		return nil, fmt.Errorf("Template format error: aws-local doesn't run the %s macro here.", spec.name)
+	}
+	rest := map[string]any{}
+	for key, value := range object {
+		if key != "Fn::Transform" {
+			rest[key] = value
+		}
+	}
+	// The macros nested deepest run first.
+	inner, err := t.includes(rest, depth+1)
+	if err != nil {
+		return nil, err
+	}
+	params, err := t.macroParams(spec)
+	if err != nil {
+		return nil, err
+	}
+	return t.opts.Macro(spec.name, MacroCall{Fragment: inner, Params: params, Values: t.environment().Parameters})
 }
 
 func hasIncludeMacro(v any) bool {
@@ -235,7 +313,7 @@ func (t *transformer) includes(v any, depth int) (any, error) {
 				return nil, fmt.Errorf("Template format error: Fn::Transform needs a Name and Parameters")
 			}
 			if specs[0].name != transformInclude {
-				return nil, fmt.Errorf("Template format error: aws-local doesn't run the %s macro. Fn::Transform runs %s", specs[0].name, transformInclude)
+				return t.fragmentMacro(specs[0], v, depth)
 			}
 			snippet, err := t.snippet(specs[0].params)
 			if err != nil {

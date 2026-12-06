@@ -31,6 +31,8 @@ func (s *Service) provider(parent *record, id, kind string, capabilities []strin
 		return s.waitCondition(), true
 	case "AWS::CloudFormation::CustomResource":
 		return s.custom(parent, id, kind), true
+	case macroKind:
+		return macroProvider(), true
 	}
 	if strings.HasPrefix(kind, "Custom::") {
 		return s.custom(parent, id, kind), true

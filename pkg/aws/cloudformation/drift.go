@@ -92,7 +92,16 @@ func (s *Service) detectDrift(ctx context.Context, in *driftInput) (*detectionRe
 	if err != nil {
 		return nil, err
 	}
-	ids := in.LogicalResourceIds
+	if err := s.detectRecordDrift(ctx, c, r, in.LogicalResourceIds); err != nil {
+		return nil, err
+	}
+	return &detectionResult{r.Detection.StackDriftDetectionId}, nil
+}
+
+// detectRecordDrift compares the resources of a stack (every one when ids is
+// empty) with the local services, and stores the result on the stack. The
+// caller holds the service lock.
+func (s *Service) detectRecordDrift(ctx context.Context, c protocol.Caller, r *record, ids []string) error {
 	if len(ids) == 0 {
 		ids = template.Keys(r.Resources)
 	}
@@ -101,11 +110,11 @@ func (s *Service) detectDrift(ctx context.Context, in *driftInput) (*detectionRe
 	for _, id := range ids {
 		v, ok := r.Resources[id]
 		if !ok {
-			return nil, invalid("Resource %s does not exist", id)
+			return invalid("Resource %s does not exist", id)
 		}
 		d, err := s.drift(ctx, r, id, v)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if d.StackResourceDriftStatus == "MODIFIED" || d.StackResourceDriftStatus == "DELETED" {
 			count++
@@ -117,7 +126,7 @@ func (s *Service) detectDrift(ctx context.Context, in *driftInput) (*detectionRe
 		r.Detection.StackDriftStatus = "DRIFTED"
 	}
 	r.View.DriftInformation = &stackDriftInformation{StackDriftStatus: r.Detection.StackDriftStatus, LastCheckTimestamp: r.Detection.Timestamp}
-	return &detectionResult{r.Detection.StackDriftDetectionId}, s.save(c, r)
+	return s.save(c, r)
 }
 
 func (s *Service) detectResourceDrift(ctx context.Context, in *resourceInput) (*resourceDriftResult, error) {

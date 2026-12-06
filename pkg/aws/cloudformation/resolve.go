@@ -37,6 +37,7 @@ func (s *Service) parseBody(ctx context.Context, body string, values map[string]
 		Values: values,
 		SSM:    func(name string) (string, error) { return s.ssm(ctx, name, false) },
 		Pseudo: template.Object{"AWS::AccountId": c.Account, "AWS::Region": c.Region, "AWS::StackName": stackName},
+		Macro:  func(name string, call template.MacroCall) (any, error) { return s.macro(ctx, name, call) },
 	})
 	if err != nil {
 		return parsed{}, invalid("%s", err)
@@ -77,13 +78,27 @@ func (s *Service) templateBody(ctx context.Context, body, location string) (stri
 	if body != "" {
 		return body, nil
 	}
+	bucket, key, version, err := s.localObject(location)
+	if err != nil {
+		return "", err
+	}
+	object, err := s.readObject(ctx, bucket, key, version)
+	if err != nil {
+		return "", invalid("Could not read template from S3: %s", err)
+	}
+	return object, nil
+}
+
+// localObject names the local S3 object an https URL points at, in any of
+// the forms S3 serves: path style, virtual-hosted style and the edge's host.
+func (s *Service) localObject(location string) (bucket, key, version string, err error) {
 	u, err := url.Parse(location)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Hostname() == "" {
-		return "", invalid("Invalid TemplateURL")
+		return "", "", "", invalid("Invalid TemplateURL")
 	}
 	host := strings.ToLower(u.Hostname())
 	path := strings.TrimPrefix(u.Path, "/")
-	bucket, key := "", path
+	key = path
 	edge := ""
 	if s.endpoint != nil {
 		if endpoint, err := url.Parse(s.endpoint()); err == nil {
@@ -101,13 +116,9 @@ func (s *Service) templateBody(ctx context.Context, body, location string) (stri
 		bucket = strings.TrimSuffix(strings.TrimSuffix(host, "."+edge), ".s3")
 	}
 	if bucket == "" || key == "" {
-		return "", invalid("TemplateURL must reference a local S3 object")
+		return "", "", "", invalid("TemplateURL must reference a local S3 object")
 	}
-	object, err := s.readObject(ctx, bucket, key, u.Query().Get("versionId"))
-	if err != nil {
-		return "", invalid("Could not read template from S3: %s", err)
-	}
-	return object, nil
+	return bucket, key, u.Query().Get("versionId"), nil
 }
 
 func (s *Service) ssm(ctx context.Context, key string, decrypt bool) (string, error) {

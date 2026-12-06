@@ -94,7 +94,7 @@ func (s *Service) register() {
 	s.registerDrift()
 	s.registerStackSets()
 	s.registerRegistry()
-	for _, name := range strings.Fields("DetectStackSetDrift ImportStacksToStackSet PublishType CreateGeneratedTemplate DescribeGeneratedTemplate GetGeneratedTemplate ListGeneratedTemplates UpdateGeneratedTemplate DeleteGeneratedTemplate GetHookResult DescribeChangeSetHooks ActivateOrganizationsAccess DeactivateOrganizationsAccess DescribeOrganizationsAccess DescribePublisher RegisterPublisher TestType RecordHandlerProgress ListStackSetAutoDeploymentTargets ListStackInstanceResourceDrifts StartResourceScan DescribeResourceScan ListResourceScans ListResourceScanResources ListResourceScanRelatedResources") {
+	for _, name := range strings.Fields("PublishType CreateGeneratedTemplate DescribeGeneratedTemplate GetGeneratedTemplate ListGeneratedTemplates UpdateGeneratedTemplate DeleteGeneratedTemplate GetHookResult DescribeChangeSetHooks ActivateOrganizationsAccess DeactivateOrganizationsAccess DescribeOrganizationsAccess DescribePublisher RegisterPublisher TestType RecordHandlerProgress ListStackInstanceResourceDrifts StartResourceScan DescribeResourceScan ListResourceScans ListResourceScanResources ListResourceScanRelatedResources") {
 		protocol.Register(t, name, func(context.Context, *struct{}) (*struct{}, error) {
 			return nil, protocol.Errorf(http.StatusNotImplemented, "UnsupportedOperation", "CloudFormation %s is not emulated", name)
 		})

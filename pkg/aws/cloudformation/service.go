@@ -36,6 +36,7 @@ type Options struct {
 }
 
 type Service struct {
+	stateDir           string
 	table              *protocol.Table
 	dbs                *awslocal.DBs
 	now                func() time.Time
@@ -69,7 +70,8 @@ func Open(stateDir string, now func() time.Time, opts Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		table: protocol.NewTable("cloudformation"),
+		stateDir: stateDir,
+		table:    protocol.NewTable("cloudformation"),
 		dbs: awslocal.NewDBs(stateDir, "cloudformation", []string{
 			`CREATE TABLE cfn_stacks (region TEXT NOT NULL, id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
 			`CREATE TABLE cfn_stacksets (region TEXT NOT NULL, id TEXT PRIMARY KEY, data BLOB NOT NULL)`,
@@ -110,9 +112,10 @@ func (s *Service) Drain() {
 
 func (s *Service) Tick(context.Context) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	close(s.tick)
 	s.tick = make(chan struct{})
+	s.mu.Unlock()
+	s.autoDeploy()
 }
 
 func (s *Service) token() string {
