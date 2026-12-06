@@ -38,7 +38,11 @@ func rewriteShard(path, project, database string, keep func(string, string) bool
 	}
 	defer os.Remove(out.Name())
 	defer out.Close()
-	r := journal.NewReader(f, nil, true, true)
+	// Production exports pad the end of a block with zeros, which the
+	// reader reports as a dropped "zero header" block. Skip that padding
+	// and fail on any other corruption.
+	var drops dropper
+	r := journal.NewReader(f, &drops, false, true)
 	w := journal.NewWriter(out)
 	for {
 		record, err := r.Next()
@@ -51,6 +55,9 @@ func rewriteShard(path, project, database string, keep func(string, string) bool
 		data, err := io.ReadAll(record)
 		if err != nil {
 			return err
+		}
+		if drops.err != nil {
+			return drops.err
 		}
 		data, selected, err := rewriteEntity(data, project, database, keep)
 		if err != nil {
@@ -67,6 +74,9 @@ func rewriteShard(path, project, database string, keep func(string, string) bool
 			return err
 		}
 	}
+	if drops.err != nil {
+		return drops.err
+	}
 	if err := w.Close(); err != nil {
 		return err
 	}
@@ -74,6 +84,16 @@ func rewriteShard(path, project, database string, keep func(string, string) bool
 		return err
 	}
 	return os.Rename(out.Name(), path)
+}
+
+// dropper keeps the first dropped block that is not zero padding.
+type dropper struct{ err error }
+
+func (d *dropper) Drop(err error) {
+	var corrupt *journal.ErrCorrupted
+	if d.err == nil && !(errors.As(err, &corrupt) && corrupt.Reason == "zero header") {
+		d.err = err
+	}
 }
 
 // Legacy onestore EntityProto.key is field 13. Its Reference carries app
