@@ -119,6 +119,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eks v1.106.0
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
+	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
 	github.com/blues/jsonata-go v1.5.4
 	github.com/cloudflare/circl v1.6.5
 	github.com/syndtr/goleveldb v1.0.0

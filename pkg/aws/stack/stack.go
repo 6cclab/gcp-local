@@ -54,6 +54,8 @@ type Options struct {
 	Runtime containers.Runtime
 	// CloudFormationRandom supplies CloudFormation resource and request IDs.
 	CloudFormationRandom io.Reader
+	// SchedulerRandom picks a delay in nanoseconds below the supplied bound.
+	SchedulerRandom func(int64) int64
 }
 
 type opener struct {
