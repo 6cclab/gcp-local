@@ -106,3 +106,25 @@ resource "google_compute_snapshot" "data" {
   name        = "vm-data-snapshot"
   source_disk = google_compute_disk.data.id
 }
+
+resource "google_compute_disk" "restored" {
+  name     = "vm-data-restored"
+  snapshot = google_compute_snapshot.data.self_link
+  size     = 12
+  type     = "pd-standard"
+}
+
+resource "google_compute_autoscaler" "workers" {
+  name   = "vm-workers"
+  target = google_compute_instance_group_manager.workers.self_link
+
+  autoscaling_policy {
+    min_replicas    = 2
+    max_replicas    = 4
+    cooldown_period = 60
+
+    cpu_utilization {
+      target = 0.7
+    }
+  }
+}

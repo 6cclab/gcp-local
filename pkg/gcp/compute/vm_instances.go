@@ -288,6 +288,9 @@ func (s *Service) writeInstanceLocked(tx *sql.Tx, project, scope, manager, templ
 			if err := s.vm.disks.initResource(tx, project, scope, disk); err != nil {
 				return err
 			}
+			if err := s.seedDisk(disk); err != nil {
+				return err
+			}
 			if err := saveArtifactImage(tx, disk.GetId(), plan.image); err != nil {
 				return err
 			}

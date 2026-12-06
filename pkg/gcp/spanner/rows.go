@@ -157,6 +157,9 @@ func (s *Service) saveLoop() {
 	for {
 		select {
 		case <-t.C:
+			if err := s.Tick(s.ctx); err != nil && s.ctx.Err() == nil {
+				log.Printf("spanner: backup maintenance: %v", err)
+			}
 			if s.dirty.Pending() {
 				s.saveRows(s.ctx, false)
 			}
@@ -211,13 +214,41 @@ func (s *Service) dumpDatabase(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	postgres := d.DatabaseDialect == databasepb.DatabaseDialect_POSTGRESQL
+	return dumpRowsFile(path, func(w *rowsWriter) error {
+		return s.exportRows(ctx, name, ddl.Statements, d.DatabaseDialect == databasepb.DatabaseDialect_POSTGRESQL, spanner.StrongRead(), w)
+	})
+}
+
+func dumpRowsFile(path string, dump func(*rowsWriter) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".rows-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	w := newRowsWriter(tmp)
+	if err := dump(w); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func (s *Service) exportRows(ctx context.Context, name string, ddl []string, postgres bool, bound spanner.TimestampBound, w *rowsWriter) error {
 	client, closeClient, err := s.dataClient(ctx, name)
 	if err != nil {
 		return err
 	}
 	defer closeClient()
-	tx := client.ReadOnlyTransaction()
+	tx := client.ReadOnlyTransaction().WithTimestampBound(bound)
 	defer tx.Close()
 
 	// The writable columns of each table.
@@ -235,33 +266,16 @@ func (s *Service) dumpDatabase(ctx context.Context, name string) error {
 		return fmt.Errorf("read the columns: %w", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".rows-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	w := newRowsWriter(tmp)
-	for _, table := range tableOrder(ddl.Statements, postgres) {
+	for _, table := range tableOrder(ddl, postgres) {
 		cols := columns[table]
 		if len(cols) == 0 {
 			continue
 		}
 		if err := dumpTable(ctx, tx, w, table, cols); err != nil {
-			tmp.Close()
 			return fmt.Errorf("read table %s: %w", table, err)
 		}
 	}
-	if err := w.Close(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return nil
 }
 
 // dumpTable writes a table's rows, in key order. A table without rows adds
@@ -312,6 +326,10 @@ func (s *Service) loadRows(ctx context.Context, name string, ddl []string, postg
 		return err
 	}
 	defer f.Close()
+	return s.restoreRows(ctx, name, ddl, postgres, f)
+}
+
+func (s *Service) restoreRows(ctx context.Context, name string, ddl []string, postgres bool, f io.Reader) error {
 	client, closeClient, err := s.dataClient(ctx, name)
 	if err != nil {
 		return err

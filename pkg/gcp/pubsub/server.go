@@ -7,7 +7,6 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/api/annotations"
-	"google.golang.org/grpc"
 
 	"gcp-local/pkg/gcp/rest"
 )
@@ -16,7 +15,7 @@ import (
 // (PUBSUB_EMULATOR_HOST) and REST under /v1/ for tools like Terraform. The
 // HTTP server must accept unencrypted HTTP/2.
 func (s *Service) Handler() (http.Handler, error) {
-	g := grpc.NewServer()
+	g := rest.NewGRPCServer()
 	pubsubpb.RegisterPublisherServer(g, s)
 	pubsubpb.RegisterSubscriberServer(g, s)
 	pubsubpb.RegisterSchemaServiceServer(g, s)

@@ -53,7 +53,7 @@ func (s *Service) groups(project, zone string) []instanceGroup {
 				if name, ok := strings.CutPrefix(link, prefix+"instanceGroupManagers/"); ok {
 					out = append(out, instanceGroup{
 						Name: name, SelfLink: link, InstanceGroup: prefix + "instanceGroups/" + name,
-						TargetSize: pool.InitialNodeCount, Zone: strings.TrimSuffix(prefix, "/"),
+						TargetSize: nodePoolSize(c, pool), Zone: strings.TrimSuffix(prefix, "/"),
 					})
 				}
 			}
@@ -100,4 +100,11 @@ func (s *Service) ComputeHandler(next http.Handler) http.Handler {
 	mux.HandleFunc("GET "+path+"/{name}", get)
 	mux.Handle("/", next)
 	return mux
+}
+
+func nodePoolSize(c *clusterState, pool *pb.NodePool) int32 {
+	if count, ok := c.PoolCounts[pool.Name]; ok && pool.GetAutoscaling().GetEnabled() {
+		return count
+	}
+	return pool.InitialNodeCount
 }
