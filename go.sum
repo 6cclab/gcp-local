@@ -120,6 +120,8 @@ github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3 h1:o/3CTqyda3i6otUhdhoGr
 github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3/go.mod h1:7bfCeA4PvcH9TbCLNk8KuOQZiiOpAldXPq4ss8JTfoY=
 github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12 h1:H9zikSkCccrwJWDDV3Dc2+LQz9GgryO1VdON5HajqLs=
 github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12/go.mod h1:T0u0r1V6S9HvmCASozr8FjTjRpbSxKxNFhy7OwabXAo=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3 h1:HDCOjlmx8aPWWesBUG7oSZ/YZD3w2R7feBHI8QERa1Q=
+github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3/go.mod h1:g8gvH+fy3Ytj40VvP3hnoLJsGbLZ5LiD8acbdsUHFkQ=
 github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1 h1:egGtg9Lpju0gNG9R4mrG0xybp3LUzD85QHVUInuuHFg=
 github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1/go.mod h1:+2JPBgerVP6Lx67yN3VfS1Kz7Zr3h7Q9UbUu9h8QpZo=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.1 h1:NkCoy+12wgTA8g4y5WSkJuWS6OHFDbIMTaG1WSAqwyI=
@@ -140,8 +142,12 @@ github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1 h1:Zg4cG/lznkw+sBL9UBVW4PnEVsUW
 github.com/aws/aws-sdk-go-v2/service/ecr v1.70.1/go.mod h1:aZirEDilPQxdRTENsxePi9ZV2H6KcyZJg8aJhQNP7H8=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3 h1:R59Acpk4hghRLi6eOx1IYiNYBM+JcwFZ6zFG+x2HqbE=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3/go.mod h1:KITKukkDG+rBj9Y+c4YXkvwUBiNM6wjYBJzCXNm+1Og=
+github.com/aws/aws-sdk-go-v2/service/eks v1.106.0 h1:+NrOTkXj2IPmThf66AqlZSEd2ybMT13BkAWWYVUAEvc=
+github.com/aws/aws-sdk-go-v2/service/eks v1.106.0/go.mod h1:W/CVm6ObM/YQkcbbttTF8MwnS3WMrCrKaZ+fbzsyqUE=
 github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3 h1:dw4LQ4F4G3oNXyRBUyFV37hkO0XyrDuDT/B7uYw/67w=
 github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3/go.mod h1:/Fmyd/1QHvWr72aOQdy67kdRUllxQo7n7dwE4SXkF7M=
+github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3 h1:n/JOxF53cGWesGMmvgpDprGA2sW6oDx2cFHa6kikZfw=
+github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3/go.mod h1:hG6wKC1FJdtVKipImxQ5/imvwhUtfbDXm7kCmyiCWxw=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14 h1:bcDpBJmyhx1ifXrokQfGtG55BFC9NYxi9v0hykkvjek=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.55.14/go.mod h1:OgZ93INyCy6piIxwwrKYujE/qSe075VvzDlESDNxvwE=
 github.com/aws/aws-sdk-go-v2/service/firehose v1.52.15 h1:m3CJs0lHZZU4jSc5rQs3oSW7EVvfhbwEBJFinkOi0Us=

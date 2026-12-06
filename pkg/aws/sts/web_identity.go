@@ -34,15 +34,42 @@ func (s *Service) SetWebIdentityOptions(opts WebIdentityOptions) {
 	s.webIdentity.opts = opts
 }
 
+// SetLocalWebIdentity wires a hosted issuer whose discovery goes through the local edge.
+func (s *Service) SetLocalWebIdentity(discovery func(string) string, clientIDs func(context.Context, string, string) ([]string, error), trust TrustAuthorizer, roleUsesLocalIssuer func(context.Context, string) bool) {
+	s.webIdentity.localDiscovery = discovery
+	s.webIdentity.localTrust = trust
+	s.webIdentity.localRole = roleUsesLocalIssuer
+	s.webIdentity.opts.ClientIDs = clientIDs
+}
+
+func (s *Service) requiresLocalWebIdentity(ctx context.Context, role, token string) bool {
+	v := &s.webIdentity
+	if v.localTrust == nil {
+		return false
+	}
+	if v.localRole != nil && v.localRole(ctx, role) {
+		return true
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return false
+	}
+	issuer, _ := claims.GetIssuer()
+	return v.localDiscovery != nil && v.localDiscovery(issuer) != ""
+}
+
 type cachedKeys struct {
 	keys    jose.JSONWebKeySet
 	expires time.Time
 }
 
 type webIdentityVerifier struct {
-	opts  WebIdentityOptions
-	mu    sync.Mutex
-	cache map[string]cachedKeys
+	opts           WebIdentityOptions
+	localDiscovery func(string) string
+	localTrust     TrustAuthorizer
+	localRole      func(context.Context, string) bool
+	mu             sync.Mutex
+	cache          map[string]cachedKeys
 }
 
 func (s *Service) verifyWebIdentity(ctx context.Context, account, token string) (jwt.MapClaims, string, error) {
@@ -176,7 +203,13 @@ func (v *webIdentityVerifier) signingKeys(ctx context.Context, issuer string, to
 			Issuer string `json:"issuer"`
 			JWKS   string `json:"jwks_uri"`
 		}
-		if err := fetchOIDC(ctx, strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &discovery); err != nil {
+		address := strings.TrimSuffix(issuer, "/") + "/.well-known/openid-configuration"
+		if v.localDiscovery != nil {
+			if local := v.localDiscovery(issuer); local != "" {
+				address = local
+			}
+		}
+		if err := fetchOIDC(ctx, address, &discovery); err != nil {
 			return jwt.VerificationKeySet{}, err
 		}
 		if discovery.Issuer != issuer {

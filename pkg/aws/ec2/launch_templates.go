@@ -88,6 +88,9 @@ func applyLaunchTemplate(r request, in *RunInstancesRequest) error {
 	}
 	out, err := overlay[RunInstancesRequest](v.LaunchTemplateData, in)
 	if err == nil {
+		if _, managed := r.ctx.Value(scalingLaunchKey{}).(scalingLaunch); managed {
+			out.LaunchTemplate = &LaunchTemplateSpecification{LaunchTemplateId: t.LaunchTemplateId, LaunchTemplateName: t.LaunchTemplateName, Version: fmt.Sprint(val(v.VersionNumber))}
+		}
 		*in = out
 	}
 	return err

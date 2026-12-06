@@ -285,6 +285,12 @@ func TestDeployAndCall(t *testing.T) {
 		t.Errorf("pulls: %v", e.rt.Pulls)
 	}
 
+	go func() {
+		for range 2 {
+			<-e.timers.added
+			e.timers.fire()
+		}
+	}()
 	code, echo := e.call("POST", "", "/my-project/europe-west1/web/api/items?x=1")
 	if code != 200 || echo.Path != "/api/items" || echo.Query != "x=1" || echo.Body != "payload" || echo.Image != "example.com/web:1" {
 		t.Fatalf("call: %d %+v", code, echo)
@@ -335,6 +341,7 @@ func TestServiceLogs(t *testing.T) {
 	e.call("POST", "", "/my-project/europe-west1/web/fail")
 	big := strings.Repeat("x", 100<<10)
 	if res, err := http.Post(e.srv.URL+"/my-project/europe-west1/web/print-stderr", "text/plain", strings.NewReader(big+"\n")); err == nil {
+		io.Copy(io.Discard, res.Body)
 		res.Body.Close()
 	}
 	e.logs.waitFor(t, "stderr", func(x *loggingpb.LogEntry) bool { return x.GetTextPayload() == big })
