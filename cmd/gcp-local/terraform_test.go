@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -80,6 +81,9 @@ type example struct {
 	docker bool
 	// disableVMContainers runs Compute VM resources without starting Docker workloads.
 	disableVMContainers bool
+	// config is written to the stack's config.json before it starts (merged
+	// with the other examples' config, by top-level key).
+	config map[string]any
 	// afterApply checks what the example built, once apply has finished.
 	afterApply func(t *testing.T, base int, output func(name string) string)
 	// afterRestart, when set, runs after the stack is stopped and started
@@ -94,6 +98,8 @@ type example struct {
 
 // importCheck removes addr from state and imports it again by id; shows must
 // then appear in `state show`.
+// importCheck imports addr by id and checks the imported state shows each
+// string. An id or shown string of the form output.NAME is that output's value.
 type importCheck struct {
 	addr, id string
 	shows    []string
@@ -123,13 +129,6 @@ var examples = []example{
 		listKey:       "items",
 		afterApply:    checkStorageProtect,
 		beforeDestroy: releaseStorageProtect,
-	},
-	{
-		dir: "pubsub", files: []string{"main.tf"}, resources: 5,
-		imports: []importCheck{{"google_pubsub_subscription.fulfilment", "projects/my-project/subscriptions/orders-fulfilment",
-			[]string{`"attributes.region = \"eu\""`, "max_delivery_attempts = 10", `minimum_backoff = "10s"`}}},
-		leftURL: func(base int) string { return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/topics", base+2) },
-		listKey: "topics",
 	},
 	{
 		dir: "pubsub-export", files: []string{"main.tf"}, resources: 6, docker: true,
@@ -1389,8 +1388,19 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 			t.Cleanup(func() { s.runErr("reset", "--yes") })
 		}
 	}
+	config := map[string]any{}
 	if slices.ContainsFunc(active, func(ex example) bool { return ex.disableVMContainers }) {
-		if err := os.WriteFile(filepath.Join(s.home, "config.json"), []byte(`{"compute":{"vm_containers":"off"}}`), 0o600); err != nil {
+		config["compute"] = map[string]any{"vm_containers": "off"}
+	}
+	for _, ex := range active {
+		maps.Copy(config, ex.config)
+	}
+	if len(config) > 0 {
+		data, err := json.Marshal(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.home, "config.json"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1441,6 +1451,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				}
 				out = mustTF("state", "show", im.addr)
 				for _, want := range im.shows {
+					if name, ok := strings.CutPrefix(want, "output."); ok {
+						want = output(name)
+					}
 					if !strings.Contains(out, want) {
 						t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
 					}

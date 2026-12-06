@@ -59,6 +59,10 @@ type Service struct {
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
+
+	// hierarchy holds the deny policies of folders and the organization.
+	hierarchy      HierarchyScopes
+	hierarchyReady bool // the hierarchy database has this service's tables
 }
 
 // Open starts the service on stateDir. now is the clock; nil means time.Now.
@@ -99,6 +103,10 @@ func (s *Service) Handler() (http.Handler, error) {
 // db returns a project's database, opening and migrating it on first use.
 // Callers hold s.mu.
 func (s *Service) db(project string) (*sql.DB, error) {
+	if project == gcplocal.HierarchyProject {
+		// The operations of folder and organization deny policies.
+		return s.hierarchyDB()
+	}
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}

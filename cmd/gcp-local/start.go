@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,6 +38,7 @@ import (
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/gke"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/kms"
@@ -129,8 +131,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open Pub/Sub state: %w", err)
 	}
-	defer ps.Close()
-	ps.SetStorage(exportStore{store}) // Cloud Storage subscriptions' objects
+	closePubSub := sync.OnceFunc(func() { ps.Close() })
+	defer closePubSub()
 	logs, err := logging.Open(cfg.StateDir, logging.Options{PubSub: ps, Storage: store})
 	if err != nil {
 		return fmt.Errorf("open Cloud Logging state: %w", err)
@@ -184,8 +186,16 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open the OIDC signing key: %w", err)
 	}
 	accounts.SetIDTokens(idSigner)
-	enforce := newEnforcement(cfg, store, accounts)
-	defer enforce.Close()
+	ps.SetIDTokens(idSigner)
+	// Folders, the organization and Cloud Identity groups.
+	hier := hierarchy.Open(hierarchy.Options{StateDir: cfg.StateDir, Organization: cfg.Organization})
+	defer hier.Close()
+	accounts.SetHierarchy(hier)
+	enforce := newEnforcement(cfg, store, accounts, hier)
+	if enforce.on {
+		ps.SetExportAuthorizer(enforce.pubsubExportAllowed)
+	}
+	defer func() { closePubSub(); enforce.Close() }()
 	if cfg.Services["pubsub"].Enabled {
 		// Bucket notifications publish to Pub/Sub.
 		store.SetNotifier(ps, cfg.Services["storage"].EndpointURL())
@@ -224,11 +234,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if err != nil {
 			return fmt.Errorf("open Bigtable state: %w", err)
 		}
-		defer bt.Close()
+		defer func() { closePubSub(); bt.Close() }()
 		if btHandler, err = bt.Handler(); err != nil {
 			return err
 		}
 		btSvc = bt
+		ps.SetBigtable(bt)
 	}
 	var dsSvc *datastore.Service
 	var dsHandler http.Handler
@@ -369,9 +380,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open Cloud KMS state: %w", err)
 	}
-	defer keys.Close()
+	defer func() { closePubSub(); keys.Close() }()
 	// Buckets and objects name Cloud KMS keys that must exist there.
 	store.SetKeys(keys)
+	ps.SetKeys(keys)
+	ps.SetStorage(exportStore{store}) // Cloud Storage subscriptions' objects
 	kmsHandler, err := keys.Handler()
 	if err != nil {
 		return err
@@ -518,7 +531,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
-		defer bqSvc.Close()
+		defer func() { closePubSub(); bqSvc.Close() }()
 		bqHandler = bqSvc
 		logs.SetBigQuery(bqSvc) // Logging's sinks to BigQuery
 		ps.SetBigQuery(bqSvc)   // Pub/Sub's BigQuery subscriptions
@@ -535,6 +548,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	gw := gateway.New(cfg.StateDir)
+	gw.SetHierarchy(hier)
 	defer gw.Close()
 	bill, err := billing.Open(cfg.StateDir)
 	if err != nil {

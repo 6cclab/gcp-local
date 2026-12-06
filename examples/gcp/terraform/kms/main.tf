@@ -89,16 +89,23 @@ resource "google_kms_crypto_key" "imported" {
 }
 
 # Autokey: a project in a folder asks for a key by resource type, and the
-# folder's config names the project that holds the keys.
+# folder's config names the project that holds the keys. The organization
+# comes from gcp-local's config.
+resource "google_folder" "autokey" {
+  display_name        = "Autokey"
+  parent              = "organizations/123456789012"
+  deletion_protection = false
+}
+
 resource "google_project" "autokey_app" {
   project_id      = "autokey-app"
   name            = "Autokey app"
-  folder_id       = "123456789"
+  folder_id       = google_folder.autokey.folder_id
   deletion_policy = "DELETE"
 }
 
 resource "google_kms_autokey_config" "folder" {
-  folder      = "123456789"
+  folder      = google_folder.autokey.folder_id
   key_project = "projects/${var.project}"
 }
 
