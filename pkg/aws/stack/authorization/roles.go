@@ -20,6 +20,10 @@ func PassedRoles(service, operation string, fields map[string]any) (string, []st
 			values = append(stringsFrom(source["taskRoleArn"]), stringsFrom(source["executionRoleArn"])...)
 		}
 		return "ecs-tasks.amazonaws.com", values
+	case "scheduler":
+		if operation == "CreateSchedule" || operation == "UpdateSchedule" {
+			values = nestedRoles(fields["Target"])
+		}
 	case "cloudformation":
 		switch operation {
 		case "CreateStack", "UpdateStack", "CreateChangeSet", "DeleteStack", "ContinueUpdateRollback":

@@ -179,14 +179,8 @@ rest with the retry backoff. BigQuery through `pkg/gcp/bigquery/insert.go` (`Tab
 into an existing table, never creating or widening it): `data`, `write_metadata`, `use_table_schema`,
 `use_topic_schema` (Avro and proto), `drop_unknown_fields` (top level). Cloud Storage: batches by
 `max_duration`, `max_bytes` and `max_messages` on the service clock, kept in memory and flushed on stop;
-text or Avro. Each config's `state`: `ACTIVE`, `NOT_FOUND`, `SCHEMA_MISMATCH`. Wired with
-`ps.SetBigQuery` and `ps.SetStorage` in `cmd/gcp-local/start.go`. Not emulated: Bigtable subscriptions,
-`service_account_email`, Avro files from a proto topic schema, `write_metadata` with
-`use_topic_schema` in Avro, change data capture, `PERMISSION_DENIED` and location states.
-Topic and subscription IAM is Phase 3; seek and snapshots, schemas and exactly-once delivery are
-Phase 25. Stored and returned but without effect: subscription expiration (subscriptions never
-expire), message storage policy, KMS keys, and push authentication (no OIDC token is sent). Topic
-retention and `retain_acked_messages` have effect since Phase 25.
+text or Avro. Phase 39 builds on these export and delivery paths. Topic and subscription IAM was
+added in Phase 3. Topic retention, `retain_acked_messages`, seek and snapshots arrived in Phase 25.
 
 ### Phase 3: Secret Manager + IAM
 - **Secret Manager** — secret CRUD, versioning, encrypted storage
@@ -343,8 +337,9 @@ Built:
   empty folder for one it may not share.
 - **Admin API** (gRPC and REST): databases (create, get, list, update, delete, with delete
   protection; deleting one clears its documents), indexes (ending on `__name__`, duplicates
-  refused) and fields (index config, TTL), all as finished operations under
-  `projects/P/databases/D/operations`. Stored and returned, not enforced.
+  refused) and fields (index config, TTL). Operations are recorded under
+  `projects/P/databases/D/operations`. See the Firestore and Datastore Admin phase below for
+  index enforcement and operations that now advance on the clock.
 - **Triggers**: functions take `google.cloud.firestore.document.v1.{created,updated,deleted,written}`
   (and `.withAuthContext`) with `database`, `document` (exact or `match-path-pattern`) and
   `namespace` filters. gcp-local registers each with the emulator's trigger API, and again each
@@ -358,9 +353,8 @@ TTL (wave 2): `ttlConfig` fields are swept every minute (`Options.TTLInterval`, 
 the emulator runs; expired documents are deleted through its REST API (`pkg/gcp/firestore/ttl.go`), so
 delete triggers fire. Field paths with backticks or dots weren't tried.
 
-Not emulated: index requirements (queries run without them), removing a trigger from a
-running emulator (its events are dropped until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
-mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
+The Firestore and Datastore Admin phase adds index requirements, backups, managed transfers,
+named database coverage, and rules persistence. MongoDB compatibility is out of scope.
 
 ### Phase 8: Load balancers
 - **External Application Load Balancer** — the Compute resources Terraform makes one from, and the
@@ -983,9 +977,8 @@ Not emulated: backups, authorized, logical and materialized views,
 memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
 change streams, automated backup policies and row key schemas, CMEK, data
 placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. For Datastore: the Datastore Admin API (indexes,
-managed exports and imports), named databases other than the default one (their data is the
-emulator's but isn't saved), and index requirements.
+without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
+phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1100,13 +1093,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/pubsub-schema`: two schemas, two topics that use them and a subscription,
   with an acceptance check.
 
-Not emulated: ack and deadline confirmations on the
-streaming-pull stream itself for exactly-once subscriptions (the Go client acks with unary calls, which do
-report results). Guesses, not checked against Google Cloud: the `ErrorInfo` reason
-(`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema errors beyond the "Invalid data in message: Message
-failed schema validation" prefix, publishes to a topic whose schema was deleted (not validated here), and
-the 7-day cap on `UpdateSnapshot`'s expire time. Stored and returned but without effect: subscription
-expiration, message storage policy, KMS keys, push authentication.
+Phase 39 adds acknowledgments and deadline confirmations on streaming pull. The unary
+`ErrorInfo` reason (`EXACTLY_ONCE_ACKID_FAILURE`), the wording of schema error details and the
+7-day cap on `UpdateSnapshot` are emulator choices.
 
 ### Phase 26: Cloud Storage data protection
 - **Retention, holds, soft delete and encryption keys** for `pkg/gcp/storage`, the way buckets that need
@@ -1158,9 +1147,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/firestore` adds a `google_eventarc_trigger` (type `written`, document pattern
   `orders/{orderId}`) to a Cloud Run service, next to the function.
 
-Not emulated: Datastore mode triggers, auth context on `.withAuthContext` events (the emulator sends
-none), retries that survive a restart, and removing a trigger from a running emulator. Databases other
-than `(default)` haven't been tried.
+The Firestore and Datastore Admin phase adds Datastore entity triggers, auth context and
+named database coverage. Trigger retries remain in memory. The running emulator keeps a removed
+Firestore trigger registered until restart, and gcp-local drops its events.
 
 ### Phase 28: Cloud Workflows
 - **Cloud Workflows** (`pkg/gcp/workflows`, service `workflows`, port index 23): deploy a workflow, run it,
@@ -1510,7 +1499,52 @@ tag bindings, Essential Contacts, billing account hierarchy, purging of deleted
 folders after 30 days, Cloud Identity group search beyond `parent`, transitive membership search and
 `modifyMembershipRoles`, access control on the Cloud Identity API.
 
-### Phase 40: Secret Manager and IAM credentials gaps
+### Phase 41: Pub/Sub delivery and topic policies
+
+Built: push signs OIDC tokens using the gateway's persisted RSA key. Subscription expiration
+records activity in SQLite and applies the TTL on the service clock, including after restart.
+Publish checks customer-managed key usability and in-transit storage policies for recognized
+regional endpoint hosts. Requests whose host leaves the region unknown are allowed. Bigtable
+writes and reads through the existing emulator, using the message ID as the row key, the
+`data` family for payloads and optional `pubsub_metadata` cells. BigQuery and Cloud Storage
+check explicit export accounts under IAM enforcement and keep denied messages queued.
+Cloud Storage writes Avro files from protobuf descriptors and appends metadata to topic schema
+records when requested. Exactly-once streams return per-ID ack and deadline confirmations.
+The Pub/Sub Terraform example exercises the new topic, push, expiration and Bigtable settings.
+
+Bigtable's custom service account setting is stored without enforcement. Change data capture,
+custom Bigtable column family mappings and export location states are outside the implemented
+behavior. Topic CMEK validation checks usability of the key.
+
+### Phase 42: Firestore and Datastore Admin
+
+Built:
+
+- Structured queries and aggregations check for required indexes before reaching the emulator.
+  Firestore resolves single-field overrides and collection-group scope. Both Admin APIs advance
+  composite indexes from `CREATING` to `READY` on the clock. `firestore.require_indexes` defaults
+  to true and controls both proxies. [Firestore index types](https://firebase.google.com/docs/firestore/query-data/index-overview)
+- Default and named databases keep separate restart snapshots. The Firestore Admin API manages
+  daily and weekly backup schedules, retention, backup retrieval and deletion, and restores into a
+  new database. Backups contain emulator exports and index configurations. The Datastore-mode
+  emulator supplies snapshots for Firestore Admin operations on `DATASTORE_MODE` databases.
+  TTL policies and rules are independent of backup data. [Firestore backups](https://docs.cloud.google.com/firestore/native/docs/backups)
+- Managed transfers stream the emulator's export files to and from local Cloud Storage. Firestore
+  accepts collection filters. Datastore accepts kind and namespace filters. Import rewrites document
+  or entity keys to the destination project and database. Google Cloud byte compatibility has not
+  been verified.
+- Datastore commits generate entity events with the old and new snapshots for functions and
+  Eventarc. Firestore correlates emulator events with proxied writes to fill `authtype` and
+  `authid` on `.withAuthContext` events. Direct emulator rule updates and Firebase Rules releases
+  are persisted and replayed by database at startup. [Datastore entity triggers](https://docs.cloud.google.com/datastore/docs/extend-with-functions-2nd-gen)
+- The Firestore Terraform example includes a composite index, an index exemption on a named
+  database, and a daily backup schedule. Docker tests cover query rejection and index readiness,
+  cross-database transfers, backup and restore, Datastore function events, and rules replay.
+
+The Admin API stores PITR and CMEK settings for IaC. MongoDB compatibility, point-in-time reads,
+and CMEK encryption are outside this phase.
+
+### Phase 43: Secret Manager and IAM credentials gaps
 
 Built:
 - **Secret Manager**: regional secrets (same port, names with a location; Terraform's

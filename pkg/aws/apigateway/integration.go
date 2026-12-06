@@ -108,7 +108,7 @@ func (inv *invocation) proxyEvent() doc {
 		"accountId": inv.loc.account, "resourceId": inv.resource.ID, "stage": inv.stageName, "requestId": inv.requestID,
 		"extendedRequestId": inv.requestID, "requestTime": now.Format("02/Jan/2006:15:04:05 -0700"), "requestTimeEpoch": float64(now.UnixMilli()),
 		"identity": identity, "path": "/" + inv.stageName + inv.path, "resourcePath": inv.resource.Path, "httpMethod": inv.httpMethod,
-		"apiId": inv.apiID, "protocol": "HTTP/1.1", "domainName": r.Host, "domainPrefix": inv.apiID,
+		"apiId": inv.apiID, "protocol": "HTTP/1.1", "domainName": inv.domainName(), "domainPrefix": inv.domainPrefix(),
 	}
 	if len(authorizer) > 0 {
 		rc["authorizer"] = authorizer
@@ -325,9 +325,20 @@ func (inv *invocation) callHTTP(i doc, method, rawURL string, header map[string]
 	}
 	ctx, cancel := context.WithTimeout(inv.r.Context(), timeout)
 	defer cancel()
+	// A VPC link has no load balancer behind it here: the request goes to
+	// the integration's URI, which the client allows only on private networks.
+	if str(i, "connectionType") == "VPC_LINK" {
+		id := inv.expandVars(str(i, "connectionId"))
+		if _, err := inv.st.get("vpclink", "", id); err != nil {
+			return nil, fmt.Errorf("the integration uses the VPC link %q, which doesn't exist", id)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if cert := inv.clientCertificateHeader(); cert != "" {
+		req.Header.Set(ClientCertificateHeader, cert)
 	}
 	if passHeaders {
 		for k, v := range inv.r.Header {

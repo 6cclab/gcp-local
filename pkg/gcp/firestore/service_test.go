@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -462,7 +463,9 @@ func TestRouting(t *testing.T) {
 
 func TestAdminAPI(t *testing.T) {
 	ctx := context.Background()
-	e := open(t, t.TempDir())
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	e := openWith(t, t.TempDir(), func(o *Options) { o.Now = func() time.Time { return time.Unix(0, clock.Load()) } })
 	a := e.adminClient()
 	const db = "projects/my-project/databases/(default)"
 	if _, err := e.svc.wait(ctx); err != nil { // running, so deleting the database clears it
@@ -509,6 +512,14 @@ func TestAdminAPI(t *testing.T) {
 	}}
 	iop, err := a.CreateIndex(ctx, &adminpb.CreateIndexRequest{Parent: group, Index: ix})
 	if err != nil {
+		t.Fatal(err)
+	}
+	indexes, err := a.ListIndexes(ctx, &adminpb.ListIndexesRequest{Parent: group}).Next()
+	if err != nil || indexes.GetState() != adminpb.Index_CREATING {
+		t.Fatalf("creating index: %v %v", indexes, err)
+	}
+	clock.Add(int64(indexBuildTime))
+	if err := e.svc.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	idx, err := iop.Wait(ctx)

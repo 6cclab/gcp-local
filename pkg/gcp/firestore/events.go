@@ -151,6 +151,14 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, project, id
 		h, body := EventHeaders(r.Header), EventBody(raw)
 		go func() {
 			defer s.deliveries.Done()
+			if strings.HasSuffix(t.EventType, ".withAuthContext") {
+				identity := s.eventIdentity(h, body)
+				h.Set("Ce-Authtype", identity.typ)
+				h.Del("Ce-Authid")
+				if identity.id != "" {
+					h.Set("Ce-Authid", identity.id)
+				}
+			}
 			s.deliver(id, t, h, body)
 		}()
 	}

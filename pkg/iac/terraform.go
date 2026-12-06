@@ -67,6 +67,7 @@ var emulated = map[string]struct{ service, path string }{
 	"vpc_access_custom_endpoint":              {"gateway", "/vpc_access/v1/"},
 	"network_connectivity_custom_endpoint":    {"gateway", "/network_connectivity/v1/"},
 	"network_connectivityv1_custom_endpoint":  {"gateway", "/network_connectivityv1/v1/"},
+	"firebaserules_custom_endpoint":           {"gateway", "/firebaserules/v1/"},
 }
 
 // SQLAdminAPIEndpoint is the base endpoint used by connectors and Auth Proxy.

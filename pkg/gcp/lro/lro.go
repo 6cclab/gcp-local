@@ -39,8 +39,10 @@ type Store struct {
 	longrunningpb.UnimplementedOperationsServer
 
 	Table string
-	Lock  sync.Locker
-	DB    func(project string) (*sql.DB, error)
+	// ProjectScoped uses projects/P/operations/ID names.
+	ProjectScoped bool
+	Lock          sync.Locker
+	DB            func(project string) (*sql.DB, error)
 
 	mu      sync.Mutex
 	changed chan struct{} // closed and replaced when an operation finishes
@@ -117,6 +119,13 @@ func (st *Store) listLocked(db *sql.DB, prefix string) ([]*longrunningpb.Operati
 // returns the project's database.
 func (st *Store) projectDB(name string, parts int) (*sql.DB, error) {
 	p := strings.Split(name, "/")
+	if st.ProjectScoped {
+		valid := len(p) == 2 && parts == 4 || len(p) == 4 && parts == 6 && p[2] == "operations" && p[3] != ""
+		if !valid || p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "Invalid name %q.", name)
+		}
+		return st.DB(p[1])
+	}
 	if len(p) != parts || p[0] != "projects" || p[2] == "" || p[3] == "" || (parts == 6 && p[4] != "operations") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid name %q.", name)
 	}

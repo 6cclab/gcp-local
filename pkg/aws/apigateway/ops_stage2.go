@@ -32,6 +32,20 @@ func createStage(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
 		return nil, err
 	}
 	stage := newStage(s.now(), name, str(in, "deploymentId"), in)
+	if canary := obj(stage, "canarySettings"); canary != nil {
+		id := str(canary, "deploymentId")
+		if id == "" {
+			id = str(in, "deploymentId")
+		}
+		if _, err := s.loadDeployment(st, apiID, id); err != nil {
+			return nil, err
+		}
+		settings, err := canarySettings(canary, id)
+		if err != nil {
+			return nil, err
+		}
+		stage["canarySettings"] = settings
+	}
 	return public(stage), st.put("stage", apiID, name, stage)
 }
 
@@ -178,6 +192,15 @@ func updateStage(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
 	} else {
 		stage["cacheClusterStatus"] = "NOT_AVAILABLE"
 		delete(stage, "cacheClusterSize")
+		s.cache.flush(stageCachePrefix(c.Account, c.Region, apiID, str(in, "stageName")))
+	}
+	if canary := obj(stage, "canarySettings"); canary != nil {
+		if p := num(canary, "percentTraffic"); p < 0 || p > 100 {
+			return nil, badRequest("Invalid canary percentTraffic %v: use a number from 0 to 100.", p)
+		}
+		if _, err := s.loadDeployment(st, apiID, str(canary, "deploymentId")); err != nil {
+			return nil, err
+		}
 	}
 	stage["lastUpdatedDate"] = epoch(s.now())
 	return public(stage), st.put("stage", apiID, str(in, "stageName"), stage)
@@ -191,17 +214,21 @@ func deleteStage(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
 	if _, err := s.loadStage(c, st, apiID, str(in, "stageName")); err != nil {
 		return nil, err
 	}
+	s.cache.flush(stageCachePrefix(c.Account, c.Region, apiID, str(in, "stageName")))
 	return nil, st.del("stage", apiID, str(in, "stageName"))
 }
 
-// flushStageCache has nothing to flush: responses aren't cached.
+// flushStageCache drops the stage's cached responses.
 func flushStageCache(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
 	apiID := str(in, "restApiId")
 	if _, err := s.loadAPI(c, st, apiID); err != nil {
 		return nil, err
 	}
-	_, err := s.loadStage(c, st, apiID, str(in, "stageName"))
-	return nil, err
+	if _, err := s.loadStage(c, st, apiID, str(in, "stageName")); err != nil {
+		return nil, err
+	}
+	s.cache.flush(stageCachePrefix(c.Account, c.Region, apiID, str(in, "stageName")))
+	return nil, nil
 }
 
 func flushStageAuthorizersCache(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
@@ -214,8 +241,4 @@ func flushStageAuthorizersCache(s *Service, c protocol.Caller, st store, in doc)
 	}
 	s.auth.forgetAPI(apiID)
 	return nil, nil
-}
-
-func getSdk(s *Service, c protocol.Caller, st store, in doc) (doc, error) {
-	return nil, badRequest("aws-local doesn't generate SDKs. Use GetExport to get the API's OpenAPI document and generate a client from it.")
 }

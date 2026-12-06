@@ -1,9 +1,9 @@
 package main
 
 import (
-	"gcp-local/pkg/gcp/oidc"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"gcp-local/pkg/gcp/gateway"
@@ -11,6 +11,7 @@ import (
 	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
+	"gcp-local/pkg/gcp/oidc"
 	"gcp-local/pkg/gcp/storage"
 )
 
@@ -96,7 +97,7 @@ func (e *enforcement) client(timeout ...time.Duration) *http.Client {
 }
 
 // mount serves, with or without enforcement, the public key that verifies
-// task and job ID tokens (/oauth2/v3/certs), the IAM Credentials API
+// delivery ID tokens (/oauth2/v3/certs), the IAM Credentials API
 // (/iam_credentials), the public keys of service accounts (/robot and
 // /service_accounts) and the Security Token Service (/sts). With enforcement
 // on it also serves the key files' token endpoint and guards the gateway's
@@ -114,4 +115,11 @@ func (e *enforcement) mount(gw *gateway.Gateway, signer *oidc.Signer) {
 	gw.SetGuard(e.guard)
 	gw.Mount("oauth2", signer.Handler(e.iam.TokenHandler(e.tokens)))
 	gw.Mount("iam_credentials", e.iam.CredentialsHandler(e.tokens, e.guard))
+}
+
+func (e *enforcement) pubsubExportAllowed(member, permission, resource string) bool {
+	if bucket, ok := strings.CutPrefix(resource, "projects/_/buckets/"); ok {
+		return e.guard.AllowedOnBucket(member, permission, bucket)
+	}
+	return e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "tables"}) == nil
 }

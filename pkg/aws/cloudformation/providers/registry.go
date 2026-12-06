@@ -36,6 +36,8 @@ func init() {
 		"AWS::Logs::MetricFilter":              logFilter("Metric"),
 		"AWS::Events::Rule":                    eventRule(),
 		"AWS::Events::EventBus":                eventBus(),
+		"AWS::Scheduler::Schedule":             schedulerSchedule(),
+		"AWS::Scheduler::ScheduleGroup":        schedulerGroup(),
 		"AWS::KMS::Key":                        kmsKey(),
 		"AWS::KMS::Alias":                      kmsAlias(),
 		"AWS::SecretsManager::Secret":          secret(),
