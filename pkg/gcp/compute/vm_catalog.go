@@ -222,10 +222,17 @@ func (s *Service) resolveImageLocked(project, source string) (*computepb.Image, 
 }
 
 func (s *Service) prepareImage(project string, img *computepb.Image) (string, error) {
+	img.SourceImageId, img.SourceDiskId, img.SourceSnapshotId = nil, nil, nil
 	var image string
 	var err error
-	if (img.GetSourceDisk() == "") == (img.GetSourceImage() == "") {
-		return "", status.Error(codes.InvalidArgument, "Specify a source disk or source image.")
+	var sources int
+	for _, source := range []string{img.GetSourceDisk(), img.GetSourceImage(), img.GetSourceSnapshot()} {
+		if source != "" {
+			sources++
+		}
+	}
+	if sources != 1 {
+		return "", status.Error(codes.InvalidArgument, "Specify exactly one source disk, image, or snapshot.")
 	}
 	if img.GetSourceImage() != "" {
 		src, err := s.resolveImageLocked(project, img.GetSourceImage())
@@ -235,6 +242,15 @@ func (s *Service) prepareImage(project string, img *computepb.Image) (string, er
 		img.SourceImage, img.SourceImageId = src.SelfLink, proto.String(strconv.FormatUint(src.GetId(), 10))
 		img.DiskSizeGb, img.Architecture = src.DiskSizeGb, src.Architecture
 		image, err = s.imageContainerLocked(src)
+	} else if img.GetSourceSnapshot() != "" {
+		snap, err := s.snapshotLocked(project, img.GetSourceSnapshot())
+		if err != nil {
+			return "", err
+		}
+		img.SourceSnapshot, img.SourceSnapshotId = snap.SelfLink, proto.String(strconv.FormatUint(snap.GetId(), 10))
+		img.DiskSizeGb, img.Architecture = snap.DiskSizeGb, snap.Architecture
+		ref, _ := parseRef(snap.GetSelfLink())
+		image, err = s.artifactImageLocked(ref.Project, snap.GetId())
 	} else {
 		ref, disk, err := s.diskReferenceLocked(project, "", img.GetSourceDisk())
 		if err != nil {
@@ -305,6 +321,17 @@ func (x images) Insert(_ context.Context, r *computepb.InsertImageRequest) (*com
 	}
 	return runVMTransaction(db, func(tx *sql.Tx) (*computepb.Operation, error) {
 		if err := x.s.vm.images.initResource(tx, project, "global", img); err != nil {
+			return nil, err
+		}
+		if img.GetSourceDisk() != "" {
+			_, disk, err := x.s.diskReferenceLocked(project, "", img.GetSourceDisk())
+			if err != nil {
+				return nil, err
+			}
+			if err := x.s.captureDisk(disk, img.GetId()); err != nil {
+				return nil, err
+			}
+		} else if err := x.s.copyArchive(sourceID(img.GetSourceSnapshotId(), img.GetSourceImageId()), img.GetId()); err != nil {
 			return nil, err
 		}
 		if err := x.s.vm.images.save(tx, "global", img); err != nil {

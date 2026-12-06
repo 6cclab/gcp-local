@@ -61,6 +61,8 @@ type clusterState struct {
 	Previous                      *pb.Cluster
 	RemovingPool                  *pb.NodePool
 	PreviousVersions              map[string]string
+	PoolCounts                    map[string]int32
+	IdleSince                     map[string]time.Time
 	PendingSince                  time.Time
 	Updates                       *pb.ClusterUpdate
 	RotatingIP, RotateCredentials bool
@@ -219,6 +221,14 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		errs = append(errs, s.advance(ctx, t))
 	}
+	if reader, ok := s.runtime.(nodeActivityReader); ok {
+		for _, t := range running {
+			if ctx.Err() != nil {
+				break
+			}
+			errs = append(errs, s.autoscale(ctx, t, reader))
+		}
+	}
 	if runtime, ok := s.runtime.(interface {
 		SyncLoadBalancers(context.Context, string, *pb.Cluster) error
 	}); ok {
@@ -260,7 +270,7 @@ func (s *Service) advance(ctx context.Context, t task) error {
 		err = s.runtime.Delete(ctx, t.project, spec)
 		done = err == nil
 	} else {
-		endpoint, ca, done, err = s.runtime.Reconcile(ctx, t.project, spec, s.maxNodes)
+		endpoint, ca, done, err = s.runtime.Reconcile(ctx, t.project, runtimeCluster(c), s.maxNodes)
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -326,7 +336,11 @@ func (s *Service) advance(ctx context.Context, t task) error {
 			for _, pool := range spec.NodePools {
 				pool.Status = pb.NodePool_RUNNING
 				pool.StatusMessage = capMessage(pool.InitialNodeCount, s.maxNodes)
-				spec.CurrentNodeCount += min(pool.InitialNodeCount, s.maxNodes)
+				count := pool.InitialNodeCount
+				if actual, ok := c.PoolCounts[pool.Name]; ok && pool.GetAutoscaling().GetEnabled() {
+					count = actual
+				}
+				spec.CurrentNodeCount += min(count, s.maxNodes)
 			}
 		}
 		p.Clusters[t.key] = &next

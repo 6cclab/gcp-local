@@ -778,37 +778,33 @@ Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, A
 Directory management.
 
 ### Phase 18: Cloud DNS
-- **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
-  DNS query
 
 Built:
-- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/gcp/dns`): managed
-  zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
-  private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
-  moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
-  settings stored as sent; zone operations; record sets (list with name and type filters, get,
-  create, patch, delete); changes (create, get, list); policies and response policies with their
-  rules (create, get, list, patch, update, delete). Errors follow GCP: 409 on duplicates, 400 for
-  a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
-  without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
-  response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/gcp/dns/server.go`): UDP on the API's port number, on every address the listen
-  host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
-  of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
-  with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
-  type the API accepts is served.
-- **Dashboard**: zones with their record set counts.
-- **IaC**: `examples/gcp/terraform/dns`: a public zone with DNSSEC and records of seven types, a
-  private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
+- **Cloud DNS API v1 and v1beta2** (`pkg/gcp/dns`) for public and private zones, record sets, changes,
+  zone operations, DNS and response policies, response rules, DNS keys and project quotas. Changes
+  update the apex SOA serial. The API checks attached Compute network references and enforces local
+  resource and change limits.
+- **DNS server** on port 9016 over UDP and TCP, shared with REST. It serves authoritative records and
+  referrals with glue, supports wildcards and CNAMEs, and returns NXDOMAIN or NODATA with the SOA.
+  WRR, geo, and primary/backup policies select answers. Geo uses `dns.client_location` (default
+  `us-central1`). Internal load balancer targets use Compute's health state.
+- **DNSSEC** persists KSKs and ZSKs, serves DNSKEY and signed answers with DO, and provides NSEC or
+  NSEC3 denial records and DS digests. Key algorithms include RSA/SHA-256 and ECDSA P-256/SHA-256.
+- **Private resolution** uses the source VPC when a Compute guest's address is visible. Hosts and
+  unrecognized addresses can see all private zones. Forwarding uses UDP with TCP fallback, peering
+  uses the target network, and response rules supply local data, bypass, or NXDOMAIN. Outbound server
+  policies take precedence, and inbound forwarding permits host-resolver fallback for recursive
+  queries outside managed zones.
+- **IaC and dashboard**. The Terraform example exercises a DNSSEC zone, standard and routed records,
+  a VPC, private and forwarding zones, a DNS policy and response rules. The dashboard shows zones
+  with their record set counts.
 
-Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
-DNSSEC signing (the config is stored, answers are unsigned, and there are no DNSKEY or DS
-records), DNS keys, DNS over TCP, zone transfers, delegation (an NS record below the apex is
-answered as an ordinary record, not as a referral), recursion and forwarding (forwarding and
-peering zones are stored and hold no records, names outside every zone are refused), policies and
-response policy rules (stored; they don't change answers, and a response policy's rules aren't
-applied), the networks a private zone, policy or response policy names (kept as sent, not checked
-against Compute, and a private zone answers every client), project quotas (`projects.get`).
+AXFR and IXFR return REFUSED because Cloud DNS has no zone transfer service.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
+
+Settings stored without data-plane behavior include query logging, DNSSEC transfer mode,
+Service Directory zones, GKE bindings and external endpoint health checks. Google-managed ingress
+addresses and upstream target ranking are outside the local emulator.
 
 ### Phase 19: Memorystore for Redis
 - **Instances** that are real Redis servers, so `google_redis_instance` gives you something to
@@ -1462,39 +1458,45 @@ allocations share the subnetwork allocator with internal addresses and forwardin
 With Docker, a running VM uses its mapped container image and a named boot volume. Each start
 runs the startup script, with per-instance metadata and IAM access tokens available to the
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
-also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
-metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. The global load balancer extension adds VM workload ports and instance group traffic.
-SSH is outside this phase.
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Boot and data disk
+volumes can be snapshotted to tar archives and restored through snapshots and custom images.
+Opt-in OpenSSH reads instance metadata keys and uses a published loopback port.
+Zonal and regional managed groups scale from CPU, Cloud Monitoring and schedules, with
+cooldown, scale-in controls and mode. Proactive template updates enforce surge and
+unavailability budgets. Opportunistic updates apply on new instances. Load balancing
+utilization, scheduling and shielded settings are stored. OS Login is outside the emulation.
 
-The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
-REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
-token and serial output.
+The Terraform example covers an autoscaler, a snapshot and a restored disk. Stepped REST
+tests cover resizing and rollout. Docker tests cover restored files and metadata SSH.
 
 ### Phase 37: GKE
 
 Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
 a pinned k3s server and agent containers in Docker. Autopilot runs on the server. Cluster
-and pool operations are persisted, report progress from Kubernetes readiness checks, and
-survive emulator restarts. Docker volumes retain Kubernetes state until cluster deletion
-or reset. The Kubernetes bearer-token webhook checks project IAM when enforcement is enabled.
-The Terraform example creates and imports a cluster and a node pool, creates Kubernetes
-resources through the cluster endpoint, and destroys them again.
+and pool operations are persisted and report progress from Kubernetes readiness checks.
+Docker volumes retain Kubernetes state until cluster deletion or reset. Pools add agents
+for unschedulable pods and remove idle agents after ten minutes. Workload Identity serves
+local IAM tokens through a pinned cluster relay after checking the bound Kubernetes
+service account. GCE-class HTTP ingress provisions Compute load balancers with NodePort
+backends and updates Ingress status. Terraform covers Workload Identity bindings and an
+autoscaling node pool.
 
-GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
-settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+GKE networking, logging, monitoring, maintenance and node auto-provisioning settings are
+stored. Ingress TLS and host-network Workload Identity are outside this implementation.
 
 ### Phase 38: Dataproc
 
 Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
-long-running operations. Spark standalone clusters use Docker and check the master UI
-for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
-use the pinned Apache Spark Python image and Google Cloud Storage connector, with
-staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
-and workflow template CRUD persist their definitions. Workflow instantiation returns
-“not emulated.” Machine, disk, network, retry and graceful decommission settings are
-stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
-an autoscaling policy.
+long-running operations. Spark standalone clusters use Docker. PySpark, Spark JAR, Spark
+SQL and Hive jobs use the pinned Apache Spark Python image and Cloud Storage connector.
+Serverless batches run in local mode. Workflows instantiate stored or inline templates,
+select a labeled cluster or create a managed one, run jobs in DAG order, and report
+graph progress and managed-cluster cleanup. Terraform covers a two-step workflow template.
+
+Machine, disk, network, retry and graceful decommission settings and autoscaling policies
+are stored. Hadoop MapReduce, Pig, SparkR, Presto, Trino and Flink return a job-specific
+error. The emulator uses one Spark image and keeps the additional runtimes out of cluster
+startup. Template parameters and workflow DAG timeouts are outside this implementation.
 
 ### Phase 39: Resource hierarchy and groups
 

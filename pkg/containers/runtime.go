@@ -488,7 +488,7 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		return stats, nil
 	}
 	out.Reset()
-	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.MemUsage}}`}, names...)...); err != nil {
+	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}`}, names...)...); err != nil {
 		return nil, err
 	}
 	mem := map[string]float64{}

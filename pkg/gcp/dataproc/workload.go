@@ -36,17 +36,24 @@ func jobWorkload(job *pb.Job) (Workload, error) {
 			return Workload{}, invalid("mainClass or mainJarFileUri is required.")
 		}
 		return Workload{Main: p.GetMainJarFileUri(), Class: p.GetMainClass(), Args: p.GetArgs(), Jars: p.GetJarFileUris(), Files: p.GetFileUris(), Archives: p.GetArchiveUris(), Properties: p.GetProperties()}, nil
+	case *pb.Job_HiveJob:
+		p := j.HiveJob
+		return sqlWorkload(p.GetQueryFileUri(), p.GetQueryList().GetQueries(), p.GetScriptVariables(), p.GetJarFileUris(), p.GetProperties())
 	case *pb.Job_SparkSqlJob:
 		p := j.SparkSqlJob
-		if p.GetQueryFileUri() == "" && len(p.GetQueryList().GetQueries()) == 0 {
-			return Workload{}, invalid("queryFileUri or queryList is required.")
-		}
-		return Workload{SQL: true, Main: p.GetQueryFileUri(), Queries: p.GetQueryList().GetQueries(), QueryVariables: p.GetScriptVariables(), Jars: p.GetJarFileUris(), Properties: p.GetProperties()}, nil
+		return sqlWorkload(p.GetQueryFileUri(), p.GetQueryList().GetQueries(), p.GetScriptVariables(), p.GetJarFileUris(), p.GetProperties())
 	case nil:
 		return Workload{}, invalid("Job type is required.")
 	default:
 		return Workload{}, invalid("Dataproc job type %s is not emulated.", job.ProtoReflect().WhichOneof(job.ProtoReflect().Descriptor().Oneofs().ByName("type_job")).JSONName())
 	}
+}
+
+func sqlWorkload(file string, queries []string, variables map[string]string, jars []string, properties map[string]string) (Workload, error) {
+	if file == "" && len(queries) == 0 {
+		return Workload{}, invalid("queryFileUri or queryList is required.")
+	}
+	return Workload{SQL: true, Main: file, Queries: queries, QueryVariables: variables, Jars: jars, Properties: properties}, nil
 }
 
 func batchWorkload(batch *pb.Batch) (Workload, error) {

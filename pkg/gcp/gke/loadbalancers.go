@@ -88,7 +88,7 @@ func (d *Docker) SyncLoadBalancers(ctx context.Context, project string, cluster 
 			errs = append(errs, d.docker.Stop(ctx, relay))
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(errors.Join(errs...), d.SyncIngresses(ctx, project, cluster))
 }
 
 func (d *Docker) publish(ctx context.Context, network, name, ip, protocol, port string, running bool, labels map[string]string) (string, error) {
