@@ -31,11 +31,24 @@ func init() {
 func checkEventarcDestinations(t *testing.T, base int, output func(string) string) {
 	t.Helper()
 	checkEventarc(t, base, output)
-	res, err := http.Post(fmt.Sprintf("http://localhost:%d/v1/projects/my-project/secrets?secretId=terraform-audit", base+portIndex("secretmanager")),
-		"application/json", strings.NewReader(`{"replication":{"automatic":{}}}`))
+	secretURL := fmt.Sprintf("http://localhost:%d/v1/projects/my-project/secrets", base+portIndex("secretmanager"))
+	res, err := http.Post(secretURL+"?secretId=terraform-audit", "application/json", strings.NewReader(`{"replication":{"automatic":{}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Terraform doesn't own this secret, so a later example's check that
+	// destroy left no secrets would find it.
+	defer func() {
+		req, _ := http.NewRequest(http.MethodDelete, secretURL+"/terraform-audit", nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("delete audited secret: %s", res.Status)
+		}
+	}()
 	var secret struct{ Name string }
 	decodeErr := json.NewDecoder(res.Body).Decode(&secret)
 	res.Body.Close()

@@ -3,6 +3,7 @@ package stack_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	acm "github.com/aws/aws-sdk-go-v2/service/acm"
 	ecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -50,7 +52,9 @@ func TestDockerELBHTTPSWithECSTasks(t *testing.T) {
 	const domain = "ecs.example.test"
 	cert := requestELBCert(t, ac, domain)
 	makeTargetListener(t, c, "ecs-docker", group, cert)
-	makeECSService(t, ecs.NewFromConfig(cfg), group, true)
+	ec := ecs.NewFromConfig(cfg)
+	makeECSService(t, ec, group, true)
+	waitForTaskServers(t, st, clock, ec, 2)
 	for range 12 {
 		clock.Advance(time.Second)
 		st.Tick(ctx)
@@ -74,4 +78,66 @@ func TestDockerELBHTTPSWithECSTasks(t *testing.T) {
 	if len(tasks) != 2 {
 		t.Fatalf("expected responses from two tasks, got %v", tasks)
 	}
+}
+
+// waitForTaskServers waits until the service's tasks answer on their published
+// ports. The containers start on the wall clock while health checks run on the
+// stepped one, so stepping before both servers listen fails their checks. The
+// clock moves only until the tasks are RUNNING, which is when their targets
+// register; after that the stack ticks with the clock held.
+func waitForTaskServers(t *testing.T, st *stack.Stack, clock *awstest.Clock, c *ecs.Client, want int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // backstop
+	defer cancel()
+	poll := time.NewTicker(250 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		running, serving := taskServers(ctx, c)
+		if serving >= want {
+			return
+		}
+		if running < want {
+			clock.Advance(time.Second)
+		}
+		st.Tick(ctx)
+		select {
+		case <-ctx.Done():
+			t.Fatalf("%d ECS tasks did not start serving: %d running, %d serving", want, running, serving)
+		case <-poll.C:
+		}
+	}
+}
+
+// taskServers counts the service's RUNNING tasks and those answering on their
+// published ports.
+func taskServers(ctx context.Context, c *ecs.Client) (running, serving int) {
+	cluster := aws.String("elb-tasks")
+	list, err := c.ListTasks(ctx, &ecs.ListTasksInput{Cluster: cluster})
+	if err != nil || len(list.TaskArns) == 0 {
+		return 0, 0
+	}
+	tasks, err := c.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: cluster, Tasks: list.TaskArns})
+	if err != nil {
+		return 0, 0
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	for _, task := range tasks.Tasks {
+		if aws.ToString(task.LastStatus) != "RUNNING" {
+			continue
+		}
+		running++
+		for _, container := range task.Containers {
+			for _, binding := range container.NetworkBindings {
+				res, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", aws.ToInt32(binding.HostPort)))
+				if err != nil {
+					continue
+				}
+				res.Body.Close()
+				if res.StatusCode == http.StatusOK {
+					serving++
+				}
+			}
+		}
+	}
+	return running, serving
 }

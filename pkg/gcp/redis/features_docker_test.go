@@ -1,9 +1,11 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -38,7 +40,7 @@ func TestDockerTLSReplicasFailoverAndRDBTransfer(t *testing.T) {
 	if err := objects.EnsureBucket("my-project", "redis-backups", "EU"); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := Open(dir, Options{Runtime: &containers.Docker{}, Storage: objects, Now: func() time.Time { return clock }})
+	svc, err := Open(dir, Options{Runtime: &containers.Docker{}, AnyPort: true, Storage: objects, Now: func() time.Time { return clock }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +146,17 @@ func TestDockerTLSReplicasFailoverAndRDBTransfer(t *testing.T) {
 		}
 		if _, err := load.Wait(ctx); err != nil {
 			t.Fatal(err)
+		}
+		if got, _ := (RESP{}).Do(ctx, addr, "", "GET", "session"); got != "active" {
+			rc, _, err := objects.ReadObject("redis-backups", "exports/dump.rdb", 0)
+			var dump []byte
+			if err == nil {
+				dump, _ = io.ReadAll(rc)
+				rc.Close()
+			}
+			info, infoErr := (RESP{}).Do(ctx, addr, "", "INFO", "server")
+			keys, _ := (RESP{}).Do(ctx, addr, "", "KEYS", "*")
+			t.Logf("import did not restore the export: export %d bytes, has session=%v has after-failover=%v; restore keys %q; server %v %q", len(dump), bytes.Contains(dump, []byte("session")), bytes.Contains(dump, []byte("after-failover")), keys, infoErr, info)
 		}
 		require(t, RESP{}, addr, "", "active", "GET", "session")
 		require(t, RESP{}, addr, "", "yes", "GET", "after-failover")

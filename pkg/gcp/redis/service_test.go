@@ -759,6 +759,18 @@ func TestServerPorts(t *testing.T) {
 	}
 }
 
+// With AnyPort, a new server leaves the host port to Docker.
+func TestServerAnyPort(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts.AnyPort = true
+	e.create("cache", &redispb.Instance{MemorySizeGb: 1})
+	for _, c := range e.started() {
+		if c.HostPort != "" {
+			t.Errorf("asked for host port %q", c.HostPort)
+		}
+	}
+}
+
 func TestPersistence(t *testing.T) {
 	e := newEnv(t)
 	kept := e.create("kept", &redispb.Instance{MemorySizeGb: 1, PersistenceConfig: rdb(redispb.PersistenceConfig_ONE_HOUR)})

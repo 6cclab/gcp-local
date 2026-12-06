@@ -160,6 +160,10 @@ spec:
 		var token, lastOutput string
 		err := wait.PollUntilContextCancel(ctx, time.Second, true, func(ctx context.Context) (bool, error) {
 			out, err := runtime.kubectl(ctx, server, "exec", "allowed", "--", "wget", "-T", "3", "-qO-", "--header=Metadata-Flavor: Google", metadata)
+			if ctx.Err() != nil {
+				// Keep the last real answer, not the deadline cutting this call short.
+				return false, nil
+			}
 			lastOutput = string(out)
 			if err != nil {
 				lastOutput += " " + err.Error()
@@ -176,7 +180,8 @@ spec:
 		})
 		if err != nil {
 			pods, _ := runtime.kubectl(context.Background(), server, "get", "pods", "-A", "-o", "wide")
-			t.Fatalf("metadata: %v, last output %q\n%s", err, lastOutput, pods)
+			relay, _ := runtime.kubectl(context.Background(), server, "-n", "kube-system", "logs", "deployment/"+metadataName, "--tail=20")
+			t.Fatalf("metadata: %v, last output %q\n%s\nrelay logs:\n%s", err, lastOutput, pods, relay)
 		}
 		principal, err := tokens.Resolve(token)
 		must(t, err)
