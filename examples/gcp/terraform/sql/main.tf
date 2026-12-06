@@ -30,10 +30,30 @@ resource "google_sql_database_instance" "orders" {
 
   settings {
     tier = "db-f1-micro"
+    backup_configuration {
+      enabled    = true
+      start_time = "03:00"
+    }
+    database_flags {
+      name  = "work_mem"
+      value = "8192"
+    }
     database_flags {
       name  = "cloudsql.iam_authentication"
       value = "on"
     }
+  }
+}
+
+resource "google_sql_database_instance" "orders_replica" {
+  name                 = "orders-replica"
+  region               = "europe-west1"
+  database_version     = google_sql_database_instance.orders.database_version
+  master_instance_name = google_sql_database_instance.orders.name
+  deletion_protection  = false
+
+  settings {
+    tier = "db-f1-micro"
   }
 }
 
@@ -51,7 +71,7 @@ resource "google_sql_user" "orders_app" {
 resource "google_sql_database_instance" "reports" {
   name                = "reports-db"
   region              = "europe-west1"
-  database_version    = "MYSQL_8_0"
+  database_version    = "MYSQL_8_4"
   root_password       = "mysql-password-1"
   deletion_protection = false
 

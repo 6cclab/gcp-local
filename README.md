@@ -2,7 +2,7 @@
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
 Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL and MySQL), AlloyDB, Dataproc, Memorystore for Redis, Cloud
+Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc, Memorystore for Redis, Cloud
 Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
 Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
 state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
@@ -819,14 +819,17 @@ server; failover swaps the zones the instance reports. A container gcp-local did
 ## Cloud SQL
 
 `google_sql_database_instance`, `google_sql_database` and `google_sql_user` (or the Cloud SQL Admin
-API, v1beta4) create a real server in Docker: `postgres:14`, `15` or `16` for `POSTGRES_14` to
-`POSTGRES_16`, and `mysql:8.0` for `MYSQL_8_0`. The first instance of a version pulls its image.
-Databases and users are made inside the server, so they work as they would in Cloud SQL: log in with
-the user's name and password, create tables. `root_password` is the password of `postgres` (or MySQL's
-`root`). Data lives under the state directory and is there again when gcp-local restarts.
+API, v1beta4) create databases and logins on real servers in Docker. Available versions are
+`POSTGRES_12` through `POSTGRES_17`, `MYSQL_5_7`, `MYSQL_8_0`, `MYSQL_8_4`, and the
+`SQLSERVER_2019_*` and `SQLSERVER_2022_*` editions. Each version uses a pinned official image.
+MySQL 5.7 and SQL Server need a Docker runtime that can run Linux amd64 images. On arm64 that
+requires working emulation. SQL Server also needs at least 2 GiB of memory. It runs the Microsoft
+Developer edition locally and exposes a `sqlserver` login when you set `root_password`.
+For PostgreSQL or MySQL, `root_password` configures `postgres` or `root`, respectively.
+Data lives under the state directory and survives gcp-local restarts.
 
 For a public instance, connect to `127.0.0.1` and the instance port. A new server takes its engine's usual
-port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
+port (5432, 3306 or 1433) if that's free, and any free port if not, and keeps the port it got. The port is
 in the console and in the instance's `gcpLocalPort` field (`GET
 /sql/v1beta4/projects/PROJECT/instances/NAME`).
 
@@ -875,8 +878,9 @@ needs both `cloudsql.instances.connect` and `cloudsql.instances.login`. IAM grou
 without group membership or login support.
 
 When a private network is set, the instance gets a private IP from that network's global
-`VPC_PEERING` allocation. With `ipv4Enabled: false`, the database container has only loopback networking and Docker publishes
-no database port. The
+`VPC_PEERING` allocation. With `ipv4Enabled: false`, Docker publishes no database port. Standalone
+private instances use loopback networking. Replicas and their primaries share a local Docker bridge
+for replication. The
 allocated IP appears in the instance API as metadata. The local host does not route packets to that
 VPC address. Select `--private-ip` in the proxy or `WithPrivateIP()` in Go. The connector API returns
 the local tunnel address as the `PRIVATE` endpoint. The Cloud Run socket remains available on
@@ -904,11 +908,52 @@ containers {
 }
 ```
 
-Tiers, disk size, flags other than IAM authentication, backups, maintenance windows and the like are stored and returned, so a
-re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
-applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
-Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
-directory (under `~/.gcp-local/projects/PROJECT/sql/`) that only root can remove.
+### Cloud SQL operations
+
+- Set `master_instance_name` in Terraform or `masterInstanceName` in the Admin API to create a
+  read replica in the same project and at the same database version. PostgreSQL streams WAL and
+  MySQL uses GTID replication. Replicas reject writes and use the same connector and Auth Proxy
+  entry points as a primary. The primary reports `replicaNames`. Use `promoteReplica` to make a
+  replica writable and independent. Replication stays on the local Docker host.
+- `REGIONAL` instances support `failover`. Locally this restarts the one instance container,
+  swaps `gceZone` and `secondaryGceZone`, and records the operation. Connections drop during
+  the restart.
+- `instances.clone` creates a new PostgreSQL or MySQL instance from a current logical dump.
+  Requests for `pointInTime` or binary log coordinates return an error because gcp-local has
+  no point-in-time recovery archive.
+- `backupRuns.insert` creates an on-demand logical dump under the state directory.
+  `backupRuns.list`, `get` and `delete` manage those dumps. With
+  `settings.backupConfiguration.enabled`, gcp-local takes one automated backup per day
+  at `startTime` (UTC) while the service runs. Configure the retention count in
+  `backupRetentionSettings.retainedBackups`. The default retains seven successful automated
+  backups. `instances.restoreBackup` replaces the data of a same-version primary from a
+  successful backup, including backups from another instance.
+- `instances.export` and `instances.import` transfer SQL dumps and CSV files through local
+  Cloud Storage at `gs://BUCKET/OBJECT`. Use `.gz` for compressed files. For CSV, specify a
+  SELECT query for export and an existing destination table for import. CSV operations use
+  the default comma-separated format. PostgreSQL SQL imports run as `postgres` by default
+  and honor `importUser`.
+- `flags.list` shows the curated flags and valid values for each engine. PostgreSQL supports
+  `max_connections`, `log_min_duration_statement` and `work_mem`. MySQL supports
+  `max_connections`, `slow_query_log` and `character_set_server`. Both support their IAM
+  authentication flag. Changing `settings.databaseFlags` restarts the database container.
+- Patching `databaseVersion` upgrades PostgreSQL to a newer supported major and MySQL from
+  5.7 to 8.0 or from 8.0 to 8.4. The operation dumps the data and restores it into a new
+  volume. Pause application writes before starting an upgrade and remove any replica
+  relationships first. The upgrade keeps the original data if the restore fails.
+
+SQL Server supports instance lifecycle, SQL logins, database creation and deletion, and the
+Auth Proxy tunnel. SQL Server uses its own native TLS settings. The logical backup, clone,
+replication, upgrade and file transfer operations above apply to PostgreSQL and MySQL.
+
+Tiers, disk size, maintenance windows, Insights and CMEK are stored as instance settings.
+Changes to a database's charset or collation are unsupported. `settingsVersion` goes up with
+each settings change, and updates with a stale version fail.
+
+Deleting an instance removes its data and reserves its name for seven days. To allow immediate
+name reuse, set `"cloud_sql": {"allow_deleted_name_reuse": true}` in the gcp-local configuration.
+The [Cloud SQL Terraform example](examples/gcp/terraform/sql) includes a PostgreSQL replica,
+automated backups, flags and a MySQL 8.4 instance.
 
 ## Dataproc
 

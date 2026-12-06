@@ -34,10 +34,11 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
-// CloudSQLConfig configures the Cloud SQL connector listener.
+// CloudSQLConfig configures the Cloud SQL service and connector listener.
 type CloudSQLConfig struct {
-	ConnectorPort    int    `json:"connector_port"`
-	ConnectorAddress string `json:"connector_address,omitempty"`
+	ConnectorPort         int    `json:"connector_port"`
+	ConnectorAddress      string `json:"connector_address,omitempty"`
+	AllowDeletedNameReuse bool   `json:"allow_deleted_name_reuse,omitempty"`
 }
 
 // ComputeConfig holds settings for Compute Engine.
@@ -146,8 +147,9 @@ type fileConfig struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
 	CloudSQL *struct {
-		ConnectorPort    *int   `json:"connector_port"`
-		ConnectorAddress string `json:"connector_address"`
+		ConnectorPort         *int   `json:"connector_port"`
+		ConnectorAddress      string `json:"connector_address"`
+		AllowDeletedNameReuse bool   `json:"allow_deleted_name_reuse"`
 	} `json:"cloud_sql"`
 	Compute  *ComputeConfig `json:"compute"`
 	Dataproc *struct {
@@ -208,6 +210,7 @@ func LoadFile(path string) (*Config, error) {
 			cfg.CloudSQL.ConnectorPort = *fc.CloudSQL.ConnectorPort
 		}
 		cfg.CloudSQL.ConnectorAddress = fc.CloudSQL.ConnectorAddress
+		cfg.CloudSQL.AllowDeletedNameReuse = fc.CloudSQL.AllowDeletedNameReuse
 	}
 	if fc.Compute != nil && fc.Compute.VMContainers != "" {
 		cfg.Compute = *fc.Compute
