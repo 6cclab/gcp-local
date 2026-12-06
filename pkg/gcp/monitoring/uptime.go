@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -14,8 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gcp-local/pkg/local"
 
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"google.golang.org/genproto/googleapis/api/distribution"
@@ -57,27 +56,32 @@ func (s *Service) runUptimeChecks(project string, now time.Time) {
 }
 
 func (s *Service) runUptime(project string, c *monitoringpb.UptimeCheckConfig, now time.Time) {
-	res := c.GetMonitoredResource()
-	if res == nil {
-		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q checks a resource group, which gcp-local doesn't run. Check a URL or host with monitored_resource.", c.DisplayName))
-		return
+	port := max(c.GetHttpCheck().GetPort(), c.GetTcpCheck().GetPort())
+	for _, resource := range s.uptimeResources(project, c) {
+		addresses := s.uptimeAddresses(project, resource, port)
+		if len(addresses) == 0 {
+			s.warnOnce(project, c.Name+seriesKey(nil, resource), fmt.Sprintf("Uptime check %q has no local address for %s.", c.DisplayName, resource.Type))
+		}
+		for _, address := range addresses {
+			config, host := uptimeTarget(c, address)
+			if config == nil {
+				s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q checks %s, which isn't on this machine.", c.DisplayName, address))
+				continue
+			}
+			s.recordUptime(project, config, resource, host, address, len(addresses) > 1, now)
+		}
 	}
-	host := res.Labels["host"]
-	if host == "" {
-		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q has no host in its monitored_resource labels, so it can't run.", c.DisplayName))
-		return
-	}
-	// A config copied from a real project checks real hosts; gcp-local
-	// mustn't probe production from a developer's machine.
-	if !local.IsLocalHost(host) {
-		s.warnOnce(project, c.Name, fmt.Sprintf("Uptime check %q checks %s, which isn't on this machine, so it doesn't run. gcp-local only checks hosts on this machine, such as localhost.", c.DisplayName, host))
-		return
-	}
+}
+
+func (s *Service) recordUptime(project string, c *monitoringpb.UptimeCheckConfig, res *monitoredres.MonitoredResource, host, address string, multiple bool, now time.Time) {
 	passed, latency, responded := probe(c, host)
 	id := path.Base(c.Name)
 	labels := map[string]string{"project_id": project}
 	for k, v := range res.Labels {
 		labels[k] = v
+	}
+	if multiple {
+		labels["endpoint"] = address
 	}
 	resource := &monitoredres.MonitoredResource{Type: res.Type, Labels: labels}
 	met := func(t string) *metric.Metric {
@@ -116,7 +120,7 @@ func probe(c *monitoringpb.UptimeCheckConfig, host string) (passed bool, latency
 	timeout := c.Timeout.AsDuration()
 	begin := time.Now()
 	if tcp := c.GetTcpCheck(); tcp != nil {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(int(tcp.Port))), timeout)
+		conn, err := net.DialTimeout("tcp", uptimeDialAddress(net.JoinHostPort(host, strconv.Itoa(int(tcp.Port)))), timeout)
 		if err != nil {
 			return false, 0, false
 		}
@@ -151,7 +155,24 @@ func probe(c *monitoringpb.UptimeCheckConfig, host string) (passed bool, latency
 	if a := h.AuthInfo; a != nil {
 		req.SetBasicAuth(a.Username, a.Password)
 	}
-	client := &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: !h.ValidateSsl}}}
+	dialer := &net.Dialer{Timeout: timeout}
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: !h.ValidateSsl},
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, uptimeDialAddress(address))
+		},
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: timeout, Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return http.ErrUseLastResponse
+			}
+			if c, _ := uptimeTarget(c, req.URL.String()); c == nil {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}}
 	res, err := client.Do(req)
 	if err != nil {
 		return false, 0, false
