@@ -114,6 +114,11 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => gcp(page, "database", `/${node}/u_1041/plan.json?ns=my-project`)).toBe("team");
   await expect(page.locator(".tr", { hasText: "u_1041" })).toContainText('"plan":"team"');
+  await page.getByRole("button", { name: "Rules", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Rules for my-project");
+  await expect(page.getByLabel("Rules as JSON")).toContainText('".write"');
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download JSON" }).click();
   const saved = await download;

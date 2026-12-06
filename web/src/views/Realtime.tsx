@@ -4,7 +4,7 @@
 // design-studio: local-stack / Console {"screen":"realtime"}
 
 import { useEffect, useState } from "react";
-import { gcp, proxyURL, useFetch } from "../api";
+import { gcp, useFetch } from "../api";
 import { useApp } from "../App";
 import { children, downloadName, importChildren, join, keys, nodePath } from "../lib/rtdb";
 import { Dialog, Icon, navigate, useToast } from "../ui";
@@ -21,6 +21,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
   const segs = path.split("/").filter(Boolean);
   const go = (p: string, key = "") => navigate({ page: "realtime", scope, instance, path: p, key });
   const [importing, setImporting] = useState(false);
+  const [rules, setRules] = useState(false);
   // One more than the limit, to know whether there are more.
   const node = useFetch(() => gcp<unknown>("database", nodePath(ns, path, { orderBy: '"$key"', limitToFirst: String(limit + 1) })), [ns, path]);
   const all = children(node.data);
@@ -42,10 +43,9 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
           </div>
         </div>
         <div className="spacer"></div>
-        <a className="btn" href={proxyURL("database", nodePath(ns, ".settings/rules"))} target="_blank" rel="noreferrer" title="The rules this database has, as JSON">
+        <button className="btn" onClick={() => setRules(true)}>
           Rules
-          <Icon name="arrow-up-right" />
-        </a>
+        </button>
       </div>
       <div className="rt">
         <section className="panel rtkids">
@@ -91,6 +91,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
           </section>
         )}
       </div>
+      {rules && <Rules ns={ns} onClose={() => setRules(false)} />}
       {importing && <Import ns={ns} path={path} onClose={() => setImporting(false)} onDone={() => { setImporting(false); node.reload(); }} />}
     </Work>
   );
@@ -220,6 +221,28 @@ function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClo
       <div className="acts">
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={!data || busy} onClick={run}>{busy ? "Importing…" : data ? `Import ${keys(names.length)}` : "Import"}</button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The security rules the emulator holds for a database: what clients and
+ *  SDKs are checked against. The console reaches it as owner, so they don't
+ *  apply to its own reads and writes. */
+function Rules({ ns, onClose }: { ns: string; onClose: () => void }) {
+  const rules = useFetch(() => gcp<unknown>("database", nodePath(ns, ".settings/rules")), [ns]);
+  return (
+    <Dialog title={`Rules for ${ns}`} onClose={onClose}>
+      <p>Clients and SDKs follow these rules. The console's reads and writes skip them.</p>
+      {rules.error ? (
+        <p className="err">{rules.error}</p>
+      ) : (
+        <pre className="diff" style={{ margin: 0, whiteSpace: "pre", overflow: "auto", maxHeight: 420 }} aria-label="Rules as JSON">
+          {rules.data === undefined ? "Loading…" : typeof rules.data === "string" ? rules.data : JSON.stringify(rules.data, null, 2)}
+        </pre>
+      )}
+      <div className="acts">
+        <button className="btn" onClick={onClose}>Close</button>
       </div>
     </Dialog>
   );
