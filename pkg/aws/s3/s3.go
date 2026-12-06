@@ -425,6 +425,9 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	if arn := s.localObjectLambda(rq); arn != "" {
+		rq.bucket = arn
+	}
 	if strings.HasPrefix(rq.bucket, "arn:aws:s3-object-lambda:") {
 		if err := s.serveObjectLambda(w, rq, rq.bucket); err != nil {
 			writeError(w, r, err)

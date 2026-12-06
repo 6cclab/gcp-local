@@ -375,6 +375,33 @@ func objectLambdaPath(path string) (arn, key string, ok bool) {
 	return head, key, true
 }
 
+// localObjectLambda finds an Object Lambda access point named by a custom
+// endpoint's host, NAME-ACCOUNT.ENDPOINT, which looks like an access point's
+// alias host. A real access point of that name wins.
+func (s *Service) localObjectLambda(rq *req) string {
+	alias := localAccessPointAlias(rq.r.Host)
+	label, ok := strings.CutSuffix(alias, "-s3alias")
+	if !ok {
+		return ""
+	}
+	name, account := label[:len(label)-13], label[len(label)-12:]
+	if ap, err := s.resolveAccessPoint(rq.ctx, alias, rq.caller.Region); err == nil && ap != nil {
+		return ""
+	}
+	var region string
+	err := s.st.db.QueryRowContext(rq.ctx, `SELECT region FROM s3_object_lambdas WHERE name = ? AND account = ? ORDER BY region = ? DESC LIMIT 1`,
+		name, account, rq.caller.Region).Scan(&region)
+	if err != nil {
+		return ""
+	}
+	key, err := url.PathUnescape(strings.TrimPrefix(rq.r.URL.EscapedPath(), "/"))
+	if err != nil {
+		key = strings.TrimPrefix(rq.r.URL.Path, "/")
+	}
+	rq.key = key
+	return awslocal.MakeARN("s3-object-lambda", region, account, "accesspoint/"+name)
+}
+
 // pendingResponse is what a function wrote with WriteGetObjectResponse.
 type pendingResponse struct {
 	mu      sync.Mutex
@@ -414,14 +441,18 @@ func (p *pendingGets) remove(token string) {
 	delete(p.m, token)
 }
 
-// forwardedHeaders maps the x-amz-fwd-header-* names of WriteGetObjectResponse
-// to the headers the caller of the Object Lambda access point sees.
+// forwardedHeaders maps the x-amz-fwd-header-* names of WriteGetObjectResponse,
+// and its x-amz-meta-* headers, to the headers the caller of the Object Lambda
+// access point sees.
 func forwardedHeaders(in http.Header) http.Header {
 	out := http.Header{}
 	const prefix = "X-Amz-Fwd-Header-"
 	for name, values := range in {
-		if rest, ok := strings.CutPrefix(http.CanonicalHeaderKey(name), prefix); ok && rest != "" {
+		canonical := http.CanonicalHeaderKey(name)
+		if rest, ok := strings.CutPrefix(canonical, prefix); ok && rest != "" {
 			out[http.CanonicalHeaderKey(rest)] = values
+		} else if strings.HasPrefix(canonical, "X-Amz-Meta-") {
+			out[canonical] = values // user metadata travels under its own name
 		}
 	}
 	return out
