@@ -216,6 +216,13 @@ describe("list identities", () => {
 });
 
 describe("live drift value normalization", () => {
+  it("treats null and an empty map or list as the same value", () => {
+    expect(liveDrift(tf("google_pubsub_topic", { labels: null }), { labels: {} })).toEqual([]);
+    expect(liveDrift(tf("google_pubsub_topic", { labels: {} }), {})).toEqual([]);
+    expect(liveDrift(tf("google_compute_subnetwork", { secondary_ip_range: null }), { secondaryIpRanges: [] })).toEqual([]);
+    expect(liveDrift(tf("google_pubsub_topic", { labels: null }), { labels: { team: "x" } })).toHaveLength(1);
+  });
+
   it("ignores the API's opaque ID and an unconfigured subnet logging block", () => {
     const r: TFResource = {
       ...tf("google_compute_subnetwork", { id: "projects/demo/regions/r/subnetworks/s", log_config: [] }),

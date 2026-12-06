@@ -238,6 +238,10 @@ function reconcile(state: unknown, before: unknown, after: unknown, path: string
 
 /** Drift from state for either an API document or a proposed console edit.
  *  A live read can only compare the fields the API exposes. */
+/** Null, an empty list and an empty map: the API omits what Terraform stores
+ *  as empty, and the reverse, so they aren't drift. */
+const empty = (v: unknown) => v === null || v === undefined || (Array.isArray(v) && v.length === 0) || (isObj(v) && Object.keys(v).length === 0);
+
 function compare(r: TFResource, after: Obj, before?: Obj): Drift[] {
   const c: ProjectionContext = {
     type: r.type, live: before === undefined, sets: new Set(), maps: new Set(),
@@ -252,7 +256,7 @@ function compare(r: TFResource, after: Obj, before?: Obj): Drift[] {
     if (!old && (value === null || value === undefined || (from === undefined && same(value, [])))) continue;
     const field = next.fields[attribute] ?? old?.fields[attribute] ?? attribute;
     const keep = reconcile(from, old ? old.values[attribute] : from, value, r.type + "." + attribute, c);
-    if (!same(from, keep)) out.push({ field, attribute, from, to: after[field], keep });
+    if (!same(from, keep) && !(empty(from) && empty(keep))) out.push({ field, attribute, from, to: after[field], keep });
   }
   return out;
 }
