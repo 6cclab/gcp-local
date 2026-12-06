@@ -166,6 +166,11 @@ func matches(c fields, r *http.Request) bool {
 }
 
 func (q session) actions(listener *resource, r *http.Request) []fields {
+	actions, _ := q.matchedActions(listener, r)
+	return actions
+}
+
+func (q session) matchedActions(listener *resource, r *http.Request) ([]fields, string) {
 	rules := q.items.sorted("Rule")
 	slices.SortStableFunc(rules, func(a, b *resource) int { return cmp.Compare(rulePriority(a), rulePriority(b)) })
 	for _, rule := range rules {
@@ -173,10 +178,10 @@ func (q session) actions(listener *resource, r *http.Request) []fields {
 			continue
 		}
 		if !slices.ContainsFunc(records(rule.Data.list("Conditions")), func(c fields) bool { return !matches(c, r) }) {
-			return orderedActions(rule.Data.list("Actions"))
+			return orderedActions(rule.Data.list("Actions")), rule.Data.str("Priority")
 		}
 	}
-	return orderedActions(listener.Data.list("DefaultActions"))
+	return orderedActions(listener.Data.list("DefaultActions")), "0"
 }
 
 func orderedActions(raw []any) []fields {

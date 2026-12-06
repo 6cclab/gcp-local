@@ -108,7 +108,7 @@ func TestUpdateInstanceErrors(t *testing.T) {
 		msg              string
 	}{
 		{"no mask", inst, `{"instance":{"displayName":"x"}}`, 400, "field_mask"},
-		{"config", inst, `{"instance":{"config":"other"},"fieldMask":"config"}`, 400, "config can't be updated"},
+		{"config", inst, `{"instance":{"config":"other"},"fieldMask":"config"}`, 404, "Instance configuration other not found"},
 		{"unknown field", inst, `{"instance":{"displayName":"x"},"fieldMask":"colour"}`, 400, "unknown field"},
 		{"missing instance", "/v1/projects/my-project/instances/none", `{"instance":{"displayName":"x"},"fieldMask":"displayName"}`, 404, "Instance not found"},
 	} {
@@ -119,7 +119,7 @@ func TestUpdateInstanceErrors(t *testing.T) {
 	if code, body := h.do("GET", "/v1/projects/my-project/instances/none", ""); code != 404 {
 		t.Errorf("missing instance: %d %s", code, body)
 	}
-	if code, body := h.do("GET", "/v1/projects/my-project/instances?filter=name:x", ""); code != 501 || !strings.Contains(body, "doesn't apply a filter") {
+	if code, body := h.do("GET", "/v1/projects/my-project/instances?filter=name:x", ""); code != 200 || strings.Contains(body, "Main") {
 		t.Errorf("filter: %d %s", code, body)
 	}
 	// Nothing changed.

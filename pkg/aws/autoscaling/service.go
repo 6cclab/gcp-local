@@ -24,6 +24,7 @@ import (
 const namespace = "http://autoscaling.amazonaws.com/doc/2011-01-01/"
 
 type Options struct {
+	RegisterTargets   awslocal.TargetRegistrar
 	EC2               *ec2.Service
 	CloudWatch        *protocol.Table
 	Targets           *awslocal.Targets
@@ -167,7 +168,29 @@ func requireGroup(r request, name string) (*group, error) {
 	return g, err
 }
 
-func (g *group) save(r request) error { return save(r, "group", g.AutoScalingGroupName, g) }
+func (g *group) save(r request) error {
+	if err := save(r, "group", g.AutoScalingGroupName, g); err != nil {
+		return err
+	}
+	var wanted []awslocal.TargetRegistration
+	for _, group := range g.TargetGroupARNs {
+		for _, id := range keys(g.Members) {
+			if g.Members[id].LifecycleState == "InService" {
+				wanted = append(wanted, awslocal.TargetRegistration{Group: group, ID: id})
+			}
+		}
+	}
+	g.registerTargets(r, wanted)
+	return nil
+}
+
+func (g *group) registerTargets(r request, wanted []awslocal.TargetRegistration) {
+	if r.s.options.RegisterTargets != nil && g.AutoScalingGroupARN != "" {
+		if _, err := r.s.options.RegisterTargets(r, r.Caller, g.AutoScalingGroupARN, wanted); err != nil {
+			log.Printf("Auto Scaling target registration for %s: %v", g.AutoScalingGroupName, err)
+		}
+	}
+}
 func (g *group) arn(r request, kind, name string) string {
 	nameField := "scheduledActionName"
 	if kind == "scalingPolicy" {

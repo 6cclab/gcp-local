@@ -1,7 +1,4 @@
-// Package eventarc emulates Eventarc triggers: Pub/Sub messages and Cloud
-// Storage object events in gcp-local, delivered as CloudEvents to Cloud
-// Run services or HTTP endpoints, through the same plumbing event-triggered
-// functions use.
+// Package eventarc routes local service and channel events as CloudEvents.
 package eventarc
 
 import (
@@ -21,6 +18,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
+	"cloud.google.com/go/eventarc/publishing/apiv1/publishingpb"
+	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/genproto/googleapis/api/annotations"
@@ -34,6 +33,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gcp-local/pkg/gcp/delivery"
+	"gcp-local/pkg/gcp/eventpattern"
 	"gcp-local/pkg/gcp/events"
 	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/gcplocal"
@@ -50,7 +50,7 @@ CREATE TABLE eventarc_triggers (
 	spec   TEXT NOT NULL,
 	wiring TEXT NOT NULL
 );
-` + lro.Schema("eventarc_operations")}
+` + lro.Schema("eventarc_operations"), `CREATE TABLE eventarc_channels (name TEXT PRIMARY KEY, spec BLOB NOT NULL);`}
 
 // pushPath is where triggers' subscriptions push, followed by the trigger's
 // name.
@@ -85,6 +85,10 @@ type Run interface {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	// ManagedIngress authenticates pushes to function-owned triggers.
+	ManagedIngress func(*http.Request) bool
+	// Function delivers a CloudEvent to a managed function and returns its HTTP status.
+	Function func(context.Context, string, string, string, http.Header, []byte) int
 	// BaseURL is the Eventarc port's URL, where subscriptions push.
 	BaseURL string
 	Events  events.Plumbing
@@ -92,7 +96,10 @@ type Options struct {
 	Firestore Firestore
 	// Run validates Cloud Run destinations and gives their URLs; nil means
 	// they can't be used.
-	Run Run
+	Run        Run
+	Executions Executions
+	Functions  Functions
+	Clusters   Clusters
 	// Client delivers events; nil means a plain HTTP client.
 	Client *http.Client
 	// WrapAPI wraps the Admin API, which gcp-local guards when it enforces
@@ -106,6 +113,7 @@ type Options struct {
 // Service is the Eventarc API and the trigger's delivery endpoint.
 type Service struct {
 	eventarcpb.UnimplementedEventarcServer
+	publishingpb.UnimplementedPublisherServer
 	*lro.Store
 
 	stateDir string
@@ -156,9 +164,13 @@ func (s *Service) Close() error {
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	eventarcpb.RegisterEventarcServer(g, s)
+	publishingpb.RegisterPublisherServer(g, s)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
 	r := &rest.Handler{}
 	if err := r.Register(eventarcpb.File_google_cloud_eventarc_v1_eventarc_proto.Services().Get(0), s); err != nil {
+		return nil, err
+	}
+	if err := r.Register(publishingpb.File_google_cloud_eventarc_publishing_v1_publisher_proto.Services().Get(0), s); err != nil {
 		return nil, err
 	}
 	// Eventarc's service config routes operations under /v1/.
@@ -234,9 +246,13 @@ func saveTrigger(db *sql.DB, t *eventarcpb.Trigger, w wiring) error {
 
 // operationLocked records a finished operation, as Terraform polls one.
 func (s *Service) operationLocked(db *sql.DB, n triggerName, verb string, res proto.Message) (*longrunningpb.Operation, error) {
+	return s.resourceOperation(db, n.Project, n.Location, n.String(), verb, res)
+}
+
+func (s *Service) resourceOperation(db *sql.DB, project, location, name, verb string, res proto.Message) (*longrunningpb.Operation, error) {
 	md, _ := anypb.New(&eventarcpb.OperationMetadata{CreateTime: timestamppb.New(s.opts.Now()), EndTime: timestamppb.New(s.opts.Now()),
-		Target: n.String(), Verb: verb, ApiVersion: "v1"})
-	op := &longrunningpb.Operation{Name: "projects/" + n.Project + "/locations/" + n.Location + "/operations/operation-" + randomID(), Metadata: md}
+		Target: name, Verb: verb, ApiVersion: "v1"})
+	op := &longrunningpb.Operation{Name: "projects/" + project + "/locations/" + location + "/operations/operation-" + randomID(), Metadata: md}
 	if err := s.SaveLocked(db, op); err != nil {
 		return nil, err
 	}
@@ -244,12 +260,21 @@ func (s *Service) operationLocked(db *sql.DB, n triggerName, verb string, res pr
 }
 
 // prepareLocked checks a trigger and fills what Eventarc fills.
-func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcpb.Trigger) (source, error) {
+func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcpb.Trigger, managed bool) (source, error) {
 	src, err := sourceOf(t)
 	if err != nil {
 		return src, err
 	}
-	if err := checkDestination(t, n.Location); err != nil {
+	if src.Channel != "" {
+		if _, err := s.channelLocked(src.Channel); err != nil {
+			return src, err
+		}
+	}
+	if managed {
+		if s.opts.Function == nil || t.GetDestination().GetCloudFunction() == "" {
+			return src, status.Error(codes.Unavailable, "Cloud Functions isn't running.")
+		}
+	} else if err := checkDestination(t, n.Location); err != nil {
 		return src, err
 	}
 	if cr := t.GetDestination().GetCloudRun(); cr != nil {
@@ -264,7 +289,7 @@ func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcp
 		t.ServiceAccount = gcplocal.ProjectNumber(n.Project) + "-compute@developer.gserviceaccount.com"
 	}
 	switch {
-	case firestore.EventType(src.EventType):
+	case src.Channel == "" && firestore.EventType(src.EventType):
 		if t.EventDataContentType != "" && t.EventDataContentType != "application/protobuf" {
 			return src, status.Error(codes.InvalidArgument, "Firestore events are delivered as application/protobuf; remove event_data_content_type or set it to that.")
 		}
@@ -277,6 +302,9 @@ func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcp
 
 // connect sets up a trigger's transport and records it in the trigger.
 func (s *Service) connect(n triggerName, t *eventarcpb.Trigger, src source) (wiring, error) {
+	if src.Channel != "" || src.EventType == auditWritten {
+		return wiring{}, nil
+	}
 	name := "eventarc-" + n.Location + "-" + n.ID + "-" + randomID()[:3]
 	if firestore.EventType(src.EventType) {
 		if s.opts.Firestore == nil {
@@ -310,6 +338,15 @@ func (s *Service) disconnect(n triggerName, w wiring) {
 }
 
 func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest) (*longrunningpb.Operation, error) {
+	return s.createTrigger(ctx, r, false)
+}
+
+// CreateFunctionTrigger creates an Eventarc trigger owned by Cloud Functions.
+func (s *Service) CreateFunctionTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest) (*longrunningpb.Operation, error) {
+	return s.createTrigger(ctx, r, true)
+}
+
+func (s *Service) createTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest, managed bool) (*longrunningpb.Operation, error) {
 	if _, _, err := parseLocation(r.GetParent()); err != nil {
 		return nil, err
 	}
@@ -331,7 +368,7 @@ func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTrigger
 	if db == nil {
 		return nil, err
 	}
-	src, err := s.prepareLocked(ctx, n, t)
+	src, err := s.prepareLocked(ctx, n, t, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +459,7 @@ func (s *Service) UpdateTrigger(ctx context.Context, r *eventarcpb.UpdateTrigger
 		return nil, err
 	}
 	before, _ := sourceOf(cur)
-	src, err := s.prepareLocked(ctx, n, upd)
+	src, err := s.prepareLocked(ctx, n, upd, false)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +530,7 @@ func (s *Service) GetProvider(_ context.Context, r *eventarcpb.GetProviderReques
 			return out, nil
 		}
 	}
-	return nil, status.Errorf(codes.NotFound, "Provider %s isn't emulated: gcp-local routes Pub/Sub, Cloud Storage and Firestore events.", r.GetName()[i+len("/providers/"):])
+	return nil, status.Errorf(codes.NotFound, "Provider %s was not found.", r.GetName()[i+len("/providers/"):])
 }
 
 func (s *Service) ListProviders(_ context.Context, r *eventarcpb.ListProvidersRequest) (*eventarcpb.ListProvidersResponse, error) {
@@ -529,6 +566,10 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		w.WriteHeader(http.StatusNoContent) // a trigger that's gone: acknowledge
 		return
 	}
+	if t.GetDestination().GetCloudFunction() != "" && s.opts.ManagedIngress != nil && !s.opts.ManagedIngress(r) {
+		http.Error(w, "This trigger accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	push, err := io.ReadAll(io.LimitReader(r.Body, maxEvent))
 	if err != nil {
 		http.Error(w, "Couldn't read the push.", http.StatusBadRequest)
@@ -539,7 +580,7 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	var body []byte
 	if src.Bucket != "" {
 		headers, body, err = events.FromStorageNotification(push)
-		if err == nil && headers["Ce-Type"] != src.EventType {
+		if err == nil && (headers["Ce-Type"] != src.EventType || (src.NamePattern != "" && !eventpattern.Match(src.NamePattern, strings.TrimPrefix(headers["Ce-Subject"], "objects/")))) {
 			w.WriteHeader(http.StatusNoContent) // not an event this trigger wants
 			return
 		}
@@ -575,12 +616,16 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, na
 		w.WriteHeader(http.StatusNoContent) // a trigger that's gone: acknowledge
 		return
 	}
+	if t.GetDestination().GetCloudFunction() != "" && s.opts.ManagedIngress != nil && !s.opts.ManagedIngress(r) {
+		http.Error(w, "This trigger accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxEvent))
 	if err != nil {
 		http.Error(w, "Couldn't read the event.", http.StatusBadRequest)
 		return
 	}
-	headers := map[string]string{}
+	headers := map[string]string{"Content-Type": "application/protobuf"}
 	for k, v := range r.Header {
 		if strings.HasPrefix(strings.ToLower(k), "ce-") && len(v) > 0 {
 			headers[k] = v[0]
@@ -588,7 +633,7 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, na
 	}
 	code := s.deliver(r.Context(), n, t, headers, body)
 	s.recordSent(t.Name, code)
-	if code >= 200 && code < 300 {
+	if (code >= 200 && code < 300) || t.GetRetryPolicy().GetMaxAttempts() == 1 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -608,7 +653,17 @@ func (s *Service) recordSent(trigger string, code int) {
 // deliver sends an event to the trigger's destination and returns the
 // status it answered, or 0 when it couldn't be reached.
 func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trigger, headers map[string]string, body []byte) int {
+	if function := t.GetDestination().GetCloudFunction(); function != "" && s.opts.Function != nil {
+		h := http.Header{}
+		for k, v := range headers {
+			h.Set(k, v)
+		}
+		h.Set("Content-Type", t.EventDataContentType)
+		h.Set("Ce-Location", n.Location)
+		return s.opts.Function(ctx, function, t.Name, t.ServiceAccount, h, body)
+	}
 	target, audience := "", ""
+	client := s.opts.Client
 	switch d := t.GetDestination(); {
 	case d.GetCloudRun() != nil:
 		cr := d.GetCloudRun()
@@ -620,6 +675,23 @@ func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trig
 			return 0
 		}
 		target, audience = strings.TrimSuffix(svc.Uri, "/")+cr.Path, svc.Uri
+	case d.GetWorkflow() != "":
+		return s.startExecution(ctx, d.GetWorkflow(), headers, body)
+	case d.GetCloudFunction() != "":
+		if s.opts.Functions == nil {
+			return 0
+		}
+		fn, err := s.opts.Functions.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: d.GetCloudFunction()})
+		if err != nil || fn.GetUrl() == "" {
+			return 0
+		}
+		target, audience = fn.GetUrl(), fn.GetUrl()
+	case d.GetGke() != nil:
+		var err error
+		target, client, err = s.kubeTarget(ctx, n.Project, d.GetGke())
+		if err != nil {
+			return 0
+		}
 	case d.GetHttpEndpoint() != nil:
 		target = d.GetHttpEndpoint().Uri
 	default:
@@ -632,14 +704,14 @@ func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trig
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if t.EventDataContentType != "" {
+	if t.EventDataContentType != "" && (t.Channel == "" || req.Header.Get("Content-Type") == "") {
 		req.Header.Set("Content-Type", t.EventDataContentType)
 	}
 	req.Header.Set("Ce-Location", n.Location)
 	if audience != "" {
 		req.Header.Set("Authorization", "Bearer "+delivery.IDToken(t.ServiceAccount, audience, s.opts.Now()))
 	}
-	res, err := s.opts.Client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return 0
 	}
@@ -674,21 +746,8 @@ func lastEvent(r sentRecord) string {
 
 // Summaries lists a project's triggers.
 func (s *Service) Summaries(project string) []TriggerSummary {
+	triggers, _ := s.projectTriggers(project)
 	s.mu.Lock()
-	var triggers []*eventarcpb.Trigger
-	if db, err := s.db(project); err == nil {
-		if rows, err := db.Query(`SELECT spec FROM eventarc_triggers ORDER BY name`); err == nil {
-			for rows.Next() {
-				var spec string
-				rows.Scan(&spec)
-				t := &eventarcpb.Trigger{}
-				if protojson.Unmarshal([]byte(spec), t) == nil {
-					triggers = append(triggers, t)
-				}
-			}
-			rows.Close()
-		}
-	}
 	sent := map[string]sentRecord{}
 	for k, v := range s.sent {
 		sent[k] = v
@@ -700,6 +759,10 @@ func (s *Service) Summaries(project string) []TriggerSummary {
 		src, _ := sourceOf(t)
 		sum := TriggerSummary{ID: n.ID, Location: n.Location, Event: src.EventType, LastEvent: lastEvent(sent[t.Name])}
 		switch {
+		case src.Channel != "":
+			sum.Source = src.Channel
+		case src.EventType == auditWritten:
+			sum.Source = "Cloud Audit Logs"
 		case src.Bucket != "":
 			sum.Source = "bucket " + src.Bucket
 		case firestore.EntityEventType(src.EventType):
@@ -713,8 +776,17 @@ func (s *Service) Summaries(project string) []TriggerSummary {
 		switch d := t.GetDestination(); {
 		case d.GetCloudRun() != nil:
 			sum.Destination = "Cloud Run: " + d.GetCloudRun().Service + d.GetCloudRun().Path
+		case d.GetCloudFunction() != "":
+			sum.Destination = "Cloud Functions: " + d.GetCloudFunction()
 		case d.GetHttpEndpoint() != nil:
 			sum.Destination = d.GetHttpEndpoint().Uri
+		case d.GetWorkflow() != "":
+			sum.Destination = d.GetWorkflow()
+		case d.GetCloudFunction() != "":
+			sum.Destination = d.GetCloudFunction()
+		case d.GetGke() != nil:
+			g := d.GetGke()
+			sum.Destination = "GKE: " + g.Cluster + "/" + g.Namespace + "/" + g.Service
 		}
 		out = append(out, sum)
 	}

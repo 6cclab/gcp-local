@@ -601,6 +601,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 	if service == "s3" && strings.HasPrefix(source.Resource, "job/") {
 		principal = "batchoperations.s3.amazonaws.com" // S3 Batch Operations jobs
 	}
+	if service == "elasticloadbalancing" && dest.Service == "s3" {
+		principal = "logdelivery.elasticloadbalancing.amazonaws.com"
+	}
 	if service == "cloudwatch" && strings.HasPrefix(source.Resource, "metric-stream/") {
 		principal = "streams.metrics.cloudwatch.amazonaws.com"
 	}

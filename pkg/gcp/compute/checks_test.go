@@ -117,12 +117,13 @@ func TestSSLProfileFeatures(t *testing.T) {
 }
 
 func TestPrepareRegionalCert(t *testing.T) {
+	cert, key := testCertificatePair(t)
 	for _, tt := range []struct {
 		name string
 		cert *computepb.SslCertificate
 		want codes.Code
 	}{
-		{"self-managed", &computepb.SslCertificate{Certificate: proto.String(testCertificate(t)), PrivateKey: proto.String("write-only")}, codes.OK},
+		{"self-managed", &computepb.SslCertificate{Certificate: proto.String(cert), PrivateKey: proto.String(key)}, codes.OK},
 		{"managed block", &computepb.SslCertificate{Managed: &computepb.SslCertificateManagedSslCertificate{}}, codes.InvalidArgument},
 		{"managed type", &computepb.SslCertificate{Type: proto.String("MANAGED")}, codes.InvalidArgument},
 		{"invalid PEM", &computepb.SslCertificate{Certificate: proto.String("invalid")}, codes.InvalidArgument},
@@ -131,7 +132,7 @@ func TestPrepareRegionalCert(t *testing.T) {
 			if err := prepareCert(project, "regions/europe-west1", tt.cert); status.Code(err) != tt.want {
 				t.Fatalf("want %s, got %v", tt.want, err)
 			}
-			if tt.want == codes.OK && (tt.cert.GetType() != "SELF_MANAGED" || tt.cert.PrivateKey != nil || tt.cert.GetExpireTime() == "") {
+			if tt.want == codes.OK && (tt.cert.GetType() != "SELF_MANAGED" || tt.cert.GetPrivateKey() != key || tt.cert.GetExpireTime() == "") {
 				t.Fatalf("certificate defaults: %v", tt.cert)
 			}
 		})
@@ -148,10 +149,10 @@ func TestPrepareRegionalBackendService(t *testing.T) {
 	}{
 		{"internal managed", "INTERNAL_MANAGED", regionalNEG, nil, codes.OK},
 		{"external managed", "EXTERNAL_MANAGED", regionalNEG, nil, codes.OK},
-		{"passthrough", "INTERNAL", regionalNEG, nil, codes.Unimplemented},
+		{"passthrough", "INTERNAL", regionalNEG, nil, codes.OK},
 		{"other region", "INTERNAL_MANAGED", selfLink(project, "regions/us-central1", "networkEndpointGroups", "neg"), nil, codes.InvalidArgument},
-		{"instance group", "INTERNAL_MANAGED", selfLink(project, scope, "instanceGroups", "group"), nil, codes.Unimplemented},
-		{"health check", "INTERNAL_MANAGED", regionalNEG, []string{"global/healthChecks/check"}, codes.InvalidArgument},
+		{"instance group", "INTERNAL_MANAGED", selfLink(project, scope, "instanceGroups", "group"), nil, codes.OK},
+		{"health check", "INTERNAL_MANAGED", regionalNEG, []string{"global/healthChecks/check"}, codes.OK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := &computepb.BackendService{
@@ -159,7 +160,12 @@ func TestPrepareRegionalBackendService(t *testing.T) {
 				Backends:            []*computepb.Backend{{Group: proto.String(tt.group)}},
 				HealthChecks:        tt.healthChecks,
 			}
-			if err := prepareBackendService(project, scope, b); status.Code(err) != tt.want {
+			svc, err := Open(t.TempDir(), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer svc.Close()
+			if err := svc.prepareBackendService(project, scope, b); status.Code(err) != tt.want {
 				t.Fatalf("want %s, got %v", tt.want, err)
 			}
 			if tt.want == codes.OK && (b.GetProtocol() != "HTTP" || b.GetTimeoutSec() != 30 || b.GetSessionAffinity() != "NONE") {

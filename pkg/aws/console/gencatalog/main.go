@@ -32,6 +32,7 @@ const commit = "00963cb6e3bd2cee061a279682a744bf54e544b2"
 // services are the models to read, by aws-local's service name.
 var services = []struct{ name, title, dir, version string }{
 	{"s3", "S3", "s3", "2006-03-01"},
+	{"acm", "Certificate Manager", "acm", "2015-12-08"},
 	{"sqs", "SQS", "sqs", "2012-11-05"},
 	{"sns", "SNS", "sns", "2010-03-31"},
 	{"ses", "SES", "sesv2", "2019-09-27"},

@@ -219,3 +219,35 @@ func TestProjectServiceAccount(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestObjectACLNotification(t *testing.T) {
+	ctx := context.Background()
+	e := newNotifyEnv(t)
+	b := e.bucket(t, "acl-notifications", nil)
+	if _, err := b.AddNotification(ctx, &gcs.Notification{TopicProjectID: testProject, TopicID: "uploads",
+		EventTypes: []string{EventMetadataUpdate}, PayloadFormat: gcs.JSONPayload}); err != nil {
+		t.Fatal(err)
+	}
+	obj := b.Object("doc")
+	writeText(t, b, "doc", "present")
+	const entity = gcs.AllUsers
+	if err := obj.ACL().Set(ctx, entity, gcs.RoleReader); err != nil {
+		t.Fatal(err)
+	}
+	if err := obj.ACL().Delete(ctx, entity); err != nil {
+		t.Fatal(err)
+	}
+	msgs := e.drain(t)
+	if got := events(msgs); got != "OBJECT_METADATA_UPDATE doc, OBJECT_METADATA_UPDATE doc" {
+		t.Fatalf("ACL events: %s", got)
+	}
+	for i, msg := range msgs {
+		var obj objectResource
+		if err := json.Unmarshal(msg.Data, &obj); err != nil {
+			t.Fatal(err)
+		}
+		if obj.Metageneration != strconv.Itoa(i+2) {
+			t.Fatalf("metageneration: %s", obj.Metageneration)
+		}
+	}
+}

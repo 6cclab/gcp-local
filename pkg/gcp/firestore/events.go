@@ -195,7 +195,11 @@ func (s *Service) post(target string, h http.Header, body []byte) int {
 		return 0
 	}
 	req.Header = h.Clone()
-	res, err := s.client.Do(req)
+	client := s.opts.EventClient
+	if client == nil {
+		client = s.client
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return 0
 	}

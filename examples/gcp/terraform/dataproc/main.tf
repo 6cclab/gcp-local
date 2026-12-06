@@ -58,6 +58,7 @@ resource "google_storage_bucket_object" "query" {
 resource "google_dataproc_cluster" "spark" {
   name   = "local-spark"
   region = "europe-west1"
+  labels = { workflow = "example" }
 
   cluster_config {
     master_config {
@@ -116,5 +117,32 @@ resource "google_dataproc_batch" "sql" {
   location = "europe-west1"
   spark_sql_batch {
     query_file_uri = "gs://${google_storage_bucket_object.query.bucket}/${google_storage_bucket_object.query.name}"
+  }
+}
+
+
+resource "google_dataproc_workflow_template" "example" {
+  name     = "example-workflow"
+  location = "europe-west1"
+
+  placement {
+    cluster_selector {
+      cluster_labels = google_dataproc_cluster.spark.labels
+    }
+  }
+
+  jobs {
+    step_id = "first"
+    spark_sql_job {
+      query_file_uri = "gs://${google_storage_bucket_object.query.bucket}/${google_storage_bucket_object.query.name}"
+    }
+  }
+
+  jobs {
+    step_id               = "second"
+    prerequisite_step_ids = ["first"]
+    spark_sql_job {
+      query_file_uri = "gs://${google_storage_bucket_object.query.bucket}/${google_storage_bucket_object.query.name}"
+    }
   }
 }

@@ -67,14 +67,20 @@ func compile(expression string, deny bool) (*cel.Env, *cel.Ast, error) {
 	if deny {
 		e = denyEnv
 	}
+	ast, err := CompileBoolean(e, expression)
+	return e, ast, err
+}
+
+// CompileBoolean validates a CEL predicate against a service-specific environment.
+func CompileBoolean(e *cel.Env, expression string) (*cel.Ast, error) {
 	ast, issues := e.Compile(expression)
 	if err := issues.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if !ast.OutputType().IsExactType(cel.BoolType) {
-		return nil, nil, fmt.Errorf("condition must return a boolean")
+		return nil, fmt.Errorf("condition must return a boolean")
 	}
-	return e, ast, nil
+	return ast, nil
 }
 
 func Validate(expression string, deny bool) error {

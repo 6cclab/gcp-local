@@ -12,7 +12,7 @@ import (
 
 func init() {
 	awsExamples = append(awsExamples, awsExample{
-		dir: "elb", resources: 14,
+		dir: "elb", resources: 24,
 		imports: []importCheck{
 			{"aws_lb.app", "output:app_arn", []string{"local-app", "application"}},
 			{"aws_lb_listener.http", "output:listener_arn", []string{"fixed-response", "aws-local ALB"}},

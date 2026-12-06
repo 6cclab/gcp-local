@@ -248,12 +248,9 @@ Built:
   Read-only; reload to refresh. Replaced by the console (Phase 23).
 - **Docs**: README, and a README per Terraform example.
 
-Not emulated: event sources other than Pub/Sub and Cloud Storage (see Phase 5), event filters,
-builds from source repositories, and Cloud Run services. These fail with 501. Stored but
-without effect: memory, CPU, instance and concurrency limits, ingress settings, worker pools, VPC
-connectors and the invoker role. Each function runs in one container. Function URLs
-use the functions port, not `run.app`. On arm64 machines the builder and functions run under amd64
-emulation: a build takes about a minute.
+Phase 44 describes the current function runtime limits, invocation and event delivery. Builds
+from source repositories remain unsupported. On arm64, the builder and function images run
+under amd64 emulation.
 
 ### Phase 5: Cloud Storage triggers
 - **Bucket notifications** — Pub/Sub notification configs on buckets
@@ -280,9 +277,7 @@ Built:
   function's write.
 - **Fixed along the way**: Pub/Sub accepts messages with attributes and no data.
 
-Not emulated: Cloud Storage event filters other than `bucket` (Eventarc's path patterns). ACL
-changes made through the `/acl` endpoints publish nothing (an object patch that changes the ACL
-publishes a metadata update).
+Phase 43 adds Eventarc object name path filters and metadata-update notifications for object ACL changes.
 
 Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: bytes N-*/*` the
 Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL
@@ -395,10 +390,21 @@ healthy endpoints are available. Serverless NEG URL masks, path templates, retri
 and header affinity, client IP affinity, fault injection and mirroring are implemented. The
 `loadbalancer-vm` Terraform example covers the global Compute resources.
 
-Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
-backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
-this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
-without enforcement.
+Built (regional and network load balancers): regional external and internal HTTP(S) listeners
+use the same URL map engine and `compute_ports` allocator as global rules. Managed regional
+rules require a proxy-only subnet. Internal listeners publish a Docker host address on their
+allocated port. Global and regional TCP and SSL proxies use healthy endpoints. Regional TCP
+and UDP passthrough rules support backend services and legacy target pools with client tuple
+affinity. Internet and hybrid NEGs connect to the host-reachable origins. Traffic Director
+gRPC proxy resources validate URL map references and are stored without xDS serving.
+
+Built (backend policies): Cloud Armor applies source IP and CEL rules, redirects, throttling and
+rate-based bans, including backend bucket edge policies. WAF rule sets are represented by
+expressions that evaluate false. IAP uses local Google identity tokens, backend service IAM
+grants and signed assertions. Cloud CDN supports memory caching, cache keys and TTLs, negative
+caching, URL map invalidation and signed URLs and cookies. Backend rate, connection and
+estimated utilization limits spill traffic to available endpoints. App Engine backends,
+Cloud Armor Adaptive Protection and threat intelligence, Media CDN and xDS are out of scope.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -642,9 +648,8 @@ Built:
 - **Restarts**: executions stopped by gcp-local, cleanly or not, are marked failed.
 - **IaC**: `examples/gcp/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
-Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
-other than Cloud SQL's,
-sidecars, GPUs, and delayed executions.
+Phase 44 describes task sidecars and volumes and how both execution tokens work. GPUs remain
+unsupported. Use Cloud Scheduler to run a job at a scheduled time.
 
 ### Phase 15: Eventarc triggers
 - **Triggers** that route events to Cloud Run services, for event-driven services that aren't
@@ -666,10 +671,22 @@ Built:
 - **IaC**: `examples/gcp/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
   service, with the IAM a real project needs.
 
-Not emulated: other event types (audit logs and third-party providers), filter operators such as
-`match-path-pattern` on Pub/Sub and Cloud Storage triggers (it works on Firestore's `document`; Phase
-27), channels, Workflows, GKE and function destinations, and the network attachment of HTTP
-endpoints.
+Not emulated: other event types (audit logs and third-party providers), filter operators on Pub/Sub
+triggers, channels, Workflows, GKE and function destinations, and the network attachment of HTTP
+endpoints. `match-path-pattern` works on Firestore's `document` (Phase 27) and Storage's `name`
+(Phase 43).
+
+Built later: Admin Activity audit logs from local REST and unary gRPC methods in the IAM permission
+map, matched by `serviceName`, `methodName`, and `resourceName` (including path patterns). Channels and
+channel connections are stored by the Eventarc API. The Publishing API accepts channel CloudEvents
+and routes them to channel triggers. Workflows starts an execution with the CloudEvent as its JSON
+argument. GKE uses the cluster's Kubernetes service proxy, and Cloud Functions receives the event at
+its invocation URL. HTTP network attachment settings are stored. HTTP delivery uses the endpoint
+directly. The Terraform example includes an audit trigger with a Workflows target and a channel.
+
+Direct Pub/Sub provider filters support exact `type` and select the topic in transport settings. The audit
+log `resourceName` and Firestore paths use the shared matcher. Third-party provider catalogs and
+Eventarc Advanced routing remain outside this implementation.
 
 ### Phase 16: Cloud Logging
 - **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
@@ -761,37 +778,33 @@ Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, A
 Directory management.
 
 ### Phase 18: Cloud DNS
-- **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
-  DNS query
 
 Built:
-- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/gcp/dns`): managed
-  zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
-  private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
-  moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
-  settings stored as sent; zone operations; record sets (list with name and type filters, get,
-  create, patch, delete); changes (create, get, list); policies and response policies with their
-  rules (create, get, list, patch, update, delete). Errors follow GCP: 409 on duplicates, 400 for
-  a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
-  without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
-  response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/gcp/dns/server.go`): UDP on the API's port number, on every address the listen
-  host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
-  of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
-  with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
-  type the API accepts is served.
-- **Dashboard**: zones with their record set counts.
-- **IaC**: `examples/gcp/terraform/dns`: a public zone with DNSSEC and records of seven types, a
-  private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
+- **Cloud DNS API v1 and v1beta2** (`pkg/gcp/dns`) for public and private zones, record sets, changes,
+  zone operations, DNS and response policies, response rules, DNS keys and project quotas. Changes
+  update the apex SOA serial. The API checks attached Compute network references and enforces local
+  resource and change limits.
+- **DNS server** on port 9016 over UDP and TCP, shared with REST. It serves authoritative records and
+  referrals with glue, supports wildcards and CNAMEs, and returns NXDOMAIN or NODATA with the SOA.
+  WRR, geo, and primary/backup policies select answers. Geo uses `dns.client_location` (default
+  `us-central1`). Internal load balancer targets use Compute's health state.
+- **DNSSEC** persists KSKs and ZSKs, serves DNSKEY and signed answers with DO, and provides NSEC or
+  NSEC3 denial records and DS digests. Key algorithms include RSA/SHA-256 and ECDSA P-256/SHA-256.
+- **Private resolution** uses the source VPC when a Compute guest's address is visible. Hosts and
+  unrecognized addresses can see all private zones. Forwarding uses UDP with TCP fallback, peering
+  uses the target network, and response rules supply local data, bypass, or NXDOMAIN. Outbound server
+  policies take precedence, and inbound forwarding permits host-resolver fallback for recursive
+  queries outside managed zones.
+- **IaC and dashboard**. The Terraform example exercises a DNSSEC zone, standard and routed records,
+  a VPC, private and forwarding zones, a DNS policy and response rules. The dashboard shows zones
+  with their record set counts.
 
-Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
-DNSSEC signing (the config is stored, answers are unsigned, and there are no DNSKEY or DS
-records), DNS keys, DNS over TCP, zone transfers, delegation (an NS record below the apex is
-answered as an ordinary record, not as a referral), recursion and forwarding (forwarding and
-peering zones are stored and hold no records, names outside every zone are refused), policies and
-response policy rules (stored; they don't change answers, and a response policy's rules aren't
-applied), the networks a private zone, policy or response policy names (kept as sent, not checked
-against Compute, and a private zone answers every client), project quotas (`projects.get`).
+AXFR and IXFR return REFUSED because Cloud DNS has no zone transfer service.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
+
+Settings stored without data-plane behavior include query logging, DNSSEC transfer mode,
+Service Directory zones, GKE bindings and external endpoint health checks. Google-managed ingress
+addresses and upstream target ranking are outside the local emulator.
 
 ### Phase 19: Memorystore for Redis
 - **Instances** that are real Redis servers, so `google_redis_instance` gives you something to
@@ -906,7 +919,7 @@ Built:
   UpdateInstance returns, from the recorded instances, because the emulator can't update an instance
   and Terraform does for any label, display name or node count change. Nodes and processing units
   are kept consistent as the emulator reports them.
-- **IAM** on instances and databases (REST): policies with etags and conditions through `iampolicy`,
+- **IAM** on instances and databases initially used REST. Policies have etags and conditions through `iampolicy`,
   for an instance or database that exists, dropped when it's deleted.
 - **Dashboard**: instances (config, capacity) with their databases (dialect, tables).
 - **IaC**: `examples/gcp/terraform/spanner`: an instance with labels, a database with DDL and an index,
@@ -926,10 +939,9 @@ writes. Not tried: a self-referencing foreign key whose rows span several load b
 PROTO and ENUM columns, and a partitioned DML longer than the delay (saved half done, then completed by
 the next save).
 
-Not emulated: IAM over gRPC (the emulator
-answers unimplemented), instance configs (the emulator knows only `emulator-config`; an instance can
-name any), moving an instance to another config, autoscaling, `filter` on ListInstances, instance
-partitions, backups and restores (the emulator's), CMEK, and any enforcement of IAM.
+Instance configs, moves, list filters, IAM policy storage over gRPC and REST, and backups
+and restores were added in Phase 48. Phase 47 added optional IAM enforcement. Instance
+partitions, autoscaling and CMEK remain outside the emulator.
 
 ### Phase 22: Cloud Bigtable and Datastore
 - **Cloud Bigtable** — data, table administration and instance administration, for client libraries
@@ -985,12 +997,11 @@ Built (Datastore, port 9021):
   Firestore service already answers. A Docker test runs Google's Go Datastore client (put, get,
   queries, aggregation, a transaction, an insert that fails, a restart) against the real emulator.
 
-Not emulated: backups, authorized, logical and materialized views,
-memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
-change streams, automated backup policies and row key schemas, CMEK, data
-placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
-phase adds Datastore indexes, managed transfers and named database persistence.
+Phase 48 added backups, snapshots, authorized views, resource IAM policies and change streams.
+Logical and materialized views, schema bundles and row key schemas are stored definitions.
+Memory layers, hot tablets, CMEK, placement and replication between clusters, real node counts,
+autoscaling and `ignore_warnings` remain outside the emulator. The Firestore and Datastore
+Admin phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1131,8 +1142,7 @@ Built:
 - **Customer-supplied keys (CSEK)**: the key's hash is recorded, and required on reads and on copy sources.
 - **IaC**: `examples/gcp/terraform/storage-protect`, with acceptance checks through the Go client.
 
-Not emulated: encrypting bytes on disk with either kind of key, key location checks, soft-deleted
-buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and anywhere caches.
+Phase 43 adds at-rest encryption, KMS location checks, bucket recovery and bulk restore.
 
 ### Phase 27: Firestore triggers through Eventarc
 - **Eventarc triggers on Firestore documents**, retries and update masks, with event routing moved into
@@ -1173,7 +1183,7 @@ Built:
   `userEnvVars` and `callLogLevel`. A new revision for every change except labels. The source is parsed
   on deploy, and a bad one fails the operation.
 - **Executions API v1** (gRPC and REST on the same port): create (with a JSON argument), get, list (BASIC
-  and FULL views; newest first, `filter` and `orderBy` ignored) and cancel. Executions run in goroutines,
+  and FULL views, newest first), and cancel. Executions run in goroutines,
   with `sys.sleep` and retry backoff on an injectable clock. An execution running when the stack stops
   comes back `FAILED`.
 - **An interpreter in pure Go** (`program.go` parses, `expr.go` evaluates expressions, `interp.go` is the
@@ -1192,15 +1202,20 @@ Built:
 
 Built later (wave 2): callbacks (`events.create_callback_endpoint`, `events.await_callback` on the
 injected clock, Executions REST `callbacks.list`; in memory, dropped when the execution ends), step
-entries per named step (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
+entries (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
 execution ends, up to 10,000), `sys.sleep_until`, `hash.*`, `retry.always`/`never`/`default_backoff`,
 `experimental.executions.run`/`map`, `ParallelNestedError` for a failing branch, and the documented 1.25
 backoff multiplier for `http.default_retry`. The Go gRPC client (cloud.google.com/go/workflows v1.22.1)
 has no ListStepEntries or ListCallbacks, so both are REST routes beside the gRPC service.
 `retry_policy()` and `events.publish` aren't in Google's standard library reference.
 
-Not emulated: list filters, execution history levels, `navigationInfo`, step entries for unnamed steps,
-callback auth (any caller is accepted), CMEK (accepted, not used) and quotas.
+Built later: workflow and execution list filters reuse Secret Manager's AIP-160 parser for state,
+timestamps, labels, and boolean expressions. Basic execution history includes unnamed step entries
+and `navigationInfo`. Detailed history captures in-scope variables and iteration progress. Set the
+level on the workflow or override it on an execution through REST. With IAM enforcement enabled,
+callback requests are checked for `workflows.callbacks.send` on the workflow.
+
+Not emulated: CMEK (accepted, not used), custom list ordering and quotas.
 
 ### Phase 29: AlloyDB
 - **AlloyDB** (`pkg/gcp/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
@@ -1441,39 +1456,45 @@ allocations share the subnetwork allocator with internal addresses and forwardin
 With Docker, a running VM uses its mapped container image and a named boot volume. Each start
 runs the startup script, with per-instance metadata and IAM access tokens available to the
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
-also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
-metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. The global load balancer extension adds VM workload ports and instance group traffic.
-SSH is outside this phase.
+also runs when Docker is unavailable or `compute.vm_containers` is `off`. Boot and data disk
+volumes can be snapshotted to tar archives and restored through snapshots and custom images.
+Opt-in OpenSSH reads instance metadata keys and uses a published loopback port.
+Zonal and regional managed groups scale from CPU, Cloud Monitoring and schedules, with
+cooldown, scale-in controls and mode. Proactive template updates enforce surge and
+unavailability budgets. Opportunistic updates apply on new instances. Load balancing
+utilization, scheduling and shielded settings are stored. OS Login is outside the emulation.
 
-The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
-REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
-token and serial output.
+The Terraform example covers an autoscaler, a snapshot and a restored disk. Stepped REST
+tests cover resizing and rollout. Docker tests cover restored files and metadata SSH.
 
 ### Phase 37: GKE
 
 Built: Kubernetes Engine v1 gRPC and v1/v1beta1 REST on port 9026. Standard clusters run
 a pinned k3s server and agent containers in Docker. Autopilot runs on the server. Cluster
-and pool operations are persisted, report progress from Kubernetes readiness checks, and
-survive emulator restarts. Docker volumes retain Kubernetes state until cluster deletion
-or reset. The Kubernetes bearer-token webhook checks project IAM when enforcement is enabled.
-The Terraform example creates and imports a cluster and a node pool, creates Kubernetes
-resources through the cluster endpoint, and destroys them again.
+and pool operations are persisted and report progress from Kubernetes readiness checks.
+Docker volumes retain Kubernetes state until cluster deletion or reset. Pools add agents
+for unschedulable pods and remove idle agents after ten minutes. Workload Identity serves
+local IAM tokens through a pinned cluster relay after checking the bound Kubernetes
+service account. GCE-class HTTP ingress provisions Compute load balancers with NodePort
+backends and updates Ingress status. Terraform covers Workload Identity bindings and an
+autoscaling node pool.
 
-GKE networking, logging, monitoring, maintenance, Workload Identity, and node autoscaling
-settings are stored. GCE ingress, token exchange, and node auto-provisioning are out of scope.
+GKE networking, logging, monitoring, maintenance and node auto-provisioning settings are
+stored. Ingress TLS and host-network Workload Identity are outside this implementation.
 
 ### Phase 38: Dataproc
 
 Built: the Dataproc v1 REST and gRPC API on port 9027, with per-project SQLite and
-long-running operations. Spark standalone clusters use Docker and check the master UI
-for readiness. PySpark, Spark JAR and Spark SQL jobs and local-mode serverless batches
-use the pinned Apache Spark Python image and Google Cloud Storage connector, with
-staged scripts and streamed driver output in gcp-local Storage. Autoscaling policy
-and workflow template CRUD persist their definitions. Workflow instantiation returns
-“not emulated.” Machine, disk, network, retry and graceful decommission settings are
-stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
-an autoscaling policy.
+long-running operations. Spark standalone clusters use Docker. PySpark, Spark JAR, Spark
+SQL and Hive jobs use the pinned Apache Spark Python image and Cloud Storage connector.
+Serverless batches run in local mode. Workflows instantiate stored or inline templates,
+select a labeled cluster or create a managed one, run jobs in DAG order, and report
+graph progress and managed-cluster cleanup. Terraform covers a two-step workflow template.
+
+Machine, disk, network, retry and graceful decommission settings and autoscaling policies
+are stored. Hadoop MapReduce, Pig, SparkR, Presto, Trino and Flink return a job-specific
+error. The emulator uses one Spark image and keeps the additional runtimes out of cluster
+startup. Template parameters and workflow DAG timeouts are outside this implementation.
 
 ### Phase 39: Resource hierarchy and groups
 
@@ -1662,10 +1683,75 @@ connector denied for its account until it has the role. Not tested here: the emu
 stand-in that answers after the guard.
 
 Not checked: the Cloud SQL Admin API, Cloud Run's v1 endpoints (domain mappings, Knative) and source
-builds, Workflows callbacks, the Firestore emulator's rules and event endpoints, BigQuery dataset access
+builds, the Firestore emulator's rules and event endpoints, BigQuery dataset access
 lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
+
+### Phase 45: Cloud Storage encryption, recovery, and namespace
+
+Built:
+
+- New object generations use AES-256-GCM with a supplied key or a data key wrapped by the
+  emulator's Cloud KMS. Reads, rewrite and compose use the requested keys. CMEK location is
+  checked against the bucket location.
+- Soft-deleted bucket generations retain metadata and objects through expiry. Bucket restore
+  makes the bucket live. Bulk object restore runs on the service clock and offers glob and
+  time filters, overwrite and ACL options, and a persistent operation resource.
+- Autoclass derives storage classes from the service clock and records data access.
+  HNS folders are available over Storage Control gRPC and REST, with automatic parent creation
+  and transactional subtree rename.
+- Storage Insights report configurations write CSV inventory shards to destination buckets.
+  Anywhere caches persist configuration and state, with reads served from the local object
+  store. Parquet and report-details resources are outside this implementation.
+- Eventarc matches Storage object names using the Firestore path pattern matcher. Object ACL
+  changes publish metadata-update notifications.
+- The Storage Terraform example includes a CMEK Autoclass bucket, soft delete, an HNS folder,
+  and a CSV inventory config. Client tests exercise lifecycle, encryption, recovery and delivery.
+
+### Phase 48: Cloud Run jobs, worker pools and functions
+
+Built:
+
+- **Jobs** share the service container startup and volume code for sidecars and in-memory, Cloud
+  Storage, Secret Manager and Cloud SQL mounts. `start_execution_token` starts a named execution
+  on create or update. `run_execution_token` waits for that execution and reports its result in
+  the job operation.
+- **Worker pools** expose Cloud Run Admin v2 APIs, run without an HTTP port and reconcile the
+  manual instance count. Templates create revisions and instance splits distribute replicas
+  over the selected revisions. A service tick replaces exited instances.
+- **Second-generation functions** apply memory and CPU limits through Docker, warm minimum
+  instances, and queue to the shared runtime's capacity deadline before returning HTTP 429.
+  Invocation applies internal ingress and signed invoker IAM checks. The Functions and Run
+  ports route the local `FUNCTION-HASH-REGION.a.run.app` host. New function deployments manage
+  an Eventarc trigger for Pub/Sub, Cloud Storage, Firestore or Datastore, including document
+  and entity path filters and the configured retry policy.
+- **IaC** exercises job execution tokens and sidecars, function limits and filters, and worker
+  pools with apply, a clean second plan, import and destroy.
+
+Custom build worker pool and VPC connector settings are stored. GPU jobs and builds from source
+repositories are unsupported.
+
+### Phase 49: Spanner and Bigtable admin and data protection
+
+Built: Spanner serves common regional and multi-region instance configs, stores custom configs
+and completes instance moves as operations. Instance lists use the shared filter parser. Backup
+creation captures schema and rows through the Spanner emulator, and restore recreates the database
+and writes mutation batches. Backup copies are independent, expiration uses the service clock,
+and UTC backup schedules make full backups when due.
+
+Built: Bigtable serves backups, snapshots and restores using its emulator's table admin and
+row APIs. Automated backup policies schedule copies on the service clock. Authorized views
+enforce subset definitions on data calls. Change streams retain successful proxy mutations
+in commit order with one partition and resumable tokens. Logical and materialized views,
+schema bundles and row key schemas are stored definitions. Bigtable SQL and materialization
+require execution support from the emulator.
+
+Spanner instance, database and backup policies and Bigtable instance, table, authorized-view
+and backup policies use project IAM storage. Resource bindings participate in enforcement when
+enabled. Docker tests exercise backup restore in both emulators, Spanner database-level grants,
+and Bigtable authorized views and change streams. The Terraform examples exercise the new
+admin resources and check a clean plan after apply.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

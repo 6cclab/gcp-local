@@ -17,7 +17,6 @@ import (
 
 	"cloud.google.com/go/iam/admin/apiv1/adminpb"
 	"cloud.google.com/go/iam/apiv1/iampb"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -91,7 +90,7 @@ func (s *Service) Close() error {
 // Handler serves the API on one port: gRPC and REST under /v1/. The HTTP
 // server must accept unencrypted HTTP/2.
 func (s *Service) Handler() (http.Handler, error) {
-	g := grpc.NewServer()
+	g := rest.NewGRPCServer()
 	adminpb.RegisterIAMServer(g, s)
 	r := &rest.Handler{}
 	if err := r.Register(adminpb.File_google_iam_admin_v1_iam_proto.Services().ByName("IAM"), s); err != nil {

@@ -61,6 +61,7 @@ func TestMerge(t *testing.T) {
 func TestValidate(t *testing.T) {
 	cond := &expr.Expr{Title: "until 2030", Expression: `request.time < timestamp("2030-01-01T00:00:00Z")`}
 	good := []*iampb.Policy{
+		{Bindings: []*iampb.Binding{binding("roles/iam.workloadIdentityUser", "serviceAccount:my-project.svc.id.goog[gke-demo/demo]")}},
 		{Bindings: []*iampb.Binding{binding("roles/storage.objectViewer", "allUsers", "serviceAccount:app@my-project.iam.gserviceaccount.com", "domain:example.com", "projectViewer:my-project")}},
 		{Bindings: []*iampb.Binding{binding("projects/my-project/roles/custom_role", "group:team@example.com")}},
 		{Version: 3, Bindings: []*iampb.Binding{{Role: "roles/viewer", Members: []string{"user:a@example.com"}, Condition: cond}}},
@@ -71,6 +72,7 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	bad := []*iampb.Policy{
+		{Bindings: []*iampb.Binding{binding("roles/iam.workloadIdentityUser", "serviceAccount:my-project.svc.id.goog[missing-namespace]")}},
 		{Bindings: []*iampb.Binding{binding("viewer", "user:a@example.com")}},
 		{Bindings: []*iampb.Binding{binding("roles/viewer", "a@example.com")}},
 		{Bindings: []*iampb.Binding{binding("roles/viewer", "user:")}},

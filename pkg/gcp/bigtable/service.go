@@ -79,7 +79,7 @@ CREATE TABLE bt_tables (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + lro.Schema("bt_operations")}
+` + lro.Schema("bt_operations"), gcplocal.RecordSchema, changeSchema}
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
@@ -116,7 +116,11 @@ type Service struct {
 	tables    adminpb.BigtableTableAdminClient
 	// syncMu serializes recording a table, so two calls can't save an older
 	// read after a newer one.
-	syncMu sync.Mutex
+	syncMu     sync.Mutex
+	resourceMu sync.Mutex
+	writeMu    sync.Mutex
+	changeMu   sync.Mutex
+	changed    chan struct{}
 
 	// Rows: the instances written since they were saved, those whose saved
 	// rows couldn't be loaded (and so aren't overwritten), and a lock that
@@ -331,6 +335,7 @@ func (s *Service) startEmulator() (string, error) {
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	adminpb.RegisterBigtableInstanceAdminServer(g, s)
+	registerDataProxy(g, s)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
 	// What isn't ours goes to the emulator, message by message: a gRPC-level
 	// proxy keeps the status and trailers as the emulator sent them.
@@ -345,19 +350,35 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := r.AddRule(ops.ByName("GetOperation"), &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v2/{name=projects/*/instances/*/operations/*}"}}, s.Store); err != nil {
 		return nil, err
 	}
+	table := &tableAdminServer{s: s}
+	if err := r.RegisterLocal(g, adminpb.BigtableTableAdmin_ServiceDesc,
+		adminpb.File_google_bigtable_admin_v2_bigtable_table_admin_proto.Services().ByName("BigtableTableAdmin"), table,
+		"GetIamPolicy", "SetIamPolicy", "TestIamPermissions",
+		"CreateBackup", "CopyBackup", "GetBackup", "ListBackups", "UpdateBackup", "DeleteBackup", "RestoreTable",
+		"SnapshotTable", "GetSnapshot", "ListSnapshots", "DeleteSnapshot", "CreateTableFromSnapshot",
+		"CreateAuthorizedView", "GetAuthorizedView", "ListAuthorizedViews", "UpdateAuthorizedView", "DeleteAuthorizedView",
+		"CreateSchemaBundle", "GetSchemaBundle", "ListSchemaBundles", "UpdateSchemaBundle", "DeleteSchemaBundle",
+		"CreateTable", "GetTable", "ListTables", "UpdateTable", "DeleteTable"); err != nil {
+		return nil, err
+	}
 	api := rest.Mux(g, r)
+	localMethods := map[string]bool{}
+	for service, info := range g.GetServiceInfo() {
+		for _, method := range info.Methods {
+			localMethods["/"+service+"/"+method.Name] = true
+		}
+	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !isGRPC(req) {
 			api.ServeHTTP(w, req)
 			return
 		}
-		switch svc, _, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/"), "/"); svc {
-		case "google.bigtable.admin.v2.BigtableInstanceAdmin", "google.longrunning.Operations":
+		if localMethods[req.URL.Path] {
 			g.ServeHTTP(w, req)
-		default:
-			proxy.ServeHTTP(w, req)
+			return
 		}
+		proxy.ServeHTTP(w, req)
 	}), nil
 }
 

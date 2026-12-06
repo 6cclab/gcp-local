@@ -47,6 +47,7 @@ type vmState struct {
 	projects    map[string]bool
 	random      func(int) int
 	closed      bool
+	scaling     map[string]scalingState
 }
 
 func (s *Service) initVMs() {
@@ -62,6 +63,7 @@ func (s *Service) initVMs() {
 	s.vm.running = make(map[string]*vmContainer)
 	s.vm.serial = make(map[string]*vmSerial)
 	s.vm.projects = make(map[string]bool)
+	s.vm.scaling = make(map[string]scalingState)
 	s.vm.random = s.opts.VM.Random
 	if s.vm.random == nil {
 		s.vm.random = rand.IntN
