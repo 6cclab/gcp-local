@@ -223,6 +223,9 @@ resource "aws_lb_listener" "https" {
 
 resource "aws_s3_bucket" "logs" {
   bucket = "local-elb-logs"
+  # The load balancer writes access logs on its own interval, so the bucket
+  # may hold some when it's destroyed.
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_policy" "logs" {
