@@ -5,7 +5,13 @@ import { DownloadIcon, FolderIcon, RefreshCwIcon, Trash2Icon, UploadIcon } from 
 import { useRef, useState } from "react";
 import { gcp, proxyURL, useFetch } from "../api";
 import { ConfirmDialog } from "@/components/dialogs";
+import { PageHeader } from "@/components/page";
+import { PathBreadcrumb } from "@/components/path-breadcrumb";
 import { RowCheckbox } from "@/components/row-checkbox";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { sizeText } from "../lib/overview";
@@ -62,84 +68,96 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
     clear();
     list.reload();
   };
-  const grid = "14px minmax(0,1fr) 140px 90px 80px 34px";
   return (
     <Work service="storage">
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <div className="crumb">
+      <PageHeader
+        crumb={
+          <>
             {project} / Cloud Storage / <Link to={{ page: "list", scope, service: "storage", type: "buckets", params: {} }}>buckets</Link> /{" "}
             <Link to={{ page: "resource", scope, service: "storage", type: "buckets", id: bucket, params: {}, tab: "" }}>{bucket}</Link>
-          </div>
-          <h1>Objects</h1>
-          <div className="objpath" style={{ marginTop: 6 }}>
-            <a onClick={() => go("")}>{bucket}</a>
-            {parts.map((p, i) => (
-              <span key={i} style={{ display: "contents" }}>
-                <span className="faint">/</span>
-                <a onClick={() => go(parts.slice(0, i + 1).join("/") + "/")}>{p}</a>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-      <section className="panel bk" style={{ flex: 1 }}>
-        <div className="ph">
-          <h2>{prefix || "All objects"}</h2>
-          {sel.size > 0 && <span className="faint mono" style={{ fontSize: 11 }}>{sel.size} selected</span>}
-          <span className="spacer"></span>
-          <button className="btn danger" disabled={sel.size === 0} onClick={() => setConfirm(true)}>
-            Delete
-            <Trash2Icon />
-          </button>
-          <button className="btn" onClick={list.reload} title="Refresh"><RefreshCwIcon /></button>
-          <input ref={file} type="file" multiple className="hidden-file" onChange={(e) => upload(e.target.files)} aria-label="Files to upload" />
-          <button className="btn primary" onClick={() => file.current?.click()}>
-            Upload
-            <UploadIcon />
-          </button>
-        </div>
-        <div className="table scroll">
-          <div className="tr th" style={{ gridTemplateColumns: grid }}>
-            <span></span>
-            <span>name</span>
-            <span>type</span>
-            <span className="r">size</span>
-            <span className="r">updated</span>
-            <span></span>
-          </div>
-          {folders.map((f) => (
-            <div key={f} className="tr click" style={{ gridTemplateColumns: grid }} onClick={() => go(f)}>
-              <span></span>
-              <span className="mono ell" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <FolderIcon size={14} />
-                {f.slice(prefix.length)}
-              </span>
-              <span></span>
-              <span></span>
-              <span></span>
-              <span></span>
-            </div>
-          ))}
-          {items.map((o) => {
-            const on = sel.has(o.name);
-            return (
-              <div key={o.name} className={"tr" + (on ? " sel" : "")} style={{ gridTemplateColumns: grid }}>
-                <RowCheckbox checked={on} onToggle={() => toggle(o.name)} label={`Select ${o.name.slice(prefix.length)}`} />
-                <span className="mono ell">{o.name.slice(prefix.length)}</span>
-                <span className="mono faint ell">{o.contentType}</span>
-                <span className="mono num r muted">{sizeText(Number(o.size))}</span>
-                <span className="mono num r faint">{clock(o.updated)}</span>
-                <a className="r" href={proxyURL("storage", `/storage/v1/b/${b}/o/${encodeURIComponent(o.name)}?alt=media`)} download={o.name.split("/").pop()} title={`Download ${o.name}`}>
-                  <DownloadIcon size={14} />
-                </a>
-              </div>
-            );
-          })}
-          {list.data && items.length + folders.length === 0 && <div className="empty">No objects{prefix ? ` under ${prefix}` : ""}. Upload files to add some.</div>}
-          {list.error && <div className="empty err">{list.error}</div>}
-        </div>
-      </section>
+          </>
+        }
+        title="Objects"
+        below={<PathBreadcrumb root={bucket} segments={parts} onPick={(n) => go(n === 0 ? "" : parts.slice(0, n).join("/") + "/")} />}
+      />
+      <Card className="flex-1">
+        <CardHeader>
+          <CardTitle>{prefix || "All objects"}</CardTitle>
+          {sel.size > 0 && <span className="font-mono text-xs text-faint">{sel.size} selected</span>}
+          <CardAction>
+            <Button variant="destructive" disabled={sel.size === 0} onClick={() => setConfirm(true)}>
+              Delete
+              <Trash2Icon data-icon="inline-end" />
+            </Button>
+            <Button onClick={list.reload} title="Refresh"><RefreshCwIcon /></Button>
+            <input ref={file} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} aria-label="Files to upload" />
+            <Button variant="default" onClick={() => file.current?.click()}>
+              Upload
+              <UploadIcon data-icon="inline-end" />
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <Table aria-label={`Objects in ${bucket}`}>
+            <colgroup>
+              <col className="w-[36px]" />
+              <col />
+              <col className="w-[152px]" />
+              <col className="w-[102px]" />
+              <col className="w-[92px]" />
+              <col className="w-[56px]" />
+            </colgroup>
+            <TableHeader>
+              <TableRow className="h-[34px]">
+                <TableHead />
+                <TableHead>name</TableHead>
+                <TableHead>type</TableHead>
+                <TableHead className="text-right">size</TableHead>
+                <TableHead className="text-right">updated</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {folders.map((f) => (
+                <TableRow key={f} className="cursor-pointer hover:bg-accent" onClick={() => go(f)}>
+                  <TableCell />
+                  <TableCell className="font-mono">
+                    <span className="flex items-center gap-2">
+                      <FolderIcon className="size-3.5 flex-none" />
+                      <span className="truncate">{f.slice(prefix.length)}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell />
+                  <TableCell />
+                  <TableCell />
+                  <TableCell />
+                </TableRow>
+              ))}
+              {items.map((o) => {
+                const on = sel.has(o.name);
+                return (
+                  <TableRow key={o.name} data-state={on ? "selected" : undefined}>
+                    <TableCell className="overflow-visible">
+                      <RowCheckbox checked={on} onToggle={() => toggle(o.name)} label={`Select ${o.name.slice(prefix.length)}`} />
+                    </TableCell>
+                    <TableCell className="font-mono">{o.name.slice(prefix.length)}</TableCell>
+                    <TableCell className="font-mono text-faint">{o.contentType}</TableCell>
+                    <TableCell className="text-right font-mono text-muted-foreground tabular-nums">{sizeText(Number(o.size))}</TableCell>
+                    <TableCell className="text-right font-mono text-faint tabular-nums">{clock(o.updated)}</TableCell>
+                    <TableCell className="text-right">
+                      <a className="inline-flex" href={proxyURL("storage", `/storage/v1/b/${b}/o/${encodeURIComponent(o.name)}?alt=media`)} download={o.name.split("/").pop()} title={`Download ${o.name}`}>
+                        <DownloadIcon className="size-3.5" />
+                      </a>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {list.data && items.length + folders.length === 0 && <Empty>No objects{prefix ? ` under ${prefix}` : ""}. Upload files to add some.</Empty>}
+          {list.error && <Empty tone="error">{list.error}</Empty>}
+        </CardContent>
+      </Card>
       {confirm && (
         <ConfirmDialog title={sel.size === 1 ? `Delete ${[...sel][0]}?` : `Delete ${sel.size} objects?`} onConfirm={del} onClose={() => setConfirm(false)}>
           This deletes {[...sel].join(", ")} from {bucket}. It can't be undone, unless the bucket keeps versions.
