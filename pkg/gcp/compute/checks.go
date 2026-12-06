@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// Health checks are stored as configuration. The emulator has no VMs to probe.
+// prepareHealthCheck validates the protocol and fills the probe defaults.
 func prepareHealthCheck(_, _ string, h *computepb.HealthCheck) error {
 	type protocol struct {
 		name  string
@@ -47,6 +47,9 @@ func prepareHealthCheck(_, _ string, h *computepb.HealthCheck) error {
 	defInt(&h.TimeoutSec, 5)
 	defInt(&h.HealthyThreshold, 2)
 	defInt(&h.UnhealthyThreshold, 2)
+	if h.GetCheckIntervalSec() < 1 || h.GetTimeoutSec() < 1 || h.GetHealthyThreshold() < 1 || h.GetUnhealthyThreshold() < 1 {
+		return status.Error(codes.InvalidArgument, "Health check intervals, timeouts and thresholds must be positive.")
+	}
 	if h.GetTimeoutSec() > h.GetCheckIntervalSec() {
 		return status.Error(codes.InvalidArgument, "Health check timeoutSec must not exceed checkIntervalSec.")
 	}

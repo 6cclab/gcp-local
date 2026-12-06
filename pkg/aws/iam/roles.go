@@ -242,6 +242,9 @@ func (s *Service) registerRoles() {
 			return nil, protocol.Invalid("AWSServiceName is required, like elasticloadbalancing.amazonaws.com.")
 		}
 		name := "AWSServiceRoleFor" + strings.ToUpper(service[:1]) + service[1:]
+		if service == "autoscaling" {
+			name = "AWSServiceRoleForAutoScaling"
+		}
 		if in.CustomSuffix != "" {
 			name += "_" + in.CustomSuffix
 		}

@@ -6,9 +6,10 @@
 package iamcheck
 
 import (
-	"gcp-local/pkg/gcp/iamcondition"
 	"slices"
 	"strings"
+
+	"gcp-local/pkg/gcp/iamcondition"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 )
@@ -23,9 +24,26 @@ type Principal struct {
 	// federated identity is in one set for its pool and one for each of its
 	// attributes and groups. Nil for every other caller.
 	Also []string
+	// groups are the emails of the Cloud Identity groups the caller belongs
+	// to, directly or through nested groups, each between spaces. The guard
+	// fills it in from Options.Hierarchy; group:EMAIL members match against
+	// it. It's a string so a Principal stays comparable.
+	groups string
 	// Admin is gcp-local itself, and Terraform runs started by it: it passes
 	// every check.
 	Admin bool
+}
+
+// WithGroups returns p as a member of the groups with these emails.
+func (p Principal) WithGroups(groups []string) Principal {
+	p.groups = " " + strings.ToLower(strings.Join(groups, " ")) + " "
+	return p
+}
+
+// InGroup reports whether p belongs to the group with this email (see
+// WithGroups).
+func (p Principal) InGroup(email string) bool {
+	return strings.Contains(p.groups, " "+strings.ToLower(email)+" ")
 }
 
 // Anonymous reports whether the caller sent no credentials.
@@ -108,6 +126,8 @@ func (e Evaluator) matches(p Principal, member string) bool {
 	case "principal", "principalSet":
 		// Workload identity federation: names are case-sensitive.
 		return member == p.Member || slices.Contains(p.Also, member)
+	case "group":
+		return p.InGroup(id)
 	case "domain":
 		_, email, _ := strings.Cut(p.Member, ":")
 		return strings.HasSuffix(strings.ToLower(email), "@"+strings.ToLower(id))

@@ -27,6 +27,7 @@ const notAService = "No service here. Service URLs look like /PROJECT_ID/REGION/
 // {service}.{region}.{project}.localhost, or under /{project}/{region}/{service}.
 func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	n, ok := parseHost(r.Host)
+	tag, _ := splitTarget(strings.Split(r.Host, ".")[0])
 	path := r.URL.Path
 	if !ok {
 		parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 4)
@@ -35,7 +36,9 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		if n, err = parseServiceName("projects/" + parts[0] + "/locations/" + parts[1] + "/services/" + parts[2]); err != nil {
+		var id string
+		tag, id = splitTarget(parts[2])
+		if n, err = parseServiceName("projects/" + parts[0] + "/locations/" + parts[1] + "/services/" + id); err != nil {
 			http.Error(w, notAService, http.StatusNotFound)
 			return
 		}
@@ -44,22 +47,49 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 			path += parts[3]
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
-	if err != nil {
-		http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
-		return
-	}
-	if len(body) > maxRequestBytes {
-		http.Error(w, "The request body is larger than 32 MiB.", http.StatusRequestEntityTooLarge)
-		return
-	}
+	s.invoke(w, r, n, tag, path)
+}
+
+func (s *Service) invoke(w http.ResponseWriter, r *http.Request, n serviceName, tag, path string) {
 
 	s.mu.Lock()
-	_, svc, err := s.loadLocked(n)
+	db, svc, err := s.loadLocked(n)
+	var rev *runpb.Revision
+	var revErr error
+	if err == nil && svc.LatestReadyRevision != "" {
+		targets := svc.TrafficStatuses
+		if len(targets) == 0 || targets[0].GetRevision() == "" {
+			targets = resolveTraffic(svc, n, s.opts.BaseURL, svc.LatestReadyRevision)
+		}
+		short := pickRevision(targets, tag, (s.opts.Random()%100+100)%100)
+		if short != "" {
+			rev, revErr = revisionLocked(db, n.String()+"/revisions/"+short)
+		}
+	}
 	s.mu.Unlock()
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Service %s doesn't exist.", n.ID), http.StatusNotFound)
 		return
+	}
+	if !s.allowIngress(r, svc.Ingress) {
+		ingressNotFound(w)
+		return
+	}
+	if !s.verifyInvoker(r, n, svc) {
+		http.Error(w, "Your client does not have permission to get URL "+r.URL.Path+" from this server.", http.StatusForbidden)
+		return
+	}
+	var body []byte
+	if r.Body != nil {
+		body, err = io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
+		if err != nil {
+			http.Error(w, "Couldn't read the request body.", http.StatusBadRequest)
+			return
+		}
+		if len(body) > maxRequestBytes {
+			http.Error(w, "The request body is larger than 32 MiB.", http.StatusRequestEntityTooLarge)
+			return
+		}
 	}
 	revision := svc.LatestReadyRevision
 	if revision == "" {
@@ -74,15 +104,19 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "gcp-local can't run Cloud Run services: no container runtime is set up.", http.StatusServiceUnavailable)
 		return
 	}
-	req := containers.Request{
-		Label:   "Service " + n.ID,
-		Version: revision,
-		Container: func(ctx context.Context) (containers.Container, error) {
-			return s.container(ctx, n, svc, revision)
-		},
-		Path: path, RawQuery: r.URL.RawQuery, Header: r.Header, Body: body,
-		Timeout: svc.GetTemplate().GetTimeout().AsDuration(),
+	if rev == nil {
+		if revErr != nil || tag != "" {
+			http.NotFound(w, r)
+		} else {
+			http.Error(w, "The service has no traffic target.", http.StatusServiceUnavailable)
+		}
+		return
 	}
+	revision = rev.Name
+	req := s.instanceRequest(n, revisionTemplate(rev), revision)
+	req.Path, req.RawQuery, req.Header, req.Body = path, r.URL.RawQuery, r.Header.Clone(), body
+	req.Header.Del(internalHeader)
+	req.Header.Del("X-Serverless-Authorization")
 	if s.opts.Logs != nil {
 		src := revisionSource(n, revision)
 		req.Done = func(code int, size int64, latency time.Duration) {
@@ -93,27 +127,29 @@ func (s *Service) serveInvoke(w http.ResponseWriter, r *http.Request) {
 			}, s.opts.Now()))
 		}
 	}
-	s.pool.Forward(w, r, n.String(), req)
+	s.pool.Forward(w, r, revision, req)
 }
 
 // container is the container for a service's revision: its image, command
 // and port, the environment Cloud Run sets, gcp-local's service
 // addresses, and its variables, secrets read from Secret Manager.
-func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Service, revision string) (containers.Container, error) {
-	c := svc.Template.Containers[0]
+func (s *Service) container(ctx context.Context, n serviceName, svc *runpb.Service, revision string, index int) (containers.Container, error) {
+	c := svc.Template.Containers[index]
 	env, err := s.containerEnv(ctx, n.Project, c)
 	if err != nil {
 		return containers.Container{}, err
 	}
 	port := containerPort(svc)
-	env["PORT"] = port
+	if index == ingressIndex(svc.Template.Containers) {
+		env["PORT"] = port
+	}
 	env["K_SERVICE"] = n.ID
 	env["K_REVISION"] = revision[strings.LastIndex(revision, "/")+1:]
 	env["K_CONFIGURATION"] = n.ID
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project
 	out := containers.Container{
-		Image: s.localImage(c.Image), Name: "gcp-local-run-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID,
-		Env: env, Port: port, Command: c.Command, Args: c.Args, Mounts: cloudSQLMounts(s.stateKey, c.VolumeMounts),
+		Image: s.localImage(c.Image),
+		Env:   env, Port: port, Command: c.Command, Args: c.Args,
 		Labels: map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindRun, "gcp-local.service": n.String()},
 	}
 	if s.opts.Logs != nil {
@@ -154,22 +190,25 @@ func (s *Service) containerEnv(ctx context.Context, project string, c *runpb.Con
 			env[e.Name] = e.GetValue()
 			continue
 		}
-		if s.opts.Secrets == nil {
-			return nil, fmt.Errorf("Secret Manager isn't running, so secret %s can't be read", ref.Secret)
-		}
-		name := ref.Secret
-		if !strings.HasPrefix(name, "projects/") {
-			name = "projects/" + project + "/secrets/" + name
-		}
-		version := ref.Version
-		if version == "" {
-			version = "latest"
-		}
-		res, err := s.opts.Secrets.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/" + version})
+		data, err := s.readSecret(ctx, project, ref.Secret, ref.Version)
 		if err != nil {
 			return nil, fmt.Errorf("secret %s (for %s) can't be read: %s", ref.Secret, e.Name, status.Convert(err).Message())
 		}
-		env[e.Name] = string(res.GetPayload().GetData())
+		env[e.Name] = string(data)
 	}
 	return env, nil
+}
+
+func (s *Service) readSecret(ctx context.Context, project, name, version string) ([]byte, error) {
+	if s.opts.Secrets == nil {
+		return nil, fmt.Errorf("Secret Manager isn't running, so secret %s can't be read", name)
+	}
+	if !strings.HasPrefix(name, "projects/") {
+		name = "projects/" + project + "/secrets/" + name
+	}
+	if version == "" {
+		version = "latest"
+	}
+	res, err := s.opts.Secrets.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/" + version})
+	return res.GetPayload().GetData(), err
 }

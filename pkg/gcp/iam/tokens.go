@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"gcp-local/pkg/gcp/delivery"
 	"gcp-local/pkg/gcp/iamcheck"
 )
 
@@ -175,10 +176,11 @@ var credentialVerbs = map[string]string{
 	"generateAccessToken": "iam.serviceAccounts.getAccessToken",
 	"signBlob":            "iam.serviceAccounts.signBlob",
 	"signJwt":             "iam.serviceAccounts.signJwt",
+	"generateIdToken":     "iam.serviceAccounts.getOpenIdToken",
 }
 
 // CredentialsHandler serves the IAM Credentials API: generateAccessToken,
-// signBlob and signJwt, as POST /v1/projects/-/serviceAccounts/EMAIL:VERB.
+// generateIdToken, signBlob and signJwt, as POST /v1/projects/-/serviceAccounts/EMAIL:VERB.
 // The caller needs the method's permission on the account (the Service
 // Account Token Creator role). A nil guard checks nothing.
 func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Guard) http.Handler {
@@ -189,9 +191,10 @@ func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Gu
 			name, verb = path[:i], path[i+1:]
 		}
 		permission, known := credentialVerbs[verb]
+		idToken := verb == "generateIdToken"
 		if r.Method != http.MethodPost || !known || !strings.Contains(name, "/serviceAccounts/") {
 			writeJSON(w, http.StatusNotImplemented, errBody(http.StatusNotImplemented, "UNIMPLEMENTED",
-				"gcp-local's IAM Credentials API does POST /v1/projects/-/serviceAccounts/EMAIL:generateAccessToken, :signBlob and :signJwt only."))
+				"gcp-local's IAM Credentials API does POST /v1/projects/-/serviceAccounts/EMAIL:generateAccessToken, :generateIdToken, :signBlob and :signJwt only."))
 			return
 		}
 		if unescaped, err := url.PathUnescape(name); err == nil {
@@ -209,11 +212,22 @@ func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Gu
 				return
 			}
 		}
-		if verb != "generateAccessToken" {
+		if verb == "signBlob" || verb == "signJwt" {
 			s.serveSign(w, r, verb, canonical)
 			return
 		}
 		email := canonical[strings.LastIndex(canonical, "/")+1:]
+		if idToken {
+			var body struct {
+				Audience string `json:"audience"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Audience == "" {
+				writeJSON(w, http.StatusBadRequest, errBody(400, "INVALID_ARGUMENT", "Audience is required."))
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"token": delivery.MakeIDToken(s.idTokens, email, body.Audience, s.now())})
+			return
+		}
 		lifetime := iamcheck.TokenLifetime
 		var body struct {
 			Lifetime string `json:"lifetime"`

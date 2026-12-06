@@ -37,6 +37,7 @@ var emulated = map[string]struct{ service, path string }{
 	"secret_manager_custom_endpoint":          {"secretmanager", "/v1/"},
 	"secret_manager_regional_custom_endpoint": {"secretmanager", "/v1/"}, // regional secrets: the same service, on regional names
 	"cloudfunctions2_custom_endpoint":         {"functions", "/v2/"},
+	"cloud_run_custom_endpoint":               {"run", "/"},
 	"cloud_run_v2_custom_endpoint":            {"run", "/v2/"},
 	"firestore_custom_endpoint":               {"firestore", "/v1/"},
 	"compute_custom_endpoint":                 {"compute", "/compute/v1/"},

@@ -43,7 +43,7 @@ CREATE TABLE certmanager_refs (
 	PRIMARY KEY (resource, dependency)
 );
 CREATE INDEX certmanager_dependency ON certmanager_refs (dependency);
-` + lro.Schema("certmanager_operations")}
+` + lro.Schema("certmanager_operations"), tlsKeysMigration}
 
 type Service struct {
 	pb.UnimplementedCertificateManagerServer
@@ -291,7 +291,15 @@ func (s *Service) create(parent, kind, id string, input, empty resource) (*longr
 				return nil, err
 			}
 		}
-		return value, s.save(tx, col, value, true)
+		if err := s.save(tx, col, value, true); err != nil {
+			return nil, err
+		}
+		if cert, ok := input.(*pb.Certificate); ok && cert.GetSelfManaged() != nil {
+			if err := s.saveTLSKey(tx, name, cert.GetSelfManaged().GetPemPrivateKey()); err != nil {
+				return nil, err
+			}
+		}
+		return value, nil
 	})
 }
 
@@ -434,7 +442,11 @@ func (s *Service) update(kind string, patch, value resource, mask []string) (*lo
 			v.UpdateTime = now
 			for _, field := range mask {
 				if field == "self_managed" {
+					key := v.GetSelfManaged().GetPemPrivateKey()
 					if err := selfManagedOutputs(v); err != nil {
+						return nil, err
+					}
+					if err := s.saveTLSKey(tx, name, key); err != nil {
 						return nil, err
 					}
 				}

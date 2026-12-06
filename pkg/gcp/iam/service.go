@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"gcp-local/pkg/gcp/delivery"
 	"math/big"
 	"net/http"
 	"sync"
@@ -53,13 +54,18 @@ type Service struct {
 
 	stateDir string
 	now      func() time.Time
-	tokenURL string // key files' token_uri; empty is Google's
+	tokenURL string                 // key files' token_uri; empty is Google's
+	idTokens delivery.IDTokenSource // signs generateIdToken tokens; nil sends unsigned ones
 
 	awsEndpoint string       // aws-local's address, for AWS federation; empty refuses it
 	httpClient  *http.Client // fetches OIDC issuers' keys; nil is a 10 second client
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
+
+	// hierarchy holds the deny policies of folders and the organization.
+	hierarchy      HierarchyScopes
+	hierarchyReady bool // the hierarchy database has this service's tables
 }
 
 // Open starts the service on stateDir. now is the clock; nil means time.Now.
@@ -106,6 +112,10 @@ func (s *Service) Handler() (http.Handler, error) {
 // db returns a project's database, opening and migrating it on first use.
 // Callers hold s.mu.
 func (s *Service) db(project string) (*sql.DB, error) {
+	if project == gcplocal.HierarchyProject {
+		// The operations of folder and organization deny policies.
+		return s.hierarchyDB()
+	}
 	if db, ok := s.dbs[project]; ok {
 		return db, nil
 	}
@@ -470,3 +480,7 @@ func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermis
 	}
 	return iampolicy.Test(ctx, r.GetResource(), r.GetPermissions()), nil
 }
+
+// SetIDTokens makes generateIdToken sign its tokens with src (gcp-local's
+// OIDC signer), so services that verify them accept them.
+func (s *Service) SetIDTokens(src delivery.IDTokenSource) { s.idTokens = src }

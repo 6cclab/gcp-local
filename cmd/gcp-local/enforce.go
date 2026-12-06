@@ -8,6 +8,7 @@ import (
 
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/storage"
@@ -25,7 +26,7 @@ type enforcement struct {
 	addrs  []string // host:port of every enabled service
 }
 
-func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service) *enforcement {
+func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service, hier *hierarchy.Store) *enforcement {
 	e := &enforcement{on: cfg.IAM.Enforce, tokens: iamcheck.NewTokens(nil, nil)}
 	e.tokens.VerifyJWT = accounts.VerifyJWT
 	e.iam = accounts
@@ -42,6 +43,7 @@ func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.
 	e.guard = iamcheck.New(iamcheck.Options{
 		StateDir: cfg.StateDir, Tokens: e.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
 		CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies,
+		Hierarchy: hier,
 	})
 	for _, sc := range cfg.Services {
 		if sc.Enabled {

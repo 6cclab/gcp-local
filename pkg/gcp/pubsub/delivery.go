@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"gcp-local/pkg/gcp/delivery"
+
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -781,6 +783,13 @@ func (s *Service) push(ctx context.Context, sub *pubsubpb.Subscription, m *pubsu
 		return false
 	}
 	req.Header.Set("Content-Type", contentType)
+	if token := cfg.GetOidcToken(); token != nil {
+		audience := token.Audience
+		if audience == "" {
+			audience = cfg.PushEndpoint
+		}
+		req.Header.Set("Authorization", "Bearer "+delivery.IDToken(token.ServiceAccountEmail, audience, s.now()))
+	}
 	res, err := s.PushClient.Do(req)
 	if err != nil {
 		return false
