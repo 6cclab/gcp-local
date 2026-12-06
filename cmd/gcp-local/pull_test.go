@@ -30,9 +30,12 @@ func TestPullPlan(t *testing.T) {
 		"redis:7.2 redis\n" +
 		"postgres:16.14 sql\n" +
 		"mysql:8.0.46 sql\n" +
+		"postgres:13 alloydb\n" +
 		"postgres:14 alloydb\n" +
 		"postgres:15 alloydb\n" +
-		"postgres:16 alloydb"
+		"postgres:16 alloydb\n" +
+		"postgres:17 alloydb\n" +
+		"postgres:18 alloydb"
 	if got := show(plan); got != want {
 		t.Errorf("all:\n%s\nwant:\n%s", got, want)
 	}

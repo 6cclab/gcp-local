@@ -34,6 +34,12 @@ func checkAlloyDB(t *testing.T, base int, output func(string) string) {
 	if got := sqlScan(t, "pgx", dsn("orders-app", "orders-app-password-1"), "SHOW server_version"); len(got) < 3 || got[:3] != "15." {
 		t.Errorf("server version %q", got)
 	}
+	if got := sqlScan(t, "pgx", dsn("orders-iam@example.com", "gcp-local:user:orders-iam@example.com"), "SELECT current_user"); got != "orders-iam@example.com" {
+		t.Errorf("IAM database login: %q", got)
+	}
+	if got := sqlScan(t, "pgx", dsn("orders-app", "orders-app-password-1"), "SHOW work_mem"); got != "8MB" {
+		t.Errorf("work_mem = %q, want 8MB", got)
+	}
 	app := dsn("orders-app", "orders-app-password-1")
 	sqlQuery(t, "pgx", app, "CREATE TABLE orders (id int PRIMARY KEY, item text)", "INSERT INTO orders VALUES (1, 'book')")
 	if got := sqlScan(t, "pgx", app, "SELECT item FROM orders WHERE id = 1"); got != "book" {
@@ -63,7 +69,7 @@ func checkAlloyDB(t *testing.T, base int, output func(string) string) {
 		}
 		users = append(users, u.Name[len(cluster+"/users/"):])
 	}
-	if fmt.Sprint(users) != "[orders-admin orders-app]" {
+	if fmt.Sprint(users) != "[orders-admin orders-app orders-iam@example.com]" {
 		t.Errorf("users: %v", users)
 	}
 	backup, err := client.GetBackup(ctx, &alloydbpb.GetBackupRequest{Name: "projects/my-project/locations/europe-west1/backups/before-release"})

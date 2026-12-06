@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"gcp-local/pkg/containers/dbserver"
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/rest"
 )
@@ -48,7 +50,13 @@ func maskPaths(paths []string, msg proto.Message, allowed []string) []string {
 
 // ---- Clusters ----
 
-func (s *Service) CreateCluster(_ context.Context, r *alloydbpb.CreateClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Service) CreateCluster(ctx context.Context, r *alloydbpb.CreateClusterRequest) (*longrunningpb.Operation, error) {
+	return s.createCluster(ctx, r, false)
+}
+
+func (s *Service) createCluster(_ context.Context, r *alloydbpb.CreateClusterRequest, secondary bool) (*longrunningpb.Operation, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	project, location, err := regionOf(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -57,7 +65,17 @@ func (s *Service) CreateCluster(_ context.Context, r *alloydbpb.CreateClusterReq
 		return nil, err
 	}
 	n := clusterName{project, location, r.GetClusterId()}
-	c, password, err := newCluster(n, r.GetCluster(), s.opts.Now(), randomUID())
+	in := r.GetCluster()
+	var source clusterName
+	if secondary {
+		source, err = parseCluster(in.GetSecondaryConfig().GetPrimaryClusterName())
+		if err != nil || source.Project != n.Project || source == n {
+			return nil, status.Error(codes.InvalidArgument, "Provide a primary cluster in the same project.")
+		}
+		in = cloneCluster(in)
+		in.ClusterType, in.SecondaryConfig = alloydbpb.Cluster_CLUSTER_TYPE_UNSPECIFIED, nil
+	}
+	c, password, err := newCluster(n, in, s.opts.Now(), randomUID())
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +86,20 @@ func (s *Service) CreateCluster(_ context.Context, r *alloydbpb.CreateClusterReq
 		return nil, err
 	}
 	row := &clusterRow{c: c, initialPassword: password, admin: randomID()}
+	if secondary {
+		primary, err := s.loadClusterLocked(source)
+		if err != nil {
+			return nil, err
+		}
+		if primary.c.GetClusterType() != alloydbpb.Cluster_PRIMARY {
+			return nil, status.Error(codes.FailedPrecondition, "The source cluster must be a primary.")
+		}
+		row.admin = primary.admin
+		c.DatabaseVersion = primary.c.DatabaseVersion
+		c.InitialUser = primary.c.InitialUser
+		c.ClusterType = alloydbpb.Cluster_SECONDARY
+		c.SecondaryConfig = &alloydbpb.Cluster_SecondaryConfig{PrimaryClusterName: source.String()}
+	}
 	if r.GetValidateOnly() {
 		return s.doneOpLocked(db, n, n.String(), "create", renderCluster(row))
 	}
@@ -93,7 +125,11 @@ func (s *Service) GetCluster(_ context.Context, r *alloydbpb.GetClusterRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return renderCluster(row), nil
+	out := renderCluster(row)
+	if r.GetView() == alloydbpb.ClusterView_CLUSTER_VIEW_CONTINUOUS_BACKUP {
+		out = s.clusterWithRecovery(out, n)
+	}
+	return out, nil
 }
 
 // ListClusters lists a region's clusters, or every region's with "-".
@@ -120,7 +156,9 @@ func (s *Service) ListClusters(_ context.Context, r *alloydbpb.ListClustersReque
 	return out, err
 }
 
-func (s *Service) UpdateCluster(_ context.Context, r *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Service) UpdateCluster(ctx context.Context, r *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	n, err := parseCluster(r.GetCluster().GetName())
 	if err != nil {
 		return nil, err
@@ -138,10 +176,14 @@ func (s *Service) UpdateCluster(_ context.Context, r *alloydbpb.UpdateClusterReq
 	if err != nil {
 		return nil, err
 	}
+	old := cloneCluster(row.c)
 	if applied := appliedPaths(paths); len(applied) > 0 {
 		if err := rest.ApplyMask(row.c, r.GetCluster(), applied); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkBackupConfig(row.c); err != nil {
+		return nil, err
 	}
 	row.c.UpdateTime = timestamppb.New(s.opts.Now())
 	db, err := s.db(n.Project)
@@ -149,6 +191,23 @@ func (s *Service) UpdateCluster(_ context.Context, r *alloydbpb.UpdateClusterReq
 		return nil, err
 	}
 	if !r.GetValidateOnly() {
+		if row.c.GetContinuousBackupConfig().GetEnabled() != old.GetContinuousBackupConfig().GetEnabled() {
+			if rn := s.runs[n.String()]; rn.isReady() {
+				if _, real := rn.pg.(*pgServer); real {
+					s.mu.Unlock()
+					backupCtx, cancel := context.WithTimeout(ctx, s.opts.StartTimeout)
+					err := s.updateArchive(backupCtx, n, row)
+					cancel()
+					if err != nil {
+						err = errors.Join(err, s.setArchiveEnabled(n, old.GetContinuousBackupConfig().GetEnabled()))
+					}
+					s.mu.Lock()
+					if err != nil {
+						return nil, status.Error(codes.FailedPrecondition, err.Error())
+					}
+				}
+			}
+		}
 		if err := s.saveClusterLocked(db, row); err != nil {
 			return nil, err
 		}
@@ -157,6 +216,8 @@ func (s *Service) UpdateCluster(_ context.Context, r *alloydbpb.UpdateClusterReq
 }
 
 func (s *Service) DeleteCluster(_ context.Context, r *alloydbpb.DeleteClusterRequest) (*longrunningpb.Operation, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	n, err := parseCluster(r.GetName())
 	if err != nil {
 		return nil, err
@@ -177,12 +238,18 @@ func (s *Service) DeleteCluster(_ context.Context, r *alloydbpb.DeleteClusterReq
 	if r.GetValidateOnly() {
 		return s.doneOp(n, n.String(), "delete", &emptypb.Empty{})
 	}
+	for _, inst := range insts {
+		if inst.InstanceType == alloydbpb.Instance_READ_POOL {
+			if err := s.stopPool(n, inst, true); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := s.stopServer(n); err != nil {
 		return nil, err
 	}
-	if err := os.RemoveAll(s.clusterDir(n)); err != nil {
-		// On Linux Docker can leave files only root can remove.
-		log.Printf("alloydb: %s: the data in %s wasn't removed: %v", n.String(), s.clusterDir(n), err)
+	if err := dbserver.Remove(context.Background(), s.opts.Runtime, s.containerName(n), s.clusterDir(n), imageFor(row.c.DatabaseVersion)); err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "Remove cluster data: %v", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -191,11 +258,15 @@ func (s *Service) DeleteCluster(_ context.Context, r *alloydbpb.DeleteClusterReq
 		return nil, err
 	}
 	for _, i := range insts {
+		delete(s.targets, connectorDNS(i.Uid))
 		if _, err := db.Exec(`DELETE FROM alloydb_instances WHERE name = ?`, i.Name); err != nil {
 			return nil, err
 		}
 	}
 	if _, err := db.Exec(`DELETE FROM alloydb_clusters WHERE name = ?`, row.c.Name); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec("DELETE FROM alloydb_cas WHERE uid = ?", row.c.Uid); err != nil {
 		return nil, err
 	}
 	return s.doneOpLocked(db, n, n.String(), "delete", &emptypb.Empty{})
@@ -213,7 +284,7 @@ func (s *Service) doneOp(n clusterName, target, verb string, res proto.Message) 
 
 // RestoreCluster creates a cluster from a backup, with the data the backup
 // holds.
-func (s *Service) RestoreCluster(_ context.Context, r *alloydbpb.RestoreClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Service) RestoreCluster(ctx context.Context, r *alloydbpb.RestoreClusterRequest) (*longrunningpb.Operation, error) {
 	project, location, err := regionOf(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -221,8 +292,11 @@ func (s *Service) RestoreCluster(_ context.Context, r *alloydbpb.RestoreClusterR
 	if err := checkID("cluster", r.GetClusterId()); err != nil {
 		return nil, err
 	}
-	if r.GetContinuousBackupSource() != nil || r.GetBackupSource() == nil {
-		return nil, status.Error(codes.InvalidArgument, "gcp-local restores a cluster from a backup (backup_source). Restoring to a point in time isn't supported.")
+	if r.GetContinuousBackupSource() != nil {
+		return s.restoreContinuous(ctx, clusterName{project, location, r.GetClusterId()}, r)
+	}
+	if r.GetBackupSource() == nil {
+		return nil, status.Error(codes.InvalidArgument, "Provide backup_source or continuous_backup_source.")
 	}
 	bn, err := parseBackup(r.GetBackupSource().GetBackupName())
 	if err != nil {
@@ -287,7 +361,13 @@ func (s *Service) RestoreCluster(_ context.Context, r *alloydbpb.RestoreClusterR
 
 // ---- Instances ----
 
-func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceRequest) (*longrunningpb.Operation, error) {
+func (s *Service) CreateInstance(ctx context.Context, r *alloydbpb.CreateInstanceRequest) (*longrunningpb.Operation, error) {
+	return s.createInstance(ctx, r, false)
+}
+
+func (s *Service) createInstance(_ context.Context, r *alloydbpb.CreateInstanceRequest, secondary bool) (*longrunningpb.Operation, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	cn, err := parseCluster(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -295,7 +375,12 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 	if err := checkID("instance", r.GetInstanceId()); err != nil {
 		return nil, err
 	}
-	inst, err := newInstance(cn, r.GetInstanceId(), r.GetInstance(), s.opts.Now(), randomUID())
+	in := r.GetInstance()
+	if secondary {
+		in = cloneInstance(in)
+		in.InstanceType = alloydbpb.Instance_PRIMARY
+	}
+	inst, err := newInstance(cn, r.GetInstanceId(), in, s.opts.Now(), randomUID())
 	if err != nil {
 		return nil, err
 	}
@@ -307,6 +392,18 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 	row, err := s.loadClusterLocked(cn)
 	if err != nil {
 		return nil, err
+	}
+	if secondary {
+		if row.c.GetClusterType() != alloydbpb.Cluster_SECONDARY {
+			return nil, status.Error(codes.FailedPrecondition, "The cluster must be a secondary.")
+		}
+		source := row.c.GetSecondaryConfig().GetPrimaryClusterName()
+		if !s.runs[source].isReady() {
+			return nil, status.Error(codes.FailedPrecondition, "The source cluster must have a ready primary.")
+		}
+		inst.InstanceType = alloydbpb.Instance_SECONDARY
+	} else if inst.InstanceType == alloydbpb.Instance_PRIMARY && row.c.GetClusterType() == alloydbpb.Cluster_SECONDARY {
+		return nil, status.Error(codes.FailedPrecondition, "Use CreateSecondaryInstance for a secondary cluster.")
 	}
 	db, err := s.db(cn.Project)
 	if err != nil {
@@ -321,23 +418,21 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 	if err != nil {
 		return nil, err
 	}
-	if inst.InstanceType == alloydbpb.Instance_PRIMARY && primary != nil {
+	if inst.InstanceType != alloydbpb.Instance_READ_POOL && primary != nil {
 		return nil, status.Errorf(codes.FailedPrecondition, "Cluster %s already has a primary instance, %s. A cluster has one.", cn.ID, primary.Name[strings.LastIndex(primary.Name, "/")+1:])
 	}
 	if inst.InstanceType == alloydbpb.Instance_READ_POOL && (primary == nil || primary.State != alloydbpb.Instance_READY) {
 		return nil, status.Errorf(codes.FailedPrecondition, "Cluster %s has no READY primary instance. Wait until the primary instance is READY (create it first if it doesn't exist), then create the read pool.", cn.ID)
 	}
+	if inst.InstanceType == alloydbpb.Instance_READ_POOL {
+		if err := s.checkPoolSizeLocked(cn, inst); err != nil {
+			return nil, err
+		}
+	}
 	if r.GetValidateOnly() {
 		return s.doneOpLocked(db, cn, inst.Name, "create", s.renderInstanceLocked(cn, row, inst))
 	}
-	if inst.InstanceType == alloydbpb.Instance_READ_POOL {
-		// It answers with the primary's address: no second server runs.
-		inst.State = alloydbpb.Instance_READY
-		if err := s.saveInstanceLocked(db, inst); err != nil {
-			return nil, err
-		}
-		return s.doneOpLocked(db, cn, inst.Name, "create", s.renderInstanceLocked(cn, row, inst))
-	}
+
 	if err := s.saveInstanceLocked(db, inst); err != nil {
 		return nil, err
 	}
@@ -347,18 +442,28 @@ func (s *Service) CreateInstance(_ context.Context, r *alloydbpb.CreateInstanceR
 	}
 	// The goroutine finishes its own copy, not the one being served.
 	opCopy := proto.Clone(op).(*longrunningpb.Operation)
-	s.launch(cn, row, func(err error) { s.finishCreate(cn, inst.Name, opCopy, err) })
+	done := func(err error) { s.finishCreate(cn, inst, opCopy, err) }
+	if inst.InstanceType == alloydbpb.Instance_READ_POOL {
+		s.launchPool(cn, row, inst, done)
+	} else {
+		s.launch(cn, row, inst, done)
+	}
 	return op, nil
 }
 
 // finishCreate marks a new primary instance READY once its server is up, or
 // removes it when the server couldn't start.
-func (s *Service) finishCreate(cn clusterName, name string, op *longrunningpb.Operation, upErr error) {
+func (s *Service) finishCreate(cn clusterName, created *alloydbpb.Instance, op *longrunningpb.Operation, upErr error) {
 	if s.ctx.Err() != nil {
 		return // gcp-local is stopping; the next start removes the half-made instance
 	}
+	name := created.Name
 	if upErr != nil {
-		s.stopServer(cn)
+		if created.InstanceType == alloydbpb.Instance_READ_POOL {
+			s.stopPool(cn, created, true)
+		} else {
+			s.stopServer(cn)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -378,6 +483,11 @@ func (s *Service) finishCreate(cn clusterName, name string, op *longrunningpb.Op
 		return
 	}
 	inst.State = alloydbpb.Instance_READY
+	if rn := s.runs[inst.Name]; rn.isReady() {
+		inst.IpAddress = rn.addr
+	} else if rn := s.runs[cn.String()]; rn.isReady() {
+		inst.IpAddress = rn.clientAddr
+	}
 	inst.UpdateTime = timestamppb.New(s.opts.Now())
 	s.saveInstanceLocked(db, inst)
 	row, err := s.loadClusterLocked(cn)
@@ -450,7 +560,7 @@ func (s *Service) ListInstances(_ context.Context, r *alloydbpb.ListInstancesReq
 	return out, nil
 }
 
-func (s *Service) UpdateInstance(_ context.Context, r *alloydbpb.UpdateInstanceRequest) (*longrunningpb.Operation, error) {
+func (s *Service) UpdateInstance(ctx context.Context, r *alloydbpb.UpdateInstanceRequest) (*longrunningpb.Operation, error) {
 	cn, id, err := parseChild(r.GetInstance().GetName(), "instances")
 	if err != nil {
 		return nil, err
@@ -462,6 +572,8 @@ func (s *Service) UpdateInstance(_ context.Context, r *alloydbpb.UpdateInstanceR
 	if err := checkMask(paths, updatableInstance); err != nil {
 		return nil, err
 	}
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, err := s.loadClusterLocked(cn)
@@ -478,11 +590,23 @@ func (s *Service) UpdateInstance(_ context.Context, r *alloydbpb.UpdateInstanceR
 	if inst.InstanceType == alloydbpb.Instance_PRIMARY && slices.ContainsFunc(paths, func(p string) bool { return strings.HasPrefix(p, "read_pool_config") }) {
 		return nil, status.Error(codes.InvalidArgument, "read_pool_config is for READ_POOL instances. A PRIMARY instance doesn't have it.")
 	}
+	previous := cloneInstance(inst)
 	if err := rest.ApplyMask(inst, r.GetInstance(), paths); err != nil {
 		return nil, err
 	}
-	if inst.InstanceType == alloydbpb.Instance_READ_POOL && inst.GetReadPoolConfig().GetNodeCount() < 1 {
-		return nil, status.Error(codes.InvalidArgument, "A READ_POOL instance needs read_pool_config.node_count of at least 1.")
+	if inst.InstanceType == alloydbpb.Instance_READ_POOL {
+		if err := s.checkPoolSizeLocked(cn, inst); err != nil {
+			return nil, err
+		}
+	}
+	flagsChanged := !maps.Equal(inst.GetDatabaseFlags(), previous.GetDatabaseFlags())
+	if flagsChanged {
+		if _, err := flagArgs(inst.GetDatabaseFlags()); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkCPUCount(inst.GetMachineConfig().GetCpuCount()); err != nil {
+		return nil, err
 	}
 	inst.UpdateTime = timestamppb.New(s.opts.Now())
 	db, err := s.db(cn.Project)
@@ -490,6 +614,24 @@ func (s *Service) UpdateInstance(_ context.Context, r *alloydbpb.UpdateInstanceR
 		return nil, err
 	}
 	if !r.GetValidateOnly() {
+		restart := inst.GetMachineConfig().GetCpuCount() != previous.GetMachineConfig().GetCpuCount() ||
+			inst.GetReadPoolConfig().GetNodeCount() != previous.GetReadPoolConfig().GetNodeCount() ||
+			inst.GetDatabaseFlags()["max_connections"] != previous.GetDatabaseFlags()["max_connections"]
+		if restart {
+			if err := s.reconfigureLocked(ctx, cn, row, previous, inst); err != nil {
+				return nil, err
+			}
+		} else if flagsChanged {
+			s.mu.Unlock()
+			err := s.reloadFlags(ctx, cn, inst)
+			if err != nil {
+				err = errors.Join(err, s.reloadFlags(context.WithoutCancel(ctx), cn, previous))
+			}
+			s.mu.Lock()
+			if err != nil {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+		}
 		if err := s.saveInstanceLocked(db, inst); err != nil {
 			return nil, err
 		}
@@ -498,6 +640,8 @@ func (s *Service) UpdateInstance(_ context.Context, r *alloydbpb.UpdateInstanceR
 }
 
 func (s *Service) DeleteInstance(_ context.Context, r *alloydbpb.DeleteInstanceRequest) (*longrunningpb.Operation, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	cn, id, err := parseChild(r.GetName(), "instances")
 	if err != nil {
 		return nil, err
@@ -512,13 +656,17 @@ func (s *Service) DeleteInstance(_ context.Context, r *alloydbpb.DeleteInstanceR
 	if err != nil {
 		return nil, err
 	}
-	if inst.InstanceType == alloydbpb.Instance_PRIMARY && len(insts) > 1 {
+	if inst.InstanceType != alloydbpb.Instance_READ_POOL && len(insts) > 1 {
 		return nil, status.Errorf(codes.FailedPrecondition, "Instance %s is the primary and the cluster still has read pool instances. Delete them first.", id)
 	}
 	if r.GetValidateOnly() {
 		return s.doneOp(cn, inst.Name, "delete", &emptypb.Empty{})
 	}
-	if inst.InstanceType == alloydbpb.Instance_PRIMARY {
+	if inst.InstanceType == alloydbpb.Instance_READ_POOL {
+		if err := s.stopPool(cn, inst, true); err != nil {
+			return nil, err
+		}
+	} else {
 		// The server goes; the cluster's data stays for the next primary.
 		if err := s.stopServer(cn); err != nil {
 			return nil, err
@@ -530,6 +678,7 @@ func (s *Service) DeleteInstance(_ context.Context, r *alloydbpb.DeleteInstanceR
 	if err != nil {
 		return nil, err
 	}
+	delete(s.targets, connectorDNS(inst.Uid))
 	if _, err := db.Exec(`DELETE FROM alloydb_instances WHERE name = ?`, inst.Name); err != nil {
 		return nil, err
 	}
@@ -603,6 +752,7 @@ func (s *Service) GetConnectionInfo(_ context.Context, r *alloydbpb.GetConnectio
 	if inst.State != alloydbpb.Instance_READY {
 		return nil, status.Errorf(codes.FailedPrecondition, "Instance %s is %v, so it has no address yet. Wait until it's READY.", id, inst.State)
 	}
+	s.targets[connectorDNS(inst.Uid)] = connectorTarget{name: inst.Name, uid: inst.Uid, clusterUID: row.c.Uid}
 	return &alloydbpb.ConnectionInfo{
 		Name: r.GetParent() + "/connectionInfo", IpAddress: inst.IpAddress, PublicIpAddress: inst.PublicIpAddress, InstanceUid: inst.Uid,
 	}, nil
@@ -613,7 +763,11 @@ func (s *Service) GetConnectionInfo(_ context.Context, r *alloydbpb.GetConnectio
 func userName(cn clusterName, user string) string { return cn.String() + "/users/" + user }
 
 func userOf(cn clusterName, a Account) *alloydbpb.User {
-	return &alloydbpb.User{Name: userName(cn, a.Name), DatabaseRoles: a.Roles, UserType: alloydbpb.User_ALLOYDB_BUILT_IN}
+	typ := alloydbpb.User_ALLOYDB_BUILT_IN
+	if a.IAM {
+		typ = alloydbpb.User_ALLOYDB_IAM_USER
+	}
+	return &alloydbpb.User{Name: userName(cn, a.Name), DatabaseRoles: a.Roles, UserType: typ}
 }
 
 func (s *Service) pgFor(ctx context.Context, cn clusterName) (Postgres, error) {
@@ -687,6 +841,8 @@ func account(ctx context.Context, pg Postgres, name string) (Account, error) {
 }
 
 func (s *Service) CreateUser(ctx context.Context, r *alloydbpb.CreateUserRequest) (*alloydbpb.User, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	cn, err := parseCluster(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -700,10 +856,27 @@ func (s *Service) CreateUser(ctx context.Context, r *alloydbpb.CreateUserRequest
 	}
 	id, roles := r.GetUserId(), r.GetUser().GetDatabaseRoles()
 	if r.GetValidateOnly() {
-		return &alloydbpb.User{Name: userName(cn, id), DatabaseRoles: roles, UserType: alloydbpb.User_ALLOYDB_BUILT_IN}, nil
+		return userOf(cn, Account{Name: id, Roles: roles, IAM: r.GetUser().GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER}), nil
 	}
-	if err := pg.CreateUser(ctx, id, r.GetUser().GetPassword()); err != nil {
+	password := r.GetUser().GetPassword()
+	iam := r.GetUser().GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER
+	var sql *pgServer
+	if iam {
+		var ok bool
+		sql, ok = pg.(*pgServer)
+		if !ok {
+			return nil, status.Error(codes.FailedPrecondition, "IAM database users require a PostgreSQL server.")
+		}
+		password = s.iamPassword(id)
+	}
+	if err := pg.CreateUser(ctx, id, password); err != nil {
 		return nil, userErr(err, "User "+id)
+	}
+	if iam {
+		if err := sql.exec(ctx, "COMMENT ON ROLE %I IS %L", id, iamRoleComment); err != nil {
+			pg.DeleteUser(ctx, id)
+			return nil, userErr(err, "User "+id)
+		}
 	}
 	for _, role := range roles {
 		if err := pg.Grant(ctx, role, id); err != nil {
@@ -725,6 +898,8 @@ func (s *Service) CreateUser(ctx context.Context, r *alloydbpb.CreateUserRequest
 var updatableUser = []string{"password", "database_roles"}
 
 func (s *Service) UpdateUser(ctx context.Context, r *alloydbpb.UpdateUserRequest) (*alloydbpb.User, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	cn, id, err := parseChild(r.GetUser().GetName(), "users")
 	if err != nil {
 		return nil, err
@@ -749,6 +924,9 @@ func (s *Service) UpdateUser(ctx context.Context, r *alloydbpb.UpdateUserRequest
 	}
 	if r.GetValidateOnly() {
 		return userOf(cn, cur), nil
+	}
+	if slices.Contains(paths, "password") && cur.IAM {
+		return nil, status.Error(codes.InvalidArgument, "IAM database users cannot have a password.")
 	}
 	if slices.Contains(paths, "password") {
 		if err := pg.SetPassword(ctx, id, r.GetUser().GetPassword()); err != nil {
@@ -779,6 +957,8 @@ func (s *Service) UpdateUser(ctx context.Context, r *alloydbpb.UpdateUserRequest
 }
 
 func (s *Service) DeleteUser(ctx context.Context, r *alloydbpb.DeleteUserRequest) (*emptypb.Empty, error) {
+	s.topology.Lock()
+	defer s.topology.Unlock()
 	cn, id, err := parseChild(r.GetName(), "users")
 	if err != nil {
 		return nil, err
@@ -801,7 +981,11 @@ func (s *Service) DeleteUser(ctx context.Context, r *alloydbpb.DeleteUserRequest
 
 // ---- Backups ----
 
-func (s *Service) CreateBackup(_ context.Context, r *alloydbpb.CreateBackupRequest) (*longrunningpb.Operation, error) {
+func (s *Service) CreateBackup(ctx context.Context, r *alloydbpb.CreateBackupRequest) (*longrunningpb.Operation, error) {
+	return s.createBackup(ctx, r, false)
+}
+
+func (s *Service) createBackup(_ context.Context, r *alloydbpb.CreateBackupRequest, scheduled bool) (*longrunningpb.Operation, error) {
 	project, location, err := regionOf(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -827,6 +1011,9 @@ func (s *Service) CreateBackup(_ context.Context, r *alloydbpb.CreateBackupReque
 	if err != nil {
 		return nil, err
 	}
+	if scheduled {
+		b.Type = alloydbpb.Backup_AUTOMATED
+	}
 	db, err := s.db(project)
 	if err != nil {
 		return nil, err
@@ -837,7 +1024,7 @@ func (s *Service) CreateBackup(_ context.Context, r *alloydbpb.CreateBackupReque
 		return nil, err
 	}
 	rn := s.runs[cn.String()]
-	if rn == nil {
+	if rn == nil || (scheduled && !rn.isReady()) {
 		return nil, status.Errorf(codes.FailedPrecondition, "Cluster %s has no running primary instance, so there's no data to back up. Create the primary instance first.", cn.ID)
 	}
 	if r.GetValidateOnly() {
@@ -898,6 +1085,13 @@ func (s *Service) finishBackup(cn clusterName, bn backupName, rn *run, image, ad
 		b.Annotations[dataNote] = "not copied: " + dumpErr.Error()
 	} else {
 		b.Annotations[dataNote] = "copied"
+	}
+	if dumpErr != nil && b.Type == alloydbpb.Backup_AUTOMATED {
+		b.State = alloydbpb.Backup_FAILED
+		b.UpdateTime = timestamppb.New(s.opts.Now())
+		s.saveBackupLocked(db, b)
+		s.FinishLocked(db, op, nil, status.New(codes.FailedPrecondition, dumpErr.Error()))
+		return
 	}
 	b.State, b.SizeBytes = alloydbpb.Backup_READY, size
 	b.UpdateTime, b.CreateCompletionTime = timestamppb.New(s.opts.Now()), timestamppb.New(s.opts.Now())

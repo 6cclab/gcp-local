@@ -24,7 +24,7 @@ import (
 	"gcp-local/pkg/local"
 )
 
-func TestRealPostgres(t *testing.T) {
+func TestDockerPostgres(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}

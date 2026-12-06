@@ -25,9 +25,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -43,8 +45,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/containers/dbserver"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/lro"
+	"gcp-local/pkg/gcp/postgres"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
 )
@@ -68,7 +73,16 @@ CREATE TABLE alloydb_backups (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + lro.Schema("alloydb_operations")}
+` + lro.Schema("alloydb_operations"), `
+CREATE TABLE alloydb_cas (
+  uid TEXT PRIMARY KEY,
+  cert BLOB NOT NULL,
+  key BLOB NOT NULL
+);`, `
+CREATE TABLE alloydb_switchovers (
+  source TEXT PRIMARY KEY,
+  destination TEXT NOT NULL
+);`}
 
 // KindAlloyDB labels the containers of AlloyDB clusters.
 const KindAlloyDB = "alloydb"
@@ -83,6 +97,9 @@ const (
 // Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
+	Storage postgres.ObjectStore
+	Tokens  *iamcheck.Tokens
+	Allowed func(member, permission, resource string) bool
 	// Dial connects to a server; nil opens a real connection.
 	Dial Dial
 	// Now is the clock; nil means time.Now.
@@ -97,13 +114,19 @@ type Service struct {
 	alloydbpb.UnimplementedAlloyDBAdminServer
 	*lro.Store
 
-	opts     Options
-	stateDir string
-	stateKey string
+	topology     sync.Mutex
+	networkMu    sync.Mutex
+	networkReady bool
+	opts         Options
+	stateDir     string
+	stateKey     string
+	iamKey       string
 
-	mu   sync.Mutex
-	dbs  map[string]*sql.DB
-	runs map[string]*run // by cluster name
+	mu        sync.Mutex
+	dbs       map[string]*sql.DB
+	runs      map[string]*run // by cluster name
+	targets   map[string]connectorTarget
+	connector net.Listener
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -115,13 +138,19 @@ type run struct {
 	cancel context.CancelFunc
 	// ready closes once the server accepts logins or has failed to start;
 	// addr and pg, or err, are set before.
-	ready chan struct{}
-	addr  string
-	pg    Postgres
-	err   error
+	ready      chan struct{}
+	addr       string
+	clientAddr string
+	nodes      []string
+	next       atomic.Uint64
+	pg         Postgres
+	err        error
 }
 
 func (r *run) isReady() bool {
+	if r == nil {
+		return false
+	}
 	select {
 	case <-r.ready:
 		return r.err == nil
@@ -153,8 +182,15 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.StartTimeout == 0 {
 		opts.StartTimeout = 3 * time.Minute
 	}
+	if opts.Tokens == nil {
+		opts.Tokens = iamcheck.NewTokens(opts.Now, nil)
+	}
+	iamKey, err := loadIAMKey(stateDir)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir), dbs: map[string]*sql.DB{}, runs: map[string]*run{}, ctx: ctx, cancel: cancel}
+	s := &Service{opts: opts, stateDir: stateDir, iamKey: iamKey, stateKey: local.StateKey(stateDir), dbs: map[string]*sql.DB{}, runs: map[string]*run{}, targets: map[string]connectorTarget{}, ctx: ctx, cancel: cancel}
 	s.Store = &lro.Store{Table: "alloydb_operations", Lock: &s.mu, DB: s.db}
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
@@ -183,6 +219,9 @@ func (s *Service) recoverLocked(project string) error {
 	if err != nil {
 		return err
 	}
+	if err := s.recoverSwitchoversLocked(db); err != nil {
+		return err
+	}
 	open, err := s.UnfinishedLocked(db)
 	if err != nil {
 		return err
@@ -194,6 +233,10 @@ func (s *Service) recoverLocked(project string) error {
 	if err != nil {
 		return err
 	}
+	// Start primaries before their downstream clusters.
+	slices.SortStableFunc(insts, func(a, b *alloydbpb.Instance) int {
+		return int(a.InstanceType) - int(b.InstanceType)
+	})
 	started := map[string]bool{}
 	for _, inst := range insts {
 		cn, _, err := parseChild(inst.Name, "instances")
@@ -207,10 +250,24 @@ func (s *Service) recoverLocked(project string) error {
 			}
 			continue
 		}
-		if inst.InstanceType == alloydbpb.Instance_PRIMARY && !started[cn.String()] {
+		if row, err := s.loadClusterLocked(cn); err == nil {
+			s.targets[connectorDNS(inst.Uid)] = connectorTarget{name: inst.Name, uid: inst.Uid, clusterUID: row.c.Uid}
+		}
+		if inst.InstanceType != alloydbpb.Instance_READ_POOL && !started[cn.String()] {
 			started[cn.String()] = true
 			if row, err := s.loadClusterLocked(cn); err == nil {
-				s.launch(cn, row, nil)
+				if err := s.recoverUpgrade(cn, row.c.DatabaseVersion); err != nil {
+					return err
+				}
+				s.launch(cn, row, inst, nil)
+			}
+		}
+	}
+	for _, inst := range insts {
+		if inst.State == alloydbpb.Instance_READY && inst.InstanceType == alloydbpb.Instance_READ_POOL {
+			cn, _, _ := parseChild(inst.Name, "instances")
+			if row, err := s.loadClusterLocked(cn); err == nil {
+				s.launchPool(cn, row, inst, nil)
 			}
 		}
 	}
@@ -236,7 +293,13 @@ func (s *Service) labels() map[string]string {
 }
 
 func (s *Service) containerName(n clusterName) string {
-	return "gcp-local-alloydb-" + s.stateKey + "-" + n.Project + "-" + n.Location + "-" + n.ID
+	prefix := "gcp-local-alloydb-" + s.stateKey + "-"
+	name := prefix + n.Project + "-" + n.Location + "-" + n.ID
+	if len(name) > 63 {
+		sum := sha256.Sum256([]byte(n.String()))
+		return prefix + hex.EncodeToString(sum[:12])
+	}
+	return name
 }
 
 // clusterDir holds a cluster's data, in the state directory. It outlasts the
@@ -277,7 +340,12 @@ func (s *Service) closeDBs() error {
 
 // Close stops the servers and closes the databases.
 func (s *Service) Close() error {
+	s.mu.Lock()
 	s.cancel()
+	if s.connector != nil {
+		s.connector.Close()
+	}
+	s.mu.Unlock()
 	s.wg.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -289,6 +357,9 @@ func (s *Service) Close() error {
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.StopAll(ctx, s.labels())
+		if rt, ok := s.opts.Runtime.(postgres.NetworkRuntime); ok && s.networkReady {
+			_ = rt.RemoveNetwork(ctx, s.networkName())
+		}
 		cancel()
 	}
 	return s.closeDBs()
@@ -303,7 +374,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := r.Register(alloydbpb.File_google_cloud_alloydb_v1_service_proto.Services().ByName("AlloyDBAdmin"), s); err != nil {
 		return nil, err
 	}
-	// AlloyDB's service config routes operations under /v1/.
+	if err := s.registerConnectors(g, r); err != nil {
+		return nil, err
+	} // AlloyDB's service config routes operations under /v1/.
 	ops := longrunningpb.File_google_longrunning_operations_proto.Services().ByName("Operations")
 	for _, x := range []struct {
 		method string
@@ -339,7 +412,11 @@ func marshal(m proto.Message) string {
 	return string(b)
 }
 
-func (s *Service) saveClusterLocked(db *sql.DB, r *clusterRow) error {
+type sqlWriter interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func (s *Service) saveClusterLocked(db sqlWriter, r *clusterRow) error {
 	_, err := db.Exec(`INSERT INTO alloydb_clusters (name, spec, port, admin_password, initial_password) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (name) DO UPDATE SET spec = excluded.spec, port = excluded.port, admin_password = excluded.admin_password, initial_password = excluded.initial_password`,
 		r.c.Name, marshal(r.c), r.port, r.admin, r.initialPassword)
@@ -384,7 +461,7 @@ func (s *Service) listClustersLocked(db *sql.DB, prefix string) ([]*clusterRow, 
 	return out, rows.Err()
 }
 
-func (s *Service) saveInstanceLocked(db *sql.DB, inst *alloydbpb.Instance) error {
+func (s *Service) saveInstanceLocked(db sqlWriter, inst *alloydbpb.Instance) error {
 	_, err := db.Exec(`INSERT INTO alloydb_instances (name, spec) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET spec = excluded.spec`, inst.Name, marshal(inst))
 	return err
 }
@@ -441,7 +518,7 @@ func (s *Service) clusterInstancesLocked(cn clusterName) ([]*alloydbpb.Instance,
 func (s *Service) primaryLocked(cn clusterName) (*alloydbpb.Instance, error) {
 	insts, err := s.clusterInstancesLocked(cn)
 	for _, i := range insts {
-		if i.InstanceType == alloydbpb.Instance_PRIMARY {
+		if i.InstanceType != alloydbpb.Instance_READ_POOL {
 			return i, err
 		}
 	}
@@ -527,18 +604,29 @@ func cloneBackup(b *alloydbpb.Backup) *alloydbpb.Backup { return proto.Clone(b).
 // launch starts a cluster's server in the background and records it in
 // s.runs. done, if set, is called once the server is up or has failed.
 // Callers hold s.mu.
-func (s *Service) launch(n clusterName, row *clusterRow, done func(error)) *run {
+func (s *Service) launch(n clusterName, row *clusterRow, inst *alloydbpb.Instance, done func(error)) *run {
+	var source *replicaSource
+	if name := row.c.GetSecondaryConfig().GetPrimaryClusterName(); name != "" {
+		cn, _ := parseCluster(name)
+		source = &replicaSource{cn, row.admin, s.runs[name]}
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	rn := &run{cancel: cancel, ready: make(chan struct{})}
 	s.runs[n.String()] = rn
 	version, port, admin, initialUser, initialPassword := row.c.DatabaseVersion, row.port, row.admin, row.c.GetInitialUser().GetUser(), row.initialPassword
+	continuous := row.c.GetContinuousBackupConfig().GetEnabled()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer cancel()
-		addr, pg, err := s.up(ctx, n, version, port, admin, initialUser, initialPassword)
+		addr, pg, err := s.up(ctx, n, version, port, admin, initialUser, initialPassword, inst, source, continuous)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("alloydb: %s: %v", n.String(), err)
+		}
+		if _, real := pg.(*pgServer); real && err == nil {
+			rn.clientAddr, err = s.listenDatabase(ctx, n, inst.Name, inst.IpAddress, addr)
+		}
+		if err != nil {
+			cancel()
 		}
 		rn.addr, rn.pg, rn.err = addr, pg, err
 		if err == nil {
@@ -571,7 +659,7 @@ func (s *Service) restoreFile(n clusterName) string {
 }
 
 // up pulls the image, starts the server and waits until it accepts logins.
-func (s *Service) up(ctx context.Context, n clusterName, version alloydbpb.DatabaseVersion, port int, admin, initialUser, initialPassword string) (string, Postgres, error) {
+func (s *Service) up(ctx context.Context, n clusterName, version alloydbpb.DatabaseVersion, port int, admin, initialUser, initialPassword string, inst *alloydbpb.Instance, source *replicaSource, continuous bool) (string, Postgres, error) {
 	rt := s.opts.Runtime
 	if rt == nil {
 		return "", nil, errors.New("no container runtime is set up")
@@ -586,15 +674,90 @@ func (s *Service) up(ctx context.Context, n clusterName, version alloydbpb.Datab
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		return "", nil, err
 	}
+	network := ""
+	if rt, ok := rt.(postgres.NetworkRuntime); ok {
+		network = s.networkName()
+		if err := s.ensureNetwork(ctx, rt); err != nil {
+			return "", nil, err
+		}
+	}
+	if err := s.writeFlags(n, inst.GetDatabaseFlags()); err != nil {
+		return "", nil, err
+	}
+	cpu := int64(inst.GetMachineConfig().GetCpuCount())
+	mount := "/var/lib/postgresql/data"
+	if version == alloydbpb.DatabaseVersion_POSTGRES_18 {
+		mount = "/var/lib/postgresql"
+	}
 	c := containers.Container{
+		Network: network, Args: postgres.ReplicationArgs("wal_keep_size=256MB"), CPUQuota: cpu * 100000, Memory: cpu * (8 << 30),
 		Image: image, Name: s.containerName(n), Port: postgresPort,
-		Labels: s.labels(), Mounts: map[string]string{data: "/var/lib/postgresql/data"},
+		Labels: s.labels(), Mounts: map[string]string{data: mount, filepath.Join(dir, "settings"): "/alloydb-settings"},
 		Env: map[string]string{
 			"POSTGRES_USER": localAdmin, "POSTGRES_DB": "postgres", "POSTGRES_PASSWORD": admin,
-			"PGDATA": "/var/lib/postgresql/data/pgdata",
+			"PGDATA": mount + "/pgdata",
 		},
 	}
-	if entries, _ := os.ReadDir(data); len(entries) == 0 {
+	_, real := rt.(postgres.StreamRuntime)
+	c.KeepOnExit = real
+	archive := real && inst.GetInstanceType() != alloydbpb.Instance_READ_POOL
+	if archive {
+		if err := s.configureArchive(n, &c, continuous); err != nil {
+			return "", nil, err
+		}
+	}
+	if source != nil {
+		if source.run == nil {
+			return "", nil, errors.New("the replica source is unavailable")
+		}
+		select {
+		case <-source.run.ready:
+			if source.run.err != nil {
+				return "", nil, source.run.err
+			}
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		}
+		if pg, ok := source.run.pg.(*pgServer); ok {
+			var required int
+			if err := pg.db.QueryRowContext(ctx, "SELECT current_setting('max_connections')::int").Scan(&required); err != nil {
+				return "", nil, err
+			}
+			configured, _ := strconv.Atoi(inst.GetDatabaseFlags()["max_connections"])
+			if configured == 0 {
+				configured = 100
+			}
+			if required > configured {
+				c.Args = append(c.Args, "-c", "max_connections="+strconv.Itoa(required))
+			}
+		}
+		if _, err := os.Stat(filepath.Join(data, "pgdata", "PG_VERSION")); errors.Is(err, os.ErrNotExist) {
+			dsn := "host=" + s.containerName(source.name) + " user=" + localAdmin +
+				" password=" + dbserver.QuoteConnValue(source.admin) + " sslmode=disable"
+			seedCtx, cancel := context.WithTimeout(ctx, s.opts.StartTimeout)
+			defer cancel()
+			if err := postgres.Seed(seedCtx, rt, c, data, dsn); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	// Existing data may have been initialized before replication was enabled.
+	c.Command = []string{"sh", "-ec", `
+if [ "${ALLOYDB_ARCHIVE:-}" = 1 ]; then
+    chown postgres:postgres /alloydb-wal
+fi
+if [ -f "$PGDATA/pg_hba.conf.gcp-local-before-fence" ]; then
+    cat "$PGDATA/pg_hba.conf.gcp-local-before-fence" > "$PGDATA/pg_hba.conf"
+    rm "$PGDATA/pg_hba.conf.gcp-local-before-fence"
+fi
+if [ -s "$PGDATA/pg_hba.conf" ] && ! grep -q "^host replication all all scram-sha-256$" "$PGDATA/pg_hba.conf"; then
+  echo "host replication all all scram-sha-256" >> "$PGDATA/pg_hba.conf"
+fi
+if [ -f "$PGDATA/postgresql.conf" ] && ! grep -Fq "'/alloydb-settings/flags.conf'" "$PGDATA/postgresql.conf"; then
+    echo "include_if_exists = '/alloydb-settings/flags.conf'" >> "$PGDATA/postgresql.conf"
+fi
+exec docker-entrypoint.sh "$@"`, "sh"}
+	if entries, _ := os.ReadDir(data); source == nil && len(entries) == 0 {
 		// A new server runs the setup script once, then loads the backup it
 		// was restored from.
 		if err := os.MkdirAll(init, 0o700); err != nil {
@@ -604,48 +767,112 @@ func (s *Service) up(ctx context.Context, n clusterName, version alloydbpb.Datab
 		if err := os.WriteFile(filepath.Join(init, "00-gcp-local.sql"), []byte(initSQL(initialUser, initialPassword)), 0o600); err != nil {
 			return "", nil, err
 		}
+		if err := os.WriteFile(filepath.Join(init, "01-replication.sh"), []byte("#!/bin/sh\necho 'host replication all all scram-sha-256' >> \"$PGDATA/pg_hba.conf\"\n"), 0o755); err != nil {
+			return "", nil, err
+		}
+		if err := os.WriteFile(filepath.Join(init, "02-flags.sh"), []byte("#!/bin/sh\necho \"include_if_exists = '"+flagConfigPath+"'\" >> \"$PGDATA/postgresql.conf\"\n"), 0o755); err != nil {
+			return "", nil, err
+		}
 		if dump, err := os.ReadFile(s.restoreFile(n)); err == nil {
 			if err := os.WriteFile(filepath.Join(init, "restore.dump"), dump, 0o644); err != nil {
 				return "", nil, err
 			}
-			if err := os.WriteFile(filepath.Join(init, "10-restore.sh"), []byte(restoreScript), 0o755); err != nil {
+			script := restoreScript
+			if _, err := os.Stat(filepath.Join(dir, "strict-restore")); err == nil {
+				script = "#!/bin/sh\nexec psql -X -v ON_ERROR_STOP=1 --username \"$POSTGRES_USER\" --dbname template1 -f /docker-entrypoint-initdb.d/restore.dump\n"
+			}
+			if err := os.WriteFile(filepath.Join(init, "10-restore.sh"), []byte(script), 0o755); err != nil {
 				return "", nil, err
 			}
 		}
 		c.Mounts[init] = "/docker-entrypoint-initdb.d"
 	}
 
-	if port == 0 {
+	if port == 0 && source == nil {
 		port = 5432 // a stack with one database is where clients expect it
 	}
-	c.HostPort = strconv.Itoa(port)
+	if port != 0 {
+		c.HostPort = strconv.Itoa(port)
+	}
 	addr, err := rt.Start(ctx, c)
 	if err != nil && ctx.Err() == nil {
 		c.HostPort = "" // the port is taken: any free one will do
 		addr, err = rt.Start(ctx, c)
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("the server couldn't start: %v", err)
+		return "", nil, serverStartError(ctx, rt, c.Name, err)
 	}
 	deadline := time.NewTimer(s.opts.StartTimeout)
 	defer deadline.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
+	attempts := 0
 	for {
 		pg, err := s.opts.Dial(ctx, addr, admin)
 		if err == nil {
+			if _, pending := os.Stat(filepath.Join(dir, "promote-pending")); pending == nil && source == nil {
+				if pg, ok := pg.(*pgServer); ok {
+					if err := promotePostgres(ctx, pg); err != nil {
+						pg.Close()
+						return "", nil, err
+					}
+				}
+				os.Remove(filepath.Join(dir, "promote-pending"))
+			}
+			if _, staged := os.Stat(filepath.Join(dir, "recovery-pending")); staged == nil {
+				if pg, ok := pg.(*pgServer); ok {
+					if err := clearRecoverySettings(ctx, pg); err != nil {
+						pg.Close()
+						return "", nil, err
+					}
+				}
+				os.Remove(filepath.Join(dir, "recovery-pending"))
+			}
+			if archive && source == nil && continuous {
+				baseCtx, cancel := context.WithTimeout(ctx, s.opts.StartTimeout)
+				err := s.ensureBaseBackup(baseCtx, n, c, admin)
+				cancel()
+				if err != nil {
+					pg.Close()
+					return "", nil, err
+				}
+			}
 			os.Remove(s.restoreFile(n)) // loaded
+			if source != nil {
+				// Keep the previous primary's data until reverse replication starts.
+				_ = dbserver.Remove(ctx, rt, c.Name+"-previous", filepath.Join(dir, "data.previous"), image)
+			}
 			return addr, pg, nil
+		}
+		attempts++
+		if attempts%4 == 0 {
+			if rt, ok := rt.(interface {
+				ContainerRunning(context.Context, string) (bool, error)
+			}); ok {
+				if running, inspectErr := rt.ContainerRunning(ctx, c.Name); inspectErr == nil && !running {
+					return "", nil, serverStartError(ctx, s.opts.Runtime, c.Name, err)
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return "", nil, ctx.Err()
 		case <-deadline.C:
-			rt.Stop(context.Background(), c.Name)
-			return "", nil, fmt.Errorf("the server didn't accept logins in %v: %v", s.opts.StartTimeout, err)
+			return "", nil, serverStartError(ctx, rt, c.Name, fmt.Errorf("the server didn't accept logins in %v: %w", s.opts.StartTimeout, err))
 		case <-tick.C:
 		}
 	}
+}
+
+func serverStartError(ctx context.Context, runtime containers.Runtime, container string, err error) error {
+	if rt, ok := runtime.(interface {
+		ContainerLogs(context.Context, string) string
+	}); ok {
+		if log := rt.ContainerLogs(ctx, container); log != "" {
+			return fmt.Errorf("the server couldn't start: %w: %s", err, log)
+		}
+	}
+	return fmt.Errorf("the server couldn't start: %w", err)
 }
 
 // initSQL is what a new server runs once, as it is created: the role AlloyDB's
@@ -789,7 +1016,11 @@ func (s *Service) renderInstanceLocked(cn clusterName, row *clusterRow, inst *al
 	out.Etag = ""
 	out.Etag = etagOf(out)
 	if out.State == alloydbpb.Instance_READY {
-		rn := s.runs[cn.String()]
+		key := cn.String()
+		if out.InstanceType == alloydbpb.Instance_READ_POOL {
+			key = out.Name
+		}
+		rn := s.runs[key]
 		switch {
 		case rn == nil || (!rn.isReady() && rn.failed() == nil):
 			out.State = alloydbpb.Instance_MAINTENANCE
@@ -799,6 +1030,14 @@ func (s *Service) renderInstanceLocked(cn clusterName, row *clusterRow, inst *al
 	}
 	if out.State == alloydbpb.Instance_READY || out.State == alloydbpb.Instance_CREATING {
 		out.IpAddress, out.PublicIpAddress = address(row.port), address(row.port)
+		if rn := s.runs[cn.String()]; rn.isReady() && rn.clientAddr != "" {
+			out.IpAddress, out.PublicIpAddress = rn.clientAddr, rn.clientAddr
+		}
+		if out.InstanceType == alloydbpb.Instance_READ_POOL {
+			if rn := s.runs[out.Name]; rn.isReady() {
+				out.IpAddress, out.PublicIpAddress = rn.addr, rn.addr
+			}
+		}
 		if out.State == alloydbpb.Instance_CREATING {
 			out.IpAddress, out.PublicIpAddress = "", ""
 		}
@@ -812,4 +1051,17 @@ func renderCluster(r *clusterRow) *alloydbpb.Cluster {
 	out := cloneCluster(r.c)
 	out.Etag = ""
 	return out
+}
+
+func (s *Service) ensureNetwork(ctx context.Context, rt postgres.NetworkRuntime) error {
+	s.networkMu.Lock()
+	defer s.networkMu.Unlock()
+	if s.networkReady {
+		return nil
+	}
+	if err := rt.EnsureNetwork(ctx, s.networkName(), s.labels()); err != nil {
+		return err
+	}
+	s.networkReady = true
+	return nil
 }
