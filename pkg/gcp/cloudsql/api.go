@@ -3,6 +3,7 @@ package cloudsql
 import (
 	"encoding/json"
 	"errors"
+	"gcp-local/pkg/gcp/postgres"
 	"io"
 	"net/http"
 	"sort"
@@ -416,9 +417,13 @@ func flags(version string) []any {
 	}
 	switch versions[version].engine.name {
 	case "postgres":
-		add("max_connections", "INTEGER", spec{"minValue": "14", "maxValue": "262143", "requiresRestart": true})
-		add("log_min_duration_statement", "INTEGER", spec{"minValue": "-1", "maxValue": "2147483647"})
-		add("work_mem", "INTEGER", spec{"minValue": "64", "maxValue": "2147483647"})
+		for _, flag := range postgres.IntegerFlags() {
+			extra := spec{"minValue": strconv.FormatInt(flag.Min, 10), "maxValue": strconv.FormatInt(flag.Max, 10)}
+			if flag.Restart {
+				extra["requiresRestart"] = true
+			}
+			add(flag.Name, "INTEGER", extra)
+		}
 	case "mysql":
 		add("max_connections", "INTEGER", spec{"minValue": "1", "maxValue": "100000"})
 		add("slow_query_log", "BOOLEAN", nil)

@@ -1,7 +1,6 @@
 package cloudsql
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -11,12 +10,10 @@ import (
 	"strings"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcp/postgres"
 )
 
-type sqlNetwork interface {
-	EnsureNetwork(context.Context, string, map[string]string) error
-	RemoveNetwork(context.Context, string) error
-}
+type sqlNetwork = postgres.NetworkRuntime
 
 func (s *Service) networkName() string { return "gcp-local-sql-" + s.stateKey }
 
@@ -95,21 +92,8 @@ func (s *Service) seedPostgresReplica(ctx context.Context, c containers.Containe
 		return err
 	}
 	host := containerName(s.stateKey, project, master)
-	helper := containers.Container{
-		Name: c.Name + "-seed", Image: c.Image, Labels: s.labels(), Network: c.Network, Unpublished: true,
-		Mounts:  map[string]string{filepath.Join(dir, "data"): "/seed"},
-		Env:     map[string]string{"REPLICATION_DSN": "host=" + host + " user=" + adminUser + " password=" + quoteConnValue(password) + " sslmode=require"},
-		Command: []string{"sh", "-ec", `chown postgres:postgres /seed; exec gosu postgres pg_basebackup --dbname="$REPLICATION_DSN" -D /seed/pgdata -X stream -R --checkpoint=fast`},
-	}
-	var logs bytes.Buffer
-	code, err := s.opts.Runtime.Run(ctx, helper, &logs)
-	if err != nil {
-		return err
-	}
-	if code != 0 {
-		return fmt.Errorf("seed PostgreSQL replica: %s", containers.LastLines(logs.String(), 5))
-	}
-	return nil
+	return postgres.Seed(ctx, s.opts.Runtime, c, filepath.Join(dir, "data"),
+		"host="+host+" user="+adminUser+" password="+quoteConnValue(password)+" sslmode=require")
 }
 
 func mysqlReplicationSyntax(version string) (change, source, start, stop, reset string) {
@@ -233,7 +217,7 @@ func replicationArgs(c containers.Container, version string, replica bool) []str
 		if version == "POSTGRES_12" {
 			retention = "wal_keep_segments=16"
 		}
-		return []string{"-c", "wal_level=replica", "-c", "password_encryption=scram-sha-256", "-c", retention}
+		return postgres.ReplicationArgs(retention)
 	case mysqlEngine:
 		// Server IDs must differ for transactions to be relayed.
 		id := uint32(2166136261)

@@ -7,6 +7,8 @@ cloud.google.com/go/aiplatform v1.127.1 h1:0nZLMFDhco+Swl6+hFuyVm9ipwM9dtpjuUIHH
 cloud.google.com/go/aiplatform v1.127.1/go.mod h1:Sa+alG5a3z5mdqVtP5f8ytG2XFZN7sKFTXTHjyBPRUI=
 cloud.google.com/go/alloydb v1.33.1 h1:R1sSbm+mQMid3dBF604dR2wuNL87dMBpWEJqyma9Hd0=
 cloud.google.com/go/alloydb v1.33.1/go.mod h1:LQ1M5pgEolh9lf6z/25SQtD6pCq8vVcDt3lpmzvQ8is=
+cloud.google.com/go/alloydbconn v1.20.0 h1:Ll3GSOlPsqjmh+NgBhMQKl7qSZQoOxjMbunuC0zRuDY=
+cloud.google.com/go/alloydbconn v1.20.0/go.mod h1:UJC2Yl4yKK/kNoaKM3bZE506FfVuHXfCA/lJTkDXU4c=
 cloud.google.com/go/artifactregistry v1.28.1 h1:NEyF9KX/XcJ4BCsGOtljIj+TIpmHonOH1DbSb5s2tYU=
 cloud.google.com/go/artifactregistry v1.28.1/go.mod h1:vb39UEbrny9nePQZEvqDvc9ojlDB7HVnl4uFU7HeoYE=
 cloud.google.com/go/auth v0.24.4 h1:m49juFKXOaeRwmLgcrd3e4hrwqLDe1+4g8fH0EoznUU=

@@ -31,6 +31,7 @@ import (
 	"gcp-local/pkg/gcp/run"
 	"gcp-local/pkg/gcp/scheduler"
 	"gcp-local/pkg/gcp/spanner"
+	"gcp-local/pkg/gcp/storage"
 	"gcp-local/pkg/gcp/workflows"
 )
 
@@ -99,6 +100,11 @@ func openServices(t *testing.T) {
 	t.Cleanup(func() { rd.Close() })
 	_, err = rd.Handler()
 	check(err)
+
+	store, err := storage.Open(dir, nil)
+	check(err)
+	t.Cleanup(func() { store.Close() })
+	store.Handler()
 
 	adb, err := alloydb.Open(dir, alloydb.Options{})
 	check(err)

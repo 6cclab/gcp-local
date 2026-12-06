@@ -51,13 +51,13 @@ func TestParseNames(t *testing.T) {
 func TestVersions(t *testing.T) {
 	for v, image := range map[alloydbpb.DatabaseVersion]string{
 		alloydbpb.DatabaseVersion_POSTGRES_14: "postgres:14", alloydbpb.DatabaseVersion_POSTGRES_15: "postgres:15", alloydbpb.DatabaseVersion_POSTGRES_16: "postgres:16",
-		alloydbpb.DatabaseVersion_POSTGRES_13: "", alloydbpb.DatabaseVersion_POSTGRES_17: "", alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED: "",
+		alloydbpb.DatabaseVersion_POSTGRES_13: "postgres:13", alloydbpb.DatabaseVersion_POSTGRES_17: "postgres:17", alloydbpb.DatabaseVersion_POSTGRES_18: "postgres:18", alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED: "",
 	} {
 		if got := imageFor(v); got != image {
 			t.Errorf("%v: image %q, want %q", v, got, image)
 		}
 	}
-	if got := strings.Join(PullImages, " "); got != "postgres:14 postgres:15 postgres:16" {
+	if got := strings.Join(PullImages, " "); got != "postgres:13 postgres:14 postgres:15 postgres:16 postgres:17 postgres:18" {
 		t.Errorf("pull images: %s", got)
 	}
 	if imageFor(defaultVersion) == "" {
