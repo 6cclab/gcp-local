@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -145,6 +146,9 @@ func (s *Service) saveLoop() {
 	for {
 		select {
 		case <-t.C:
+			if err := s.Tick(s.ctx); err != nil && s.ctx.Err() == nil {
+				log.Printf("bigtable: backup and stream maintenance: %v", err)
+			}
 			if s.dirty.Pending() {
 				s.saveRows(s.ctx, false)
 			}
@@ -311,6 +315,10 @@ func (s *Service) loadInstanceRows(ctx context.Context, instance, file string) e
 	for _, id := range ids {
 		exists[id] = true
 	}
+	return loadTableRows(ctx, client, f, func(id string) (string, bool) { return id, exists[id] })
+}
+
+func loadTableRows(ctx context.Context, client *bigtable.Client, f io.Reader, target func(string) (string, bool)) error {
 	var (
 		table string
 		skip  bool
@@ -336,11 +344,13 @@ func (s *Service) loadInstanceRows(ctx context.Context, instance, file string) e
 		}
 		return nil
 	}
-	err = readRows(f, func(id string) error {
+	err := readRows(f, func(id string) error {
 		if err := flush(); err != nil {
 			return err
 		}
-		table, skip = id, !exists[id] // a table that's gone since the rows were saved
+		var exists bool
+		table, exists = target(id)
+		skip = !exists
 		return nil
 	}, func(key []byte, cells []cell) error {
 		if skip || len(cells) == 0 {

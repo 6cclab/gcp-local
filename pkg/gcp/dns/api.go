@@ -34,6 +34,7 @@ const maxBody = 10 << 20
 type call struct {
 	s       *Service
 	method  string
+	beta    bool
 	q       url.Values
 	body    []byte
 	project string
@@ -63,15 +64,8 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rest, ok := strings.CutPrefix(path, "/dns/")
-	if ok {
-		// Only the version segment: v1 and v1beta2 share one implementation.
-		version, after, _ := strings.Cut(rest, "/")
-		if version != "v1" && version != "v1beta2" {
-			ok = false
-		}
-		rest = after
-	}
-	if !ok {
+	version, rest, _ := strings.Cut(rest, "/")
+	if !ok || (version != "v1" && version != "v1beta2") {
 		writeError(w, notFound("The requested URL %s was not found on this server.", r.URL.Path))
 		return
 	}
@@ -105,7 +99,7 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	c := &call{s: s, method: r.Method, q: r.URL.Query(), body: body, project: project, db: db}
+	c := &call{s: s, method: r.Method, beta: version == "v1beta2", q: r.URL.Query(), body: body, project: project, db: db}
 	status, out, err := c.route(segs[2:])
 	if err != nil {
 		writeError(w, err)
@@ -143,7 +137,14 @@ func methodNotAllowed(method string) error {
 func (c *call) route(segs []string) (int, any, error) {
 	n := len(segs)
 	if n == 0 {
-		return 0, nil, notImplemented("Getting a project isn't supported by gcp-local.")
+		if c.method != http.MethodGet {
+			return 0, nil, methodNotAllowed(c.method)
+		}
+		project := c.projectResource()
+		if c.beta {
+			return http.StatusOK, doc{"project": project}, nil
+		}
+		return http.StatusOK, project, nil
 	}
 	switch segs[0] {
 	case "managedZones":
@@ -152,6 +153,10 @@ func (c *call) route(segs []string) (int, any, error) {
 			return c.collection(c.listZones, c.createZone)
 		case n == 2:
 			return c.item(segs[1], c.getZone, c.patchZone, c.updateZone, c.deleteZone)
+		case segs[2] == "dnsKeys" && n == 3:
+			return c.collection(func() (any, error) { return c.dnsKeys(segs[1], "") }, nil)
+		case segs[2] == "dnsKeys" && n == 4:
+			return c.item(segs[3], func(id string) (any, error) { return c.dnsKeys(segs[1], id) }, nil, nil, nil)
 		case segs[2] == "rrsets" && n == 3:
 			return c.collection(func() (any, error) { return c.listRRSets(segs[1]) }, func() (int, any, error) { return c.createRRSet(segs[1]) })
 		case segs[2] == "rrsets" && n == 5:

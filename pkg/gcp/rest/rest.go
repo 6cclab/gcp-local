@@ -345,6 +345,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out, err := rt.call(r.Context(), in)
+		observe(r.Context(), rt.name, in, out, err)
 		if err != nil {
 			WriteError(w, err)
 			return

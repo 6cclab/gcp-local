@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -130,9 +131,6 @@ func parseRRs(r RRSet) ([]mdns.RR, error) {
 // normalizeAddition checks a record set a change adds, lowercasing its name
 // and defaulting its TTL. field names it in errors.
 func normalizeAddition(zone, field string, r *RRSet) error {
-	if len(r.RoutingPolicy) > 0 {
-		return notImplemented("Routing policies aren't supported by gcp-local.")
-	}
 	name, ok := normalizeDomain(r.Name)
 	if !ok {
 		return invalidValue(field+".name", r.Name)
@@ -149,6 +147,14 @@ func normalizeAddition(zone, field string, r *RRSet) error {
 	}
 	if r.TTL < 0 {
 		return invalidValue(field+".ttl", strconv.Itoa(r.TTL))
+	}
+	if r.Type == "NS" && r.Name != zone {
+		if err := limit("nameserversPerDelegation", len(r.Rrdatas)); err != nil {
+			return err
+		}
+	}
+	if len(r.RoutingPolicy) > 0 {
+		return validateRouting(field, *r)
 	}
 	if len(r.Rrdatas) == 0 {
 		return badRequest("Invalid value for '%s.rrdatas': at least one value is required.", field)
@@ -177,7 +183,7 @@ func sameData(a, b RRSet) bool {
 	x, y := slices.Clone(a.Rrdatas), slices.Clone(b.Rrdatas)
 	slices.Sort(x)
 	slices.Sort(y)
-	return a.TTL == b.TTL && slices.Equal(x, y)
+	return a.TTL == b.TTL && slices.Equal(x, y) && equalJSON(a.RoutingPolicy, b.RoutingPolicy)
 }
 
 func label(r RRSet) string { return r.Name + " (" + r.Type + ")" }
@@ -287,4 +293,11 @@ func mergePatch(dst, patch doc, immutable ...string) doc {
 		out[k] = v
 	}
 	return out
+}
+
+func equalJSON(a, b json.RawMessage) bool {
+	var x, y any
+	_ = json.Unmarshal(a, &x)
+	_ = json.Unmarshal(b, &y)
+	return reflect.DeepEqual(x, y)
 }

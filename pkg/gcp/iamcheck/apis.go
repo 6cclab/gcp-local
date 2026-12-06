@@ -95,9 +95,15 @@ var apis = func() map[string]*api {
 
 	group(&api{prefix: "eventarc", over: map[string]string{"ListMessageBusEnrollments": "eventarc.messageBuses.get"}},
 		"google.cloud.eventarc.v1.Eventarc")
+	// The Publishing API: a provider publishes to a channel or channel
+	// connection, an Eventarc Advanced client to a message bus.
+	group(&api{prefix: "eventarc", over: map[string]string{
+		"PublishEvents": "eventarc.channels.publish", "PublishChannelConnectionEvents": "eventarc.channelConnections.publish",
+		"Publish": "eventarc.messageBuses.publish",
+	}}, "google.cloud.eventarc.publishing.v1.Publisher")
 
-	// Cloud Storage's Control API. Requests come through WrapStorage, which
-	// checks bucket resources against the bucket's policy (checkStorageControl).
+	// Cloud Storage's Control API. Authorize checks a bucket, or a folder in
+	// one, against the bucket's policy.
 	group(&api{prefix: "storage", over: map[string]string{
 		"DeleteFolderRecursive": "storage.folders.delete", "GetStorageLayout": "storage.objects.list",
 		"GetProjectIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateProjectIntelligenceConfig": "storage.intelligenceConfigs.update",
@@ -192,8 +198,8 @@ var apis = func() map[string]*api {
 	}}, "google.firestore.admin.v1.FirestoreAdmin", "google.datastore.admin.v1.DatastoreAdmin")
 
 	group(&api{
-		prefix: "bigtable", collections: []string{"instances", "tables", "backups"},
-		iam: map[string]string{"instances": "bigtable.instances", "tables": "bigtable.tables", "backups": "bigtable.backups"},
+		prefix: "bigtable", collections: []string{"instances", "tables", "authorizedViews", "backups"},
+		iam: map[string]string{"instances": "bigtable.instances", "tables": "bigtable.tables", "authorizedViews": "bigtable.authorizedViews", "backups": "bigtable.backups"},
 		over: map[string]string{
 			"PartialUpdateCluster": "bigtable.clusters.update", "PartialUpdateInstance": "bigtable.instances.update",
 			"CheckConsistency": "bigtable.tables.checkConsistency", "GenerateConsistencyToken": "bigtable.tables.generateConsistencyToken",

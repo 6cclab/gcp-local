@@ -49,6 +49,8 @@ resource "google_bigtable_table" "events" {
   name          = "events"
   instance_name = google_bigtable_instance.orders.name
 
+  change_stream_retention = "24h0m0s"
+
   column_family {
     family = "cf1"
   }
@@ -98,4 +100,26 @@ resource "google_bigtable_instance_iam_member" "analyst" {
   instance = google_bigtable_instance.orders.name
   role     = "roles/bigtable.reader"
   member   = "user:analyst@example.com"
+}
+
+resource "google_bigtable_authorized_view" "users" {
+  name          = "users"
+  instance_name = google_bigtable_instance.orders.name
+  table_name    = google_bigtable_table.events.name
+
+  subset_view {
+    row_prefixes = [base64encode("user#")]
+
+    family_subsets {
+      family_name        = "cf1"
+      qualifier_prefixes = [""]
+    }
+  }
+}
+
+resource "google_bigtable_table_iam_member" "reader" {
+  instance_name = google_bigtable_instance.orders.name
+  table         = google_bigtable_table.events.name
+  role          = "roles/bigtable.reader"
+  member        = "user:events@example.com"
 }
