@@ -96,6 +96,16 @@ ALTER TABLE objects ADD COLUMN soft_deleted_at INTEGER;
 ALTER TABLE objects ADD COLUMN hard_delete_at INTEGER;
 ALTER TABLE objects ADD COLUMN event_released_at INTEGER;
 CREATE INDEX objects_soft ON objects (hard_delete_at) WHERE soft_deleted_at IS NOT NULL;
+`, `
+ALTER TABLE buckets ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
+UPDATE buckets SET generation=created_at;
+ALTER TABLE buckets ADD COLUMN original_name TEXT;
+ALTER TABLE buckets ADD COLUMN soft_deleted_at INTEGER;
+ALTER TABLE buckets ADD COLUMN hard_delete_at INTEGER;
+CREATE TABLE bulk_restore_operations (bucket TEXT NOT NULL, id TEXT PRIMARY KEY, spec TEXT NOT NULL);
+CREATE TABLE folders (bucket TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, metageneration INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(bucket,name));
+CREATE TABLE anywhere_caches (bucket TEXT NOT NULL, id TEXT NOT NULL, spec BLOB NOT NULL, PRIMARY KEY(bucket,id));
+CREATE TABLE inventory_configs (name TEXT PRIMARY KEY, spec TEXT NOT NULL, next_at INTEGER NOT NULL);
 `}
 
 // Service is the Cloud Storage emulator's state: one SQLite database per project
@@ -107,6 +117,7 @@ type Service struct {
 	stateDir string
 	now      func() time.Time
 
+	tickMu  sync.Mutex
 	mu      sync.Mutex
 	dbs     map[string]*sql.DB // project → database
 	buckets map[string]string  // bucket → project (bucket names are global)
@@ -198,7 +209,7 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 }
 
 func (s *Service) loadIndex(project string, db *sql.DB) error {
-	rows, err := db.Query(`SELECT name FROM buckets`)
+	rows, err := db.Query(`SELECT name FROM buckets WHERE soft_deleted_at IS NULL`)
 	if err != nil {
 		return err
 	}
@@ -214,7 +225,7 @@ func (s *Service) loadIndex(project string, db *sql.DB) error {
 		return err
 	}
 	var maxGen int64
-	if err := db.QueryRow(`SELECT COALESCE(MAX(generation), 0) FROM objects`).Scan(&maxGen); err != nil {
+	if err := db.QueryRow(`SELECT MAX(COALESCE((SELECT MAX(generation) FROM objects),0), COALESCE((SELECT MAX(generation) FROM buckets),0))`).Scan(&maxGen); err != nil {
 		return err
 	}
 	if maxGen > s.lastGen {
@@ -314,15 +325,17 @@ func (s *Service) purgeLocked(project string, db *sql.DB, bucket string) error {
 // rulesLocked reads a bucket's data-protection rules.
 func (s *Service) rulesLocked(db *sql.DB, bucket string) (bucketRules, error) {
 	var versioning bool
-	var extra string
-	if err := db.QueryRow(`SELECT versioning, extra FROM buckets WHERE name = ?`, bucket).Scan(&versioning, &extra); err != nil {
+	var extra, location string
+	if err := db.QueryRow(`SELECT versioning, extra, location FROM buckets WHERE name = ?`, bucket).Scan(&versioning, &extra, &location); err != nil {
 		return bucketRules{}, err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(extra), &fields); err != nil {
 		return bucketRules{}, err
 	}
-	return rulesOf(versioning, fields), nil
+	rules := rulesOf(versioning, fields)
+	rules.Location = location
+	return rules, nil
 }
 
 func (s *Service) storageDir(project string) string {
@@ -364,18 +377,20 @@ func fromMicros(us int64) time.Time { return time.UnixMicro(us).UTC() }
 // ---- Buckets ----
 
 type bucketRecord struct {
-	Name             string
-	Project          string
-	Location         string
-	StorageClass     string
-	Versioning       bool
-	Labels           map[string]string
-	IAMConfiguration json.RawMessage
-	Metageneration   int64
-	Created, Updated time.Time
-	ACL              []ACLRule
-	DefaultObjectACL []ACLRule
-	Extra            map[string]json.RawMessage
+	Generation              int64
+	SoftDeleted, HardDelete sql.NullInt64
+	Name                    string
+	Project                 string
+	Location                string
+	StorageClass            string
+	Versioning              bool
+	Labels                  map[string]string
+	IAMConfiguration        json.RawMessage
+	Metageneration          int64
+	Created, Updated        time.Time
+	ACL                     []ACLRule
+	DefaultObjectACL        []ACLRule
+	Extra                   map[string]json.RawMessage
 }
 
 type bucketInsert struct {
@@ -425,9 +440,18 @@ func (s *Service) InsertBucket(project string, in bucketInsert) (*bucketRecord, 
 		return nil, err
 	}
 	if key := rulesOf(false, fields).DefaultKMSKey; key != "" {
+		if err := checkKeyLocation(in.Location, key); err != nil {
+			return nil, err
+		}
 		if _, err := s.checkKey(project, key, true); err != nil {
 			return nil, err
 		}
+	}
+	if err := validateHNS(nil, fields, in.IAMConfiguration); err != nil {
+		return nil, err
+	}
+	if err := normalizeAutoclass(nil, fields, s.now()); err != nil {
+		return nil, err
 	}
 	extra, err := json.Marshal(fields)
 	if err != nil {
@@ -444,6 +468,9 @@ func (s *Service) InsertBucket(project string, in bucketInsert) (*bucketRecord, 
 	if err != nil {
 		return nil, err
 	}
+	if err := s.purgeExpiredBucketsLocked(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(s.bucketDir(project, in.Name), 0o755); err != nil {
 		return nil, err
 	}
@@ -454,9 +481,9 @@ func (s *Service) InsertBucket(project string, in bucketInsert) (*bucketRecord, 
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO buckets (name, location, storage_class, versioning, labels, iam_configuration, metageneration, created_at, updated_at, extra)
-		VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-		in.Name, strings.ToUpper(in.Location), in.StorageClass, in.Versioning, string(labels), string(in.IAMConfiguration), now, now, string(extra)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO buckets (name, location, storage_class, versioning, labels, iam_configuration, metageneration, created_at, updated_at, extra, generation)
+		VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+		in.Name, strings.ToUpper(in.Location), in.StorageClass, in.Versioning, string(labels), string(in.IAMConfiguration), now, now, string(extra), s.nextGeneration()); err != nil {
 		return nil, err
 	}
 	if err := replaceACL(tx, "bucket", in.Name, "", 0, acl); err != nil {
@@ -488,12 +515,17 @@ func (s *Service) getBucketLocked(name string) (*bucketRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readBucket(db, project, name)
+}
+
+func readBucket(db *sql.DB, project, name string) (*bucketRecord, error) {
 	b := &bucketRecord{Name: name, Project: project}
+	var original sql.NullString
 	var labels, iam, extra string
 	var created, updated int64
-	err = db.QueryRow(`SELECT location, storage_class, versioning, labels, iam_configuration, metageneration, created_at, updated_at, extra
+	err := db.QueryRow(`SELECT location, storage_class, versioning, labels, iam_configuration, metageneration, created_at, updated_at, extra, generation, soft_deleted_at, hard_delete_at, original_name
 		FROM buckets WHERE name = ?`, name).
-		Scan(&b.Location, &b.StorageClass, &b.Versioning, &labels, &iam, &b.Metageneration, &created, &updated, &extra)
+		Scan(&b.Location, &b.StorageClass, &b.Versioning, &labels, &iam, &b.Metageneration, &created, &updated, &extra, &b.Generation, &b.SoftDeleted, &b.HardDelete, &original)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, bucketNotFound()
 	}
@@ -510,6 +542,9 @@ func (s *Service) getBucketLocked(name string) (*bucketRecord, error) {
 		b.IAMConfiguration = json.RawMessage(iam)
 	}
 	b.Created, b.Updated = fromMicros(created), fromMicros(updated)
+	if original.Valid {
+		b.Name = original.String
+	}
 	if b.ACL, err = loadACL(db, "bucket", name, "", 0); err != nil {
 		return nil, err
 	}
@@ -597,9 +632,18 @@ func (s *Service) PatchBucket(name string, p bucketPatch, conds conditions) (*bu
 		return nil, err
 	}
 	if key := rulesOf(false, fields).DefaultKMSKey; key != "" && key != rulesOf(false, b.Extra).DefaultKMSKey {
+		if err := checkKeyLocation(b.Location, key); err != nil {
+			return nil, err
+		}
 		if _, err := s.checkKey(b.Project, key, true); err != nil {
 			return nil, err
 		}
+	}
+	if err := validateHNS(b.Extra, fields, b.IAMConfiguration); err != nil {
+		return nil, err
+	}
+	if err := normalizeAutoclass(b.Extra, fields, s.now()); err != nil {
+		return nil, err
 	}
 	extra, err := json.Marshal(fields)
 	if err != nil {
@@ -702,12 +746,31 @@ func (s *Service) DeleteBucket(name string, conds conditions) error {
 	if n > 0 {
 		return conflict("The bucket you tried to delete is not empty.")
 	}
+	if retention := rulesOf(b.Versioning, b.Extra).SoftDelete; retention > 0 {
+		if err := softDeleteBucket(db, name, b.Generation, s.now(), retention); err != nil {
+			return err
+		}
+		delete(s.buckets, name)
+		// Keep generation files for recovery. An empty directory can be recreated on write.
+		if entries, err := os.ReadDir(s.bucketDir(b.Project, name)); err == nil && len(entries) == 0 {
+			return os.Remove(s.bucketDir(b.Project, name))
+		}
+		return nil
+	}
+	return s.hardDeleteBucketLocked(db, b.Project, name, name)
+}
+
+func (s *Service) hardDeleteBucketLocked(db *sql.DB, project, name, original string) error {
+	generations, err := bucketBlobGenerations(db, name)
+	if err != nil {
+		return err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM objects WHERE bucket = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`, `DELETE FROM notifications WHERE bucket = ?`} {
+	for _, q := range []string{`DELETE FROM buckets WHERE name = ?`, `DELETE FROM objects WHERE bucket = ?`, `DELETE FROM acl WHERE bucket = ?`, `DELETE FROM uploads WHERE bucket = ?`, `DELETE FROM notifications WHERE bucket = ?`, `DELETE FROM folders WHERE bucket = ?`, `DELETE FROM anywhere_caches WHERE bucket = ?`, `DELETE FROM bulk_restore_operations WHERE bucket = ?`} {
 		if _, err := tx.Exec(q, name); err != nil {
 			return err
 		}
@@ -719,7 +782,17 @@ func (s *Service) DeleteBucket(name string, conds conditions) error {
 		return err
 	}
 	delete(s.buckets, name)
-	return os.RemoveAll(s.bucketDir(b.Project, name))
+	var errs []error
+	for _, gen := range generations {
+		if err := os.Remove(s.blobPath(project, original, gen)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	dir := s.bucketDir(project, original)
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) == 0 && s.buckets[original] == "" {
+		errs = append(errs, os.Remove(dir))
+	}
+	return errors.Join(errs...)
 }
 
 // ---- ACL storage ----
@@ -729,6 +802,7 @@ type execer interface {
 }
 
 type queryer interface {
+	QueryRow(string, ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
 }
 

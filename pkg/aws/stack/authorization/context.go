@@ -7,6 +7,8 @@ import (
 )
 
 var conditionFields = map[string]string{
+	"acm:ValidationMethod":                  "ValidationMethod",
+	"acm:KeyAlgorithm":                      "KeyAlgorithm",
 	"cloudwatch:namespace":                  "Namespace",
 	"iam:PolicyARN":                         "PolicyArn",
 	"iam:PermissionsBoundary":               "PermissionsBoundary",
@@ -37,6 +39,19 @@ var conditionFields = map[string]string{
 // ConditionInputs supplies modeled request parameters for condition keys
 // listed in the service authorization reference.
 func ConditionInputs(action string, fields map[string]any, context map[string][]string) {
+	if action == "acm:RequestCertificate" {
+		context["acm:DomainNames"] = append(stringsFrom(fields["DomainName"]), stringsFrom(fields["SubjectAlternativeNames"])...)
+		method, _ := fields["ValidationMethod"].(string)
+		if method == "" {
+			method = "EMAIL"
+		}
+		context["acm:ValidationMethod"] = []string{method}
+		algorithm, _ := fields["KeyAlgorithm"].(string)
+		if algorithm == "" {
+			algorithm = "RSA-2048"
+		}
+		context["acm:KeyAlgorithm"] = []string{algorithm}
+	}
 	if strings.HasPrefix(action, "route53:") {
 		route53Conditions(action, fields, context)
 	}

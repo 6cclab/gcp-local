@@ -7,13 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
+	"sync"
 	"time"
 
 	pb "cloud.google.com/go/container/apiv1/containerpb"
@@ -21,6 +20,7 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/containers/k3s"
+	"gcp-local/pkg/gcp/compute"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/local"
 )
@@ -32,13 +32,16 @@ const (
 )
 
 type Docker struct {
-	docker        *containers.Docker
-	dir, stateKey string
-	auth          TokenAuthorizer
-	webhook       *http.Server
-	webhookAddr   string
-	webhookSecret string
-	pulled        map[string]bool
+	docker           *containers.Docker
+	dir, stateKey    string
+	auth             TokenAuthorizer
+	identity         WorkloadIdentity
+	ingress          *compute.Service
+	identityClusters sync.Map
+	webhook          *http.Server
+	webhookAddr      string
+	webhookSecret    string
+	pulled           map[string]bool
 }
 
 func NewDocker(d *containers.Docker, dir string, auth TokenAuthorizer) *Docker {
@@ -69,6 +72,7 @@ func (d *Docker) listen() error {
 	mux.HandleFunc("POST /"+d.webhookSecret+"/{project}", func(w http.ResponseWriter, r *http.Request) {
 		d.auth.handler(r.PathValue("project")).ServeHTTP(w, r)
 	})
+	mux.HandleFunc("GET /workload/{cluster}/{metadata...}", d.serveWorkloadMetadata)
 	d.webhook = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
 	go func() { _ = d.webhook.Serve(l) }()
 	return nil
@@ -142,6 +146,9 @@ func (d *Docker) Reconcile(ctx context.Context, project string, c *pb.Cluster, c
 		_, saErr := k3s.Kubectl(ctx, d.docker, server, "-n", "default", "get", "serviceaccount", "default")
 		ready = saErr == nil
 	}
+	if ready && err == nil {
+		err = d.syncIdentity(ctx, project, c)
+	}
 	return endpoint, base64.StdEncoding.EncodeToString(ca), ready, err
 }
 
@@ -188,9 +195,8 @@ func (d *Docker) reconcileAgents(ctx context.Context, project string, c *pb.Clus
 	var agents []k3s.Agent
 	for _, pool := range c.NodePools {
 		args := agentArgs(pool)
-		fingerprint := shortHash(pool.Version + "\x00" + strings.Join(args, "\x00"))
 		for i := int32(0); i < min(pool.InitialNodeCount, cap); i++ {
-			node := fmt.Sprintf("%s-%s", name, shortHash(fmt.Sprintf("%s/%d/%s", pool.Name, i, fingerprint)))
+			node := agentName(name, pool, i)
 			agents = append(agents, k3s.Agent{Name: node, Image: k3s.Image(pool.Version), Args: args})
 		}
 	}
@@ -208,6 +214,12 @@ func (d *Docker) JSONWebKeys(ctx context.Context, project string, c *pb.Cluster)
 
 func (d *Docker) Delete(ctx context.Context, project string, c *pb.Cluster) error {
 	name := d.clusterName(project, c)
+	d.identityClusters.Delete(name)
+	if d.ingress != nil {
+		if err := d.ingress.PruneGKEIngress(project, ingressZone(c), ingressPrefix(name), nil); err != nil {
+			return err
+		}
+	}
 	return k3s.Delete(ctx, d.docker, name, d.clusterDir(project, c), d.labels(project, name))
 }
 

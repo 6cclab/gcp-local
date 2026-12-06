@@ -483,9 +483,14 @@ func (s *Service) describeManagerLocked(db resourceReader, project string, manag
 		}
 	}
 	manager.CurrentActions = &computepb.InstanceGroupManagerActionsSummary{Creating: &creating, None: &stable}
+	reached := creating == 0 && reachedVersion(manager, members)
+	isStable := creating == 0 && int32(len(members)) == manager.GetTargetSize()
+	if manager.GetUpdatePolicy().GetType() == "PROACTIVE" {
+		isStable = isStable && reached
+	}
 	manager.Status = &computepb.InstanceGroupManagerStatus{
-		IsStable:      proto.Bool(creating == 0 && int32(len(members)) == manager.GetTargetSize()),
-		VersionTarget: &computepb.InstanceGroupManagerStatusVersionTarget{IsReached: proto.Bool(creating == 0)},
+		IsStable:      proto.Bool(isStable),
+		VersionTarget: &computepb.InstanceGroupManagerStatusVersionTarget{IsReached: proto.Bool(reached)},
 	}
 	return nil
 }

@@ -172,7 +172,7 @@ var examples = []example{
 		listKey: "accounts",
 	},
 	{
-		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 10, docker: true,
+		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 12, docker: true,
 		imports: []importCheck{{"google_cloudfunctions2_function.hello", "projects/my-project/locations/europe-west1/functions/hello",
 			[]string{`"nodejs22"`, `"Says hello"`}}},
 		leftURL: func(base int) string {
@@ -383,7 +383,7 @@ var examples = []example{
 		afterApply: checkRedis,
 	},
 	{
-		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
+		dir: "loadbalancer", files: []string{"main.tf"}, resources: 19, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
 			{"google_compute_region_network_endpoint_group.api", "projects/my-project/regions/europe-west1/networkEndpointGroups/api", []string{`"SERVERLESS"`, `"api"`}},
@@ -393,6 +393,39 @@ var examples = []example{
 		},
 		listKey:    "items",
 		afterApply: checkLoadBalancer,
+	},
+	{
+		dir: "spanner", files: []string{"main.tf"}, resources: 6, docker: true,
+		// Importing the database would cause the provider to replay its DDL.
+		// Applying after the instance import exercises UpdateInstance when
+		// the provider restores labels.
+		imports: []importCheck{
+			{"google_spanner_backup_schedule.daily", "projects/my-project/instances/main/databases/shop/backupSchedules/daily", []string{`"604800s"`}},
+			{"google_spanner_instance_config.custom", "projects/my-project/instanceConfigs/custom-nam3", []string{`"nam3"`}},
+			{"google_spanner_instance.main", "my-project/main", []string{`"Main"`, `"projects/my-project/instanceConfigs/regional-europe-west1"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/instances", spannerPort(base))
+		},
+		listKey:      "instances",
+		afterApply:   checkSpanner,
+		afterRestart: checkSpannerRows,
+	},
+	{
+		dir: "bigtable", files: []string{"main.tf"}, resources: 8, docker: true,
+		imports: []importCheck{
+			{"google_bigtable_app_profile.serving", "projects/my-project/instances/orders-bt/appProfiles/serving", []string{`"orders-bt-a"`, "allow_transactional_writes = true"}},
+			{"google_bigtable_authorized_view.users", "projects/my-project/instances/orders-bt/tables/events/authorizedViews/users", []string{`"cf1"`}},
+			{"google_bigtable_table.events", "projects/my-project/instances/orders-bt/tables/events", []string{`"cf1"`, `"cf2"`}},
+		},
+		applyAfterImport: true,
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/instances", base+portIndex("bigtable"))
+		},
+		listKey:      "instances",
+		afterApply:   checkBigtable,
+		afterRestart: checkBigtableRows,
 	},
 	{
 		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
@@ -869,6 +902,8 @@ func checkLoadBalancer(t *testing.T, base int, _ func(string) string) {
 		{"web-https", "/", 200, "<h1>Shop</h1>", ""},
 		{"web-https", "/nope", 404, "<h1>Not here</h1>", ""},
 		{"web-https", "/api/", 200, "Congratulations", ""},
+		{"web-https", "/api/blocked", 403, "Cloud Armor", ""},
+		{"web-https", "/private/", 401, "Sign in", ""},
 		{"web-http", "/x?q=1", 301, "", "https://shop.example.com/x?q=1"},
 	} {
 		req, _ := http.NewRequest("GET", lbs[c.lb]+c.path, nil)

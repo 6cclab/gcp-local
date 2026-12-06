@@ -6,6 +6,7 @@ package compute
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -20,6 +21,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/proto"
 
+	vmbox "gcp-local/pkg/containers/vm"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
@@ -28,14 +30,21 @@ type listener struct {
 	project, rule string // the forwarding rule's project and self link
 	port          int
 	https         bool
+	internal      bool
 	srv           *http.Server
+	stop          func()
+	protocol      string
+	udpHost       string
 }
 
 // openListener starts a forwarding rule's load balancer, on the port it had
 // before when it's free.
 func (s *Service) openListener(project string, r *computepb.ForwardingRule) error {
-	if t, ok := parseRef(r.GetTarget()); !ok || (t.Collection != "targetHttpProxies" && t.Collection != "targetHttpsProxies") {
-		return nil // nothing gcp-local serves
+	target, _ := parseRef(r.GetTarget())
+	isHTTP := target.Collection == "targetHttpProxies" || target.Collection == "targetHttpsProxies"
+	isNetwork := r.GetBackendService() != "" || target.Collection == "targetPools" || target.Collection == "targetTcpProxies" || target.Collection == "targetSslProxies"
+	if !isHTTP && !isNetwork {
+		return nil
 	}
 	link := r.GetSelfLink()
 	s.lbMu.Lock()
@@ -53,7 +62,23 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	if err != nil {
 		return err
 	}
-	ln, port, err := local.ListenPort(s.opts.ListenHost, port, s.opts.PortBase)
+	internal := strings.HasPrefix(r.GetLoadBalancingScheme(), "INTERNAL")
+	host := s.opts.ListenHost
+	if internal {
+		host = ""
+	}
+	network := "tcp"
+	if isNetwork && r.GetIPProtocol() == "UDP" {
+		network = "udp"
+	}
+	socket, port, err := local.ListenSocket(network, host, port, s.opts.PortBase, func(candidate int) bool {
+		for _, active := range s.listeners {
+			if active.port == candidate {
+				return true
+			}
+		}
+		return false
+	})
 	if err != nil {
 		return fmt.Errorf("load balancer %s: %w", r.GetName(), err)
 	}
@@ -61,20 +86,41 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	_, err = db.Exec(`INSERT INTO compute_ports (forwarding_rule, port) VALUES (?, ?) ON CONFLICT (forwarding_rule) DO UPDATE SET port = excluded.port`, link, port)
 	s.mu.Unlock()
 	if err != nil {
-		ln.Close()
+		socket.Close()
 		return err
 	}
-	l := &listener{project: project, rule: link, port: port}
-	l.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { s.serveLB(w, req, l) }), ReadHeaderTimeout: time.Minute}
+	l := &listener{project: project, rule: link, port: port, internal: internal}
 	rr, _ := parseRef(link)
-	target, _ := parseRef(r.GetTarget())
-	l.https = rr.Scope == "global" && target.Collection == "targetHttpsProxies"
 	s.listeners[link] = l
-	if l.https {
-		l.srv.TLSConfig = s.tlsConfig(rr)
-		go func() { _ = l.srv.ServeTLS(ln, "", "") }()
+	if isHTTP {
+		l.https = target.Collection == "targetHttpsProxies"
+		l.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { s.serveLB(w, req, l) }), ReadHeaderTimeout: time.Minute}
+		l.stop = func() { l.srv.Close(); socket.Close() }
+		ln := socket.(net.Listener)
+		if l.https {
+			l.srv.TLSConfig = s.tlsConfig(rr)
+			go func() { _ = l.srv.ServeTLS(ln, "", "") }()
+		} else {
+			go func() { _ = l.srv.Serve(ln) }()
+		}
 	} else {
-		go func() { _ = l.srv.Serve(ln) }()
+		l.protocol = network
+		ctx, cancel := context.WithCancel(context.Background())
+		l.stop = func() { cancel(); socket.Close() }
+		if network == "udp" {
+			udp := socket.(*net.UDPConn)
+			if ip := udp.LocalAddr().(*net.UDPAddr).IP; ip.IsLoopback() {
+				l.udpHost = ip.String()
+			}
+			go s.serveUDP(ctx, udp, l)
+		} else {
+			ln := socket.(net.Listener)
+			if target.Collection == "targetSslProxies" {
+				l.protocol = "ssl"
+				ln = tls.NewListener(ln, s.tlsConfig(rr))
+			}
+			go s.serveTCP(ctx, ln, l)
+		}
 	}
 	log.Printf("Load balancer %s (project %s): %s", r.GetName(), project, l.url())
 	return nil
@@ -89,7 +135,7 @@ func (s *Service) closeListener(link string) {
 	if !ok {
 		return
 	}
-	l.srv.Close()
+	l.stop()
 	s.mu.Lock()
 	if db, err := s.db(l.project); err == nil {
 		db.Exec(`DELETE FROM compute_ports WHERE forwarding_rule = ?`, link)
@@ -102,6 +148,7 @@ type LoadBalancer struct {
 	Project        string `json:"project"`
 	ForwardingRule string `json:"forwardingRule"`
 	URL            string `json:"url"`
+	InternalURL    string `json:"internalUrl,omitempty"`
 	region         string
 }
 
@@ -115,18 +162,32 @@ func (s *Service) LoadBalancers(project string) []LoadBalancer {
 			continue
 		}
 		r, _ := parseRef(l.rule)
-		out = append(out, LoadBalancer{l.project, r.Name, l.url(), r.region()})
+		lb := LoadBalancer{Project: l.project, ForwardingRule: r.Name, URL: l.url(), region: r.region()}
+		if l.internal {
+			lb.InternalURL = l.scheme() + "://" + net.JoinHostPort(vmbox.GuestHost, strconv.Itoa(l.port))
+		}
+		out = append(out, lb)
 	}
 	sortLBs(out)
 	return out
 }
 
 func (l *listener) url() string {
-	scheme := "http"
-	if l.https {
-		scheme = "https"
+	host := l.udpHost
+	if host == "" {
+		host = "localhost"
 	}
-	return scheme + "://localhost:" + strconv.Itoa(l.port)
+	return l.scheme() + "://" + net.JoinHostPort(host, strconv.Itoa(l.port))
+}
+
+func (l *listener) scheme() string {
+	if l.protocol != "" {
+		return l.protocol
+	}
+	if l.https {
+		return "https"
+	}
+	return "http"
 }
 
 func sortLBs(lbs []LoadBalancer) {
@@ -227,12 +288,7 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 	}
 
 	cors := d.Action.GetCorsPolicy()
-	if isCORSPreflight(req, cors) {
-		applyCORS(w.Header(), req, cors)
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	out := req.Clone(context.WithValue(req.Context(), maskRequestKey{}, maskRequest{req.Host, req.URL.EscapedPath()}))
+	out := req.Clone(context.WithValue(context.WithValue(req.Context(), lbURLMapKey{}, m.GetSelfLink()), maskRequestKey{}, maskRequest{req.Host, req.URL.EscapedPath()}))
 	rawPath := rewritePath(d, req.URL.EscapedPath())
 	if path, err := url.PathUnescape(rawPath); err == nil {
 		out.URL.Path, out.URL.RawPath = path, rawPath
@@ -337,6 +393,12 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 		lbError(w, http.StatusBadGateway, "The backend service "+target.Name+" is gone.")
 		return
 	}
+	if !s.allowArmor(w, w.request, bs.GetEdgeSecurityPolicy()) || !s.allowArmor(w, w.request, bs.GetSecurityPolicy()) || !s.allowIAP(w, req, w.request, bs) {
+		return
+	}
+	if serveLBPreflight(w) {
+		return
+	}
 	for _, line := range bs.CustomRequestHeaders {
 		if name, value, ok := strings.Cut(line, ":"); ok {
 			req.Header.Add(strings.TrimSpace(name), strings.TrimSpace(value))
@@ -359,6 +421,10 @@ func (s *Service) serveBackendService(w *headerWriter, req *http.Request, target
 		lbError(w, http.StatusBadRequest, "The request body could not be read.")
 		return
 	}
+	if bs.GetEnableCDN() && !bs.GetIap().GetEnabled() {
+		s.withCDN(w, req, bs.GetId(), bs.GetSelfLink(), bs.GetFingerprint(), serviceCDN(bs.GetCdnPolicy()), func() { s.proxyBackend(w, req, bs, d) })
+		return
+	}
 	s.proxyBackend(w, req, bs, d)
 }
 
@@ -371,6 +437,12 @@ func (s *Service) serveBackendBucket(w *headerWriter, req *http.Request, target 
 		lbError(w, http.StatusBadGateway, "The backend bucket "+target.Name+" is gone.")
 		return
 	}
+	if !s.allowArmor(w, w.request, bb.GetEdgeSecurityPolicy()) {
+		return
+	}
+	if serveLBPreflight(w) {
+		return
+	}
 	if s.opts.Backends.Storage == nil {
 		lbError(w, http.StatusBadGateway, "Cloud Storage isn't running in gcp-local.")
 		return
@@ -380,6 +452,14 @@ func (s *Service) serveBackendBucket(w *headerWriter, req *http.Request, target 
 		return
 	}
 	w.extra = bb.CustomResponseHeaders
+	if bb.GetEnableCdn() {
+		s.withCDN(w, req, bb.GetId(), bb.GetSelfLink(), fingerprint(bb), bucketCDN(bb.GetCdnPolicy()), func() { s.serveBucketObject(w, req, bb) })
+		return
+	}
+	s.serveBucketObject(w, req, bb)
+}
+
+func (s *Service) serveBucketObject(w *headerWriter, req *http.Request, bb *computepb.BackendBucket) {
 	bucket := bb.GetBucketName()
 	mainPage, notFoundPage := "", ""
 	if s.opts.Backends.Website != nil {
@@ -480,4 +560,12 @@ func (s *Service) Summaries(project string) ([]Summary, error) {
 		out = append(out, sum)
 	}
 	return out, nil
+}
+
+func serveLBPreflight(w *headerWriter) bool {
+	if !isCORSPreflight(w.request, w.cors) {
+		return false
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return true
 }
