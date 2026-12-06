@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/proto"
 
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/local"
 )
 
@@ -158,9 +160,21 @@ func (s *Service) serveLB(w http.ResponseWriter, req *http.Request, l *listener)
 		lbError(w, http.StatusNotFound, "This load balancer's forwarding rule is gone.")
 		return
 	}
+	var urlMapRef string
+	if s.opts.Metrics != nil {
+		writer := &gcplocal.StatusWriter{ResponseWriter: w}
+		w = writer
+		defer func() {
+			code := max(writer.Code, http.StatusOK)
+			s.opts.Metrics(gcplocal.ServiceMetric{Project: rr.Project, Type: "loadbalancing.googleapis.com/https/request_count",
+				ResourceType: "https_lb_rule", ResourceLabels: map[string]string{"forwarding_rule_name": rr.Name, "url_map_name": path.Base(urlMapRef), "target_proxy_name": path.Base(rule.GetTarget())},
+				Labels: map[string]string{"response_code": strconv.Itoa(code), "response_code_class": strconv.Itoa(code / 100 * 100),
+					"protocol": req.Proto, "load_balancing_scheme": rule.GetLoadBalancingScheme(), "cache_result": "DISABLED", "client_country": "", "proxy_continent": ""},
+				Value: 1})
+		}()
+	}
 	scheme := "http"
 	t, _ := parseRef(rule.GetTarget())
-	var urlMapRef string
 	switch t.Collection {
 	case "targetHttpProxies":
 		p, err := s.httpProxies.get(t.Project, t.region(), t.Name)

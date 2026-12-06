@@ -46,7 +46,7 @@ CREATE TABLE iam_service_account_keys (
 	account TEXT NOT NULL,
 	spec    TEXT NOT NULL
 );
-`, roleSchema, denySchema}
+`, roleSchema, denySchema, managedSchema, federationSchema}
 
 // Service is the IAM emulator.
 type Service struct {
@@ -56,6 +56,9 @@ type Service struct {
 	now      func() time.Time
 	tokenURL string                 // key files' token_uri; empty is Google's
 	idTokens delivery.IDTokenSource // signs generateIdToken tokens; nil sends unsigned ones
+
+	awsEndpoint string       // aws-local's address, for AWS federation; empty refuses it
+	httpClient  *http.Client // fetches OIDC issuers' keys; nil is a 10 second client
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -97,7 +100,13 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := s.registerDeny(g, r); err != nil {
 		return nil, err
 	}
-	return rest.Mux(g, r), nil
+	mux := rest.Mux(g, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if s.serveFederation(w, req) {
+			return
+		}
+		mux.ServeHTTP(w, req)
+	}), nil
 }
 
 // db returns a project's database, opening and migrating it on first use.
@@ -392,14 +401,25 @@ func (s *Service) DeleteServiceAccount(_ context.Context, r *adminpb.DeleteServi
 	if err != nil {
 		return nil, err
 	}
+	data, err := protojson.Marshal(sa)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	// The account stays recoverable for undeleteWindow, as in IAM: its keys
+	// and policy don't.
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO iam_deleted_accounts (unique_id, email, spec, deleted_at) VALUES (?, ?, ?, ?)`,
+		sa.UniqueId, sa.Email, string(data), s.now().Unix()); err != nil {
+		return nil, err
+	}
 	for _, q := range []string{
 		`DELETE FROM iam_service_accounts WHERE email = ?`,
 		`DELETE FROM iam_service_account_keys WHERE account = ?`,
+		`DELETE FROM iam_system_keys WHERE account = ?`,
 		`DELETE FROM iam_policies WHERE resource = ?`,
 	} {
 		if _, err := tx.Exec(q, sa.Email); err != nil {

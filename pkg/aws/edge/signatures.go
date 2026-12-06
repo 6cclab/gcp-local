@@ -37,8 +37,11 @@ func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, iss
 // signingName is the service name clients sign a routed service's requests
 // with. API Gateway HTTP APIs have their own table but sign as apigateway.
 func signingName(service string) string {
-	if service == "apigatewayv2" {
+	switch service {
+	case "apigatewayv2":
 		return "apigateway"
+	case "sso-admin":
+		return "sso"
 	}
 	return service
 }

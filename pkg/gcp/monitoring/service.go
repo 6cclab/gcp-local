@@ -14,12 +14,14 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"cloud.google.com/go/monitoring/dashboard/apiv1/dashboardpb"
+	scopepb "cloud.google.com/go/monitoring/metricsscope/apiv1/metricsscopepb"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -53,7 +55,7 @@ CREATE TABLE monitoring_config (
 	spec BLOB NOT NULL,
 	PRIMARY KEY (kind, name)
 );
-`, incidentMigration}
+`, incidentMigration, outboxMigration}
 
 // retention is how long points are kept.
 const retention = 6 * 7 * 24 * time.Hour
@@ -94,6 +96,7 @@ type Service struct {
 	monitoringpb.UnimplementedServiceMonitoringServiceServer
 	monitoringpb.UnimplementedSnoozeServiceServer
 	monitoringpb.UnimplementedQueryServiceServer
+	scopepb.UnimplementedMetricsScopesServer
 	dashboardpb.UnimplementedDashboardsServiceServer
 
 	stateDir string
@@ -107,10 +110,13 @@ type Service struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// tickMu serialises passes, and guards what only a pass uses.
-	tickMu  sync.Mutex
-	lastRun map[string]time.Time // uptime checks, when they last ran
-	logRead map[string]*logRead  // log match conditions, how far they've read
-	warned  map[string]bool
+	tickMu         sync.Mutex
+	lastRun        map[string]time.Time // uptime checks, when they last ran
+	logRead        map[string]*logRead  // log match conditions, how far they've read
+	warnMu         sync.Mutex
+	warned         map[string]bool
+	samplers       []func() []gcplocal.ServiceMetric
+	uptimeResolver UptimeResolver
 }
 
 // Open opens the service.
@@ -159,6 +165,7 @@ func (s *Service) Handler() (http.Handler, error) {
 	monitoringpb.RegisterServiceMonitoringServiceServer(g, s)
 	monitoringpb.RegisterSnoozeServiceServer(g, s)
 	monitoringpb.RegisterQueryServiceServer(g, s)
+	scopepb.RegisterMetricsScopesServer(g, s)
 	dashboardpb.RegisterDashboardsServiceServer(g, s)
 	r := &rest.Handler{}
 	for _, sd := range serviceDescriptors() {
@@ -166,12 +173,23 @@ func (s *Service) Handler() (http.Handler, error) {
 			return nil, err
 		}
 	}
-	return rest.Mux(g, r), nil
+	mux := rest.Mux(g, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if path, ok := strings.CutPrefix(req.URL.Path, "/v1/projects/"); ok {
+			if project, method, ok := strings.Cut(path, prometheusPath); ok && !strings.Contains(project, "/") {
+				s.prometheusHTTP(w, req, project, method)
+				return
+			}
+		}
+		mux.ServeHTTP(w, req)
+	}), nil
 }
 
 // serviceDescriptors are the APIs served over REST.
 func serviceDescriptors() []protoreflect.ServiceDescriptor {
 	return []protoreflect.ServiceDescriptor{
+		scopepb.File_google_monitoring_metricsscope_v1_metrics_scopes_proto.Services().Get(0),
+		monitoringpb.File_google_monitoring_v3_query_service_proto.Services().Get(0),
 		monitoringpb.File_google_monitoring_v3_metric_service_proto.Services().Get(0),
 		monitoringpb.File_google_monitoring_v3_alert_service_proto.Services().Get(0),
 		monitoringpb.File_google_monitoring_v3_notification_service_proto.Services().Get(0),

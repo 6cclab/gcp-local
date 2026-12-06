@@ -61,6 +61,7 @@ type Tokens struct {
 
 type issuedToken struct {
 	member  string
+	also    []string
 	expires time.Time
 }
 
@@ -90,6 +91,22 @@ func (t *Tokens) Issue(serviceAccountEmail string, lifetime time.Duration) (stri
 	return token, expires, nil
 }
 
+// IssueFederated returns an access token for a workload identity federation
+// principal: member is its principal:// name, also the principalSet:// names
+// that include it.
+func (t *Tokens) IssueFederated(member string, also []string, lifetime time.Duration) (string, time.Time, error) {
+	b := make([]byte, 24)
+	if _, err := io.ReadFull(t.rand, b); err != nil {
+		return "", time.Time{}, err
+	}
+	token := issuedPrefix + base64.RawURLEncoding.EncodeToString(b)
+	expires := t.now().Add(lifetime)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.issued[token] = issuedToken{member: member, also: also, expires: expires}
+	return token, expires, nil
+}
+
 // Resolve returns who a bearer token stands for. "" is anonymous.
 func (t *Tokens) Resolve(token string) (Principal, error) {
 	p, _, err := t.ResolveWithExpiry(token)
@@ -111,7 +128,7 @@ func (t *Tokens) ResolveWithExpiry(token string) (Principal, time.Time, error) {
 			delete(t.issued, token)
 			return Principal{}, time.Time{}, ErrBadToken
 		}
-		return Principal{Member: it.member}, it.expires, nil
+		return Principal{Member: it.member, Also: it.also}, it.expires, nil
 	case strings.HasPrefix(token, shortcutPrefix):
 		kind, email, _ := strings.Cut(strings.TrimPrefix(token, shortcutPrefix), ":")
 		if (kind == "user" || kind == "serviceAccount") && strings.Contains(email, "@") {
