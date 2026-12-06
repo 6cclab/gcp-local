@@ -95,7 +95,7 @@ func (s *Service) transform(ctx context.Context, batch *deliveryBatch, arn, regi
 
 	var response struct {
 		Records []struct {
-			ID     string `json:"recordId"`
+			ID       string `json:"recordId"`
 			Result   string `json:"result"`
 			Data     []byte `json:"data"`
 			Metadata struct {
