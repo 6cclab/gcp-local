@@ -127,6 +127,9 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 		if err != nil {
 			return fmt.Errorf("couldn't read the provider schema. Run `gcp-local %s init` first.\n%s", binary, strings.TrimSpace(stderr.String()))
 		}
+		if err := console.RecordTerraformSchema(dir, terraformDataDir, out); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Couldn't save the provider schema the console uses for drift (%v). The console may show differences that aren't drift.\n", err)
+		}
 		providers, err := iac.GoogleProviders(out)
 		if err != nil {
 			return err
