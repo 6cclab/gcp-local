@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { gcp, useFetch } from "../api";
 
 interface SpendRow {
@@ -12,16 +15,17 @@ const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "U
 export function BillingSpend() {
   const spend = useFetch(() => gcp<SpendRow[]>("billing", "/_gcp-local/billing/spend"), []);
   return (
-    <section className="panel bk">
-      <div className="ph">
-        <h2>Estimated spend</h2>
-        <span className="spacer"></span>
-        <button className="btn" onClick={spend.reload}>Refresh spend</button>
-      </div>
-      {spend.error && <p className="err">{spend.error}</p>}
-      {spend.loading && !spend.data && <p className="muted">Loading spend…</p>}
-      {spend.data && (spend.data.length === 0 ? <p className="muted">No spend recorded.</p> : (
-        <table style={{ width: "100%", textAlign: "left" }}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Estimated spend</CardTitle>
+        <CardAction>
+          <Button onClick={spend.reload}>Refresh spend</Button>
+        </CardAction>
+      </CardHeader>
+      {spend.error && <Empty tone="error" className="p-0" role={undefined}>{spend.error}</Empty>}
+      {spend.loading && !spend.data && <Empty className="p-0 text-base">Loading spend…</Empty>}
+      {spend.data && (spend.data.length === 0 ? <Empty className="p-0 text-base">No spend recorded.</Empty> : (
+        <table aria-label="Estimated spend" className="w-full text-left">
           <thead><tr><th>Project</th><th>Service</th><th>Recorded cost (USD)</th></tr></thead>
           <tbody>
             {spend.data.map((row) => (
@@ -32,6 +36,6 @@ export function BillingSpend() {
           </tbody>
         </table>
       ))}
-    </section>
+    </Card>
   );
 }
