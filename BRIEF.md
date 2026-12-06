@@ -393,11 +393,19 @@ Built:
 - **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
-Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
-active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
-groups, App Engine, path template matches and rewrites, regional and internal load balancers,
-target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
-retries, fault injection, mirroring, CORS policies and session affinity.
+Built (global external load balancer extension): HTTPS forwarding rules terminate TLS with SNI,
+self-managed certificates, managed certificates issued by the local CA (`lb-ca.pem` in the state
+directory), Certificate Manager maps and SSL policies. VM instance groups and zonal
+`GCE_VM_IP_PORT` endpoints receive traffic over published ports. Health checks run on Compute's tick
+and backend service `getHealth` reports their state. Traffic excludes unhealthy endpoints while
+healthy endpoints are available. Serverless NEG URL masks, path templates, retries, CORS, cookie
+and header affinity, client IP affinity, fault injection and mirroring are implemented. The
+`loadbalancer-vm` Terraform example covers the global Compute resources.
+
+Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
+backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
+this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
+without enforcement.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -1435,7 +1443,8 @@ runs the startup script, with per-instance metadata and IAM access tokens availa
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
 also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
 metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+readback. The global load balancer extension adds VM workload ports and instance group traffic.
+SSH is outside this phase.
 
 The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
 REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata

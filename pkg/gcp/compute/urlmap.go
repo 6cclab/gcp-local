@@ -19,6 +19,8 @@ import (
 
 // decision is where a request goes.
 type decision struct {
+	Action   *computepb.HttpRouteAction
+	Captures map[string]string
 	Service  string // a backend service or bucket's self link
 	Redirect *computepb.HttpRedirectAction
 	Rewrite  *computepb.UrlRewrite
@@ -53,6 +55,10 @@ func route(m *computepb.UrlMap, host, path string, h http.Header, query url.Valu
 				continue
 			}
 			d.Prefix = prefix
+			if mr.PathTemplateMatch != nil {
+				re, _ := pathTemplate(mr.GetPathTemplateMatch())
+				d.Captures = templateCaptures(re, path)
+			}
 			if rr.HeaderAction != nil {
 				d.Headers = append(d.Headers, rr.HeaderAction)
 			}
@@ -72,6 +78,7 @@ func finish(d decision, service string, redirect *computepb.HttpRedirectAction, 
 	if action == nil {
 		return d
 	}
+	d.Action = action
 	d.Rewrite = action.UrlRewrite
 	if action.Timeout != nil {
 		d.Timeout = float64(action.Timeout.GetSeconds()) + float64(action.Timeout.GetNanos())/1e9
@@ -173,6 +180,12 @@ func matchRule(mr *computepb.HttpRouteRuleMatch, path string, h http.Header, que
 	}
 	prefix := ""
 	switch {
+	case mr.PathTemplateMatch != nil:
+		re, err := pathTemplate(mr.GetPathTemplateMatch())
+		if err != nil || !re.MatchString(path) {
+			return "", false
+		}
+		prefix = path
 	case mr.PrefixMatch != nil:
 		if !strings.HasPrefix(p, cmp) {
 			return "", false
@@ -246,6 +259,11 @@ func headerMatches(hm *computepb.HttpHeaderMatch, h http.Header) bool {
 
 // rewritePath applies a URL rewrite's prefix replacement.
 func rewritePath(d decision, path string) string {
+	if d.Rewrite.GetPathTemplateRewrite() != "" && d.Captures != nil {
+		return rewriteVariable.ReplaceAllStringFunc(d.Rewrite.GetPathTemplateRewrite(), func(variable string) string {
+			return d.Captures[variable[1:len(variable)-1]]
+		})
+	}
 	if d.Rewrite == nil || d.Rewrite.PathPrefixRewrite == nil {
 		return path
 	}
