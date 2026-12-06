@@ -186,8 +186,8 @@ func (x *lbTargetGrpcProxies) List(_ context.Context, r *computepb.ListTargetGrp
 	return &computepb.TargetGrpcProxyList{Kind: proto.String("compute#targetGrpcProxyList"), Items: items}, err
 }
 
-func (x *lbTargetGrpcProxies) Patch(_ context.Context, r *computepb.PatchTargetGrpcProxyRequest) (*computepb.Operation, error) {
-	return x.s.grpcProxies.update(r.GetProject(), "", r.GetTargetGrpcProxy(), r.GetTargetGrpcProxyResource(), true)
+func (x *lbTargetGrpcProxies) Patch(ctx context.Context, r *computepb.PatchTargetGrpcProxyRequest) (*computepb.Operation, error) {
+	return x.s.grpcProxies.patch(ctx, r.GetProject(), "", r.GetTargetGrpcProxy(), r.GetTargetGrpcProxyResource())
 }
 
 type lbTargetPools struct {
@@ -280,8 +280,8 @@ func (x *lbSecurityPolicies) List(_ context.Context, r *computepb.ListSecurityPo
 	return &computepb.SecurityPolicyList{Kind: proto.String("compute#securityPolicyList"), Items: items}, err
 }
 
-func (x *lbSecurityPolicies) Patch(_ context.Context, r *computepb.PatchSecurityPolicyRequest) (*computepb.Operation, error) {
-	return x.s.securityPolicies.update(r.GetProject(), "", r.GetSecurityPolicy(), r.GetSecurityPolicyResource(), true)
+func (x *lbSecurityPolicies) Patch(ctx context.Context, r *computepb.PatchSecurityPolicyRequest) (*computepb.Operation, error) {
+	return x.s.securityPolicies.patch(ctx, r.GetProject(), "", r.GetSecurityPolicy(), r.GetSecurityPolicyResource())
 }
 
 type lbRegionSecurityPolicies struct {
@@ -306,8 +306,8 @@ func (x *lbRegionSecurityPolicies) List(_ context.Context, r *computepb.ListRegi
 	return &computepb.SecurityPolicyList{Kind: proto.String("compute#securityPolicyList"), Items: items}, err
 }
 
-func (x *lbRegionSecurityPolicies) Patch(_ context.Context, r *computepb.PatchRegionSecurityPolicyRequest) (*computepb.Operation, error) {
-	return x.s.securityPolicies.update(r.GetProject(), r.GetRegion(), r.GetSecurityPolicy(), r.GetSecurityPolicyResource(), true)
+func (x *lbRegionSecurityPolicies) Patch(ctx context.Context, r *computepb.PatchRegionSecurityPolicyRequest) (*computepb.Operation, error) {
+	return x.s.securityPolicies.patch(ctx, r.GetProject(), r.GetRegion(), r.GetSecurityPolicy(), r.GetSecurityPolicyResource())
 }
 
 func (s *Service) armorRuleEdit(project, region, name, action string, priority int32, rule *computepb.SecurityPolicyRule) (*computepb.Operation, error) {

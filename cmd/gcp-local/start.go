@@ -206,7 +206,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	defer hier.Close()
 	logs.SetRouting(hier.Ancestors, nil)
 	accounts.SetHierarchy(hier)
-	enforce := newEnforcement(cfg, store, accounts, hier)
+	usage := serviceusage.Open(cfg.StateDir)
+	defer usage.Close()
+	enforce := newEnforcement(cfg, store, accounts, hier, usage.Enabled)
 	if enforce.on {
 		ps.SetExportAuthorizer(enforce.pubsubExportAllowed)
 		logs.SetRouting(hier.Ancestors, enforce.loggingSinkAllowed)
@@ -408,7 +410,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
-			Metrics: recordMetric, Identity: idSigner,
+			Metrics: recordMetric, Identity: idSigner, FirewallAncestors: hier.Ancestors, HierarchyExists: hier.Exists,
 			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
@@ -584,7 +586,17 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
 	if cfg.Services["redis"].Enabled {
-		if redisSvc, err = redis.Open(cfg.StateDir, redis.Options{Runtime: docker}); err != nil {
+		redisOpts := redis.Options{Runtime: docker, EnforceIAM: enforce.on}
+		if cfg.Services["storage"].Enabled {
+			redisOpts.Storage = store
+		}
+		if cfg.Services["kms"].Enabled {
+			redisOpts.Keys = keys
+		}
+		if lbs != nil {
+			redisOpts.CheckNetwork = lbs.CheckServiceNetwork
+		}
+		if redisSvc, err = redis.Open(cfg.StateDir, redisOpts); err != nil {
 			return fmt.Errorf("open Memorystore state: %w", err)
 		}
 		defer redisSvc.Close()
@@ -637,7 +649,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		// The emulators reach Cloud Storage (load and extract jobs) through
 		// BigQuery's own port, which mends CSV loads on the way.
 		env := map[string]string{"STORAGE_EMULATOR_HOST": "http://host.docker.internal:" + strconv.Itoa(cfg.Services["bigquery"].Port)}
-		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}); err != nil {
+		opts := bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}
+		if enforce.on {
+			opts.TransferCaller = enforce.guard.BigQueryTransferCaller
+		}
+		if bqSvc, err = bigquery.Open(cfg.StateDir, opts); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
 		defer func() { closePubSub(); closeLogging(); bqSvc.Close() }()
@@ -675,33 +691,34 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.MountBilling(billingHandler, bill.UnlinkProject)
 	gw.Mount("cloudbuild", runSvc.BuildHandler())
 	gw.Mount("firebase_billing", gw.FirebaseBillingHandler())
-	usage := serviceusage.Open(cfg.StateDir)
-	defer usage.Close()
 	usageHandler, err := usage.Handler()
 	if err != nil {
 		return err
+	}
+	if enforce.on {
+		usageHandler = enforce.guard.WrapServiceUsage(usageHandler)
 	}
 	gw.Mount("service_usage", usageHandler)
 	certificateHandler, err := certificates.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("certificate_manager", certificateHandler)
+	gw.Mount("certificate_manager", enforce.usageOnly(certificateHandler, "certificatemanager", true))
 	connectors := vpcaccess.Open(cfg.StateDir, nil)
 	defer connectors.Close()
 	connectorHandler, err := connectors.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("vpc_access", connectorHandler)
+	gw.Mount("vpc_access", enforce.usageOnly(connectorHandler, "vpcaccess", true))
 	connectivity := netconnectivity.Open(cfg.StateDir, nil)
 	defer connectivity.Close()
 	connectivityHandler, err := connectivity.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("network_connectivity", connectivityHandler)
-	gw.Mount("network_connectivityv1", connectivityHandler)
+	gw.Mount("network_connectivity", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
+	gw.Mount("network_connectivityv1", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
 	if cfg.Services["firestore"].Enabled {
@@ -817,12 +834,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"secretmanager":    enforce.wrap(secretsHandler),
 		"gke":              enforce.wrap(gkeHandler),
 		"redis":            enforce.wrap(redisHandler),
-		"sql":              sqlHandler,
+		"sql":              enforce.usageOnly(sqlHandler, "sqladmin", true),
 		"spanner":          guarded["spanner"],
 		"bigquery":         enforce.bigquery(bqHandler),
 		"workflows":        enforce.wrap(workflowsHandler),
 		"alloydb":          enforce.wrap(alloydbHandler),
-		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
+		"vertexai":         enforce.usageOnly(vertexai.New(cfg.VertexAI, nil).Handler(), "aiplatform", true),
 	}
 
 	audit := logging.Audit{StateDir: cfg.StateDir, Logs: logWriter, Tokens: enforce.tokens}
@@ -964,6 +981,24 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if redisSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					redisSvc.Tick()
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
 	if cfg.Services["storage"].Enabled {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -984,6 +1019,27 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}()
 		defer func() { stopWorker(); <-done }()
 	}
+	if bqSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					if err := bqSvc.Tick(worker); err != nil && worker.Err() == nil {
+						fmt.Fprintln(cmd.ErrOrStderr(), "Advance BigQuery transfers:", err)
+					}
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+
 	if cfg.Services["logging"].Enabled {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})

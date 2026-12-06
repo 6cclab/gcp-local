@@ -158,13 +158,14 @@ var examples = []example{
 		afterApply: checkPubSubCrossProject,
 	},
 	{
-		dir: "iam", files: []string{"main.tf"}, resources: 13,
+		dir: "iam", files: []string{"main.tf"}, resources: 15,
 		imports: []importCheck{
 			{"google_project_service.secretmanager", "my-project/secretmanager.googleapis.com", []string{`"secretmanager.googleapis.com"`}},
 			{"google_service_account.app", "projects/my-project/serviceAccounts/app-runner@my-project.iam.gserviceaccount.com",
 				[]string{`"App runner"`, `"Runs the web app"`}},
 			{"google_secret_manager_secret.db_password", "projects/my-project/secrets/db-password",
 				[]string{`"db-password"`, "auto {"}},
+			{"google_service_usage_consumer_quota_override.requests", "output.consumer_quota_override_id", []string{`"95"`}},
 		},
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/serviceAccounts", base+4)
@@ -203,10 +204,14 @@ var examples = []example{
 		afterApply: checkRun,
 	},
 	{
-		dir: "network", files: []string{"main.tf"}, resources: 13,
+		dir: "network", files: []string{"main.tf"}, resources: 26,
 		imports: []importCheck{
 			{"google_compute_subnetwork.workloads", "projects/my-project/regions/europe-west1/subnetworks/workloads", []string{`"10.10.0.0/20"`, `"pods"`}},
 			{"google_compute_router_nat.main", "my-project/europe-west1/main/main", []string{`"AUTO_ONLY"`, `"ERRORS_ONLY"`}},
+			{"google_compute_network.auto", "projects/my-project/global/networks/auto", []string{`"projects/my-project/global/networks/auto"`}},
+			{"google_compute_network_firewall_policy.workloads", "projects/my-project/global/firewallPolicies/workload-policy", []string{`"workload-policy"`}},
+			{"google_compute_ha_vpn_gateway.main", "projects/my-project/regions/europe-west1/vpnGateways/main-vpn", []string{`"main-vpn"`}},
+			{"google_compute_service_attachment.psc", "projects/my-project/regions/europe-west1/serviceAttachments/psc-service", []string{`"ACCEPT_AUTOMATIC"`}},
 		},
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8)
@@ -359,10 +364,10 @@ var examples = []example{
 		afterApply: checkDNS,
 	},
 	{
-		dir: "redis", files: []string{"main.tf"}, resources: 2, docker: true,
+		dir: "redis", files: []string{"main.tf"}, resources: 6, docker: true,
 		imports: []importCheck{
 			{"google_redis_instance.sessions", "projects/my-project/locations/europe-west1/instances/sessions", []string{`"allkeys-lru"`, `"REDIS_7_0"`, "auth_enabled"}},
-			{"google_redis_instance.queue", "projects/my-project/locations/europe-west1/instances/queue", []string{`"TWELVE_HOURS"`, `"READ_REPLICAS_ENABLED"`, `"europe-west1-c"`}},
+			{"google_redis_instance.queue", "projects/my-project/locations/europe-west1/instances/queue", []string{`"TWELVE_HOURS"`, `"READ_REPLICAS_ENABLED"`, `"europe-west1-c"`, `"SERVER_AUTHENTICATION"`, "maintenance_policy", "customer_managed_key"}},
 		},
 		applyAfterImport: true,
 		leftURL: func(base int) string {
@@ -417,12 +422,17 @@ var examples = []example{
 		afterRestart: checkBigtableRows,
 	},
 	{
-		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
+		dir: "bigquery", files: []string{"main.tf"}, resources: 12, docker: true,
 		// The apply after the imports writes back what an import can't read:
 		// delete_contents_on_destroy and deletion_protection.
 		imports: []importCheck{
 			{"google_bigquery_dataset.analytics", "projects/my-project/datasets/analytics", []string{"default_table_expiration_ms", "7776000000", `"Analytics"`}},
 			{"google_bigquery_table.orders", "projects/my-project/datasets/analytics/tables/orders", []string{`"ordered_at"`, `"DAY"`}},
+			{"google_bigquery_routine.double_order_id", "projects/my-project/datasets/analytics/routines/double_order_id", []string{`"order_id * 2"`}},
+			{"google_bigquery_reservation.reporting", "projects/my-project/locations/eu/reservations/reporting", []string{`"ENTERPRISE"`}},
+			{"google_bigquery_connection.cloud_resource", "projects/my-project/locations/eu/connections/reports", []string{`"Reports"`}},
+			{"google_bigquery_row_access_policy.nonnegative_orders", "projects/my-project/datasets/analytics/tables/orders/rowAccessPolicies/nonnegative_orders", []string{`"id >= 0"`}},
+			{"google_bigquery_data_transfer_config.daily_orders", "output.transfer_config", []string{`"scheduled_query"`}},
 		},
 		applyAfterImport: true,
 		leftURL: func(base int) string {
@@ -541,57 +551,6 @@ func checkBigtableRows(t *testing.T, base int, _ func(string) string) {
 	row, err := client.Open("events").ReadRow(ctx, "user#1")
 	if err != nil || len(row["cf1"]) != 1 || string(row["cf1"][0].Value) != "signup" {
 		t.Errorf("row after a restart: %v %v", row, err)
-	}
-}
-
-// checkRedis talks to the servers Terraform made, at the host and port the
-// instances report: the session cache wants its AUTH string, and what's
-// written to the queue store is readable at its read endpoint.
-func checkRedis(t *testing.T, base int, output func(string) string) {
-	if output("sessions_host") != containers.HostName {
-		t.Errorf("sessions_host: %s", output("sessions_host"))
-	}
-	sessions := net.JoinHostPort(output("sessions_host"), output("sessions_port"))
-	auth := output("sessions_auth_string")
-	do := func(addr, password string, args ...string) (string, error) {
-		return redis.RESP{}.Do(context.Background(), addr, password, args...)
-	}
-	if _, err := do(sessions, "", "GET", "user"); err == nil || !strings.Contains(err.Error(), "NOAUTH") {
-		t.Errorf("a command without the AUTH string: %v", err)
-	}
-	if _, err := do(sessions, "not-the-string", "GET", "user"); err == nil {
-		t.Error("a wrong AUTH string was accepted")
-	}
-	if out, err := do(sessions, auth, "SET", "user", "ann"); err != nil || out != "OK" {
-		t.Fatalf("SET: %q %v", out, err)
-	}
-	if out, err := do(sessions, auth, "GET", "user"); err != nil || out != "ann" {
-		t.Errorf("GET: %q %v", out, err)
-	}
-	// The same host and port work from a container gcp-local runs, such
-	// as a Cloud Run service.
-	var fromContainer strings.Builder
-	code, err := (&containers.Docker{}).Run(context.Background(), containers.Container{Image: "redis:7.0", Name: fmt.Sprintf("gcp-local-test-redis-client-%d", base),
-		Command: []string{"redis-cli", "-h", output("sessions_host"), "-p", output("sessions_port"), "--no-auth-warning", "-a", auth, "GET", "user"}}, &fromContainer)
-	if err != nil || code != 0 || strings.TrimSpace(fromContainer.String()) != "ann" {
-		t.Errorf("GET from a container: exit %d, %v, %q", code, err, fromContainer.String())
-	}
-	if out, err := do(sessions, auth, "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.0") {
-		t.Errorf("sessions version: %q %v", out, err)
-	}
-	if out, err := do(sessions, auth, "CONFIG", "GET", "maxmemory-policy"); err != nil || out != "maxmemory-policy allkeys-lru" {
-		t.Errorf("redis_configs not applied: %q %v", out, err)
-	}
-
-	queue := net.JoinHostPort(output("queue_host"), output("queue_port"))
-	if out, err := do(queue, "", "RPUSH", "jobs", "a", "b"); err != nil || out != "2" {
-		t.Fatalf("RPUSH: %q %v", out, err)
-	}
-	if out, err := do(output("queue_read_endpoint"), "", "LRANGE", "jobs", "0", "-1"); err != nil || out != "a b" {
-		t.Errorf("LRANGE at the read endpoint: %q %v", out, err)
-	}
-	if out, err := do(queue, "", "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.2") {
-		t.Errorf("queue version: %q %v", out, err)
 	}
 }
 
@@ -851,19 +810,90 @@ func checkNetwork(t *testing.T, base int, output func(string) string) {
 	}
 	var list struct {
 		Items []struct {
-			Name     string
-			Peerings []struct{ Name, State string }
+			Name                  string
+			AutoCreateSubnetworks bool
+			Subnetworks           []string
+			Peerings              []struct{ Name, State string }
 		}
 	}
 	json.NewDecoder(res.Body).Decode(&list)
 	res.Body.Close()
 	for _, n := range list.Items {
+		if n.Name == "auto" {
+			if !n.AutoCreateSubnetworks || len(n.Subnetworks) == 0 {
+				t.Errorf("auto-mode network: %+v", n)
+			}
+			continue
+		}
 		if len(n.Peerings) != 1 || n.Peerings[0].State != "ACTIVE" {
 			t.Errorf("network %s peerings: %v", n.Name, n.Peerings)
 		}
 	}
-	if len(list.Items) != 2 {
+	if len(list.Items) != 3 {
 		t.Errorf("networks: %v", list.Items)
+	}
+}
+
+// checkRedis talks to the servers Terraform made, at the host and port the
+// instances report: the session cache wants its AUTH string, and what's
+// written to the queue store is readable at its read endpoint.
+func checkRedis(t *testing.T, base int, output func(string) string) {
+	if output("sessions_host") != containers.HostName {
+		t.Errorf("sessions_host: %s", output("sessions_host"))
+	}
+	sessions := net.JoinHostPort(output("sessions_host"), output("sessions_port"))
+	auth := output("sessions_auth_string")
+	do := func(addr, password string, args ...string) (string, error) {
+		return redis.RESP{}.Do(context.Background(), addr, password, args...)
+	}
+	if _, err := do(sessions, "", "GET", "user"); err == nil || !strings.Contains(err.Error(), "NOAUTH") {
+		t.Errorf("a command without the AUTH string: %v", err)
+	}
+	if _, err := do(sessions, "not-the-string", "GET", "user"); err == nil {
+		t.Error("a wrong AUTH string was accepted")
+	}
+	if out, err := do(sessions, auth, "SET", "user", "ann"); err != nil || out != "OK" {
+		t.Fatalf("SET: %q %v", out, err)
+	}
+	if out, err := do(sessions, auth, "GET", "user"); err != nil || out != "ann" {
+		t.Errorf("GET: %q %v", out, err)
+	}
+	// The same host and port work from a container gcp-local runs, such
+	// as a Cloud Run service.
+	var fromContainer strings.Builder
+	code, err := (&containers.Docker{}).Run(context.Background(), containers.Container{Image: "redis:7.0", Name: fmt.Sprintf("gcp-local-test-redis-client-%d", base),
+		Command: []string{"redis-cli", "-h", output("sessions_host"), "-p", output("sessions_port"), "--no-auth-warning", "-a", auth, "GET", "user"}}, &fromContainer)
+	if err != nil || code != 0 || strings.TrimSpace(fromContainer.String()) != "ann" {
+		t.Errorf("GET from a container: exit %d, %v, %q", code, err, fromContainer.String())
+	}
+	if out, err := do(sessions, auth, "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.0") {
+		t.Errorf("sessions version: %q %v", out, err)
+	}
+	if out, err := do(sessions, auth, "CONFIG", "GET", "maxmemory-policy"); err != nil || out != "maxmemory-policy allkeys-lru" {
+		t.Errorf("redis_configs not applied: %q %v", out, err)
+	}
+
+	roots := x509.NewCertPool()
+	ca, err := base64.StdEncoding.DecodeString(output("queue_ca_base64"))
+	if err != nil || !roots.AppendCertsFromPEM(ca) {
+		t.Fatal("invalid queue CA")
+	}
+	secured := redis.RESP{TLSConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	do = func(addr, password string, args ...string) (string, error) {
+		return secured.Do(context.Background(), addr, password, args...)
+	}
+	queue := net.JoinHostPort(output("queue_host"), output("queue_port"))
+	if out, err := do(queue, "", "RPUSH", "jobs", "a", "b"); err != nil || out != "2" {
+		t.Fatalf("RPUSH: %q %v", out, err)
+	}
+	if out, err := do(queue, "", "WAIT", "2", "5000"); err != nil || out != "2" {
+		t.Fatalf("queue replication: %q %v", out, err)
+	}
+	if out, err := do(output("queue_read_endpoint"), "", "LRANGE", "jobs", "0", "-1"); err != nil || out != "a b" {
+		t.Errorf("LRANGE at the read endpoint: %q %v", out, err)
+	}
+	if out, err := do(queue, "", "INFO", "server"); err != nil || !strings.Contains(out, "redis_version:7.2") {
+		t.Errorf("queue version: %q %v", out, err)
 	}
 }
 

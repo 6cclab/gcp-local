@@ -632,8 +632,29 @@ gcp-local adds what the emulator lacks:
 
 - A dataset's access list, creation and modification times, and etag, which Terraform reads. A new
   dataset gets BigQuery's default access list (owners, writers and readers of the project).
-- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and checked
-  when [IAM is enforced](#enforcing-iam). Dataset access lists aren't.
+- Table and routine IAM policies, checked when [IAM is enforced](#enforcing-iam). Dataset IAM
+  uses the dataset's access list for storing and returning bindings.
+- Cross-project GoogleSQL reads and joins. gcp-local snapshots each referenced remote table in
+  its owning project and includes the snapshot in the query. Existing project databases stay
+  in place. Expanded cross-project queries have a 1 MB SQL limit.
+- SQL routines and row access policy management. In direct GoogleSQL reads, the predicates
+  from policies that grant the caller access are OR'd together. A table with policies requires a
+  matching grant even for a project owner. With IAM enforcement off, the local caller is
+  `user:gcp-local@localhost`. Use the REST API to manage row access policies.
+- BigQuery Storage Read and Write over gRPC on the BigQuery port. Read sessions take a
+  snapshot, accept a top-level field projection and row restriction, and stream Arrow or
+  Avro with offsets and stream splitting. Proto rows can be appended to default, committed,
+  pending or buffered streams. Read sessions and uncommitted stream state live in memory.
+- Data Transfer, Reservation and Connection over REST and gRPC. Transfer configs and runs,
+  reservations, capacity commitments, assignments, and Cloud SQL, Cloud Resource, and Spark
+  connections persist. Cloud SQL credentials are encrypted at rest. Reservation resources
+  have no effect on query capacity or pricing. Connections store configuration without
+  opening external connections.
+- Scheduled queries run on the service clock, using UTC. The schedule supports intervals
+  such as `every 5 minutes`, weekday and monthly schedules, and daily time windows.
+  `WRITE_APPEND` adds rows. `WRITE_TRUNCATE` replaces the rows of an existing table with a
+  compatible schema. Other data sources store their configurations and record a failed run
+  when due. Transfer notification settings are stored.
 - Load jobs from gcp-local's Cloud Storage (`gs://bucket/file.csv`), and from a file the client
   uploads.
 - `projects.getServiceAccount`, for `google_bigquery_default_service_account`.
@@ -665,13 +686,39 @@ bq, err := bigquery.NewClient(ctx, "my-project",
 	option.WithoutAuthentication())
 ```
 
-For Terraform, `gcp-local terraform` sets `big_query_custom_endpoint`. What isn't emulated:
+To use the Storage Read API from Go, enable it on the REST client above with a separate gRPC
+endpoint, using the same BigQuery port:
 
-- Queries can't read another project's tables: each project's emulator only has its own.
-- Listing routines and row access policies answers 501. The Storage Read and Write APIs, and the
-  Data Transfer, Reservation and Connection APIs, aren't emulated.
-- Writes to a project run one at a time, since the emulator's database doesn't take concurrent
-  writes. Reads run side by side.
+```go
+err = bq.EnableStorageReadClient(ctx,
+    option.WithEndpoint("localhost:9022"),
+    option.WithoutAuthentication(),
+    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+```
+
+In Python, pass a Storage client with an insecure local channel to `to_dataframe`:
+
+```python
+import grpc
+from google.cloud import bigquery_storage_v1
+from google.cloud.bigquery_storage_v1.services.big_query_read.transports import BigQueryReadGrpcTransport
+
+with grpc.insecure_channel("localhost:9022") as channel:
+    transport = BigQueryReadGrpcTransport(channel=channel)
+    reader = bigquery_storage_v1.BigQueryReadClient(transport=transport)
+    table = bq.get_table("my-project.analytics.orders")
+    frame = bq.list_rows(table).to_dataframe(bqstorage_client=reader)
+```
+
+`gcp-local terraform` sets the BigQuery, Data Transfer, Reservation and Connection custom
+endpoints. The [BigQuery example](examples/gcp/terraform/bigquery) creates resources in all
+four APIs.
+
+The GoogleSQL rewrite handles direct table references in `FROM` and `JOIN`, including nested
+queries. It cannot resolve tables hidden behind views, routines, wildcard tables or dynamic SQL,
+or rewrite cross-project write targets. Row access policies are applied on direct GoogleSQL
+reads and Storage Read. Policy predicates and Storage Read restrictions support scalar
+expressions. Writes to each emulator run one at a time.
 
 ## Cloud Tasks
 
@@ -996,38 +1043,66 @@ and external endpoint health-check settings are stored and have no effect on ans
 
 Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
 down to `REDIS_3_2`; an instance without `redis_version` gets the latest). The instance's `host` and
-`port` are where it listens: `gcp-local.localhost`, and 6379 (or a free port when 6379 is taken),
+`port` are where it listens: `gcp-local.localhost`, and a dedicated port (Basic Tier tries 6379 first),
 which the instance keeps across restarts. That name works on
 your machine, which resolves every `*.localhost` name to itself, and in the containers gcp-local
 runs (Cloud Run services, functions, jobs), which map it to your machine. So Terraform outputs work
 as they are, wherever the client runs:
 
 ```
+resource "google_compute_network" "redis" {
+  name = "redis-net"
+}
+
 resource "google_redis_instance" "sessions" {
-  name           = "sessions"
-  memory_size_gb = 1
-  auth_enabled   = true
+  name               = "sessions"
+  memory_size_gb     = 1
+  auth_enabled       = true
+  authorized_network = google_compute_network.redis.id
 }
 # redis-cli -h gcp-local.localhost -p <google_redis_instance.sessions.port> -a <auth_string>
 ```
 
-With `auth_enabled`, the server requires the AUTH string `GetInstanceAuthString` returns. `redis_configs`
-are applied to the running server with `CONFIG SET` (the settings Memorystore supports, and
-`maxmemory-gb`); `memory_size_gb` sets `maxmemory`. An update never restarts the server; an upgrade
-restarts it on the later version with the same data. Creating an instance pulls the image the first
-time, so the operation can take a while; it fails with the pull error if the image isn't available.
+With `auth_enabled`, use the password returned by `GetInstanceAuthString`.
+`transit_encryption_mode = "SERVER_AUTHENTICATION"` enables TLS on Redis 6.0 and later.
+Trust the PEM in `server_ca_certs` when connecting. Each instance keeps its CA and server
+certificate in the state directory. The same CA verifies connections to both endpoints.
 
-Persistence follows `persistence_config`, as in Memorystore. Without it (the default), an instance
-starts empty each time gcp-local starts. With `persistence_mode = "RDB"`, the server snapshots to
-the state directory at the `rdb_snapshot_period`, and gcp-local takes a snapshot when it stops, so
-the data is back after a restart (a crash loses what came after the last snapshot). An upgrade keeps
-the data either way. gcp-local stops the servers when it stops and starts them when it starts: the
-instance is `REPAIRING` until its server answers, on the same port as before. Deleting an instance removes its data.
+Standard Tier runs a primary and at least one replica. When read replicas are enabled,
+`read_endpoint` and `read_endpoint_port` distribute connections across up to five read-only
+replicas. Replication is asynchronous. Failover promotes a replica and drops existing
+connections. Reconnect to the same primary endpoint after failover. The default
+`LIMITED_DATA_LOSS` mode checks that replication lag is below 30 MB. `FORCE_DATA_LOSS` skips
+that check. Replica traffic uses the instance's TLS and AUTH settings.
 
-Not emulated: TLS (`transit_encryption_mode` other than `DISABLED` is rejected), export and import,
-maintenance windows, and real replicas. A `STANDARD_HA` instance, and its read endpoint, are the one
-server; failover swaps the zones the instance reports. A container gcp-local didn't start needs
-`--add-host gcp-local.localhost:host-gateway` to use the instance's `host`.
+Supported `redis_configs` are applied with `CONFIG SET`. Basic Tier uses the configured
+capacity by default. Standard Tier reserves 10% for replication. `maxmemory-gb` can
+lower the limit further. Read the applied limit in bytes with `CONFIG GET maxmemory`.
+[Memorystore memory management](https://docs.cloud.google.com/memorystore/docs/redis/memory-management-best-practices)
+
+`ExportInstance` takes a background RDB snapshot and writes it to an existing local Cloud
+Storage bucket. `ImportInstance` takes the server offline and replaces its contents with
+the RDB from a `gs://` URI. Use an RDB from the same or an older Redis release.
+An upgrade keeps the dataset. By default, an instance starts empty when gcp-local
+starts again. With RDB persistence, Redis snapshots at the configured period, and gcp-local
+takes a final snapshot when it stops. Instances keep their ports across restarts.
+
+Set one weekly UTC maintenance window to schedule local maintenance. The API reports the
+next one-hour window and a local maintenance version. You can apply it immediately, move
+it to the next weekly window, or specify an eligible time. At the scheduled time, gcp-local
+saves an RDB snapshot, restarts the server and its replicas on the current image, and
+advances the local maintenance version. Clients reconnect after the restart.
+
+With Compute enabled, the authorized network must exist and Private Service Access
+requires a matching reserved peering range. Network fields are stored as sent with
+Compute disabled. Data connections use local endpoints. A CMEK reference must point to
+an enabled encryption key in the instance's region. With IAM enforcement, grant
+`roles/cloudkms.cryptoKeyEncrypterDecrypter` to the Memorystore service agent on the key
+or its key ring. Local Redis data is stored without CMEK encryption. CA and server
+certificate rotation are outside the local lifecycle.
+
+A container gcp-local didn't start needs `--add-host gcp-local.localhost:host-gateway`
+to use the instance's reported host.
 
 ## Cloud SQL
 
@@ -1641,13 +1716,49 @@ global HTTPS, regional internal HTTP, TCP proxy and passthrough listeners.
 
 ## Networks
 
-VPC networks, subnetworks, firewall rules, routers with Cloud NAT, routes, peerings and reserved
-addresses are stored, so a config that builds a network applies and destroys as it does in Google
-Cloud, with the same rules: a network can't be deleted while a subnetwork, rule or address uses it,
-and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. An internal address
-gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
-Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
-and App Engine's) exist without being created.
+Compute stores VPC networks, routes, addresses, peerings, firewalls and Cloud Routers with
+NAT and BGP configuration. A new auto-mode network gets one subnetwork per available region
+using [Google's published ranges](https://cloud.google.com/vpc/docs/subnets#ip-ranges).
+Switching to custom mode keeps the subnetworks. Legacy networks use a single IPv4 range.
+Subnetwork creation, updates and range expansion check primary and secondary ranges against
+the local VPC and exchanged peering ranges. REST PATCH accepts empty arrays and null to clear
+fields.
+
+Google's Compute clients can read effective firewall rules for a network or VM interface.
+Hierarchical firewall policies are evaluated from the organization down through folders.
+Global and regional network policies follow the VPC's classic firewall enforcement setting.
+Firewall rule evaluation here determines the rules and their order for the API response.
+
+HA VPN, classic and external gateways, tunnels, Interconnects and VLAN attachments are
+stored. HA VPN gateways get two interface addresses. A tunnel reports `ESTABLISHED` when a
+matching local HA VPN tunnel peers back. Interconnect attachments expose their provisioning state
+and partner pairing key. VPN, Interconnect, VPC routes, NAT and firewall settings do not
+configure packet routing or filtering between containers.
+
+A Shared VPC service project can create VMs on its host project's subnetworks.
+With IAM enforcement enabled, VM creation requires `compute.subnetworks.use` on the host
+subnetwork. Private Service Connect stores service attachments and endpoints, including Google
+APIs bundles. Accepted service-attachment endpoints can relay TCP connections to the producer's
+local internal load-balancer listener. Google APIs bundles and UDP PSC endpoints store their
+configuration only. The [network Terraform example](examples/gcp/terraform/network) exercises
+these control-plane resources alongside the existing VPC and peering configuration.
+
+### Service Usage
+
+The gateway serves Service Usage at `/service_usage/v1/` and consumer quotas at
+`/service_usage/v1beta1/`. Service lists include the local API catalog, common Google APIs,
+and each project's recorded service states. Projects start with Google's documented default
+services. Enabling a service also enables its modeled dependencies. Disabling a service with
+enabled dependents requires `disableDependentServices` and disables those dependents as well.
+The API accepts `checkIfServiceHasUsage` without checking recent activity.
+
+Consumer quota overrides are persisted and reflected in the quota metrics and limits API.
+They do not rate-limit local requests. The [IAM Terraform example](examples/gcp/terraform/iam)
+includes service enablement and a consumer quota override.
+
+Set `"service_usage": {"enforce": true}` in the config to check project API state on supported
+REST and gRPC request paths. Requests to a disabled service return `403 SERVICE_DISABLED`
+with Google-style `ErrorInfo`. The setting defaults to false and is independent of IAM enforcement.
 
 ### Certificates, VPC Access connectors and service connection policies
 
@@ -1755,13 +1866,13 @@ service's, the project's for everything):
 - **Checked**: Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM, Cloud Run (the Admin
   API; invoking a service is checked as before), Cloud Run functions, Cloud Scheduler, Workflows,
   Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring, Artifact
-  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Cloud DNS, BigQuery,
+  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Service Usage, Cloud DNS, BigQuery,
   Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
   sessions and queries, rows, and BigQuery jobs with the tables they read and write.
 - **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
   endpoints (domain mappings, Knative services) and its source builds, the
   Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
-  Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
+  VPC Access, Network Connectivity, Vertex AI and the console.
 
 **Where the permissions come from.** Google names a method's permission from its service, the kind of
 resource and the verb: `google.cloud.run.v2.Services.GetService` needs `run.services.get`, `RunJob` needs
