@@ -6,15 +6,22 @@
 import { ClockIcon, ContainerIcon, HardDriveIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, gcp, port, useFetch } from "../api";
+import { LogLine } from "@/components/log-line";
+import { Page, PageHeader } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import { Segmented } from "@/components/segmented";
 import { useApp } from "../App";
 import { awsLine, errorPattern, logsPath, type AwsLogEntry } from "../lib/awslogs";
 import { clock, gcpLine, topOf, withSince, type Line, type LogEntry } from "../lib/logs";
 import { containerLabel, countsOf, inWindow, managedCounts, meter, perMinute, size, sizeText, spark, summaryPath, uptime, windowMinutes, type ContainerStat, type Sample, type Window } from "../lib/overview";
-import { scopeLabel, type Scope } from "../lib/routes";
+import { href, scopeLabel, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { managedByService, serviceOf } from "../lib/terraform";
-import { Link, navigate } from "../ui";
+import { navigate, routeClick } from "../ui";
 
 interface MetricsReport {
   samples: Sample[];
@@ -60,6 +67,7 @@ export function Overview() {
   const errors = useFetch(() => readLines(scope, { errorsSince: since, limit: 1000 }), [JSON.stringify(scope), tick, minutes]);
   const recent = useFetch(() => readLines(scope, { limit: 8 }), [JSON.stringify(scope), tick]);
 
+  const logsUrl = href({ page: "logs", scope, filter: "" });
   const counts = summary.data ? countsOf(scope, summary.data) : {};
   const tf = scope.cloud === "aws" ? managedByService(terraform) : summary.data ? managedCounts(summary.data, terraform, serviceOf) : {};
   const rows = services
@@ -97,121 +105,130 @@ export function Overview() {
   ];
 
   return (
-    <main className="main">
-      <div className="head" style={{ alignItems: "center" }}>
-        <h1>Overview</h1>
+    <Page>
+      <div className="flex flex-none items-center gap-3">
+        <PageHeader title="Overview" />
         {samples.length > 0 && (
-          <span className="chip plain">
+          <Badge>
             <ClockIcon />
             up {uptime(started, now)}
-          </span>
+          </Badge>
         )}
-        <div className="spacer"></div>
-        <Segmented label="Time range" options={[["15m", "15 min"], ["1h", "1 h"], ["start", "Since start"]]} value={win} onChange={setWin} />
+        <Segmented className="ml-auto" label="Time range" options={[["15m", "15 min"], ["1h", "1 h"], ["start", "Since start"]]} value={win} onChange={setWin} />
       </div>
-      <div className="stats">
+      <div className="grid flex-none grid-cols-3 gap-3">
         {stats.map((st) => {
           const sp = spark(st.vals.length ? st.vals : [0]);
           return (
-            <div key={st.id} className="stat" onClick={st.to ? () => navigate(st.to) : undefined} style={st.to ? { cursor: "pointer" } : undefined} data-testid={`stat-${st.id}`}>
-              <div className="stat-top">
+            <Card key={st.id} className={cn("gap-3.5 px-4 pt-4 pb-3.5", st.to && "cursor-pointer")} onClick={st.to ? () => navigate(st.to) : undefined} data-testid={`stat-${st.id}`}>
+              <div className="flex items-start justify-between">
                 <div>
-                  <div className="big">
+                  <div className="font-display text-4xl font-medium tracking-[-0.01em] tabular-nums">
                     {st.value}
-                    <span className="unit">{st.unit}</span>
+                    <span className="ml-1 text-[22px] text-muted-foreground">{st.unit}</span>
                   </div>
-                  <div className="slabel">{st.label}</div>
+                  <div className="mt-1.5 text-muted-foreground">{st.label}</div>
                 </div>
-                <st.icon />
+                <st.icon className="size-[17px] flex-none text-muted-foreground" />
               </div>
-              <div className="stat-bot">
-                <span className={`chip ${st.tone}`}>{st.delta}</span>
+              <div className="flex h-11 items-end justify-between">
+                <Badge variant={st.tone === "bad" ? "destructive" : "outline"}>{st.delta}</Badge>
                 <svg width="132" height="44" aria-hidden="true">
                   <polygon points={sp.area} fill="rgba(255,255,255,0.05)"></polygon>
                   <polyline points={sp.line} fill="none" stroke={st.stroke} strokeWidth="1.5"></polyline>
                 </svg>
               </div>
-            </div>
+            </Card>
           );
         })}
       </div>
-      <div className="ov">
-        <section className="panel">
-          <div className="ph">
-            <h2>Services</h2>
-            <span className="spacer"></span>
-            <Segmented label="Services to show" options={[["all", "All"], ["resources", "With resources"], ["docker", "Need Docker"]]} value={filter} onChange={setFilter} />
-          </div>
-          <div className="table scroll">
-            <div className="tr th">
-              <span>service</span>
-              <span>api</span>
-              <span className="r">port</span>
-              <span>status</span>
-              <span className="r">resources</span>
-              <span className="r">terraform</span>
-            </div>
-            {rows.map((s) => (
-              <div key={s.name} className="tr click" onClick={() => s.name !== "gateway" && navigate({ page: "service", scope, service: s.name })}>
-                <span className="svc">
-                  <s.meta.icon />
-                  <span className="ell">{s.meta.title}</span>
-                </span>
-                <span className="mono faint ell">{s.meta.api}</span>
-                <span className="mono num r muted">{port(s.url)}</span>
-                <span>
-                  <span className={`chip ${s.status === "ok" ? "ok" : "bad"}`}>{s.status}</span>
-                </span>
-                <span className="mono num r">{s.count === null ? "—" : s.count}</span>
-                <span className="mono num r faint">{s.tf === null ? "—" : s.tf}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <div className="side">
-          <section className="panel">
-            <div className="ph">
-              <h2>Containers</h2>
-              <span className="meta">{containers.length} running, by memory</span>
-            </div>
-            {metrics.data?.dockerError && <div className="empty err">{metrics.data.dockerError}</div>}
-            {!metrics.data?.dockerError && containers.length === 0 && <div className="empty">No containers yet. Emulators and functions start with their first request.</div>}
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_360px] gap-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Services</CardTitle>
+            <CardAction>
+              <Segmented label="Services to show" options={[["all", "All"], ["resources", "With resources"], ["docker", "Need Docker"]]} value={filter} onChange={setFilter} />
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <Table aria-label="Services">
+              <colgroup>
+                <col />
+                <col className="w-[152px]" />
+                <col className="w-[76px]" />
+                <col className="w-[108px]" />
+                <col className="w-[96px]" />
+                <col className="w-[94px]" />
+              </colgroup>
+              <TableHeader>
+                <TableRow className="h-[30px]">
+                  <TableHead className="h-[30px]">service</TableHead>
+                  <TableHead className="h-[30px]">api</TableHead>
+                  <TableHead className="h-[30px] text-right">port</TableHead>
+                  <TableHead className="h-[30px]">status</TableHead>
+                  <TableHead className="h-[30px] text-right">resources</TableHead>
+                  <TableHead className="h-[30px] text-right">terraform</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((s) => (
+                  <TableRow key={s.name} className="h-[30px] cursor-pointer hover:bg-accent" onClick={() => s.name !== "gateway" && navigate({ page: "service", scope, service: s.name })}>
+                    <TableCell>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <s.meta.icon className="size-[15px] flex-none text-muted-foreground" />
+                        <span className="truncate">{s.meta.title}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="font-mono text-faint">{s.meta.api}</TableCell>
+                    <TableCell className="text-right font-mono text-muted-foreground tabular-nums">{port(s.url)}</TableCell>
+                    <TableCell><Badge variant={s.status === "ok" ? "ok" : "destructive"} size="sm">{s.status}</Badge></TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">{s.count === null ? "—" : s.count}</TableCell>
+                    <TableCell className="text-right font-mono text-faint tabular-nums">{s.tf === null ? "—" : s.tf}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+        <div className="flex min-h-0 flex-col gap-3">
+          <Card>
+            <CardHeader>
+              <CardTitle>Containers</CardTitle>
+              <CardDescription className="ml-auto">{containers.length} running, by memory</CardDescription>
+            </CardHeader>
+            {metrics.data?.dockerError && <Empty tone="error" role={undefined}>{metrics.data.dockerError}</Empty>}
+            {!metrics.data?.dockerError && containers.length === 0 && <Empty>No containers yet. Emulators and functions start with their first request.</Empty>}
             {containers.slice(0, 7).map((c) => (
-              <div key={c.name} className="ctr" title={c.name}>
-                <span className="ell">
-                  <span className="mono">{containerLabel(c)}</span> <span className="k">{c.kind}</span>
+              <div key={c.name} className="grid h-[38px] grid-cols-[minmax(0,1fr)_52px_60px] items-center gap-3 border-b px-4 last:border-b-0" title={c.name}>
+                <span className="truncate">
+                  <span className="font-mono">{containerLabel(c)}</span> <span className="font-mono text-xs/[normal] text-faint">{c.kind}</span>
                 </span>
-                <span className="meter">
+                <span className="inline-flex items-center gap-0.5">
                   {meter(c.memoryMB, containers[0].memoryMB).map((on, i) => (
-                    <i key={i} className={on ? "on" : ""}></i>
+                    <i key={i} className={cn("h-3 w-[3px] rounded-[1px]", on ? "bg-[#a9a9b4]" : "bg-[#2a2a31]")} />
                   ))}
                 </span>
-                <span className="mono num r muted">{Math.round(c.memoryMB)} MB</span>
+                <span className="text-right font-mono text-muted-foreground tabular-nums">{Math.round(c.memoryMB)} MB</span>
               </div>
             ))}
-          </section>
-          <section className="panel" style={{ flex: 1 }}>
-            <div className="ph">
-              <h2>Recent logs</h2>
-              <Link to={{ page: "logs", scope, filter: "" }} className="chip plain" style={{ marginLeft: "auto" }}>
-                live
-              </Link>
-            </div>
-            <div className="scroll">
+          </Card>
+          <Card className="flex-1">
+            <CardHeader>
+              <CardTitle>Recent logs</CardTitle>
+              <CardAction>
+                <Badge render={<a href={logsUrl} onClick={routeClick(logsUrl)} />}>live</Badge>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
               {(recent.data ?? []).map((e, i) => (
-                <div key={e.id || i} className="log">
-                  <span className="t">{clock(e.at)}</span>
-                  <span className="ell">
-                    <b>{e.source}</b> {e.text}
-                  </span>
-                </div>
+                <LogLine key={e.id || i} time={clock(e.at)} source={e.source}>{e.text}</LogLine>
               ))}
-              {recent.data && recent.data.length === 0 && <div className="empty">No log entries in {scopeLabel(scope)} yet.</div>}
-              {recent.error && <div className="empty err">{recent.error}</div>}
-            </div>
-          </section>
+              {recent.data && recent.data.length === 0 && <Empty><span>No log entries in {scopeLabel(scope)} yet.</span></Empty>}
+              {recent.error && <Empty tone="error" role={undefined}>{recent.error}</Empty>}
+            </CardContent>
+          </Card>
         </div>
       </div>
-    </main>
+    </Page>
   );
 }
