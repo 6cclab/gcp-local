@@ -86,7 +86,7 @@ State: /Users/you/.gcp-local
 | 9013 | Eventarc triggers (gRPC and REST) | endpoint option |
 | 9014 | Cloud Logging (gRPC and REST) | endpoint option |
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
-| 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
+| 9016 | Cloud DNS (REST), and a DNS server on the same port over UDP and TCP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
 | 9018 | Cloud SQL Admin API (v1beta4). Public instances publish their database ports, shown in the console | endpoint option |
 | 3307 | Cloud SQL connector TLS tunnel | Cloud SQL connectors and Auth Proxy v2 |
@@ -928,23 +928,41 @@ a local webhook.
 
 ## Cloud DNS
 
-Managed zones (public and private), record sets, changes, policies, response policies and their
-rules are kept per project, through the Cloud DNS API or Terraform. Every new zone gets its SOA and
-NS records, and a public zone its four name servers, as in Google Cloud. A change is checked as
-Google Cloud checks it: a record outside the zone, a duplicate, a CNAME beside other records, or a
-delete that doesn't match what's stored is refused with the same status.
-
-gcp-local also answers DNS queries over UDP on the Cloud DNS port number (9016), from the records
-of every zone in every project, public and private. The longest matching zone answers,
-authoritatively; a name inside a zone that isn't there is NXDOMAIN, and a name outside every zone is
-refused. A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA and PTR work, as do wildcards and ANY.
+The REST API and DNS server share port 9016. DNS queries work over UDP and TCP. Managed zones get
+apex SOA and NS records. A delegated child returns its NS records and in-zone glue as a referral.
+Cloud DNS does not support zone transfers, so gcp-local refuses AXFR and IXFR.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
 
 ```sh
 dig @localhost -p 9016 www.example.com A
+dig @localhost -p 9016 +tcp +dnssec www.example.com A
 ```
 
-Policies, response policies and DNSSEC settings are stored, so Terraform applies and plans cleanly,
-but they don't change what the server answers. See BRIEF.md for what isn't emulated.
+Weighted record sets choose by weight. Geolocation uses `dns.client_location` in `config.json`,
+which defaults to `us-central1`. If that region has no usable targets, gcp-local checks the remaining
+regions in configured order, subject to geo fencing. Primary/backup policies and health-checked
+internal load balancer targets use Compute's local backend health, including trickle traffic.
+
+Zones with DNSSEC enabled persist an RSA/SHA-256 or ECDSA P-256/SHA-256 key for each signing role.
+Query the zone apex for DNSKEY records and use the `dnsKeys` API for key metadata and DS digests.
+Queries with the DO bit receive signatures and NSEC or NSEC3 denial records.
+
+A private zone, DNS policy, or response policy checks that its networks exist in Compute when
+saved. With Compute disabled, the networks are kept as sent.
+When gcp-local can identify a Compute VM's source address, it uses that VM's VPC for private zone
+and policy visibility. Host clients and clients whose network cannot be identified see every private
+zone. Docker Desktop or network address translation can hide the original VM address.
+
+Forwarding zones send queries to their target servers over UDP and retry over TCP on truncation or
+failure. Local targets can use an explicit IP and port, such as `127.0.0.1:5353`. Peering zones resolve
+through the target network. Alternative name servers take precedence over response policies and zone
+lookup. Response rules can return local records, bypass the policy, or return NXDOMAIN with empty
+local data. If an eligible DNS policy enables inbound forwarding, recursive queries outside the
+local zones use the host resolver. Otherwise, the server refuses those queries.
+[Google Cloud DNS resolution order](https://docs.cloud.google.com/dns/docs/vpc-name-res-order)
+
+`projects.get` reports local quota limits. DNS query logging, Service Directory zones, GKE bindings,
+and external endpoint health-check settings are stored and have no effect on answers.
 
 ## Memorystore for Redis
 

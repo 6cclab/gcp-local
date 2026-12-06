@@ -59,6 +59,7 @@ type vmContainer struct {
 	server     *http.Server
 	guestMu    sync.Mutex
 	guest      map[string]string
+	sourceIP   net.IP
 	ports      sync.Map // guest port to published address
 }
 
@@ -280,6 +281,12 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 	if err := vmbox.Start(ctx, s.opts.VM.Runtime, args, volume, startupDir, vmStartupMount); err != nil {
 		container.server.Close()
 		return err
+	}
+	if runtime, ok := s.opts.VM.Runtime.(interface {
+		ContainerIP(context.Context, string, string) (string, error)
+	}); ok {
+		ip, _ := runtime.ContainerIP(ctx, container.name, "bridge")
+		container.sourceIP = net.ParseIP(ip)
 	}
 	s.vm.running[link] = container
 	startupDir = ""

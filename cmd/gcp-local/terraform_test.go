@@ -357,7 +357,7 @@ var examples = []example{
 		},
 	},
 	{
-		dir: "dns", files: []string{"main.tf"}, resources: 15,
+		dir: "dns", files: []string{"main.tf"}, resources: 17,
 		imports: []importCheck{
 			{"google_dns_managed_zone.public", "projects/my-project/managedZones/example-com", []string{`"example.com."`, `"platform"`}},
 			{"google_dns_record_set.mail", "projects/my-project/managedZones/example-com/rrsets/example.com./MX", []string{`"10 mail.example.com."`, "3600"}},
@@ -652,6 +652,17 @@ func checkDNS(t *testing.T, base int, output func(string) string) {
 		if got := answers(c.name, c.qtype); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s: got %v, want %v", c.name, mdns.TypeToString[c.qtype], got, c.want)
 		}
+	}
+	if got := answers("weighted.example.com.", mdns.TypeA); !slices.Equal(got, []string{"60 IN A 192.0.2.20"}) && !slices.Equal(got, []string{"60 IN A 192.0.2.21"}) {
+		t.Errorf("weighted answer: %v", got)
+	}
+	if got := ask("ads.example.net.", mdns.TypeA); got.Rcode != mdns.RcodeSuccess || len(got.Answer) != 1 || got.Answer[0].String() != "ads.example.net.\t300\tIN\tA\t0.0.0.0" {
+		t.Errorf("response policy rule: %v", got)
+	}
+	tcp := new(mdns.Msg).SetQuestion("www.example.com.", mdns.TypeA)
+	tcp.SetEdns0(1232, true)
+	if r, _, err := (&mdns.Client{Net: "tcp", Timeout: time.Second}).Exchange(tcp, addr); err != nil || len(r.Answer) != 3 {
+		t.Errorf("signed answer over TCP: %v, %v", r, err)
 	}
 	// localhost is IPv6 too, and a resolver asks whichever address comes first.
 	m := new(mdns.Msg)

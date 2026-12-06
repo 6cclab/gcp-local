@@ -136,6 +136,18 @@ func (sm *ServerManager) Listen() error {
 	return nil
 }
 
+// WrapListener replaces the listener used by a service after Listen and before Serve.
+func (sm *ServerManager) WrapListener(name string, wrap func(net.Listener) net.Listener) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	for _, s := range sm.servers {
+		if s.name == name && s.listener != nil {
+			s.listener = wrap(s.listener)
+			return
+		}
+	}
+}
+
 // Addr returns the bound address of a service, after Listen.
 func (sm *ServerManager) Addr(name string) string {
 	sm.mu.Lock()

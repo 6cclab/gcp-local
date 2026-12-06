@@ -766,37 +766,33 @@ Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, A
 Directory management.
 
 ### Phase 18: Cloud DNS
-- **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
-  DNS query
 
 Built:
-- **Cloud DNS API v1** (REST on port 9016, `/dns/v1/` and `/dns/v1beta2/`, `pkg/gcp/dns`): managed
-  zones (create, get, list with `dnsName` filter and paging, patch, update, delete), public and
-  private, with name servers filled as GCP fills them, the apex SOA and NS records (the SOA serial
-  moves on with each change), DNSSEC, forwarding, peering, Service Directory and private network
-  settings stored as sent; zone operations; record sets (list with name and type filters, get,
-  create, patch, delete); changes (create, get, list); policies and response policies with their
-  rules (create, get, list, patch, update, delete). Errors follow GCP: 409 on duplicates, 400 for
-  a name outside the zone, a CNAME beside other records, rdata that doesn't parse or a name
-  without its final dot, 412 for a delete that doesn't match, 400 for deleting a zone, policy or
-  response policy that isn't empty or is still attached to networks.
-- **DNS server** (`pkg/gcp/dns/server.go`): UDP on the API's port number, on every address the listen
-  host resolves to (`127.0.0.1` and `::1` for `localhost`, so `dig @localhost` works), answering from the record sets
-  of every zone in every project, the longest matching zone first. Authoritative answers, NXDOMAIN
-  with the SOA, NODATA, wildcards, CNAME chains, ANY, truncation, REFUSED outside every zone. Any
-  type the API accepts is served.
-- **Dashboard**: zones with their record set counts.
-- **IaC**: `examples/gcp/terraform/dns`: a public zone with DNSSEC and records of seven types, a
-  private zone, a DNS policy, a response policy with two rules. The e2e queries the records over UDP.
+- **Cloud DNS API v1 and v1beta2** (`pkg/gcp/dns`) for public and private zones, record sets, changes,
+  zone operations, DNS and response policies, response rules, DNS keys and project quotas. Changes
+  update the apex SOA serial. The API checks attached Compute network references and enforces local
+  resource and change limits.
+- **DNS server** on port 9016 over UDP and TCP, shared with REST. It serves authoritative records and
+  referrals with glue, supports wildcards and CNAMEs, and returns NXDOMAIN or NODATA with the SOA.
+  WRR, geo, and primary/backup policies select answers. Geo uses `dns.client_location` (default
+  `us-central1`). Internal load balancer targets use Compute's health state.
+- **DNSSEC** persists KSKs and ZSKs, serves DNSKEY and signed answers with DO, and provides NSEC or
+  NSEC3 denial records and DS digests. Key algorithms include RSA/SHA-256 and ECDSA P-256/SHA-256.
+- **Private resolution** uses the source VPC when a Compute guest's address is visible. Hosts and
+  unrecognized addresses can see all private zones. Forwarding uses UDP with TCP fallback, peering
+  uses the target network, and response rules supply local data, bypass, or NXDOMAIN. Outbound server
+  policies take precedence, and inbound forwarding permits host-resolver fallback for recursive
+  queries outside managed zones.
+- **IaC and dashboard**. The Terraform example exercises a DNSSEC zone, standard and routed records,
+  a VPC, private and forwarding zones, a DNS policy and response rules. The dashboard shows zones
+  with their record set counts.
 
-Not emulated: routing policies (weighted round robin, geolocation, failover: answered 501),
-DNSSEC signing (the config is stored, answers are unsigned, and there are no DNSKEY or DS
-records), DNS keys, DNS over TCP, zone transfers, delegation (an NS record below the apex is
-answered as an ordinary record, not as a referral), recursion and forwarding (forwarding and
-peering zones are stored and hold no records, names outside every zone are refused), policies and
-response policy rules (stored; they don't change answers, and a response policy's rules aren't
-applied), the networks a private zone, policy or response policy names (kept as sent, not checked
-against Compute, and a private zone answers every client), project quotas (`projects.get`).
+AXFR and IXFR return REFUSED because Cloud DNS has no zone transfer service.
+[Google Cloud DNS best practices](https://docs.cloud.google.com/dns/docs/best-practices)
+
+Settings stored without data-plane behavior include query logging, DNSSEC transfer mode,
+Service Directory zones, GKE bindings and external endpoint health checks. Google-managed ingress
+addresses and upstream target ranking are outside the local emulator.
 
 ### Phase 19: Memorystore for Redis
 - **Instances** that are real Redis servers, so `google_redis_instance` gives you something to
