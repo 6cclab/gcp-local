@@ -132,7 +132,8 @@ func validateQuery(state Object, kind, path, language string, add reportDiagnost
 
 var (
 	readerResources = []string{"arn:aws:states:::s3:getObject", "arn:aws:states:::s3:listObjectsV2"}
-	inputTypes      = []string{"CSV", "JSON", "JSONL", "MANIFEST"}
+	inputTypes      = []string{"CSV", "JSON", "JSONL", "PARQUET", "MANIFEST"}
+	manifestTypes   = []string{"ATHENA_DATA", "S3_INVENTORY"}
 	delimiters      = []string{"COMMA", "PIPE", "SEMICOLON", "SPACE", "TAB"}
 )
 
@@ -179,11 +180,15 @@ func validateMap(state, processor Object, path, language string, add reportDiagn
 		case !slices.Contains(readerResources, resource):
 			invalid("/ItemReader/Resource", "Resource must be arn:aws:states:::s3:getObject or arn:aws:states:::s3:listObjectsV2.")
 		case inputType != "" && !slices.Contains(inputTypes, inputType):
-			invalid("/ItemReader/ReaderConfig/InputType", fmt.Sprintf("InputType %q is not supported. Use CSV, JSON, JSONL or MANIFEST.", inputType))
+			invalid("/ItemReader/ReaderConfig/InputType", fmt.Sprintf("InputType %q is not supported. Use CSV, JSON, JSONL, PARQUET or MANIFEST.", inputType))
+		case options["ManifestType"] != nil && !slices.Contains(manifestTypes, String(options, "ManifestType")):
+			invalid("/ItemReader/ReaderConfig/ManifestType", "ManifestType must be ATHENA_DATA or S3_INVENTORY.")
+		case options["ManifestType"] != nil && resource != "arn:aws:states:::s3:getObject":
+			invalid("/ItemReader/ReaderConfig/ManifestType", "ManifestType needs s3:getObject, because it names the manifest object.")
 		case resource == "arn:aws:states:::s3:getObject" && inputType == "":
 			invalid("/ItemReader/ReaderConfig/InputType", "InputType is required for s3:getObject.")
 		case options["Transformation"] == "LOAD_AND_FLATTEN" && (resource != "arn:aws:states:::s3:listObjectsV2" || inputType == "MANIFEST" || inputType == ""):
-			invalid("/ItemReader/ReaderConfig/Transformation", "LOAD_AND_FLATTEN needs s3:listObjectsV2 and an InputType of CSV, JSON or JSONL.")
+			invalid("/ItemReader/ReaderConfig/Transformation", "LOAD_AND_FLATTEN needs s3:listObjectsV2 and an InputType of CSV, JSON, JSONL or PARQUET.")
 		}
 		if _, ok := reader[arguments].(Object); !ok {
 			invalid("/ItemReader/"+arguments, arguments+" must be an object with the S3 bucket and key or prefix.")
