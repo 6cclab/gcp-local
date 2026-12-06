@@ -223,6 +223,15 @@ func (s *Service) AppendRows(ctx context.Context, dataset, table string, partiti
 		return 0, fmt.Errorf("%q isn't a dataset: use projects/P/datasets/D", dataset)
 	}
 	project, datasetID := parts[1], parts[3]
+	links, err := s.linked(project)
+	if err != nil {
+		return 0, err
+	}
+	for _, link := range links {
+		if link.ID == datasetID {
+			return 0, fmt.Errorf("linked datasets are read-only")
+		}
+	}
 	em, err := s.emulatorFor(ctx, project)
 	if err != nil {
 		return 0, err

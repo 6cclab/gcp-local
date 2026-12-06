@@ -97,8 +97,7 @@ func resolveResource(ctx context.Context, arn string) (location, string, error) 
 	if err != nil {
 		return l, suffix, err
 	}
-	caller := callerLocation(ctx)
-	if l.Account != caller.Account || l.Region != caller.Region {
+	if l.Region != callerLocation(ctx).Region {
 		return l, suffix, missing(l)
 	}
 	if suffix != "" && !strings.HasPrefix(suffix, "consumer/") {

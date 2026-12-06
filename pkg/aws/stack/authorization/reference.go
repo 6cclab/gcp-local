@@ -30,8 +30,11 @@ var reference = func() map[string]map[string]specification {
 }()
 
 func Action(service, operation string) (string, bool) {
-	if service == "monitoring" {
+	switch service {
+	case "monitoring":
 		service = "cloudwatch"
+	case "sso-admin":
+		service = "sso"
 	}
 	if alternate := aliases[service][operation]; alternate != "" {
 		return alternate, true

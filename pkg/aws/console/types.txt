@@ -128,3 +128,9 @@ ssm documents list=ListDocuments items=DocumentIdentifiers id=Name get=DescribeD
 ssm commands list=ListCommands items=Commands id=CommandId create=SendCommand delete=CancelCommand
 ssm sessions list=DescribeSessions items=Sessions id=SessionId listbody={"State":"Active"} create=StartSession delete=TerminateSession
 ssm associations list=ListAssociations items=Associations id=AssociationId get=DescribeAssociation unwrap=AssociationDescription create=CreateAssociation update=UpdateAssociation delete=DeleteAssociation
+organizations roots list=ListRoots items=Roots id=RootId:Id
+organizations organizational-units parent=roots list=ListOrganizationalUnitsForParent items=OrganizationalUnits id=OrganizationalUnitId:Id get=DescribeOrganizationalUnit unwrap=OrganizationalUnit create=CreateOrganizationalUnit update=UpdateOrganizationalUnit delete=DeleteOrganizationalUnit
+organizations accounts list=ListAccounts items=Accounts id=AccountId:Id get=DescribeAccount unwrap=Account create=CreateAccount delete=RemoveAccountFromOrganization
+organizations policies list=ListPolicies items=Policies id=PolicyId:Id listbody={"Filter":"SERVICE_CONTROL_POLICY"} get=DescribePolicy unwrap=Policy create=CreatePolicy update=UpdatePolicy delete=DeletePolicy
+sso-admin instances list=ListInstances items=Instances id=InstanceArn get=DescribeInstance
+sso-admin permission-sets parent=instances list=ListPermissionSets items=PermissionSets id=PermissionSetArn get=DescribePermissionSet unwrap=PermissionSet create=CreatePermissionSet update=UpdatePermissionSet delete=DeletePermissionSet

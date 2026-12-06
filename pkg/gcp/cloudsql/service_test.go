@@ -321,7 +321,7 @@ func TestInstanceLifecycle(t *testing.T) {
 		t.Fatalf("started %d containers", len(started))
 	}
 	c := started[0]
-	if c.Image != "postgres:16" || c.Port != "5432" || c.HostPort != "5432" || c.Env["POSTGRES_USER"] != adminUser ||
+	if c.Image != versions["POSTGRES_16"].image || c.Port != "5432" || c.HostPort != "5432" || c.Env["POSTGRES_USER"] != adminUser ||
 		c.Labels[containers.LabelKind] != KindSQL || !strings.HasPrefix(c.Name, "gcp-local-sql-") {
 		t.Errorf("container: %+v", c)
 	}
@@ -413,7 +413,7 @@ func TestInsertValidation(t *testing.T) {
 		"no tier":       {&sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{}}, 400, "invalid"},
 		"old version":   {&sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "POSTGRES_9_6", Settings: &sqladmin.Settings{Tier: "db-f1-micro"}}, 501, "unimplemented"},
 		"sql server":    {&sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "SQLSERVER_2019_STANDARD", Settings: &sqladmin.Settings{Tier: "db-custom-2-7680"}}, 501, "unimplemented"},
-		"replica":       {&sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "POSTGRES_16", MasterInstanceName: "other", Settings: &sqladmin.Settings{Tier: "db-f1-micro"}}, 501, "unimplemented"},
+		"replica":       {&sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "POSTGRES_16", MasterInstanceName: "other", Settings: &sqladmin.Settings{Tier: "db-f1-micro"}}, 404, "instanceDoesNotExist"},
 		"other project": {&sqladmin.DatabaseInstance{Name: "main", Project: "elsewhere", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{Tier: "db-f1-micro"}}, 400, "invalid"},
 	} {
 		_, err := e.api.Instances.Insert(project, tc.inst).Do()
@@ -615,19 +615,20 @@ func TestPendingInstanceFailsOnRestart(t *testing.T) {
 
 func TestStartFailureFailsTheOperation(t *testing.T) {
 	e := newEnv(t)
-	e.rt.Missing = map[string]bool{"postgres:16": true}
+	e.rt.Missing = map[string]bool{versions["POSTGRES_16"].image: true}
 	op, err := e.api.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: "main", DatabaseVersion: "POSTGRES_16", Settings: &sqladmin.Settings{Tier: "db-f1-micro"}}).Do()
 	if err != nil {
 		t.Fatal(err)
 	}
 	op = e.wait(op)
-	if op.Error == nil || len(op.Error.Errors) == 0 || !strings.Contains(op.Error.Errors[0].Message, "postgres:16 couldn't be pulled") {
+	if op.Error == nil || len(op.Error.Errors) == 0 || !strings.Contains(op.Error.Errors[0].Message, versions["POSTGRES_16"].image+" couldn't be pulled") {
 		t.Fatalf("operation: %+v", op)
 	}
 	if inst, _ := e.api.Instances.Get(project, "main").Do(); inst.State != "FAILED" {
 		t.Errorf("state %q", inst.State)
 	}
-	// A failed instance can be deleted, and its name used again.
+	// A failed instance can be deleted, and its name reused with the option enabled.
+	e.svc.opts.AllowDeletedNameReuse = true
 	e.done(e.api.Instances.Delete(project, "main").Do())
 	e.rt.Mu.Lock()
 	e.rt.Missing = nil
@@ -739,7 +740,7 @@ func TestSummaries(t *testing.T) {
 	}
 }
 
-func TestTiersFlagsAndNotEmulated(t *testing.T) {
+func TestTiersFlagsAndCloneValidation(t *testing.T) {
 	e := newEnv(t)
 	tiers, err := e.api.Tiers.List(project).Do()
 	if err != nil || len(tiers.Items) == 0 || tiers.Items[0].Tier == "" {
@@ -756,7 +757,7 @@ func TestTiersFlagsAndNotEmulated(t *testing.T) {
 	}
 	if _, err := e.api.Instances.Clone(project, "main", &sqladmin.InstancesCloneRequest{}).Do(); err == nil {
 		t.Fatal("clone unexpectedly succeeded")
-	} else if code, reason := apiError(t, err); code != 501 || reason != "unimplemented" {
+	} else if code, reason := apiError(t, err); code != 400 || reason != "invalid" {
 		t.Errorf("clone: %d %s", code, reason)
 	}
 }

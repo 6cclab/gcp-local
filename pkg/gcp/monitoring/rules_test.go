@@ -48,7 +48,8 @@ func TestCheckPoint(t *testing.T) {
 		{"out of order", series(point(t0, 1)), gauge, t0, false},
 		{"too soon", series(point(t0, 1)), gauge, t0.Add(-4 * time.Second), false},
 		{"5s later", series(point(t0, 1)), gauge, t0.Add(-5 * time.Second), true},
-		{"delta", series(point(t0, 1, t0.Add(-time.Minute))), &metric.MetricDescriptor{MetricKind: metric.MetricDescriptor_DELTA, ValueType: metric.MetricDescriptor_DOUBLE}, time.Time{}, false},
+		{"delta", series(point(t0, 1, t0.Add(-time.Minute))), &metric.MetricDescriptor{MetricKind: metric.MetricDescriptor_DELTA, ValueType: metric.MetricDescriptor_DOUBLE}, time.Time{}, true},
+		{"overlapping delta", series(point(t0, 1, t0.Add(-time.Minute))), &metric.MetricDescriptor{MetricKind: metric.MetricDescriptor_DELTA, ValueType: metric.MetricDescriptor_DOUBLE}, t0.Add(-30 * time.Second), false},
 	} {
 		err := checkPoint(c.ts, c.d, c.last)
 		if (err == nil) != c.ok || (err != nil && status.Code(err) != codes.InvalidArgument) {

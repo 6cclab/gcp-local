@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cloud.google.com/go/run/apiv2/runpb"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"net"
 	"net/http"
 	"os"
@@ -137,7 +139,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open Cloud Logging state: %w", err)
 	}
-	defer logs.Close()
+	closeLogging := sync.OnceFunc(func() { logs.Close() })
+	defer closeLogging()
 	loggingHandler, err := logs.Handler()
 	if err != nil {
 		return err
@@ -153,6 +156,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud Monitoring state: %w", err)
 	}
 	defer metrics.Close()
+	var recordMetric gcplocal.MetricRecorder
+	if cfg.Services["monitoring"].Enabled {
+		recordMetric = metrics.Record
+		ps.SetMetrics(recordMetric)
+		metrics.AddSampler(ps.MonitoringSamples)
+	}
 	monitoringHandler, err := metrics.Handler()
 	if err != nil {
 		return err
@@ -166,6 +175,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Secret Manager state: %w", err)
 	}
 	defer secrets.Close()
+	secrets.SetProjectNumbers(!cfg.SecretManager.ProjectIDs)
+	if cfg.Services["pubsub"].Enabled {
+		secrets.SetPublisher(ps) // notifications to a secret's topics
+	}
+	secrets.Start() // expiry, rotation and scheduled destruction
 	secretsHandler, err := secrets.Handler()
 	if err != nil {
 		return err
@@ -190,10 +204,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	// Folders, the organization and Cloud Identity groups.
 	hier := hierarchy.Open(hierarchy.Options{StateDir: cfg.StateDir, Organization: cfg.Organization})
 	defer hier.Close()
+	logs.SetRouting(hier.Ancestors, nil)
 	accounts.SetHierarchy(hier)
 	enforce := newEnforcement(cfg, store, accounts, hier)
 	if enforce.on {
 		ps.SetExportAuthorizer(enforce.pubsubExportAllowed)
+		logs.SetRouting(hier.Ancestors, enforce.loggingSinkAllowed)
 	}
 	defer func() { closePubSub(); enforce.Close() }()
 	if cfg.Services["pubsub"].Enabled {
@@ -267,6 +283,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		serviceContainerEnv["GCP_LOCAL_RUN_INTERNAL_URL"] = run.ContainerEndpoint(base, runInternalKey)
 	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
+		Metrics:      recordMetric,
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
 		Runtime:      docker,
@@ -308,6 +325,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return "localhost:" + port
 	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
+		Metrics:           recordMetric,
 		InternalKey:       runInternalKey,
 		Functions:         fns,
 		Invoker:           enforce.guard,
@@ -340,7 +358,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		backends.Functions = fnsHandler
 	}
 	if cfg.Services["storage"].Enabled {
-		backends.Storage, backends.Website = store.Handler(), store.Website
+		backends.Storage, backends.Website = store.MetricsHandler(recordMetric), store.Website
 	}
 	lbPortBase := 0
 	if cfg.PortBase > 0 {
@@ -366,6 +384,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
+			Metrics:  recordMetric,
 			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
@@ -376,14 +395,45 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return err
 		}
 	}
+	metrics.SetUptimeResolver(func(ctx context.Context, project string, resource *monitoredres.MonitoredResource, port int32) []string {
+		labels := resource.GetLabels()
+		if labels["project_id"] != "" {
+			project = labels["project_id"]
+		}
+		switch resource.GetType() {
+		case "cloud_run_revision":
+			if cfg.Services["run"].Enabled {
+				name := "projects/" + project + "/locations/" + labels["location"] + "/services/" + labels["service_name"]
+				if service, err := runSvc.GetService(ctx, &runpb.GetServiceRequest{Name: name}); err == nil {
+					return []string{service.GetUri()}
+				}
+			}
+		case "gce_instance":
+			if lbs != nil {
+				if address := lbs.MonitoringInstanceAddress(ctx, project, labels["zone"], labels["instance_id"], port); address != "" {
+					return []string{address}
+				}
+			}
+		case "https_lb_rule":
+			if lbs != nil {
+				for _, lb := range lbs.LoadBalancers(project) {
+					if lb.ForwardingRule == labels["forwarding_rule_name"] {
+						return []string{lb.URL}
+					}
+				}
+			}
+		}
+		return nil
+	})
 	keys, err := kms.Open(cfg.StateDir, nil)
 	if err != nil {
 		return fmt.Errorf("open Cloud KMS state: %w", err)
 	}
-	defer func() { closePubSub(); keys.Close() }()
+	defer func() { closePubSub(); closeLogging(); keys.Close() }()
 	// Buckets and objects name Cloud KMS keys that must exist there.
 	store.SetKeys(keys)
 	ps.SetKeys(keys)
+	logs.SetKeys(keys)
 	ps.SetStorage(exportStore{store}) // Cloud Storage subscriptions' objects
 	kmsHandler, err := keys.Handler()
 	if err != nil {
@@ -394,6 +444,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Cloud Tasks state: %w", err)
 	}
 	defer queues.Close()
+	if recordMetric != nil {
+		metrics.AddSampler(queues.MonitoringSamples)
+	}
 	tasksHandler, err := queues.Handler()
 	if err != nil {
 		return err
@@ -489,7 +542,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var sqlHandler http.Handler
 	var sqlSvc *cloudsql.Service
 	if cfg.Services["sql"].Enabled {
-		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress}
+		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress, AllowDeletedNameReuse: cfg.CloudSQL.AllowDeletedNameReuse}
+		if cfg.Services["storage"].Enabled {
+			sqlOptions.Storage = store
+		}
 		if enforce.on {
 			sqlOptions.Allowed = func(member, permission, resource string) bool {
 				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"instances"}) == nil
@@ -531,10 +587,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
-		defer func() { closePubSub(); bqSvc.Close() }()
+		defer func() { closePubSub(); closeLogging(); bqSvc.Close() }()
 		bqHandler = bqSvc
 		logs.SetBigQuery(bqSvc) // Logging's sinks to BigQuery
-		ps.SetBigQuery(bqSvc)   // Pub/Sub's BigQuery subscriptions
+		bqSvc.SetLinkedDatasets(logs.LinkedDatasets)
+		ps.SetBigQuery(bqSvc) // Pub/Sub's BigQuery subscriptions
 	}
 	var spannerSvc *spanner.Service
 	var spannerHandler http.Handler
@@ -660,10 +717,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return fmt.Errorf("serve Dataproc: %w", err)
 		}
 	}
+	defer metrics.Close() // stop sampling before the services being sampled close
 	handlers := map[string]http.Handler{
 		"dataproc":         dataprocHandler,
 		"gateway":          ops.mount(ui.Mount(gw)),
-		"storage":          enforce.storage(store.Handler()),
+		"storage":          enforce.storage(store.MetricsHandler(recordMetric)),
 		"pubsub":           enforce.wrap(psHandler),
 		"iam":              enforce.wrap(iamHandler),
 		"functions":        fnsHandler,
@@ -800,6 +858,25 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if cfg.Services["logging"].Enabled {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					logs.Tick()
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+
 	if cfg.Services["run"].Enabled || cfg.Services["functions"].Enabled {
 		runTick := time.NewTicker(time.Minute)
 		defer runTick.Stop()
@@ -814,6 +891,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 				}
 			}
 		}()
+	}
+	if sqlSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := sqlSvc.Tick(); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Run Cloud SQL backup schedule:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
 	}
 	if gkeSvc != nil {
 		worker, stopWorker := context.WithCancel(ctx)

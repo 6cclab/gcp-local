@@ -367,16 +367,25 @@ interface Incident {
   Closed: string;
 }
 
+interface Notification {
+  id: number;
+  time: string;
+  type: string;
+  recipient: string;
+  payload: unknown;
+}
+
 /** An alert policy's incidents, open ones first. Cloud Monitoring has no
  *  API for them, so they come from the console's own. */
 export function Incidents({ policy }: { policy: string }) {
   const list = useFetch(() => api<Incident[]>(`incidents?policy=${encodeURIComponent(policy)}`), [policy]);
+  const outbox = useFetch(() => api<Notification[]>(`monitoring-outbox?policy=${encodeURIComponent(policy)}`), [policy]);
   return (
     <section className="panel">
       <div className="ph">
         <h2>Incidents</h2>
         <span className="spacer"></span>
-        <button className="btn" onClick={list.reload} title="Refresh"><Icon name="refresh-cw" /></button>
+        <button className="btn" onClick={() => { list.reload(); outbox.reload(); }} title="Refresh"><Icon name="refresh-cw" /></button>
       </div>
       <div className="table scroll">
         <Loading {...list} />
@@ -390,6 +399,15 @@ export function Incidents({ policy }: { policy: string }) {
         ))}
         {list.data && list.data.length === 0 && <div className="empty">No incidents. One opens when a condition is met for its whole duration.</div>}
       </div>
+      <div className="ph"><h2>Notification outbox</h2></div>
+      <Loading {...outbox} />
+      {outbox.data?.map((item) => (
+        <details key={item.id}>
+          <summary>{item.type} {item.recipient} <span className="mono faint">{when(item.time)}</span></summary>
+          <pre>{JSON.stringify(item.payload, null, 2)}</pre>
+        </details>
+      ))}
+      {outbox.data?.length === 0 && <div className="empty">No notifications recorded.</div>}
     </section>
   );
 }

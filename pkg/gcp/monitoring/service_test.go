@@ -315,8 +315,10 @@ func TestMetricDescriptors(t *testing.T) {
 	}
 	wantCode(t, ignore(e.metrics.CreateMetricDescriptor(e.ctx, &monitoringpb.CreateMetricDescriptorRequest{Name: parent, MetricDescriptor: &metric.MetricDescriptor{
 		Type: "compute.googleapis.com/x", MetricKind: metric.MetricDescriptor_GAUGE, ValueType: metric.MetricDescriptor_INT64}})), codes.InvalidArgument, "Metric types you create start with")
-	wantCode(t, ignore(e.metrics.CreateMetricDescriptor(e.ctx, &monitoringpb.CreateMetricDescriptorRequest{Name: parent, MetricDescriptor: &metric.MetricDescriptor{
-		Type: "custom.googleapis.com/d", MetricKind: metric.MetricDescriptor_DELTA, ValueType: metric.MetricDescriptor_INT64}})), codes.InvalidArgument, "GAUGE or CUMULATIVE")
+	if _, err := e.metrics.CreateMetricDescriptor(e.ctx, &monitoringpb.CreateMetricDescriptorRequest{Name: parent, MetricDescriptor: &metric.MetricDescriptor{
+		Type: "custom.googleapis.com/d", MetricKind: metric.MetricDescriptor_DELTA, ValueType: metric.MetricDescriptor_INT64}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Listing filters by type.
 	if _, err := e.metrics.CreateMetricDescriptor(e.ctx, &monitoringpb.CreateMetricDescriptorRequest{Name: parent, MetricDescriptor: &metric.MetricDescriptor{

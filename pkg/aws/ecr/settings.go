@@ -169,6 +169,17 @@ func (s *Service) putReplication(ctx context.Context, in *replicationInput) (*re
 	if in.Configuration == nil {
 		return nil, invalid("replicationConfiguration is required.")
 	}
+	config, err := decodeReplication(in.Configuration)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateReplication(config); err != nil {
+		return nil, err
+	}
+	// Only images pushed from now on are replicated, as in AWS.
+	if err := save(db, ref.region, "replicationSince", "", s.now().UnixMilli()); err != nil {
+		return nil, err
+	}
 	return &replicationOutput{replicationInput: *in}, save(db, ref.region, "replication", "", in.Configuration)
 }
 

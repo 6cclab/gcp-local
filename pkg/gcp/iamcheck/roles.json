@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,logging}",
  "fetched": "2026-12-06",
  "roles": {
   "roles/bigquery.admin": [
@@ -1002,6 +1002,12 @@
    "iam.serviceAccounts.getAccessToken",
    "iam.serviceAccounts.getOpenIdToken",
    "iam.serviceAccounts.list"
+  ],
+  "roles/logging.bucketWriter": [
+   "logging.buckets.write"
+  ],
+  "roles/logging.logWriter": [
+   "logging.logEntries.route"
   ],
   "roles/pubsub.admin": [
    "cloudkms.keyHandles.*",

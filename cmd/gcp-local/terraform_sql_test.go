@@ -17,7 +17,7 @@ import (
 
 func init() {
 	examples = append(examples, example{
-		dir: "sql", files: []string{"main.tf"}, resources: 9, docker: true,
+		dir: "sql", files: []string{"main.tf"}, resources: 10, docker: true,
 		imports: []importCheck{
 			{"google_sql_database_instance.orders", "my-project/orders-db", []string{`"POSTGRES_16"`, `"db-f1-micro"`}},
 			{"google_sql_database.orders", "my-project/orders-db/orders", []string{`"orders"`}},

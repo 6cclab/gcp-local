@@ -67,6 +67,17 @@ func (s *Service) CheckKey(ctx context.Context, account, region, keyID string) e
 	return r.usable()
 }
 
+// UseKey is CheckKey for a service that uses the key on a caller's behalf
+// (Kinesis encrypting records, Firehose creating its grant). Under IAM
+// enforcement the caller's policies and the key policy must allow action, like
+// "kms:GenerateDataKey", with the call marked by awslocal.WithForwardedCall.
+func (s *Service) UseKey(ctx context.Context, account, region, keyID, action string) error {
+	if err := s.checkForwarded(ctx, protocol.Caller{Account: account, Region: region}, action, keyID, nil); err != nil {
+		return err
+	}
+	return s.CheckKey(ctx, account, region, keyID)
+}
+
 func (s *Service) encrypt(ctx context.Context, c protocol.Caller, ref string, plain []byte, ec map[string]string, alg string) ([]byte, *keyRec, error) {
 	r, _, err := s.lookup(ctx, c, ref)
 	if err != nil {

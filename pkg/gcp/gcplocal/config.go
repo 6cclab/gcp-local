@@ -34,6 +34,14 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
+// SecretManagerConfig holds the Secret Manager settings.
+type SecretManagerConfig struct {
+	// ProjectIDs makes Secret Manager return names with the project ID
+	// (projects/my-project/secrets/s). By default it returns the project
+	// number, as Google's does. Requests take either.
+	ProjectIDs bool `json:"project_ids,omitempty"`
+}
+
 // OrganizationConfig is the one Google Cloud organization a gcp-local home
 // has. With no ID there is none, and projects stay outside any hierarchy
 // unless they name a folder that exists.
@@ -44,10 +52,11 @@ type OrganizationConfig struct {
 	DisplayName string `json:"display_name,omitempty"`
 }
 
-// CloudSQLConfig configures the Cloud SQL connector listener.
+// CloudSQLConfig configures the Cloud SQL service and connector listener.
 type CloudSQLConfig struct {
-	ConnectorPort    int    `json:"connector_port"`
-	ConnectorAddress string `json:"connector_address,omitempty"`
+	ConnectorPort         int    `json:"connector_port"`
+	ConnectorAddress      string `json:"connector_address,omitempty"`
+	AllowDeletedNameReuse bool   `json:"allow_deleted_name_reuse,omitempty"`
 }
 
 // ComputeConfig holds settings for Compute Engine.
@@ -99,6 +108,7 @@ type Config struct {
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
+	SecretManager  SecretManagerConfig      `json:"secret_manager"`
 	Organization   OrganizationConfig       `json:"organization"`
 	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
@@ -167,9 +177,11 @@ type fileConfig struct {
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
-	CloudSQL *struct {
-		ConnectorPort    *int   `json:"connector_port"`
-		ConnectorAddress string `json:"connector_address"`
+	SecretManager *SecretManagerConfig `json:"secret_manager"`
+	CloudSQL      *struct {
+		ConnectorPort         *int   `json:"connector_port"`
+		ConnectorAddress      string `json:"connector_address"`
+		AllowDeletedNameReuse bool   `json:"allow_deleted_name_reuse"`
 	} `json:"cloud_sql"`
 	Organization *OrganizationConfig `json:"organization"`
 	Compute      *ComputeConfig      `json:"compute"`
@@ -218,6 +230,9 @@ func LoadFile(path string) (*Config, error) {
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
+	if fc.SecretManager != nil {
+		cfg.SecretManager = *fc.SecretManager
+	}
 	if fc.Organization != nil {
 		cfg.Organization = *fc.Organization
 	}
@@ -234,6 +249,7 @@ func LoadFile(path string) (*Config, error) {
 			cfg.CloudSQL.ConnectorPort = *fc.CloudSQL.ConnectorPort
 		}
 		cfg.CloudSQL.ConnectorAddress = fc.CloudSQL.ConnectorAddress
+		cfg.CloudSQL.AllowDeletedNameReuse = fc.CloudSQL.AllowDeletedNameReuse
 	}
 	if fc.Compute != nil && fc.Compute.VMContainers != "" {
 		cfg.Compute = *fc.Compute
