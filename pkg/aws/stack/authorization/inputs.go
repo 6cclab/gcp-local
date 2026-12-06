@@ -50,6 +50,21 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		if inputType, ok := fields["PolicyType"].(string); ok && inputType != "" {
 			fields["PolicyType"] = strings.ToLower(inputType)
 		}
+	case "servicediscovery":
+		// A request names a namespace or service by ID or ARN; calls that
+		// name them some other way (by name, or by an operation's ID) match
+		// any.
+		switch operation {
+		case "GetNamespace", "DeleteNamespace", "UpdateHttpNamespace", "UpdatePrivateDnsNamespace", "UpdatePublicDnsNamespace":
+			alias("NamespaceId", "Id")
+		case "GetService", "DeleteService", "UpdateService":
+			alias("ServiceId", "Id")
+		}
+		for _, key := range []string{"NamespaceId", "ServiceId"} {
+			if fields[key] == nil {
+				fields[key] = "*"
+			}
+		}
 	case "scheduler":
 		switch operation {
 		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":

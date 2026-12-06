@@ -70,6 +70,10 @@ type Options struct {
 	// VPCEndpoint says whether a VPC endpoint exists in EC2, and which VPC it
 	// is in. A nil func accepts any endpoint ID and knows no VPC.
 	VPCEndpoint func(account, region, id string) (vpcID string, ok bool)
+	// Targets resolves what a VPC link integration points at, when it is
+	// called: load balancers and Cloud Map. A nil func, or a nil result, sends
+	// the integration to its URI.
+	Targets func() PrivateTargets
 }
 
 // Service is API Gateway.

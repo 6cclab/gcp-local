@@ -491,7 +491,7 @@ func (a iamAuthorization) failure(service, message string) error {
 		status, code = http.StatusBadRequest, "AccessDeniedException"
 	case "sns":
 		code = "AuthorizationError"
-	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account", "scheduler":
+	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account", "scheduler", "servicediscovery":
 		code = "AccessDeniedException"
 	}
 	return protocol.Errorf(status, code, "%s", message)

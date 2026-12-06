@@ -62,6 +62,8 @@ func init() {
 				return nil
 			},
 			Edge: func() http.Handler { return s.Edge },
+			// VPC links reach aws-local's load balancers and Cloud Map services.
+			Targets: s.privateTargets,
 			// A private API checks the VPC endpoint a request names against EC2.
 			// Without EC2 there is nothing to check against: any endpoint is accepted.
 			VPCEndpoint: func(account, region, id string) (string, bool) {
