@@ -281,9 +281,9 @@ helper:
 	}
 	want := []string{
 		"1 main/set STEP_ASSIGN STATE_SUCCEEDED",
-		"2 main/sub STEP_SUBWORKFLOW_CALL STATE_SUCCEEDED",
+		"2 main/sub STEP_CALL STATE_SUCCEEDED",
 		"3 helper/ret STEP_RETURN STATE_SUCCEEDED",
-		"4 main/out STEP_STD_LIB_CALL STATE_SUCCEEDED",
+		"4 main/out STEP_CALL STATE_SUCCEEDED",
 		"5 main/boom STEP_RAISE STATE_FAILED",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {

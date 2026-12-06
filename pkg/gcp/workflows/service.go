@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,6 +43,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/logging"
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
@@ -83,7 +85,8 @@ type Options struct {
 	// HTTP client.
 	Client *http.Client
 	// Logs receives sys.log output and call logs; nil drops them.
-	Logs logging.Writer
+	Logs          logging.Writer
+	CallbackGuard *iamcheck.Guard
 }
 
 // Service is the Workflows API, the Executions API and the interpreter.
@@ -488,6 +491,10 @@ func (s *Service) ListWorkflows(_ context.Context, r *workflowspb.ListWorkflowsR
 	if err != nil {
 		return nil, err
 	}
+	all, err = filterItems(all, r.GetFilter(), workflowFilterSchema, workflowFields)
+	if err != nil {
+		return nil, err
+	}
 	items, next, err := page(all, r.GetPageSize(), r.GetPageToken())
 	return &workflowspb.ListWorkflowsResponse{Workflows: items, NextPageToken: next}, err
 }
@@ -586,7 +593,11 @@ func (s *Service) DeleteWorkflow(_ context.Context, r *workflowspb.DeleteWorkflo
 
 // ---- Executions API ----
 
-func (s *Service) CreateExecution(_ context.Context, r *executionspb.CreateExecutionRequest) (*executionspb.Execution, error) {
+func (s *Service) CreateExecution(ctx context.Context, r *executionspb.CreateExecutionRequest) (*executionspb.Execution, error) {
+	return s.createExecution(ctx, r, workflowspb.ExecutionHistoryLevel_EXECUTION_HISTORY_LEVEL_UNSPECIFIED)
+}
+
+func (s *Service) createExecution(_ context.Context, r *executionspb.CreateExecutionRequest, level workflowspb.ExecutionHistoryLevel) (*executionspb.Execution, error) {
 	wn, err := parseWorkflowName(r.GetParent())
 	if err != nil {
 		return nil, err
@@ -621,6 +632,11 @@ func (s *Service) CreateExecution(_ context.Context, r *executionspb.CreateExecu
 	ex.State = executionspb.Execution_ACTIVE
 	ex.Result, ex.Error, ex.StateError = "", nil, nil
 	ex.WorkflowRevisionId = w.RevisionId
+	if len(w.Labels) > 0 {
+		labels := maps.Clone(w.Labels)
+		maps.Copy(labels, ex.Labels)
+		ex.Labels = labels
+	}
 	if ex.CallLogLevel == executionspb.Execution_CALL_LOG_LEVEL_UNSPECIFIED {
 		ex.CallLogLevel = executionspb.Execution_CallLogLevel(w.CallLogLevel)
 	}
@@ -629,7 +645,12 @@ func (s *Service) CreateExecution(_ context.Context, r *executionspb.CreateExecu
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	rn := &run{cancel: cancel}
-	rn.machine = NewMachine(prog, s.envFor(w, ex))
+	if level == workflowspb.ExecutionHistoryLevel_EXECUTION_HISTORY_LEVEL_UNSPECIFIED {
+		level = w.GetExecutionHistoryLevel()
+	}
+	env := s.envFor(w, ex)
+	env.DetailedHistory = level == workflowspb.ExecutionHistoryLevel_EXECUTION_HISTORY_DETAILED
+	rn.machine = NewMachine(prog, env)
 	s.running[ex.Name] = rn
 	s.wg.Add(1)
 	go s.execute(ctx, rn, n, arg)
@@ -858,6 +879,10 @@ func (s *Service) ListExecutions(_ context.Context, r *executionspb.ListExecutio
 		return nil, err
 	}
 	all, err := listRows(db, "workflows_executions", wn.String()+"/executions/", func() *executionspb.Execution { return &executionspb.Execution{} })
+	if err != nil {
+		return nil, err
+	}
+	all, err = filterItems(all, r.GetFilter(), executionFilterSchema, executionFields)
 	if err != nil {
 		return nil, err
 	}

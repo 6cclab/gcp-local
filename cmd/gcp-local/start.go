@@ -461,25 +461,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	var eventarcFirestore eventarc.Firestore
-	if fsSvc != nil {
-		eventarcFirestore = fsSvc
-	}
-	triggers, err := eventarc.Open(cfg.StateDir, eventarc.Options{
-		BaseURL:   cfg.Services["eventarc"].EndpointURL(),
-		Events:    events.Plumbing{PubSub: ps, Storage: store},
-		Firestore: eventarcFirestore,
-		Run:       runSvc,
-		Client:    runSvc.InternalClient(&http.Client{Timeout: 10 * time.Minute}),
-	})
-	if err != nil {
-		return fmt.Errorf("open Eventarc state: %w", err)
-	}
-	defer triggers.Close()
-	eventarcHandler, err := triggers.Handler()
-	if err != nil {
-		return err
-	}
 	// Workflows reach gcp-local's own services through their ports (the
 	// googleapis connectors), and write to Cloud Logging when it runs.
 	endpoints := map[string]string{}
@@ -488,7 +469,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			endpoints[name] = sc.EndpointURL()
 		}
 	}
-	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: runSvc.InternalClient(enforce.client())})
+	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: runSvc.InternalClient(enforce.client()), CallbackGuard: enforce.guard})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -523,6 +504,32 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if err != nil {
 			return err
 		}
+	}
+	var eventarcFirestore eventarc.Firestore
+	if fsSvc != nil {
+		eventarcFirestore = fsSvc
+	}
+	var clusters eventarc.Clusters
+	if gkeSvc != nil {
+		clusters = gkeSvc
+	}
+	triggers, err := eventarc.Open(cfg.StateDir, eventarc.Options{
+		BaseURL:    cfg.Services["eventarc"].EndpointURL(),
+		Events:     events.Plumbing{PubSub: ps, Storage: store},
+		Firestore:  eventarcFirestore,
+		Run:        runSvc,
+		Executions: flows,
+		Functions:  fns,
+		Clusters:   clusters,
+		Client:     runSvc.InternalClient(&http.Client{Timeout: 10 * time.Minute}),
+	})
+	if err != nil {
+		return fmt.Errorf("open Eventarc state: %w", err)
+	}
+	defer triggers.Close()
+	eventarcHandler, err := triggers.Handler()
+	if err != nil {
+		return err
 	}
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
@@ -741,6 +748,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
+	audit := logging.Audit{StateDir: cfg.StateDir, Logs: logWriter, Tokens: enforce.tokens}
+	if cfg.Services["eventarc"].Enabled {
+		audit.OnEntry = triggers.AuditEntry
+	}
 	var started, notBuilt []string
 	for _, name := range gcplocal.ServiceNames {
 		sc := cfg.Services[name]
@@ -762,7 +773,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		default:
 			h = gcplocal.OneVersion(h)
 		}
-		sm.Register(name, sc.Addr(), h)
+		sm.Register(name, sc.Addr(), audit.Wrap(h))
 		started = append(started, name)
 	}
 	sm.OnShutdown("pubsub", ps.EndRequests)
@@ -831,7 +842,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
 	}
 	if cfg.IAM.Enforce {
-		fmt.Fprintf(out, "\nIAM is enforced for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM. Send Authorization: Bearer gcp-local:user:EMAIL (or %s for full access).\n", iamcheck.AdminToken)
+		fmt.Fprintf(out, "\nIAM is enforced for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM and Workflow callbacks. Send Authorization: Bearer gcp-local:user:EMAIL (or %s for full access).\n", iamcheck.AdminToken)
 	}
 	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
 

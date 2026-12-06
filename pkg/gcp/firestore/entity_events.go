@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"gcp-local/pkg/gcp/eventpattern"
 )
 
 const entityEventPrefix = "google.cloud.datastore.entity.v1."
@@ -98,23 +100,5 @@ func triggerPathMatches(t Trigger, value string) bool {
 	if !t.Pattern {
 		return t.Document == value
 	}
-	pattern, path := strings.Split(t.Document, "/"), strings.Split(value, "/")
-	// Match each pattern prefix against the possible lengths of the path.
-	// This also bounds matching time when the pattern has several ** parts.
-	previous := make([]bool, len(path)+1)
-	previous[0] = true
-	for _, segment := range pattern {
-		current := make([]bool, len(path)+1)
-		multiple := segment == "**" || strings.HasSuffix(segment, "=**}")
-		current[0] = multiple && previous[0]
-		for i, part := range path {
-			if multiple {
-				current[i+1] = previous[i+1] || current[i]
-			} else {
-				current[i+1] = previous[i] && (segment == "*" || wildcard.MatchString(segment) || segment == part)
-			}
-		}
-		previous = current
-	}
-	return previous[len(path)]
+	return eventpattern.Match(t.Document, value)
 }

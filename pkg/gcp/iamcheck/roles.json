@@ -2026,6 +2026,8 @@
    "storage.hmacKeys.get",
    "storage.hmacKeys.list",
    "storage.intelligenceConfigs.get"
-  ]
+  ],
+  "roles/workflows.admin": ["workflows.callbacks.send"],
+  "roles/workflows.invoker": ["workflows.callbacks.send"]
  }
 }

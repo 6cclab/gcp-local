@@ -666,10 +666,17 @@ Built:
 - **IaC**: `examples/gcp/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
   service, with the IAM a real project needs.
 
-Not emulated: other event types (audit logs and third-party providers), filter operators such as
-`match-path-pattern` on Pub/Sub and Cloud Storage triggers (it works on Firestore's `document`; Phase
-27), channels, Workflows, GKE and function destinations, and the network attachment of HTTP
-endpoints.
+Built later: Admin Activity audit logs from local REST and unary gRPC methods in the IAM permission
+map, matched by `serviceName`, `methodName`, and `resourceName` (including path patterns). Channels and
+channel connections are stored by the Eventarc API. The Publishing API accepts channel CloudEvents
+and routes them to channel triggers. Workflows starts an execution with the CloudEvent as its JSON
+argument. GKE uses the cluster's Kubernetes service proxy, and Cloud Functions receives the event at
+its invocation URL. HTTP network attachment settings are stored. HTTP delivery uses the endpoint
+directly. The Terraform example includes an audit trigger with a Workflows target and a channel.
+
+Direct Pub/Sub provider filters support exact `type` and select the topic in transport settings. The audit
+log `resourceName` and Firestore paths use the shared matcher. Third-party provider catalogs and
+Eventarc Advanced routing remain outside this implementation.
 
 ### Phase 16: Cloud Logging
 - **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
@@ -1175,7 +1182,7 @@ Built:
   `userEnvVars` and `callLogLevel`. A new revision for every change except labels. The source is parsed
   on deploy, and a bad one fails the operation.
 - **Executions API v1** (gRPC and REST on the same port): create (with a JSON argument), get, list (BASIC
-  and FULL views; newest first, `filter` and `orderBy` ignored) and cancel. Executions run in goroutines,
+  and FULL views, newest first), and cancel. Executions run in goroutines,
   with `sys.sleep` and retry backoff on an injectable clock. An execution running when the stack stops
   comes back `FAILED`.
 - **An interpreter in pure Go** (`program.go` parses, `expr.go` evaluates expressions, `interp.go` is the
@@ -1194,15 +1201,20 @@ Built:
 
 Built later (wave 2): callbacks (`events.create_callback_endpoint`, `events.await_callback` on the
 injected clock, Executions REST `callbacks.list`; in memory, dropped when the execution ends), step
-entries per named step (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
+entries (`stepEntries.list`/`get` on REST, stored in `workflows_step_entries` when the
 execution ends, up to 10,000), `sys.sleep_until`, `hash.*`, `retry.always`/`never`/`default_backoff`,
 `experimental.executions.run`/`map`, `ParallelNestedError` for a failing branch, and the documented 1.25
 backoff multiplier for `http.default_retry`. The Go gRPC client (cloud.google.com/go/workflows v1.22.1)
 has no ListStepEntries or ListCallbacks, so both are REST routes beside the gRPC service.
 `retry_policy()` and `events.publish` aren't in Google's standard library reference.
 
-Not emulated: list filters, execution history levels, `navigationInfo`, step entries for unnamed steps,
-callback auth (any caller is accepted), CMEK (accepted, not used) and quotas.
+Built later: workflow and execution list filters reuse Secret Manager's AIP-160 parser for state,
+timestamps, labels, and boolean expressions. Basic execution history includes unnamed step entries
+and `navigationInfo`. Detailed history captures in-scope variables and iteration progress. Set the
+level on the workflow or override it on an execution through REST. With IAM enforcement enabled,
+callback requests are checked for `workflows.callbacks.send` on the workflow.
+
+Not emulated: CMEK (accepted, not used), custom list ordering and quotas.
 
 ### Phase 29: AlloyDB
 - **AlloyDB** (`pkg/gcp/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
