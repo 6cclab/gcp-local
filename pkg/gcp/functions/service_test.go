@@ -113,6 +113,11 @@ func (f *fakeFirestore) RemoveTrigger(project, id string) error {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+func newEnvWith(t *testing.T, configure func(string, *Options)) *env {
+	t.Helper()
 	dir := t.TempDir()
 	clock := func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
 	st, err := storage.Open(dir, nil)
@@ -133,13 +138,17 @@ func newEnv(t *testing.T) *env {
 	fs := &fakeFirestore{triggers: map[string]firestore.Trigger{}}
 	srv := httptest.NewUnstartedServer(nil)
 	logs := &logCollector{added: make(chan struct{}, 1)}
-	svc, err := Open(dir, Options{
+	opts := Options{
 		Logs:    logs,
 		BaseURL: "http://" + srv.Listener.Addr().String(), StorageURL: stSrv.URL,
 		Runtime: rt, Storage: st, PubSub: ps, Secrets: sm, Firestore: fs,
 		ContainerEnv: map[string]string{"STORAGE_EMULATOR_HOST": "host.docker.internal:9001"},
 		Now:          clock, ColdStart: 30 * time.Second, // backstop
-	})
+	}
+	if configure != nil {
+		configure(dir, &opts)
+	}
+	svc, err := Open(dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

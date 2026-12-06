@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -106,4 +107,17 @@ func (d *Docker) TaskContainerLogs(ctx context.Context, name string) ([]byte, er
 
 func (d *Docker) StopTaskContainer(ctx context.Context, name string) error {
 	return d.run(ctx, nil, "stop", "--time", "1", name)
+}
+
+// TaskIP returns the container's IPv4 address on its task network.
+func (d *Docker) TaskIP(ctx context.Context, name string) (string, error) {
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name); err != nil {
+		return "", err
+	}
+	address := strings.TrimSpace(out.String())
+	if ip := net.ParseIP(address); ip == nil || ip.To4() == nil {
+		return "", fmt.Errorf("task %s has no IPv4 address", name)
+	}
+	return address, nil
 }

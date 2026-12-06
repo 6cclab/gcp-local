@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	acm "github.com/aws/aws-sdk-go-v2/service/acm"
 	cognito "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	cogtypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -129,10 +130,12 @@ func TestELBCognitoHostedLogin(t *testing.T) {
 	st, edge, clock := open(t)
 	st.SetEndpoint(edge.URL)
 	ctx := t.Context()
+	ac := acm.NewFromConfig(edge.Config())
+	cert := requestELBCert(t, ac, "cognito.example.test")
 	c := elb.NewFromConfig(edge.Config())
 	idp := cognito.NewFromConfig(edge.Config())
 	lb := mustOK[*elb.CreateLoadBalancerOutput](t)(c.CreateLoadBalancer(ctx, &elb.CreateLoadBalancerInput{Name: aws.String("signed-in")})).LoadBalancers[0]
-	listener := mustOK[*elb.CreateListenerOutput](t)(c.CreateListener(ctx, &elb.CreateListenerInput{LoadBalancerArn: lb.LoadBalancerArn, Port: aws.Int32(443), Protocol: "HTTPS", DefaultActions: []types.Action{elbFixed("default")}})).Listeners[0]
+	listener := mustOK[*elb.CreateListenerOutput](t)(c.CreateListener(ctx, &elb.CreateListenerInput{LoadBalancerArn: lb.LoadBalancerArn, Port: aws.Int32(443), Protocol: "HTTPS", Certificates: []types.Certificate{{CertificateArn: cert}}, DefaultActions: []types.Action{elbFixed("default")}})).Listeners[0]
 	local := stack.Get[*elbv2.Service](st, elbv2.Name).Endpoints()[0].URL
 	pool := mustOK[*cognito.CreateUserPoolOutput](t)(idp.CreateUserPool(ctx, &cognito.CreateUserPoolInput{PoolName: aws.String("members")})).UserPool
 	domain := aws.String("elb-members")
@@ -192,7 +195,7 @@ func TestELBCognitoHostedLogin(t *testing.T) {
 	}))
 	st.Tick(ctx)
 	jar := mustOK[*cookiejar.Jar](t)(cookiejar.New(nil))
-	browser := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	browser := &http.Client{Jar: jar, Transport: trustedELBTransport(t, ac, cert, "cognito.example.test", clock), Timeout: 5 * time.Second}
 	page := mustOK[*http.Response](t)(browser.Get(local + "/account"))
 	html := mustOK[[]byte](t)(io.ReadAll(page.Body))
 	page.Body.Close()
@@ -240,8 +243,10 @@ func elbFunctionCode(t *testing.T) *lambda.CreateFunctionInput {
 }
 
 func TestELBOIDC(t *testing.T) {
-	st, edge, _ := open(t)
+	st, edge, clock := open(t)
 	ctx := t.Context()
+	ac := acm.NewFromConfig(edge.Config())
+	cert := requestELBCert(t, ac, "oidc.example.test")
 	c := elb.NewFromConfig(edge.Config())
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -290,7 +295,7 @@ func TestELBOIDC(t *testing.T) {
 	last.Order = aws.Int32(2)
 	actions := []types.Action{{Type: "authenticate-oidc", Order: aws.Int32(1), AuthenticateOidcConfig: config}, last}
 	listener := mustOK[*elb.CreateListenerOutput](t)(c.CreateListener(ctx, &elb.CreateListenerInput{
-		LoadBalancerArn: lb.LoadBalancerArn, Port: aws.Int32(443), Protocol: "HTTPS", DefaultActions: actions,
+		LoadBalancerArn: lb.LoadBalancerArn, Port: aws.Int32(443), Protocol: "HTTPS", Certificates: []types.Certificate{{CertificateArn: cert}}, DefaultActions: actions,
 	})).Listeners[0]
 	if got := listener.DefaultActions[0].AuthenticateOidcConfig; got.ClientSecret != nil || got.AuthenticationRequestExtraParams["prompt"] != "login" {
 		t.Fatalf("OIDC response = %+v", got)
@@ -300,7 +305,7 @@ func TestELBOIDC(t *testing.T) {
 	mustOK[*elb.ModifyListenerOutput](t)(c.ModifyListener(ctx, &elb.ModifyListenerInput{ListenerArn: listener.ListenerArn, DefaultActions: actions}))
 	local := stack.Get[*elbv2.Service](st, elbv2.Name).Endpoints()[0].URL
 	jar := mustOK[*cookiejar.Jar](t)(cookiejar.New(nil))
-	browser := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	browser := &http.Client{Jar: jar, Transport: trustedELBTransport(t, ac, cert, "oidc.example.test", clock), Timeout: 5 * time.Second}
 	resp := mustOK[*http.Response](t)(browser.Get(local + "/private"))
 	defer resp.Body.Close()
 	body := mustOK[[]byte](t)(io.ReadAll(resp.Body))

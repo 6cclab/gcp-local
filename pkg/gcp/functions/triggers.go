@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,8 +21,10 @@ import (
 // and a bucket notification feeding it, as Eventarc does. Firestore events
 // come from the emulator, through Firestore, for the trigger registered with it.
 type triggerState struct {
-	Firestore string `json:"firestore,omitempty"` // the trigger's ID in the emulator
-	Project   string `json:"project,omitempty"`
+	Eventarc        string `json:"eventarc,omitempty"`
+	OwnedEventTopic bool   `json:"eventarcOwnedTopic,omitempty"`
+	Firestore       string `json:"firestore,omitempty"` // the trigger's ID in the emulator
+	Project         string `json:"project,omitempty"`
 	events.Wiring
 	Source string `json:"source,omitempty"` // what it listens to: see sourceOf
 }
@@ -43,7 +46,7 @@ func sourceOf(et *functionspb.EventTrigger) string {
 }
 
 func encodeTrigger(t triggerState) string {
-	if t.Subscription == "" && t.Firestore == "" {
+	if t.Subscription == "" && t.Firestore == "" && t.Eventarc == "" {
 		return ""
 	}
 	b, _ := json.Marshal(t)
@@ -71,6 +74,9 @@ func decodeTrigger(v string, f *functionspb.Function) triggerState {
 func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev triggerState) (triggerState, error) {
 	ctx := context.WithoutCancel(s.ctx)
 	et := f.GetEventTrigger()
+	if s.eventarc != nil && et != nil {
+		return s.setEventarcTrigger(ctx, n, et, prev)
+	}
 	if et != nil && firestore.EventType(et.EventType) {
 		return s.setFirestoreTrigger(n, et, prev)
 	}
@@ -134,6 +140,9 @@ func (s *Service) setFirestoreTrigger(n functionName, et *functionspb.EventTrigg
 // removeTrigger deletes what a trigger set up. Parts already gone are skipped.
 func (s *Service) removeTrigger(t triggerState) {
 	ctx := context.WithoutCancel(s.ctx)
+	if s.eventarc != nil && t.Eventarc != "" {
+		_, _ = s.eventarc.DeleteTrigger(ctx, &eventarcpb.DeleteTriggerRequest{Name: t.Eventarc, AllowMissing: true})
+	}
 	if s.opts.Firestore != nil && t.Firestore != "" {
 		s.opts.Firestore.RemoveTrigger(t.Project, t.Firestore)
 	}

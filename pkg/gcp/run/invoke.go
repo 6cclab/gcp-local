@@ -73,7 +73,7 @@ func (s *Service) invoke(w http.ResponseWriter, r *http.Request, n serviceName, 
 		http.Error(w, fmt.Sprintf("Service %s doesn't exist.", n.ID), http.StatusNotFound)
 		return
 	}
-	if !s.allowIngress(r, svc.Ingress) {
+	if !AllowsIngress(r, s.internalKey, svc.Ingress) {
 		ingressNotFound(w)
 		return
 	}

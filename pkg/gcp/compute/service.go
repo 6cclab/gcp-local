@@ -5,6 +5,7 @@ package compute
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -29,6 +30,7 @@ import (
 
 	"gcp-local/pkg/gcp/certmanager"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/oidc"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
 )
@@ -55,7 +57,7 @@ CREATE TABLE compute_ports (
 	forwarding_rule TEXT PRIMARY KEY,
 	port            INTEGER NOT NULL
 );
-`, vmSchema, negEndpointsMigration}
+`, vmSchema, negEndpointsMigration, lbPolicyMigration}
 
 // Backends are the gcp-local services a load balancer sends requests to.
 // Each serves its resources at /{project}/{region}/{name}/..., and Cloud
@@ -68,6 +70,7 @@ type Backends struct {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	Identity *oidc.Signer
 	Metrics  gcplocal.MetricRecorder
 	VM       VMOptions
 	Backends Backends
@@ -84,13 +87,18 @@ type Options struct {
 
 // Service serves the Compute API and manages VM containers and load balancers.
 type Service struct {
-	opts         Options
-	stateDir     string
-	vm           vmState
-	seq          atomic.Uint64
-	certMu       sync.Mutex
-	managedCerts map[string]*tls.Certificate
-	traffic      lbTraffic
+	securityPolicies collection[*computepb.SecurityPolicy]
+	targetPools      collection[*computepb.TargetPool]
+	grpcProxies      collection[*computepb.TargetGrpcProxy]
+	sslProxies       collection[*computepb.TargetSslProxy]
+	tcpProxies       collection[*computepb.TargetTcpProxy]
+	opts             Options
+	stateDir         string
+	vm               vmState
+	seq              atomic.Uint64
+	certMu           sync.Mutex
+	managedCerts     map[string]*tls.Certificate
+	traffic          lbTraffic
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -139,8 +147,13 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s.httpProxies = collection[*computepb.TargetHttpProxy]{s, "targetHttpProxies", "compute#targetHttpProxy", "target HTTP proxy", func() *computepb.TargetHttpProxy { return &computepb.TargetHttpProxy{} }, prepareHTTPProxy}
 	s.tlsProxies = collection[*computepb.TargetHttpsProxy]{s, "targetHttpsProxies", "compute#targetHttpsProxy", "target HTTPS proxy", func() *computepb.TargetHttpsProxy { return &computepb.TargetHttpsProxy{} }, prepareHTTPSProxy}
 	s.urlMaps = collection[*computepb.UrlMap]{s, "urlMaps", "compute#urlMap", "URL map", func() *computepb.UrlMap { return &computepb.UrlMap{} }, prepareURLMap}
-	s.backends = collection[*computepb.BackendService]{s, "backendServices", "compute#backendService", "backend service", func() *computepb.BackendService { return &computepb.BackendService{} }, prepareBackendService}
+	s.backends = collection[*computepb.BackendService]{s, "backendServices", "compute#backendService", "backend service", func() *computepb.BackendService { return &computepb.BackendService{} }, s.prepareBackendService}
 	s.buckets = collection[*computepb.BackendBucket]{s, "backendBuckets", "compute#backendBucket", "backend bucket", func() *computepb.BackendBucket { return &computepb.BackendBucket{} }, prepareBackendBucket}
+	s.tcpProxies = collection[*computepb.TargetTcpProxy]{s, "targetTcpProxies", "compute#targetTcpProxy", "TargetTcpProxy", func() *computepb.TargetTcpProxy { return &computepb.TargetTcpProxy{} }, prepareTCPProxy}
+	s.sslProxies = collection[*computepb.TargetSslProxy]{s, "targetSslProxies", "compute#targetSslProxy", "TargetSslProxy", func() *computepb.TargetSslProxy { return &computepb.TargetSslProxy{} }, prepareSSLProxy}
+	s.grpcProxies = collection[*computepb.TargetGrpcProxy]{s, "targetGrpcProxies", "compute#targetGrpcProxy", "TargetGrpcProxy", func() *computepb.TargetGrpcProxy { return &computepb.TargetGrpcProxy{} }, prepareGRPCProxy}
+	s.targetPools = collection[*computepb.TargetPool]{s, "targetPools", "compute#targetPool", "TargetPool", func() *computepb.TargetPool { return &computepb.TargetPool{} }, preparePool}
+	s.securityPolicies = collection[*computepb.SecurityPolicy]{s, "securityPolicies", "compute#securityPolicy", "SecurityPolicy", func() *computepb.SecurityPolicy { return &computepb.SecurityPolicy{} }, prepareArmor}
 	s.negs = collection[*computepb.NetworkEndpointGroup]{s, "networkEndpointGroups", "compute#networkEndpointGroup", "network endpoint group", func() *computepb.NetworkEndpointGroup { return &computepb.NetworkEndpointGroup{} }, prepareNEG}
 	s.certs = collection[*computepb.SslCertificate]{s, "sslCertificates", "compute#sslCertificate", "SSL certificate", func() *computepb.SslCertificate { return &computepb.SslCertificate{} }, prepareCert}
 	s.healthChecks = collection[*computepb.HealthCheck]{s, "healthChecks", "compute#healthCheck", "health check", func() *computepb.HealthCheck { return &computepb.HealthCheck{} }, prepareHealthCheck}
@@ -182,7 +195,7 @@ func (s *Service) Close() error {
 	s.closeVMs()
 	s.lbMu.Lock()
 	for _, l := range s.listeners {
-		l.srv.Close()
+		l.stop()
 	}
 	s.listeners = map[string]*listener{}
 	s.lbMu.Unlock()
@@ -244,15 +257,19 @@ func (s *Service) Handler() (http.Handler, error) {
 			return nil, err
 		}
 	}
+	if err := s.registerLoadBalancing(r); err != nil {
+		return nil, err
+	}
 	if err := s.registerVMs(r); err != nil {
 		return nil, err
 	}
+	lb := s.lbCompatibilityHandler(r)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/_gcp-local/load-balancers" {
 			s.serveLoadBalancers(w, req)
 			return
 		}
-		r.ServeHTTP(w, req)
+		lb.ServeHTTP(w, req)
 	}), nil
 }
 
@@ -287,29 +304,27 @@ func def(field **string, v string) {
 }
 
 func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule) error {
-	if scope != "global" && r.GetBackendService() != "" {
-		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate regional passthrough load balancers.")
-	}
-	if r.GetTarget() == "" && r.GetBackendService() == "" {
-		return status.Error(codes.InvalidArgument, "The forwarding rule needs a target: a target HTTP or HTTPS proxy.")
-	}
-	if t, ok := parseRef(r.GetTarget()); ok && t.Collection != "targetHttpProxies" && t.Collection != "targetHttpsProxies" {
-		return status.Errorf(codes.Unimplemented, "gcp-local's load balancers take target HTTP and HTTPS proxies, not %s.", t.Collection)
+	if (r.GetTarget() == "") == (r.GetBackendService() == "") {
+		return status.Error(codes.InvalidArgument, "Specify exactly one forwarding rule target or backend service.")
 	}
 	def(&r.IPProtocol, "TCP")
 	def(&r.LoadBalancingScheme, "EXTERNAL")
 	def(&r.NetworkTier, "PREMIUM")
-	if scope != "global" {
-		if err := requireScopedRef(r.GetTarget(), "", scope, "target"); err != nil {
+	t, _ := parseRef(r.GetTarget())
+	switch t.Collection {
+	case "targetHttpProxies", "targetHttpsProxies", "targetTcpProxies", "targetSslProxies", "targetGrpcProxies", "targetPools":
+		if err := requireScopedRef(r.GetTarget(), t.Collection, scope, "target"); err != nil {
 			return err
 		}
-		switch r.GetLoadBalancingScheme() {
-		case "INTERNAL_MANAGED", "EXTERNAL_MANAGED":
-		default:
-			return status.Errorf(codes.Unimplemented, "gcp-local serves regional forwarding rules with INTERNAL_MANAGED or EXTERNAL_MANAGED, not %s.", r.GetLoadBalancingScheme())
+	case "":
+		if scope == "global" || requireScopedRef(r.GetBackendService(), "backendServices", scope, "backendService") != nil {
+			return status.Error(codes.InvalidArgument, "Use a backend service in the forwarding rule's region.")
 		}
+	default:
+		return status.Error(codes.InvalidArgument, "Unsupported forwarding rule target.")
 	}
-	if r.GetPortRange() == "" && len(r.GetPorts()) == 0 {
+	internal := r.GetLoadBalancingScheme() == "INTERNAL_MANAGED" || r.GetLoadBalancingScheme() == "INTERNAL"
+	if r.GetPortRange() == "" && len(r.GetPorts()) == 0 && !r.GetAllPorts() {
 		r.PortRange = proto.String("80-80")
 		if t, _ := parseRef(r.GetTarget()); t.Collection == "targetHttpsProxies" {
 			r.PortRange = proto.String("443-443")
@@ -319,7 +334,7 @@ func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule
 	}
 	// An address resource's IP, or an IP.
 	switch ip := r.GetIPAddress(); {
-	case ip == "" && (scope == "global" || r.GetLoadBalancingScheme() != "INTERNAL_MANAGED"):
+	case ip == "" && (scope == "global" || !internal):
 		r.IPAddress = proto.String(localIP)
 	case strings.Contains(ip, "/"):
 		a, ok := parseRef(canonical(project, ip))
@@ -338,13 +353,13 @@ func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule
 			return notFound(a.Project, a.Scope, "addresses", a.Name)
 		}
 		wantAddressType := "EXTERNAL"
-		if r.GetLoadBalancingScheme() == "INTERNAL_MANAGED" {
+		if internal {
 			wantAddressType = "INTERNAL"
 		}
 		if scope != "global" && (a.Scope != scope || addr.GetAddressType() != wantAddressType) {
 			return status.Error(codes.InvalidArgument, "Use an address in the forwarding rule's region with an address type that matches its load balancing scheme.")
 		}
-		if scope != "global" && r.GetLoadBalancingScheme() == "INTERNAL_MANAGED" {
+		if scope != "global" && internal {
 			if r.GetSubnetwork() == "" {
 				r.Subnetwork = addr.Subnetwork
 			} else if addr.GetSubnetwork() != "" && addr.GetSubnetwork() != r.GetSubnetwork() {
@@ -353,8 +368,8 @@ func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule
 		}
 		r.IPAddress = proto.String(addr.GetAddress())
 	}
-	if scope != "global" && r.GetLoadBalancingScheme() == "INTERNAL_MANAGED" {
-		if err := s.prepareInternalRuleLocked(project, scope, r); err != nil {
+	if scope != "global" && (internal || r.GetLoadBalancingScheme() == "EXTERNAL_MANAGED") {
+		if err := s.prepareRegionalFrontendLocked(project, scope, r, internal); err != nil {
 			return err
 		}
 	}
@@ -454,7 +469,7 @@ func prepareURLMap(_, scope string, m *computepb.UrlMap) error {
 	return nil
 }
 
-func prepareBackendService(project, scope string, b *computepb.BackendService) error {
+func (s *Service) prepareBackendService(project, scope string, b *computepb.BackendService) error {
 	def(&b.Protocol, "HTTP")
 	def(&b.PortName, "http")
 	def(&b.LoadBalancingScheme, "EXTERNAL")
@@ -465,25 +480,35 @@ func prepareBackendService(project, scope string, b *computepb.BackendService) e
 	if b.ConnectionDraining == nil {
 		b.ConnectionDraining = &computepb.ConnectionDraining{DrainingTimeoutSec: proto.Int32(0)}
 	}
-	if scope != "global" && b.GetLoadBalancingScheme() != "INTERNAL_MANAGED" && b.GetLoadBalancingScheme() != "EXTERNAL_MANAGED" {
-		return status.Errorf(codes.Unimplemented, "gcp-local doesn't serve regional backend services with load balancing scheme %s.", b.GetLoadBalancingScheme())
+	if iap := b.GetIap(); iap.GetOauth2ClientSecret() != "" {
+		digest := sha256.Sum256([]byte(iap.GetOauth2ClientSecret()))
+		iap.Oauth2ClientSecretSha256 = proto.String(fmt.Sprintf("%x", digest))
+		iap.Oauth2ClientSecret = nil
 	}
+
 	for _, be := range b.Backends {
 		g, ok := parseRef(be.GetGroup())
 		if !ok || (g.Collection != "networkEndpointGroups" && g.Collection != "instanceGroups") {
 			return status.Error(codes.InvalidArgument, "A backend must reference an instance group or network endpoint group.")
 		}
-		if scope != "global" && g.Collection != "networkEndpointGroups" {
-			return status.Error(codes.Unimplemented, "Regional backend services take serverless network endpoint groups.")
+		if scope != "global" && (g.Project != project || (g.Scope != scope && !strings.HasPrefix(g.Scope, "zones/"+strings.TrimPrefix(scope, "regions/")+"-"))) {
+			return status.Error(codes.InvalidArgument, "Use a backend group in the same project and region.")
 		}
-		if scope != "global" && (g.Scope != scope || g.Project != project) {
-			return status.Error(codes.InvalidArgument, "Use a regional serverless network endpoint group in the same project. For a regional backend service, use a group in the same region.")
-		}
-		if g.Collection == "networkEndpointGroups" && strings.HasPrefix(g.Scope, "regions/") && len(b.HealthChecks) != 0 {
-			return status.Error(codes.InvalidArgument, "Backend services with serverless NEG backends must not have a health check.")
+		if g.Collection == "networkEndpointGroups" && len(b.HealthChecks) != 0 {
+			db, err := s.db(g.Project)
+			if err != nil {
+				return err
+			}
+			neg, found, err := s.negs.load(db, g.Scope, g.Name)
+			if err != nil {
+				return err
+			}
+			if found && neg.GetNetworkEndpointType() == "SERVERLESS" {
+				return status.Error(codes.InvalidArgument, "Backend services with serverless NEG backends must not have a health check.")
+			}
 		}
 		def(&be.BalancingMode, "UTILIZATION")
-		if be.CapacityScaler == nil {
+		if be.CapacityScaler == nil && !(scope != "global" && (b.GetLoadBalancingScheme() == "INTERNAL" || b.GetLoadBalancingScheme() == "EXTERNAL")) {
 			be.CapacityScaler = proto.Float32(1)
 		}
 	}
@@ -500,6 +525,9 @@ func prepareBackendBucket(_, _ string, b *computepb.BackendBucket) error {
 func prepareNEG(_, scope string, n *computepb.NetworkEndpointGroup) error {
 	if strings.HasPrefix(scope, "zones/") {
 		def(&n.NetworkEndpointType, "GCE_VM_IP_PORT")
+	}
+	if (strings.HasPrefix(scope, "zones/") && (n.GetNetworkEndpointType() == "GCE_VM_IP_PORT" || n.GetNetworkEndpointType() == "NON_GCP_PRIVATE_IP_PORT")) ||
+		n.GetNetworkEndpointType() == "INTERNET_IP_PORT" || n.GetNetworkEndpointType() == "INTERNET_FQDN_PORT" {
 		if n.Size == nil {
 			n.Size = proto.Int32(0)
 		}
@@ -548,9 +576,7 @@ func prepareCert(_, scope string, c *computepb.SslCertificate) error {
 		}
 		c.ExpireTime = proto.String(cert.NotAfter.Format(timeFormat))
 		c.SubjectAlternativeNames = cert.DNSNames
-		if scope != "global" {
-			c.PrivateKey = nil
-		} else if _, err := tls.X509KeyPair([]byte(c.GetCertificate()), []byte(c.GetPrivateKey())); err != nil {
+		if _, err := tls.X509KeyPair([]byte(c.GetCertificate()), []byte(c.GetPrivateKey())); err != nil {
 			return status.Errorf(codes.InvalidArgument, "Invalid SSL certificate or private key: %v.", err)
 		}
 	default:
@@ -711,19 +737,6 @@ func (x *urlMaps) Update(_ context.Context, r *computepb.UpdateUrlMapRequest) (*
 }
 func (x *urlMaps) Patch(_ context.Context, r *computepb.PatchUrlMapRequest) (*computepb.Operation, error) {
 	return x.s.urlMaps.update(r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource(), true)
-}
-func (x *urlMaps) InvalidateCache(_ context.Context, r *computepb.InvalidateCacheUrlMapRequest) (*computepb.Operation, error) {
-	m, err := x.s.urlMaps.get(r.GetProject(), "", r.GetUrlMap())
-	if err != nil {
-		return nil, err
-	}
-	x.s.mu.Lock()
-	defer x.s.mu.Unlock()
-	db, err := x.s.db(r.GetProject())
-	if err != nil {
-		return nil, err
-	}
-	return x.s.opLocked(db, r.GetProject(), "", "invalidateCache", m.GetSelfLink(), m.GetId()) // there's no cache
 }
 
 type backendServices struct {

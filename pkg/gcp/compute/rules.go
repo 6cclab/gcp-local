@@ -10,7 +10,25 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (s *Service) prepareInternalRuleLocked(project, scope string, r *computepb.ForwardingRule) error {
+func (s *Service) prepareRegionalFrontendLocked(project, scope string, r *computepb.ForwardingRule, internal bool) error {
+	if r.GetNetwork() == "" && r.GetSubnetwork() != "" {
+		sub, ok := parseRef(r.GetSubnetwork())
+		if !ok || sub.Collection != "subnetworks" || sub.Scope != scope {
+			return status.Error(codes.InvalidArgument, "Use a subnetwork in the forwarding rule's region.")
+		}
+		db, err := s.db(sub.Project)
+		if err != nil {
+			return err
+		}
+		subnet, err := loadResource(s.subnets, db, sub.Project, sub.Scope, sub.Name)
+		if err != nil {
+			return err
+		}
+		r.Network = subnet.Network
+	}
+	if r.GetNetwork() == "" {
+		r.Network = proto.String(selfLink(project, "global", "networks", "default"))
+	}
 	if err := requireScopedRef(r.GetNetwork(), "networks", "global", "network"); err != nil {
 		return err
 	}
@@ -44,8 +62,11 @@ func (s *Service) prepareInternalRuleLocked(project, scope string, r *computepb.
 			}
 		}
 	}
-	if !activeProxySubnet {
+	if !activeProxySubnet && r.GetLoadBalancingScheme() != "INTERNAL" {
 		return status.Error(codes.InvalidArgument, "An active proxy-only subnetwork is required in the same region and VPC as the forwarding rule.")
+	}
+	if !internal {
+		return nil
 	}
 	if frontend == nil {
 		return status.Error(codes.InvalidArgument, "Use a frontend subnetwork in the forwarding rule's region and network.")
@@ -99,6 +120,11 @@ func (s *Service) deleteRule(project, region, name string) (*computepb.Operation
 
 func (s *Service) setRuleTarget(project, region, name, target string) (*computepb.Operation, error) {
 	return s.rules.change(project, region, name, "setTarget", func(f *computepb.ForwardingRule) error {
+		old, _ := parseRef(f.GetTarget())
+		next, _ := parseRef(canonical(project, target))
+		if old.Collection != next.Collection {
+			return status.Error(codes.InvalidArgument, "A forwarding rule's target type cannot be changed.")
+		}
 		f.Target = proto.String(target)
 		return nil
 	})

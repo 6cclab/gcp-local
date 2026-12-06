@@ -103,6 +103,17 @@ func (s *Service) activate(ctx context.Context, c protocol.Caller, task *taskRec
 				return false, err
 			}
 			task.OwnerStarted = true
+			if task.Definition.str("networkMode") == "awsvpc" {
+				if runtime, ok := managed.(interface {
+					TaskIP(context.Context, string) (string, error)
+				}); ok {
+					ip, err := runtime.TaskIP(ctx, owner)
+					if err != nil {
+						return false, err
+					}
+					setTaskAddress(task, ip)
+				}
+			}
 		}
 	}
 
@@ -280,8 +291,25 @@ func (s *Service) startContainer(ctx context.Context, c protocol.Caller, task *t
 		container["networkBindings"] = bindings
 		return nil
 	}
-	_, err = s.opts.Runtime.Start(ctx, spec)
-	return err
+	address, err := s.opts.Runtime.Start(ctx, spec)
+	if err != nil {
+		return err
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil
+	}
+	hostPort, err := strconv.Atoi(port)
+	if err != nil {
+		return nil
+	}
+	var bindings []document
+	for _, mapping := range def.objects("portMappings") {
+		bindings = append(bindings, document{"bindIP": host, "containerPort": mapping.num("containerPort"), "hostPort": hostPort,
+			"protocol": fallback(mapping.str("protocol"), "tcp")})
+	}
+	taskContainer(task, name)["networkBindings"] = bindings
+	return nil
 }
 
 func (s *Service) pull(ctx context.Context, image string, registry bool, output *bytes.Buffer) error {
