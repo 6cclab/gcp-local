@@ -116,6 +116,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 h1:g2qcH0dUfjjigOI+HQ
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15/go.mod h1:yGE7vsxRwTs6YBSYcE1j/KNA7EmAGEgBX+TAH0AAvk0=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 h1:XKIkHY7yRHnTJrixMmcA1qIm3qenDe/vmOtf/xiuWYE=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15/go.mod h1:HqYW3gHCQl0tF6dO7kXgc0wFe1Yng0hgCEI7Xa3rK54=
+github.com/aws/aws-sdk-go-v2/service/acm v1.53.1 h1:H8i4MV51TaG/GbltZ0dEUy6BNZ4/h7QQdJDc+e8CugI=
+github.com/aws/aws-sdk-go-v2/service/acm v1.53.1/go.mod h1:W8UDgaRqSNiL1P42w/Vd4KpdfB4mwJa2/7BYV9AKMDY=
 github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3 h1:o/3CTqyda3i6otUhdhoGrMYnrVN6CtzVgxh3iXYHiqI=
 github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3/go.mod h1:7bfCeA4PvcH9TbCLNk8KuOQZiiOpAldXPq4ss8JTfoY=
 github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12 h1:H9zikSkCccrwJWDDV3Dc2+LQz9GgryO1VdON5HajqLs=

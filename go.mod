@@ -41,6 +41,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.15
 	github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.34
+	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/apigateway v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.46.12
 	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.1

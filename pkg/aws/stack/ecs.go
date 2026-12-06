@@ -16,7 +16,9 @@ func init() {
 	register("ecs", 64, func(s *Stack) error {
 		stsService := Get[*sts.Service](s, "sts")
 		opts := ecs.Options{
-			Runtime: s.Runtime(), Endpoint: s.Endpoint,
+			RegisterTargets: s.registerTargets,
+			TargetHealth:    s.targetHealth,
+			Runtime:         s.Runtime(), Endpoint: s.Endpoint,
 			IssueRole: func(ctx context.Context, c protocol.Caller, role, source string) (ecs.RoleCredentials, error) {
 				creds, err := stsService.IssueServiceRoleCredentials(ctx, role, "ecs-tasks.amazonaws.com", source, c.Account)
 				return ecs.RoleCredentials{AccessKeyID: creds.AccessKeyId, SecretAccessKey: creds.SecretAccessKey,

@@ -5,10 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 
+	"gcp-local/pkg/aws/acm"
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/cognito"
+	"gcp-local/pkg/aws/ec2"
 	"gcp-local/pkg/aws/elbv2"
 	"gcp-local/pkg/aws/lambda"
+	"gcp-local/pkg/aws/protocol"
+	"gcp-local/pkg/aws/s3"
 )
 
 func init() {
@@ -19,6 +25,15 @@ func init() {
 		}
 		if c := Get[*cognito.Service](s, "cognito-idp"); !slices.Contains(s.cfg.Disabled, "cognito-idp") {
 			opts.Cognito = c
+		}
+		if s.cfg.Enabled("ec2") {
+			opts.Instances = Get[*ec2.Service](s, "ec2")
+		}
+		if s.cfg.Enabled("acm") {
+			opts.Certificate = Get[*acm.Service](s, "acm").Certificate
+		}
+		if s.cfg.Enabled("s3") {
+			opts.Objects = Get[*s3.Service](s, "s3")
 		}
 		svc := elbv2.Open(s.StateDir(), s.Clock(), opts)
 		s.OnClose(svc.Close)
@@ -43,4 +58,18 @@ func init() {
 		}))
 		return nil
 	})
+}
+
+func (s *Stack) registerTargets(ctx context.Context, c protocol.Caller, owner string, wanted []awslocal.TargetRegistration) (time.Time, error) {
+	if !s.cfg.Enabled(elbv2.Name) {
+		return time.Time{}, nil
+	}
+	return Get[*elbv2.Service](s, elbv2.Name).ReconcileTargets(ctx, c, owner, wanted)
+}
+
+func (s *Stack) targetHealth(ctx context.Context, c protocol.Caller, owner string) (bool, bool) {
+	if !s.cfg.Enabled(elbv2.Name) {
+		return true, false
+	}
+	return Get[*elbv2.Service](s, elbv2.Name).RegisteredTargetHealth(ctx, c, owner)
 }

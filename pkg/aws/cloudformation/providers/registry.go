@@ -8,6 +8,7 @@ import (
 
 func init() {
 	registry = map[string]Provider{
+		"AWS::CertificateManager::Certificate": acmCertificate(),
 		"AWS::IAM::Role":                       iamPrincipal("Role"),
 		"AWS::IAM::Policy":                     iamPolicy(),
 		"AWS::IAM::ManagedPolicy":              managedPolicy(),
