@@ -1,7 +1,5 @@
-# An ordinary GCP config for Cloud DNS: a public zone with the usual record
-# types, a private zone for a VPC, a DNS policy, and a response policy with
-# a local answer and a bypass rule. Nothing in it knows about gcp-local,
-# which stores the zones and answers DNS queries from their records.
+# A public DNSSEC zone, a VPC with private and forwarding zones,
+# weighted records, a DNS policy, and response policy rules.
 
 terraform {
   required_providers {
@@ -166,4 +164,41 @@ resource "google_dns_response_policy_rule" "redirect" {
 
 output "public_name_servers" {
   value = join(",", google_dns_managed_zone.public.name_servers)
+}
+
+resource "google_dns_record_set" "weighted" {
+  managed_zone = google_dns_managed_zone.public.name
+  name         = "weighted.example.com."
+  type         = "A"
+  ttl          = 60
+
+  routing_policy {
+    wrr {
+      weight  = 80
+      rrdatas = ["192.0.2.20"]
+    }
+    wrr {
+      weight  = 20
+      rrdatas = ["192.0.2.21"]
+    }
+  }
+}
+
+resource "google_dns_managed_zone" "forwarding" {
+  name        = "forwarded-internal"
+  dns_name    = "forwarded.internal."
+  description = "Send queries to an internal DNS server"
+  visibility  = "private"
+
+  private_visibility_config {
+    networks {
+      network_url = google_compute_network.main.id
+    }
+  }
+
+  forwarding_config {
+    target_name_servers {
+      ipv4_address = "10.10.0.53"
+    }
+  }
 }

@@ -175,16 +175,37 @@ func replyJSON(w http.ResponseWriter, code int, v any) {
 
 func writeStatus(w http.ResponseWriter, err error) {
 	st, _ := status.FromError(err)
-	code := map[codes.Code]int{codes.NotFound: 404, codes.InvalidArgument: 400, codes.FailedPrecondition: 400}[st.Code()]
+	code := map[codes.Code]int{codes.NotFound: 404, codes.InvalidArgument: 400, codes.FailedPrecondition: 400, codes.PermissionDenied: 403, codes.Unauthenticated: 401}[st.Code()]
 	if code == 0 {
 		code = 500
 	}
-	replyJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": st.Message(), "status": strings.ToUpper(strings.ReplaceAll(st.Code().String(), " ", "_"))}})
+	replyJSON(w, code, map[string]any{"error": map[string]any{"code": code, "message": st.Message(), "status": statusName(st.Code())}})
+}
+
+func statusName(code codes.Code) string {
+	switch code {
+	case codes.PermissionDenied:
+		return "PERMISSION_DENIED"
+	case codes.Unauthenticated:
+		return "UNAUTHENTICATED"
+	case codes.NotFound:
+		return "NOT_FOUND"
+	case codes.InvalidArgument:
+		return "INVALID_ARGUMENT"
+	case codes.FailedPrecondition:
+		return "FAILED_PRECONDITION"
+	default:
+		return strings.ToUpper(code.String())
+	}
 }
 
 // extraRoutes serves what the gRPC service doesn't: callbacks and step
 // entries. It reports whether it handled the request.
 func (s *Service) extraRoutes(w http.ResponseWriter, r *http.Request) bool {
+	if m := executionCreatePath.FindStringSubmatch(r.URL.Path); m != nil && r.Method == http.MethodPost && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+		s.createExecutionREST(w, r, m[1])
+		return true
+	}
 	if m := callbackPath.FindStringSubmatch(r.URL.Path); m != nil {
 		if m[2] == "" {
 			if r.Method != http.MethodGet {
@@ -204,6 +225,13 @@ func (s *Service) extraRoutes(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Service) receiveCallback(w http.ResponseWriter, r *http.Request, name string) {
+	if guard := s.opts.CallbackGuard; guard != nil {
+		parent, _, _ := strings.Cut(name, "/executions/")
+		if err := guard.CheckHTTP(r, "workflows.callbacks.send", parent, []string{"workflows"}); err != nil {
+			writeStatus(w, err.GRPC())
+			return
+		}
+	}
 	cb := s.callbacks.get(name)
 	if cb == nil {
 		writeStatus(w, status.Error(codes.NotFound, "Callback not found. It may belong to an execution that has ended."))
@@ -289,15 +317,26 @@ func (s *Service) stepEntriesOf(n execName) ([]StepEntry, error) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, err
 	}
+	linkEntries(out)
 	return out, nil
 }
 
 func stepEntryJSON(execName string, e StepEntry) map[string]any {
 	out := map[string]any{
-		"name":       execName + "/stepEntries/" + strconv.FormatInt(e.ID, 10),
-		"entryId":    strconv.FormatInt(e.ID, 10),
-		"createTime": e.Created.UTC().Format(time.RFC3339Nano),
-		"routine":    e.Routine, "step": e.Step, "stepType": e.Type, "state": e.State,
+		"navigationInfo": e.Navigation,
+		"name":           execName + "/stepEntries/" + strconv.FormatInt(e.ID, 10),
+		"entryId":        strconv.FormatInt(e.ID, 10),
+		"createTime":     e.Created.UTC().Format(time.RFC3339Nano),
+		"routine":        e.Routine, "step": e.Step, "stepType": e.Type, "state": e.State,
+	}
+	if !e.Updated.IsZero() {
+		out["updateTime"] = e.Updated.UTC().Format(time.RFC3339Nano)
+	}
+	if e.Variables != "" {
+		out["variableData"] = map[string]any{"variables": json.RawMessage(e.Variables)}
+	}
+	if e.Metadata != nil {
+		out["stepEntryMetadata"] = e.Metadata
 	}
 	if e.Exception != "" {
 		out["exception"] = map[string]any{"payload": e.Exception}

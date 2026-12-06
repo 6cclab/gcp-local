@@ -110,12 +110,12 @@ var legacyRoles = map[string]string{
 	"projectViewer": "roles/viewer",
 }
 
-// matches reports whether a policy member includes the principal.
 // MatchesMember reports whether a direct IAM grantee includes p.
 func (p Principal) MatchesMember(member string) bool {
 	return (Evaluator{}).matches(p, member)
 }
 
+// matches reports whether a policy member includes the principal.
 func (e Evaluator) matches(p Principal, member string) bool {
 	switch member {
 	case "allUsers":

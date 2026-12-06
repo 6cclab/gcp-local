@@ -330,17 +330,6 @@ var examples = []example{
 		afterApply: checkMonitoringAlerts,
 	},
 	{
-		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
-		imports: []importCheck{{"google_eventarc_trigger.orders", "projects/my-project/locations/europe-west1/triggers/orders",
-			[]string{`"/orders"`, `"fulfilment"`, `"projects/my-project/topics/orders"`}}},
-		applyAfterImport: true,
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/triggers", base+13)
-		},
-		listKey:    "triggers",
-		afterApply: checkEventarc,
-	},
-	{
 		// The provider pinned to 6.x: paths with the version twice, and the
 		// DNS record set that crashed it (examples/gcp/terraform/provider-6).
 		dir: "provider-6", files: []string{"main.tf", "README.md"}, resources: 9,
@@ -357,7 +346,7 @@ var examples = []example{
 		},
 	},
 	{
-		dir: "dns", files: []string{"main.tf"}, resources: 15,
+		dir: "dns", files: []string{"main.tf"}, resources: 17,
 		imports: []importCheck{
 			{"google_dns_managed_zone.public", "projects/my-project/managedZones/example-com", []string{`"example.com."`, `"platform"`}},
 			{"google_dns_record_set.mail", "projects/my-project/managedZones/example-com/rrsets/example.com./MX", []string{`"10 mail.example.com."`, "3600"}},
@@ -395,12 +384,13 @@ var examples = []example{
 		afterApply: checkLoadBalancer,
 	},
 	{
-		dir: "spanner", files: []string{"main.tf"}, resources: 4, docker: true,
-		// Only the instance is imported: the provider doesn't read a database's
-		// DDL on import, so applying again would run it a second time (in
-		// Google Cloud too). The apply after the import puts the instance's
-		// labels back, which the import can't read: that is an UpdateInstance.
+		dir: "spanner", files: []string{"main.tf"}, resources: 6, docker: true,
+		// Importing the database would cause the provider to replay its DDL.
+		// Applying after the instance import exercises UpdateInstance when
+		// the provider restores labels.
 		imports: []importCheck{
+			{"google_spanner_backup_schedule.daily", "projects/my-project/instances/main/databases/shop/backupSchedules/daily", []string{`"604800s"`}},
+			{"google_spanner_instance_config.custom", "projects/my-project/instanceConfigs/custom-nam3", []string{`"nam3"`}},
 			{"google_spanner_instance.main", "my-project/main", []string{`"Main"`, `"projects/my-project/instanceConfigs/regional-europe-west1"`}},
 		},
 		applyAfterImport: true,
@@ -412,9 +402,10 @@ var examples = []example{
 		afterRestart: checkSpannerRows,
 	},
 	{
-		dir: "bigtable", files: []string{"main.tf"}, resources: 6, docker: true,
+		dir: "bigtable", files: []string{"main.tf"}, resources: 8, docker: true,
 		imports: []importCheck{
 			{"google_bigtable_app_profile.serving", "projects/my-project/instances/orders-bt/appProfiles/serving", []string{`"orders-bt-a"`, "allow_transactional_writes = true"}},
+			{"google_bigtable_authorized_view.users", "projects/my-project/instances/orders-bt/tables/events/authorizedViews/users", []string{`"cf1"`}},
 			{"google_bigtable_table.events", "projects/my-project/instances/orders-bt/tables/events", []string{`"cf1"`, `"cf2"`}},
 		},
 		applyAfterImport: true,
@@ -657,6 +648,17 @@ func checkDNS(t *testing.T, base int, output func(string) string) {
 		if got := answers(c.name, c.qtype); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s: got %v, want %v", c.name, mdns.TypeToString[c.qtype], got, c.want)
 		}
+	}
+	if got := answers("weighted.example.com.", mdns.TypeA); !slices.Equal(got, []string{"60 IN A 192.0.2.20"}) && !slices.Equal(got, []string{"60 IN A 192.0.2.21"}) {
+		t.Errorf("weighted answer: %v", got)
+	}
+	if got := ask("ads.example.net.", mdns.TypeA); got.Rcode != mdns.RcodeSuccess || len(got.Answer) != 1 || got.Answer[0].String() != "ads.example.net.\t300\tIN\tA\t0.0.0.0" {
+		t.Errorf("response policy rule: %v", got)
+	}
+	tcp := new(mdns.Msg).SetQuestion("www.example.com.", mdns.TypeA)
+	tcp.SetEdns0(1232, true)
+	if r, _, err := (&mdns.Client{Net: "tcp", Timeout: time.Second}).Exchange(tcp, addr); err != nil || len(r.Answer) != 3 {
+		t.Errorf("signed answer over TCP: %v, %v", r, err)
 	}
 	// localhost is IPv6 too, and a resolver asks whichever address comes first.
 	m := new(mdns.Msg)

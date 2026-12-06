@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"gcp-local/pkg/gcp/eventpattern"
 )
 
 const entityEventPrefix = "google.cloud.datastore.entity.v1."
@@ -98,39 +100,5 @@ func triggerPathMatches(t Trigger, value string) bool {
 	if !t.Pattern {
 		return t.Document == value
 	}
-	return MatchPathPattern(t.Document, value)
-}
-
-// MatchPathPattern evaluates an Eventarc path pattern.
-func MatchPathPattern(expression, value string) bool {
-	pattern, path := strings.Split(expression, "/"), strings.Split(value, "/")
-	// Match each pattern prefix against the possible lengths of the path.
-	// This also bounds matching time when the pattern has several ** parts.
-	previous := make([]bool, len(path)+1)
-	previous[0] = true
-	for _, segment := range pattern {
-		current := make([]bool, len(path)+1)
-		multiple := segment == "**" || strings.HasSuffix(segment, "=**}")
-		current[0] = multiple && previous[0]
-		for i, part := range path {
-			if multiple {
-				current[i+1] = previous[i+1] || current[i]
-			} else {
-				current[i+1] = previous[i] && matchPathSegment(segment, part)
-			}
-		}
-		previous = current
-	}
-	return previous[len(path)]
-}
-
-func matchPathSegment(pattern, value string) bool {
-	if wildcard.MatchString(pattern) {
-		return value != ""
-	}
-	prefix, suffix, star := strings.Cut(pattern, "*")
-	if !star {
-		return pattern == value
-	}
-	return len(value) >= len(prefix)+len(suffix) && strings.HasPrefix(value, prefix) && strings.HasSuffix(value, suffix)
+	return eventpattern.Match(t.Document, value)
 }

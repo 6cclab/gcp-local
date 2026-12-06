@@ -3,6 +3,7 @@ package gke
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	pb "cloud.google.com/go/container/apiv1/containerpb"
@@ -147,6 +148,7 @@ func (s *Service) changePool(name string, kind pb.Operation_Type, state pb.NodeP
 func (s *Service) DeleteNodePool(_ context.Context, r *pb.DeleteNodePoolRequest) (*pb.Operation, error) {
 	return s.changePool(legacy(r.Name, r.ProjectId, r.Zone, r.ClusterId, r.NodePoolId), pb.Operation_DELETE_NODE_POOL, pb.NodePool_STOPPING,
 		func(c *clusterState, i int, _ *pb.NodePool) error {
+			resetPoolCount(c, c.Spec.NodePools[i].Name)
 			c.RemovingPool = c.Spec.NodePools[i]
 			c.Spec.NodePools = slices.Delete(c.Spec.NodePools, i, i+1)
 			return nil
@@ -155,7 +157,8 @@ func (s *Service) DeleteNodePool(_ context.Context, r *pb.DeleteNodePoolRequest)
 
 func (s *Service) SetNodePoolSize(_ context.Context, r *pb.SetNodePoolSizeRequest) (*pb.Operation, error) {
 	return s.changePool(legacy(r.Name, r.ProjectId, r.Zone, r.ClusterId, r.NodePoolId), pb.Operation_SET_NODE_POOL_SIZE, pb.NodePool_RECONCILING,
-		func(_ *clusterState, _ int, p *pb.NodePool) error {
+		func(c *clusterState, _ int, p *pb.NodePool) error {
+			resetPoolCount(c, p.Name)
 			if r.NodeCount < 0 {
 				return status.Error(codes.InvalidArgument, "Node count must be non-negative.")
 			}
@@ -166,7 +169,13 @@ func (s *Service) SetNodePoolSize(_ context.Context, r *pb.SetNodePoolSizeReques
 
 func (s *Service) SetNodePoolAutoscaling(_ context.Context, r *pb.SetNodePoolAutoscalingRequest) (*pb.Operation, error) {
 	return s.changePool(legacy(r.Name, r.ProjectId, r.Zone, r.ClusterId, r.NodePoolId), pb.Operation_UPDATE_CLUSTER, pb.NodePool_RECONCILING,
-		func(_ *clusterState, _ int, p *pb.NodePool) error {
+		func(c *clusterState, _ int, p *pb.NodePool) error {
+			if !r.GetAutoscaling().GetEnabled() {
+				if count, ok := c.PoolCounts[p.Name]; ok {
+					p.InitialNodeCount = count
+				}
+				resetPoolCount(c, p.Name)
+			}
 			p.Autoscaling = proto.CloneOf(r).Autoscaling
 			return nil
 		})
@@ -262,4 +271,10 @@ func (s *Service) RollbackNodePoolUpgrade(_ context.Context, r *pb.RollbackNodeP
 			p.Version = c.PreviousVersions[p.Name]
 			return nil
 		})
+}
+
+func resetPoolCount(c *clusterState, name string) {
+	c.PoolCounts, c.IdleSince = maps.Clone(c.PoolCounts), maps.Clone(c.IdleSince)
+	delete(c.PoolCounts, name)
+	delete(c.IdleSince, name)
 }

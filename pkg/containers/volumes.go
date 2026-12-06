@@ -3,6 +3,8 @@ package containers
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -46,4 +48,40 @@ func (d *Docker) CreateMemoryVolume(ctx context.Context, name, size string, labe
 		args = append(args, "--label", key+"="+labels[key])
 	}
 	return d.run(ctx, nil, append(args, name)...)
+}
+
+// VolumeExists checks for a named volume on the Docker daemon.
+func (d *Docker) VolumeExists(ctx context.Context, name string) (bool, error) {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "volume", "ls", "-q", "--filter", "name=^"+name+"$")
+	return strings.TrimSpace(out.String()) == name, err
+}
+
+// ArchiveVolume copies a named volume to or from a local tar file.
+func (d *Docker) ArchiveVolume(ctx context.Context, name, path string, restore bool) error {
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	file := filepath.Base(path)
+	mode, archiveMode, action := ":ro", "", "-cpf"
+	if restore {
+		mode, archiveMode, action = "", ":ro", "-xpf"
+	}
+	archive := "/archive/" + file
+	if !restore {
+		archive += ".partial"
+		defer os.Remove(path + ".partial")
+	}
+	args := []string{"run", "--rm", "--user", "0:0", "--entrypoint", "tar",
+		"-v", name + ":/volume" + mode, "-v", dir + ":/archive" + archiveMode,
+		"alpine:3.22.2", "-C", "/volume", action, archive}
+	if !restore {
+		args = append(args, ".")
+	}
+	err = d.run(ctx, nil, args...)
+	if err != nil || restore {
+		return err
+	}
+	return os.Rename(path+".partial", path)
 }

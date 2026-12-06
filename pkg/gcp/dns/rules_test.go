@@ -74,7 +74,7 @@ func TestApplyChange(t *testing.T) {
 			wantCode: http.StatusBadRequest, wantMsg: "apex"},
 		{name: "routing policy", current: zoneRecords(),
 			change:   Change{Additions: []RRSet{{Name: "w.example.com.", Type: "A", RoutingPolicy: []byte(`{"wrr":{}}`)}}},
-			wantCode: http.StatusNotImplemented, wantMsg: "Routing policies"},
+			wantCode: http.StatusBadRequest, wantMsg: "routingPolicy"},
 		{name: "delete", current: withRecords(www), change: Change{Deletions: []RRSet{www}}},
 		{name: "replace in one change", current: withRecords(www),
 			change: Change{Deletions: []RRSet{www}, Additions: []RRSet{rs("www.example.com.", "A", 60, "192.0.2.9")}}},

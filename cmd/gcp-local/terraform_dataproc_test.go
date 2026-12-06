@@ -14,10 +14,11 @@ import (
 
 func init() {
 	examples = append(examples, example{
-		dir: "dataproc", files: []string{"main.tf"}, resources: 9, docker: true,
+		dir: "dataproc", files: []string{"main.tf"}, resources: 10, docker: true,
 		imports: []importCheck{
-			// The Google provider only implements import for the policy.
+			// The Google provider does not support importing Dataproc clusters.
 			{"google_dataproc_autoscaling_policy.workers", "projects/my-project/locations/europe-west1/autoscalingPolicies/example-workers", []string{"example-workers", "30s"}},
+			{"google_dataproc_workflow_template.example", "projects/my-project/locations/europe-west1/workflowTemplates/example-workflow", []string{"example-workflow", "second"}},
 		},
 		afterApply: checkDataproc,
 		leftURL: func(base int) string {

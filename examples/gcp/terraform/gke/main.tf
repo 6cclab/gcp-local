@@ -26,16 +26,28 @@ resource "google_container_cluster" "local" {
   remove_default_node_pool = true
   initial_node_count       = 1
   deletion_protection      = false
+
+  workload_identity_config {
+    workload_pool = "${var.project}.svc.id.goog"
+  }
 }
 
 resource "google_container_node_pool" "workers" {
-  name       = "workers"
-  location   = google_container_cluster.local.location
-  cluster    = google_container_cluster.local.name
-  node_count = 2
+  name               = "workers"
+  location           = google_container_cluster.local.location
+  cluster            = google_container_cluster.local.name
+  initial_node_count = 2
+
+  autoscaling {
+    min_node_count = 1
+    max_node_count = 3
+  }
 
   node_config {
     machine_type = "e2-medium"
+    workload_metadata_config {
+      mode = "GKE_METADATA"
+    }
     labels = {
       workload = "demo"
     }
@@ -67,4 +79,25 @@ resource "kubernetes_config_map_v1" "demo" {
   data = {
     message = "Hello from gcp-local"
   }
+}
+
+
+resource "google_service_account" "demo" {
+  account_id = "gke-demo"
+}
+
+resource "kubernetes_service_account_v1" "demo" {
+  metadata {
+    name      = "demo"
+    namespace = kubernetes_namespace_v1.demo.metadata[0].name
+    annotations = {
+      "iam.gke.io/gcp-service-account" = google_service_account.demo.email
+    }
+  }
+}
+
+resource "google_service_account_iam_member" "workload_identity" {
+  service_account_id = google_service_account.demo.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${var.project}.svc.id.goog[${kubernetes_namespace_v1.demo.metadata[0].name}/${kubernetes_service_account_v1.demo.metadata[0].name}]"
 }

@@ -122,6 +122,9 @@ func dnsRoute(r *http.Request) ([]routeCheck, bool) {
 		if name == "operations" && collection == "managedZones" {
 			c, ok = "managedZoneOperations", true
 		}
+		if name == "rules" && collection == "responsePolicies" {
+			c, ok = "responsePolicyRules", true
+		}
 		if !ok {
 			return nil, false
 		}
