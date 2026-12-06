@@ -13,10 +13,12 @@ import (
 //	a ?: b   ->  ($v := a; $v ? $v : (b))
 //	a ?? b   ->  ($v := a; $exists($v) ? $v : (b))
 //
-// Both operators bind like the ternary `?` (below every other infix operator)
-// and are right-associative: `a ?? b ?? c` is `a ?? (b ?? c)`. The left
-// operand therefore starts after the closest `,` `;` `:=` `?` `:` `?:` `??`
-// or opening bracket before the operator. The right operand runs to the
+// As in JSONata 2.0's parser, both operators bind at 40 on the left: tighter
+// than `and`, `or` and `?`, as tight as `=` and `<`, looser than `&` and
+// arithmetic. Their right operand is parsed at the lowest precedence, so
+// `a ?? b ?? c` is `a ?? (b ?? c)`. The left operand therefore starts after
+// the closest `,` `;` `:=` `?` `:` `?:` `??` `and` `or` or opening bracket
+// before the operator. The right operand runs to the
 // closest `,` `;` closing bracket or unpaired `:` after it (a `?` inside the
 // operand takes the next `:` for its own else branch).
 
@@ -184,6 +186,9 @@ scanBack:
 			}
 			depth--
 		case depth == 0 && t.kind == 'o' && (t.text == "," || t.text == ";" || t.text == ":=" || t.text == "?" || t.text == ":" || t.text == "?:" || t.text == "??"):
+			break scanBack
+		case depth == 0 && t.kind == 'n' && (t.text == "and" || t.text == "or"):
+			// and (30) and or (25) bind looser than ?: and ?? (40).
 			break scanBack
 		}
 		first = i

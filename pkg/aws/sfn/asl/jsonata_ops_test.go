@@ -28,6 +28,12 @@ func TestJSONata2Operators(t *testing.T) {
 		{`{% $states.input.n ?: 0 %}`, 4.0},
 		// Coalescing: only an undefined left gives the right.
 		{`{% $states.input.missing ?? "x" %}`, "x"},
+		// JSONata 2.0 binds ?: and ?? at 40, tighter than and (30) and or
+		// (25) and as tight as = (left-associative): a and (b ?: c), but
+		// (a = b) ?? c.
+		{`{% false or $states.input.zero ?: "x" %}`, true},
+		{`{% true and $states.input.zero ?: "x" %}`, true},
+		{`{% $states.input.zero = 1 ?? "x" %}`, false},
 		{`{% $states.input.zero ?? "x" %}`, 0.0},
 		{`{% $states.input.empty ?? "x" %}`, ""},
 		{`{% $states.input.no ?? "x" %}`, false},
