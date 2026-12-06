@@ -767,54 +767,81 @@ log says so), where Cloud Logging reports it in the project's logs.
 
 ## Cloud Monitoring
 
-Custom metrics (`custom.googleapis.com/`, `workload.googleapis.com/` and the like) written with
-`CreateTimeSeries` are kept for six weeks and read back with `ListTimeSeries`: filtered on metric and
-resource labels, aligned (`ALIGN_RATE`, `ALIGN_DELTA`, `ALIGN_MEAN` and the other common aligners) and
-reduced across series with `group_by_fields`. The first write of a metric creates its descriptor, as
-in Google Cloud. Log-based metrics from Cloud Logging read as `logging.googleapis.com/user/NAME`, one
-point per minute, with their label and value extractors applied.
+Custom metrics written with `CreateTimeSeries` are kept for six weeks. Use `ListTimeSeries` to
+filter on metric and resource labels, align points and reduce across series. GAUGE, CUMULATIVE and
+DELTA points are supported. Each DELTA point has a start and end time and can abut the previous
+point. A MONEY descriptor can be stored and read back. Monitoring v3's `TypedValue` has no
+money field, so there is no MONEY point encoding. [Monitoring TypedValue](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/TypedValue)
 
-Alert policies, notification channels, groups, uptime checks, services and SLOs, snoozes and
-dashboards are stored, validated and returned as Cloud Monitoring returns them, so Terraform manages
-them without drift. `GetNotificationChannelVerificationCode` returns gcp-local's code, `G-000000`, for
-`VerifyNotificationChannel`. SLOs aren't computed. Google's metrics for its own services
-(`run.googleapis.com/request_count` and the like) and MQL queries aren't emulated.
+Cloud Logging metrics are read as `logging.googleapis.com/user/NAME`, with label and value
+extractors applied. gcp-local also records these read-only Google service metrics.
 
-Alerting runs: about every 10 seconds, gcp-local judges each enabled alert policy against the
-series it stores, opens and closes incidents, notifies channels, and runs the uptime checks that are
-due.
+| Service | Metrics |
+| --- | --- |
+| Cloud Run | `request_count`, `request_latencies`, `container/instance_count` |
+| Cloud Functions | `function/execution_count`, `function/execution_times` |
+| Pub/Sub | `topic/send_message_operation_count`, `subscription/num_undelivered_messages`, `subscription/oldest_unacked_message_age` |
+| Cloud Tasks | `queue/depth` |
+| Cloud Storage | `api/request_count` for bucket requests |
+| Load Balancing | `https/request_count` |
 
-- **Conditions**: `conditionThreshold` (filter, aggregations, comparison, threshold, duration, trigger
-  count or percent, `denominatorFilter`, `evaluationMissingData`), `conditionAbsent` and
-  `conditionMatchedLog` (with the policy's `notificationRateLimit`). An `OR` policy opens an incident
-  per condition and per series (per `group_by_fields` label set); an `AND` policy opens one incident
-  once every condition is violated.
-- **Incidents** open when a condition is violated for its whole `duration`, and close when it isn't.
-  An incident whose series stops reporting stays open until `alertStrategy.autoClose` (7 days by
-  default). Disabling or deleting a policy closes its incidents. Open incidents survive a restart.
-  Cloud Monitoring has no public incidents API, so each opening, closing and notification goes to
-  the Cloud Logging log `gcp-local-alerts` (`logName="projects/PROJECT/logs/gcp-local-alerts"`).
-- **Notifications** go out when an incident opens, and when it closes unless
-  `alertStrategy.notificationPrompts` says otherwise (a log match incident only when it opens).
-  `webhook_tokenauth` and `webhook_basicauth` channels get a POST of Google's incident JSON (version
-  1.2), and `pubsub` channels get the same JSON published to their topic. `email`, `sms`, `slack`,
-  `pagerduty` and `google_chat` channels are recorded in the log, not sent. A snoozed policy still
-  opens incidents but notifies nobody.
-- **Uptime checks** run on their `period` against the `host` of their `monitored_resource`, with the
-  `http_check` port and path (or the `tcp_check` port): accepted status codes (any 2xx by default),
-  content matchers, basic auth, headers, method and body. Each run writes
-  `uptime_check/check_passed` and `request_latency`, so alert policies on them work.
-- **Only this machine is contacted.** Uptime checks run only against hosts on this machine (localhost,
-  `*.localhost`, loopback addresses), and webhooks are sent only there, so a config copied from a real
-  project can't probe production or page a real on-call system. A check of another host doesn't run,
-  and the log says so once; a webhook to another host is logged as not sent.
+Service metrics become visible when the request finishes or at the next Monitoring pass for
+queue and subscription snapshots. Cloud Run instance counts are sampled at request completion.
+A project's metrics scope includes its own series and those of projects added through
+`locations/global/metricsScopes/PROJECT/projects`. Terraform manages these memberships with
+`google_monitoring_monitored_project`. [Google Cloud metric catalog](https://docs.cloud.google.com/monitoring/api/metrics_gcp), [Metrics scopes API](https://docs.cloud.google.com/monitoring/settings/manage-api)
 
-Not emulated in alerting: MQL and PromQL conditions (logged as unsupported; they never fire), forecast
-conditions, `notificationChannelStrategy`, label extractors on log match conditions, aggregations on
-absence conditions, aligners and reducers beyond those `ListTimeSeries` has, uptime checks of resource
-groups, JSON path content matchers and SSL certificate checks. `AND_WITH_MATCHING_RESOURCE` is judged
-like `AND`. [`examples/gcp/terraform/monitoring-alerts`](examples/gcp/terraform/monitoring-alerts) alerts on a
-custom metric through Pub/Sub and a webhook, and on an uptime check.
+SLOs compute request ratios, distribution cuts, and windows based on boolean success, metric
+means and sums, or request ratios. A window without observations is omitted. Distribution cuts
+estimate partial buckets from their overlap. Basic availability and latency SLIs use the Cloud
+Run revision's service metrics. `ListTimeSeries` accepts `select_slo_health`,
+`select_slo_compliance`, `select_slo_budget_fraction` and `select_slo_burn_rate`. Burn-rate
+threshold alerts use a lookback supplied as the selector's second argument. [SLO time series selectors](https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring/api/timeseries-selectors)
+
+PromQL uses the upstream Apache-2.0 Prometheus engine over stored numeric samples and distributions.
+Under `/v1/projects/PROJECT/location/global/prometheus/api/v1/`, the API serves `query`,
+`query_range`, `series`, `labels` and `label/NAME/values`. The adapter maps
+`custom.googleapis.com/foo` to `custom_googleapis_com:foo` and
+`prometheus.googleapis.com/NAME/gauge` to `NAME`. It exposes resource and metric labels and
+uses the `metric_` prefix when they collide. DELTA samples retain their stored interval
+values. Stored distributions are exposed as native histograms with custom bucket boundaries.
+Series computed from logs are available through `ListTimeSeries`.
+`QueryTimeSeries` returns `UNIMPLEMENTED` for MQL. MQL alert conditions are stored and reported
+as unsupported during evaluation. [Google Cloud PromQL mapping](https://docs.cloud.google.com/monitoring/promql), [MQL deprecation](https://docs.cloud.google.com/stackdriver/docs/deprecations/mql)
+
+About every 10 seconds, gcp-local evaluates enabled alert policies and runs due uptime checks.
+
+- **Conditions** support thresholds, ratios, metric absence, log match and PromQL. Thresholds
+  support aggregations, trigger counts or percentages, and missing-data settings. Forecast
+  options fit a straight line to the timestamped samples in the condition's duration window
+  and compare the value at the forecast horizon. PromQL conditions alert while the expression
+  returns a series for the configured duration.
+- **Incidents** and notifications are recorded in the `gcp-local-alerts` log. Open incidents
+  survive restarts. Disabling or deleting a policy closes its incidents. Snoozes suppress
+  notifications.
+- **Notifications** use incident JSON 1.2 for webhook and Pub/Sub channels. Email, SMS, Slack,
+  PagerDuty and Google Chat payloads are stored in the local notification outbox, visible on
+  the alert policy's console page. Slack and Google Chat also POST to a local webhook when the
+  channel has a local `url` label. Provider credentials stay out of outbox payloads.
+- **Uptime checks** probe local HTTP(S) and TCP endpoints and write `check_passed` and
+  `request_latency`. A resource group probes each locally resolvable member. Checks can use a
+  Cloud Run service URL or a load balancer listener URL directly, or select the corresponding
+  monitored resource. Private Service Directory checks resolve endpoint URLs from
+  `service-directory.json` in gcp-local's state directory. Keys are full Service Directory
+  service names, and values are lists of local URLs. For example,
+  `{"projects/my-project/locations/us-central1/namespaces/internal/services/checkout":["http://localhost:8080"]}`.
+  Uptime checks and webhook redirects stay on this machine.
+
+The Service Directory management API, synthetic monitors, Prometheus collection, Application
+Monitoring and App Hub are outside this emulation. Alerting stores
+`notificationChannelStrategy`, log-match label extractors, and absence aggregations without
+applying them. Uptime JSON path matchers are also stored without evaluation.
+`AND_WITH_MATCHING_RESOURCE` is evaluated as `AND`.
+
+The [Monitoring Terraform example](examples/gcp/terraform/monitoring) includes an SLO, a
+burn-rate alert, a PromQL alert and a monitored project. The
+[Monitoring alerts example](examples/gcp/terraform/monitoring-alerts) delivers to Pub/Sub and
+a local webhook.
 
 ## Cloud DNS
 
