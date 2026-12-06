@@ -1,4 +1,5 @@
 // design-studio: local-stack / Console {"screen":"resource"}
+// design-studio: local-stack / Console {"screen":"aws-resource"}
 // One resource: its fields edited in place, its JSON in the editor, its
 // activity, and the actions its type has (pull messages, add a secret
 // version, run a job, invoke a function). For AWS the reads and writes are

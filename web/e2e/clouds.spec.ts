@@ -1,6 +1,6 @@
-// The cloud picker against real binaries: with both running, each console
-// opens the other; with only one running, the picker says so and shows what
-// starts the other.
+// The cloud picker page and the switcher against real binaries: with both
+// running, each console lists and opens the other's projects or accounts;
+// with only one running, both say so and show what starts the other.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +22,26 @@ test("opens the other cloud's console from either one", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Project" })).toHaveText("my-project");
 });
 
+test("lists both clouds' projects and accounts, and opens one", async ({ page }) => {
+  await page.goto(process.env.CONSOLE_URL + "/");
+  const gcp = page.getByRole("region", { name: "GCP" });
+  const aws = page.getByRole("region", { name: "AWS" });
+  await expect(gcp.locator(".card", { hasText: "my-project" })).toContainText("default project");
+  await expect(aws.locator(".card", { hasText: "000000000000" })).toContainText("default account · us-east-1");
+  await page.getByLabel("Search projects and accounts").fill("0000");
+  await expect(gcp).toContainText('No projects match "0000".');
+  await aws.locator(".card", { hasText: "000000000000" }).click();
+  await expect(page).toHaveURL(/\/_aws-local\/accounts\/000000000000\/regions\/us-east-1$/);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  // The switcher goes back to the page.
+  await page.getByRole("button", { name: "Cloud" }).click();
+  await page.getByRole("menu").getByRole("link", { name: "All projects and accounts" }).click();
+  await expect(page).toHaveURL(/\/_aws-local\/$/);
+  await expect(page.getByRole("region", { name: "AWS" })).toContainText("000000000000");
+  // The AWS console reads GCP's projects from GCP's console.
+  await expect(page.getByRole("region", { name: "GCP" }).locator(".card", { hasText: "my-project" })).toContainText("default project");
+});
+
 test("says the other cloud isn't running, and how to start it", async ({ page }) => {
   // An aws-local with a home of its own, where no gcp-local has run.
   const dir = join(process.env.E2E_DIR!, `alone-${test.info().repeatEachIndex}`);
@@ -39,9 +59,14 @@ test("says the other cloud isn't running, and how to start it", async ({ page })
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await page.getByRole("button", { name: "Cloud" }).click();
     const gcp = page.getByRole("menuitem", { name: /GCP/ });
-    await expect(gcp).toContainText("GCP isn't running.");
-    await expect(gcp).toContainText("Start it with gcp-local start");
+    await expect(gcp).toContainText("not running");
+    await expect(gcp).toContainText("gcp-local start");
     await expect(gcp).toHaveAttribute("aria-disabled", "true");
+    // The picker page says the same.
+    await page.goto(base + "/");
+    const group = page.getByRole("region", { name: "GCP" });
+    await expect(group).toContainText("gcp-local isn't running");
+    await expect(group.getByRole("button", { name: "Copy gcp-local start" })).toBeVisible();
   } finally {
     execFileSync(bin, ["stop"], { env, stdio: "inherit" });
   }

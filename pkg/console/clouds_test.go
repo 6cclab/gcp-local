@@ -49,6 +49,10 @@ func TestMount(t *testing.T) {
 // endpoint answers with the recorded pid.
 func TestClouds(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_aws-local/api/v1/accounts" {
+			w.Write([]byte(`{"accounts":["000000000000"],"defaultAccount":"000000000000","defaultRegion":"us-east-1"}`))
+			return
+		}
 		json.NewEncoder(w).Encode(local.Health{Service: "edge", Status: "ok", PID: 77})
 	}))
 	defer up.Close()
@@ -57,16 +61,22 @@ func TestClouds(t *testing.T) {
 	}
 	run := func(other func() (*local.RunState, error)) []Cloud {
 		known := []Cloud{
-			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", state: state(nil), service: "gateway", health: "/health"},
-			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", state: other, service: "edge", health: "/health"},
+			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
+			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", scopes: "accounts", state: other, service: "edge", health: "/health"},
 		}
-		return (&Clouds{Self: "gcp", known: known}).List(context.Background(), "http", "localhost:9000")
+		self := func() (any, error) { return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil }
+		return (&Clouds{Self: "gcp", SelfScopes: self, known: known}).List(context.Background(), "http", "localhost:9000")
 	}
 	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}
 
 	got := run(state(rs))
 	if g, a := got[0], got[1]; !g.Current || !g.Running || g.URL != "http://localhost:9000/_gcp-local/" || a.Current || !a.Running || a.URL != up.URL+"/_aws-local/" || a.Command != "aws-local start" {
 		t.Errorf("both running: %+v", got)
+	}
+	// Each running cloud says where its console can open: this one from its
+	// own state, the other from its console's API.
+	if g, a := string(got[0].Scopes), string(got[1].Scopes); g != `{"default":"my-project","projects":["my-project"]}` || a != `{"accounts":["000000000000"],"defaultAccount":"000000000000","defaultRegion":"us-east-1"}` {
+		t.Errorf("scopes: gcp %s, aws %s", g, a)
 	}
 	stale := &local.RunState{PID: 78, Services: rs.Services} // another process has the port, or the pid was reused
 	for name, other := range map[string]func() (*local.RunState, error){
@@ -75,7 +85,7 @@ func TestClouds(t *testing.T) {
 		"unreadable":    func() (*local.RunState, error) { return nil, errors.New("unreadable") },
 		"nothing there": state(&local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: "http://127.0.0.1:1"}}}),
 	} {
-		if a := run(other)[1]; a.Running || a.URL != "" || a.Command != "aws-local start" {
+		if a := run(other)[1]; a.Running || a.URL != "" || a.Command != "aws-local start" || a.Scopes != nil {
 			t.Errorf("%s: %+v", name, a)
 		}
 	}

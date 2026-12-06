@@ -1,4 +1,5 @@
 // design-studio: local-stack / Console {"screen":"overview"}
+// design-studio: local-stack / Console {"screen":"aws-overview"}
 // The overview: errors, containers and state on disk over a window; the
 // services; containers by memory; recent log entries.
 

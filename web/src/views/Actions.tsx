@@ -1,4 +1,5 @@
 // design-studio: local-stack / Console {"screen":"resource"}
+// design-studio: local-stack / Console {"screen":"aws-invoke"}
 // The actions an AWS resource has beside its fields: upload and download
 // objects, send and receive queue messages, publish, put and get values, scan
 // and change table items, invoke a function, put a Firehose record. Each one
