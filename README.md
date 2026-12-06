@@ -9,7 +9,7 @@ state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-styl
 Terraform work against it.
 
 It's a development tool: by default there's no authentication, and IAM policies are stored but not
-checked. [Enforcing IAM](#enforcing-iam) turns checking on for the services that hold data.
+checked. [Enforcing IAM](#enforcing-iam) turns checking on for most services.
 
 The same repo builds **aws-local**, which does this for AWS: S3, SQS, SNS, DynamoDB, Lambda, Kinesis
 and more on one port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
@@ -529,7 +529,8 @@ Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lack
 - Updating an instance (a label, display name or node count), which Terraform does. gcp-local
   keeps the instance's settings; the emulator doesn't use them.
 - IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
-  `google_spanner_database_iam_*`. They're stored and returned, and not enforced.
+  `google_spanner_database_iam_*`. They're stored and returned, and checked when
+  [IAM is enforced](#enforcing-iam).
 
 Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
 capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
@@ -542,8 +543,8 @@ image (the one Firestore uses). The emulator has no instance administration, so 
 the Instance Admin API itself:
 
 - Instances, clusters (with autoscaling settings), app profiles and instance IAM policies, for
-  Terraform and the client libraries. They're stored and returned, not enforced: a cluster doesn't
-  copy rows, an app profile doesn't route.
+  Terraform and the client libraries. They're stored and returned, and checked when
+  [IAM is enforced](#enforcing-iam). A cluster doesn't copy rows, an app profile doesn't route.
 - Tables and rows last. gcp-local records each table's column families, garbage-collection rules
   and deletion protection, and creates the tables again when the emulator starts. Rows, every cell
   with its timestamp, are saved a few seconds after a write and when gcp-local stops, and loaded back
@@ -585,8 +586,8 @@ gcp-local adds what the emulator lacks:
 
 - A dataset's access list, creation and modification times, and etag, which Terraform reads. A new
   dataset gets BigQuery's default access list (owners, writers and readers of the project).
-- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and not
-  enforced, like dataset access lists.
+- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and checked
+  when [IAM is enforced](#enforcing-iam). Dataset access lists aren't.
 - Load jobs from gcp-local's Cloud Storage (`gs://bucket/file.csv`), and from a file the client
   uploads.
 - `projects.getServiceAccount`, for `google_bigquery_default_service_account`.
@@ -1566,10 +1567,53 @@ turn checking on in the config file:
 { "iam": { "enforce": true } }
 ```
 
-or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Cloud Storage, Pub/Sub, Secret
-Manager, Cloud KMS, Cloud Tasks and IAM (service accounts, keys, roles and policies) then check each covered
-call against the policy of the resource and the ones above it (a key ring's for its keys, the
-project's for everything). Other services aren't checked.
+or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Most services then check each
+call against the policy of the resource and the ones above it (a key ring's for its keys, a Cloud Run
+service's, the project's for everything):
+
+- **Checked**: Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM, Cloud Run (the Admin
+  API; invoking a service is checked as before), Cloud Run functions, Cloud Scheduler, Workflows,
+  Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring, Artifact
+  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Cloud DNS, BigQuery,
+  Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
+  sessions and queries, rows, and BigQuery jobs with the tables they read and write.
+- **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
+  endpoints (domain mappings, Knative services) and its source builds, Workflows callbacks, the
+  Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
+  Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
+
+**Where the permissions come from.** Google names a method's permission from its service, the kind of
+resource and the verb: `google.cloud.run.v2.Services.GetService` needs `run.services.get`, `RunJob` needs
+`run.jobs.run`, and `Create`, `Get`, `List`, `Update` and `Delete` are `create`, `get`, `list`, `update`
+and `delete`. gcp-local derives the permission of each method of these services from its name the same
+way (`pkg/gcp/iamcheck/derive.go`), and lists by hand only the methods that break the rule (`apis.go`),
+such as Compute's `Insert` (`compute.instances.create`) or Cloud Scheduler's `ResumeJob`
+(`cloudscheduler.jobs.enable`). A test checks every permission of every method the services register
+against Google's role reference (`roles.json`), so a method with no real permission fails the build
+until it has an entry. Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM keep their hand-written
+tables, and the derivation covers the methods those leave out. Methods that need only a caller
+(operations, `testIamPermissions`) are marked as such.
+
+The data planes are mapped by hand because their methods aren't named for what they do. Firestore and
+Datastore reads need `datastore.entities.get` or `list`; a commit needs `create`, `update` or `delete`
+for what it writes. Spanner needs `spanner.sessions.create` for a session and `spanner.databases.select`,
+`read` or `write` for statements, reads and commits (a read-only transaction needs
+`beginReadOnlyTransaction`). Bigtable needs `bigtable.tables.readRows` or `mutateRows`. A BigQuery job
+needs `bigquery.jobs.create`, `bigquery.tables.getData` on the tables a query, copy or extract reads, and
+`bigquery.tables.updateData` on the ones a load, copy or query writes to. gcp-local finds a query's
+tables by reading the names after `FROM` and `JOIN`, not by parsing the SQL: a table named any other way
+isn't checked. Dataset access lists aren't evaluated for BigQuery; table and routine policies are.
+The roles are Google's: for example `roles/run.developer`, `roles/datastore.user`,
+`roles/spanner.databaseUser`, and `roles/bigquery.dataViewer` with `roles/bigquery.jobUser`.
+
+**Acting as a service account.** Creating or updating a resource that runs as a service account needs
+`iam.serviceAccounts.actAs` on that account (`roles/iam.serviceAccountUser`), on the account, its
+project or above: Cloud Run services and jobs, functions, Compute instances and instance
+templates, Cloud Tasks tasks and Cloud Scheduler jobs with an OIDC or OAuth token, Workflows, Pub/Sub
+subscriptions that push with an OIDC token or export to BigQuery or Cloud Storage, Dataproc clusters,
+GKE clusters and node pools, and Eventarc triggers. A caller without it gets `403` ("Permission
+'iam.serviceAccounts.actAs' denied on service account ..."). Updates are checked whenever they carry
+the account, as Cloud Run's are.
 
 Callers say who they are with a bearer token:
 
@@ -1605,7 +1649,9 @@ A new project's policy is empty, so the first grants come from `gcp-local:admin`
 runs as `gcp-local:admin`; to run it as a deployer account, set
 `GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
 `gcp-local firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
-local addresses. Workflows and BigQuery call gcp-local's other services as `gcp-local:admin`. Cloud Tasks and Cloud
+local addresses. A workflow's connector steps (`googleapis.*`) call as the workflow's service account, so
+it needs, say, `roles/pubsub.publisher` to publish; its `http.*` steps and BigQuery call gcp-local's other
+services as `gcp-local:admin`. Cloud Tasks and Cloud
 Scheduler call as Google does: a task or job with an `oauth_token` calls as that service account (so it
 needs, say, `roles/pubsub.publisher` to publish), and one with an `oidc_token` or no token is refused
 by gcp-local's APIs, which, like Google's, take only access tokens.
@@ -1629,14 +1675,22 @@ without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: `actAs`. Predefined roles are generated
-from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
+Predefined roles are generated
+from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog, which covers
+the pages for every checked service).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
 management and project changes. `testIamPermissions` applies the same allow, condition and deny
-checks. With enforcement off, it returns all requested permissions. Dead letters are
-forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
-checked.
+checks. With enforcement off, it returns all requested permissions.
+
+With enforcement on, a subscription's dead-letter policy works only if the project's Pub/Sub service
+agent (`service-PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com`) holds `pubsub.topics.publish` on the
+dead-letter topic (`roles/pubsub.publisher`) and `pubsub.subscriptions.consume` on the subscription
+(`roles/pubsub.subscriber`). Without both, messages aren't forwarded and are delivered again, as Google
+documents. With enforcement off, dead letters are forwarded without an identity.
+
+Still not emulated: VPC Service Controls, organization policy constraints, and IAM conditions on resource
+attributes beyond the ones above.
 
 ## Organization, folders and groups
 
