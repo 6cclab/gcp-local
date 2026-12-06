@@ -13,6 +13,7 @@ import (
 
 	"gcp-local/pkg/aws/apigateway"
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/ec2"
 	"gcp-local/pkg/aws/lambda"
 	"gcp-local/pkg/aws/logs"
 	"gcp-local/pkg/aws/protocol"
@@ -61,6 +62,14 @@ func init() {
 				return nil
 			},
 			Edge: func() http.Handler { return s.Edge },
+			// A private API checks the VPC endpoint a request names against EC2.
+			// Without EC2 there is nothing to check against: any endpoint is accepted.
+			VPCEndpoint: func(account, region, id string) (string, bool) {
+				if e, ok := Lookup[*ec2.Service](s, "ec2"); ok {
+					return e.VPCEndpointVPC(account, region, id)
+				}
+				return "", true
+			},
 		})
 		s.OnClose(svc.Close)
 		s.Add("apigateway", svc.Table(), svc.Handler())

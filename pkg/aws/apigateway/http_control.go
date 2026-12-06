@@ -215,12 +215,26 @@ func (s *Service) httpAPIControl(st store, c protocol.Caller, b httpBinding, in 
 		if b.op == "ImportApi" {
 			err = s.httpImport(api, in)
 		} else {
-			if str(in, "protocolType") != "HTTP" {
-				return nil, badRequest("Only HTTP APIs are emulated.")
+			switch str(in, "protocolType") {
+			case "HTTP":
+			case "WEBSOCKET":
+				api["protocolType"] = "WEBSOCKET"
+				api["apiEndpoint"] = "ws" + strings.TrimPrefix(str(api, "apiEndpoint"), "http")
+				delete(api, "routeSelectionExpression")
+			default:
+				return nil, badRequest("Invalid protocol type %q. Valid types are HTTP and WEBSOCKET.", str(in, "protocolType"))
 			}
 			maps.Copy(api, httpFields(in, "name description version corsConfiguration tags routeSelectionExpression apiKeySelectionExpression disableExecuteApiEndpoint ipAddressType"))
-			if !validHTTPRouteSelection(str(api, "routeSelectionExpression")) {
-				return nil, badRequest("Invalid route selection expression for HTTP APIs")
+			if str(api, "protocolType") == "WEBSOCKET" {
+				if str(api, "routeSelectionExpression") == "" {
+					return nil, badRequest("RouteSelectionExpression is required for WebSocket APIs.")
+				}
+				if str(in, "target") != "" || str(in, "routeKey") != "" || api["corsConfiguration"] != nil {
+					return nil, badRequest("WebSocket APIs don't take a target, a route key or a CORS configuration.")
+				}
+			}
+			if !validRouteSelection(api, str(api, "routeSelectionExpression")) {
+				return nil, badRequest("Invalid route selection expression for %s APIs", protocolName(api))
 			}
 			if target := str(in, "target"); target != "" {
 				err = s.httpQuickCreate(api, in, target)
@@ -250,8 +264,8 @@ func (s *Service) httpAPIControl(st store, c protocol.Caller, b httpBinding, in 
 	case "ExportApi":
 		return httpExport(api, in)
 	case "UpdateApi":
-		if expr := str(in, "routeSelectionExpression"); expr != "" && !validHTTPRouteSelection(expr) {
-			return nil, badRequest("Invalid route selection expression for HTTP APIs")
+		if expr := str(in, "routeSelectionExpression"); expr != "" && !validRouteSelection(api, expr) {
+			return nil, badRequest("Invalid route selection expression for %s APIs", protocolName(api))
 		}
 		maps.Copy(api, httpFields(in, "name description version corsConfiguration routeSelectionExpression apiKeySelectionExpression disableExecuteApiEndpoint ipAddressType"))
 		err = s.httpAutoDeploy(api)
@@ -368,6 +382,9 @@ func (s *Service) httpChild(api doc, b httpBinding, in doc) (doc, error) {
 		changed = httpFields(in, b.outputs)
 		changed[resource.id] = id
 		httpChildDefaults(changed, resource, s.now().Format(httpDateFormat))
+		if resource.id == "integrationId" && str(api, "protocolType") == "WEBSOCKET" && in["timeoutInMillis"] == nil {
+			changed["timeoutInMillis"] = 29000
+		}
 	case http.MethodPatch:
 		changed = obj(rows, id)
 		if changed == nil {
@@ -455,8 +472,12 @@ func validateHTTPChild(api doc, resource httpResource, d, in doc) error {
 	switch resource.id {
 	case "routeId":
 		key := str(d, "routeKey")
-		if !validHTTPRouteKey(key) {
+		websocket := str(api, "protocolType") == "WEBSOCKET"
+		if websocket && !validWSRouteKey(key) || !websocket && !validHTTPRouteKey(key) {
 			return badRequest("Invalid route key: %s", key)
+		}
+		if expr := str(d, "routeResponseSelectionExpression"); expr != "" && (!websocket || expr != "$default") {
+			return badRequest("Invalid route response selection expression: %s. WebSocket routes accept $default.", expr)
 		}
 		for _, candidate := range httpRows(obj(api, "_routes")) {
 			if str(candidate, "routeId") != str(d, "routeId") && str(candidate, "routeKey") == key {
@@ -483,6 +504,9 @@ func validateHTTPChild(api doc, resource httpResource, d, in doc) error {
 			return badRequest("Invalid authorization type")
 		}
 	case "integrationId":
+		if str(api, "protocolType") == "WEBSOCKET" {
+			return validateWSIntegration(d)
+		}
 		return validateHTTPIntegration(d)
 	case "stageName":
 		if !httpStageName.MatchString(str(d, "stageName")) {
@@ -497,7 +521,68 @@ func validateHTTPChild(api doc, resource httpResource, d, in doc) error {
 			}
 		}
 	case "authorizerId":
+		if str(api, "protocolType") == "WEBSOCKET" {
+			return validateWSAuthorizer(d)
+		}
 		return validateHTTPAuthorizer(d)
+	}
+	return nil
+}
+
+func protocolName(api doc) string {
+	if str(api, "protocolType") == "WEBSOCKET" {
+		return "WebSocket"
+	}
+	return "HTTP"
+}
+
+// validRouteSelection checks a route selection expression for the API's protocol.
+func validRouteSelection(api doc, expr string) bool {
+	if str(api, "protocolType") == "WEBSOCKET" {
+		return validWSRouteSelection(expr)
+	}
+	return validHTTPRouteSelection(expr)
+}
+
+var wsIntegrationTypes = map[string]bool{"AWS": true, "AWS_PROXY": true, "HTTP": true, "HTTP_PROXY": true, "MOCK": true}
+
+// validateWSIntegration checks an integration of a WebSocket API.
+func validateWSIntegration(d doc) error {
+	typ := str(d, "integrationType")
+	if !wsIntegrationTypes[typ] {
+		return badRequest("Invalid integration type for WebSocket API. Valid types are AWS, AWS_PROXY, HTTP, HTTP_PROXY and MOCK.")
+	}
+	if timeout := num(d, "timeoutInMillis"); d["timeoutInMillis"] != nil && (timeout < 50 || timeout > 29000) {
+		return badRequest("TimeoutInMillis must be between 50 and 29000")
+	}
+	if typ != "MOCK" && str(d, "integrationUri") == "" {
+		return badRequest("Invalid integration URI: %s integrations need one.", typ)
+	}
+	if strings.HasPrefix(typ, "HTTP") && !strings.HasPrefix(str(d, "integrationUri"), "http") {
+		return badRequest("Invalid HTTP endpoint specified for URI")
+	}
+	if (typ == "AWS_PROXY") && httpLambdaARN(str(d, "integrationUri")) == "" {
+		return badRequest("Invalid Lambda function URI")
+	}
+	if str(d, "connectionType") == "VPC_LINK" && str(d, "connectionId") == "" {
+		return badRequest("A VPC_LINK integration needs a connection ID.")
+	}
+	return nil
+}
+
+// validateWSAuthorizer checks an authorizer of a WebSocket API: REQUEST
+// authorizers only, with identity sources from the route's request.
+func validateWSAuthorizer(auth doc) error {
+	if str(auth, "authorizerType") != "REQUEST" {
+		return badRequest("WebSocket APIs support REQUEST authorizers.")
+	}
+	if httpLambdaARN(str(auth, "authorizerUri")) == "" {
+		return badRequest("Invalid authorizer URI")
+	}
+	for _, source := range strList(auth, "identitySource") {
+		if !strings.HasPrefix(source, "route.request.header.") && !strings.HasPrefix(source, "route.request.querystring.") {
+			return badRequest("Invalid identity source %q: use route.request.header.NAME or route.request.querystring.NAME.", source)
+		}
 	}
 	return nil
 }
@@ -552,7 +637,7 @@ func (s *Service) httpDeployment(api doc, description string, automatic bool) (d
 	if err != nil {
 		return nil, err
 	}
-	snapshot := httpFields(api, "corsConfiguration disableExecuteApiEndpoint _routes _integrations _authorizers")
+	snapshot := httpFields(api, "corsConfiguration disableExecuteApiEndpoint protocolType routeSelectionExpression _routes _integrations _authorizers")
 	d := doc{"deploymentId": id, "deploymentStatus": "DEPLOYED", "autoDeployed": automatic,
 		"createdDate": s.now().Format(httpDateFormat), "_snapshot": clone(snapshot)}
 	if description != "" {
@@ -670,6 +755,7 @@ func (s *Service) httpRegional(st store, b httpBinding, in doc) (doc, error) {
 			return nil, conflict("The domain name already exists")
 		}
 		d = httpFields(in, b.outputs)
+		defer s.domains.invalidate()
 		if kind == "httpvpclink" {
 			id, err = s.newID()
 			if err != nil {
@@ -693,6 +779,7 @@ func (s *Service) httpRegional(st store, b httpBinding, in doc) (doc, error) {
 	}
 	switch b.method {
 	case http.MethodDelete:
+		defer s.domains.invalidate()
 		return nil, st.del(kind, "", id)
 	case http.MethodPatch:
 		maps.Copy(d, httpFields(in, b.outputs))
@@ -711,6 +798,7 @@ func httpDomainEndpoint(domain doc) {
 		if config, ok := item.(doc); ok {
 			config["apiGatewayDomainName"] = domain["_regionalDomainName"]
 			config["hostedZoneId"] = "Z1UJRXOUMOOFQ8"
+			config["domainNameStatus"] = "AVAILABLE"
 		}
 	}
 }
