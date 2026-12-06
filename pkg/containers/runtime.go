@@ -428,10 +428,11 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 
 // Stat is a running container and the memory it uses.
 type Stat struct {
-	Name     string            `json:"name"`
-	Kind     string            `json:"kind"`   // its LabelKind
-	Labels   map[string]string `json:"labels"` // its gcp-local.* labels
-	MemoryMB float64           `json:"memoryMB"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind"`   // its LabelKind
+	Labels     map[string]string `json:"labels"` // its gcp-local.* labels
+	CPUPercent *float64          `json:"-"`
+	MemoryMB   float64           `json:"memoryMB"`
 }
 
 // Stats lists the running containers with all of these labels, and the
@@ -472,14 +473,22 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		return nil, err
 	}
 	mem := map[string]float64{}
+	cpu := map[string]*float64{}
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		if name, usage, ok := strings.Cut(line, "\t"); ok {
+			usage, percent, _ := strings.Cut(usage, "\t")
+			if raw, ok := strings.CutSuffix(strings.TrimSpace(percent), "%"); ok {
+				if v, err := strconv.ParseFloat(raw, 64); err == nil {
+					cpu[name] = &v
+				}
+			}
 			used, _, _ := strings.Cut(usage, "/")
 			mem[name] = ParseMemory(strings.TrimSpace(used))
 		}
 	}
 	for i := range stats {
 		stats[i].MemoryMB = mem[stats[i].Name]
+		stats[i].CPUPercent = cpu[stats[i].Name]
 	}
 	return stats, nil
 }

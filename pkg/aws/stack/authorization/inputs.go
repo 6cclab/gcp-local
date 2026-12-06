@@ -167,6 +167,7 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 		}
 	case "ssm":
+		alias("ResourceId", "OpsItemId")
 		alias("DocumentName", "Name")
 		alias("BucketName", "OutputS3BucketName")
 		alias("AssociationId", "AssociationIds")
@@ -253,6 +254,8 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("GroupFriendlyName", "AutoScalingGroupName", "AutoScalingGroupNames")
 		alias("LaunchConfigurationName", "LaunchConfigurationNames")
 	case "cloudwatch":
+		alias("InsightRuleName", "RuleName", "RuleNames")
+		alias("MetricStreamName", "Name", "Names")
 		alias("AlarmName", "AlarmNames", "ResourceARN")
 		alias("DashboardName", "DashboardNames", "ResourceARN")
 	case "states":

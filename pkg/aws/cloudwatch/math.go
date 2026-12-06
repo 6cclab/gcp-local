@@ -20,15 +20,18 @@ import (
 type series map[int64]float64
 
 type operand struct {
-	scalar *float64
-	line   series
-	lines  []series
-	text   *string
+	scalar     *float64
+	line       series
+	lines      []series
+	text       *string
+	bandSource string
 }
 
 type mathContext struct {
 	resolve    func(string) (operand, error)
 	metrics    map[string]series
+	band       func(string, series, float64) (operand, error)
+	insight    func(string, string) (series, error)
 	search     func(string, string, int32) ([]series, error)
 	start, end int64
 	period     int32
@@ -63,7 +66,7 @@ func parseMath(expr string) (ast.Expr, error) {
 			return false
 		}
 		switch name.Name {
-		case "SUM", "AVG", "MIN", "MAX", "FILL", "METRICS", "RATE", "IF", "SEARCH", "ANOMALY_DETECTION_BAND":
+		case "SUM", "AVG", "MIN", "MAX", "FILL", "METRICS", "RATE", "IF", "SEARCH", "ANOMALY_DETECTION_BAND", "INSIGHT_RULE_METRIC":
 		default:
 			unsupported = protocol.Invalid("Unsupported metric math function %s.", name.Name)
 		}
@@ -395,6 +398,11 @@ func (c mathContext) call(x *ast.CallExpr) (operand, error) {
 			lines = append(lines, c.metrics[id])
 		}
 		return operand{lines: lines}, nil
+	case "INSIGHT_RULE_METRIC":
+		if len(args) == 2 && args[0].text != nil && args[1].text != nil && c.insight != nil {
+			line, err := c.insight(*args[0].text, *args[1].text)
+			return operand{line: line}, err
+		}
 	case "SEARCH":
 		if len(args) == 3 && args[0].text != nil && args[1].text != nil && args[2].scalar != nil && c.search != nil {
 			p := *args[2].scalar
@@ -494,7 +502,17 @@ func (c mathContext) call(x *ast.CallExpr) (operand, error) {
 		}
 		return operand{line: out}, nil
 	case "ANOMALY_DETECTION_BAND":
-		return operand{}, protocol.Invalid("Unsupported metric math function %s.", name)
+		if len(args) >= 1 && len(args) <= 2 && args[0].line != nil && c.band != nil {
+			if id, ok := x.Args[0].(*ast.Ident); ok {
+				deviations := 2.0
+				if len(args) == 2 {
+					deviations = value(args[1].scalar)
+				}
+				if deviations > 0 && validNumber(deviations) {
+					return c.band(id.Name, args[0].line, deviations)
+				}
+			}
+		}
 	}
 	return operand{}, protocol.Invalid("Invalid arguments to %s.", name)
 }
@@ -662,6 +680,10 @@ func searchMatches(m Metric, dims []string, filters [][]string, text string) boo
 }
 
 func (s *Service) runQueries(ctx context.Context, db *sql.DB, region string, in []MetricDataQuery, start, end time.Time) (map[string]operand, error) {
+	return s.runMetricQueries(ctx, db, region, in, start, end, true)
+}
+
+func (s *Service) runMetricQueries(ctx context.Context, db *sql.DB, region string, in []MetricDataQuery, start, end time.Time, allowBand bool) (map[string]operand, error) {
 	queries, err := compileQueries(in)
 	if err != nil {
 		return nil, err
@@ -708,6 +730,14 @@ func (s *Service) runQueries(ctx context.Context, db *sql.DB, region string, in 
 		m := mathContext{resolve: resolve, metrics: lines, period: p, start: from, end: end.UnixMilli(), search: func(expr, stat string, p int32) ([]series, error) {
 			return s.search(ctx, db, region, expr, stat, p, start, end)
 		}}
+		m.insight = func(rule, metric string) (series, error) {
+			return s.insightLine(ctx, db, region, rule, metric, p, start, end)
+		}
+		if allowBand {
+			m.band = func(id string, line series, deviations float64) (operand, error) {
+				return s.bandQuery(ctx, db, region, queries, id, line, deviations, start, end)
+			}
+		}
 		v, err := m.eval(q.statement)
 		if err == nil {
 			results[id] = v
@@ -774,7 +804,9 @@ func (s *Service) getMetricData(ctx context.Context, in *GetMetricDataInput) (*G
 					label = q.MetricStat.Metric.MetricName
 				}
 			}
-			if len(streams) > 1 {
+			if v.bandSource != "" {
+				label += []string{" Lower Band", " Upper Band"}[j]
+			} else if len(streams) > 1 {
 				label += " " + strconv.Itoa(j+1)
 			}
 			i := len(out.MetricDataResults)

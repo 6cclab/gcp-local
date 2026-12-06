@@ -78,12 +78,13 @@ type consumer struct {
 }
 
 type Service struct {
-	dbs      *awslocal.DBs
-	stateDir string
-	now      func() time.Time
-	table    *protocol.Table
-	key      string
-	keys     KeyService
+	metricSink awslocal.MetricSink
+	dbs        *awslocal.DBs
+	stateDir   string
+	now        func() time.Time
+	table      *protocol.Table
+	key        string
+	keys       KeyService
 
 	// Serialize read-modify-write operations, including delivery and trimming.
 	mu sync.Mutex
@@ -254,7 +255,7 @@ func (s *Service) transaction(ctx context.Context, account string, fn func(*sql.
 
 type streamAction[I any] func(context.Context, *sql.Tx, location, *stream, *I) (*object, error)
 
-func streamOp[I any](s *Service, name string, ref func(*I) streamRef, write bool, fn streamAction[I]) {
+func streamOp[I any](s *Service, name string, ref func(*I) streamRef, write bool, fn streamAction[I], published ...func(context.Context, location, *I, object)) {
 	protocol.Register(s.table, name, func(ctx context.Context, in *I) (*object, error) {
 		l, err := ref(in).resolve(ctx)
 		if err != nil {
@@ -274,6 +275,9 @@ func streamOp[I any](s *Service, name string, ref func(*I) streamRef, write bool
 		})
 		if err == nil && (write || name == "DeleteStream") {
 			s.wakeSubscriptions()
+		}
+		if err == nil && out != nil && len(published) > 0 {
+			published[0](ctx, l, in, *out)
 		}
 		if out == nil {
 			out = result(object{})
@@ -349,6 +353,9 @@ func (s *Service) Receive(ctx context.Context, arn string, message awslocal.Mess
 	})
 	if err == nil {
 		s.wakeSubscriptions()
+		s.recordMetrics(ctx, l, 1, len(body))
 	}
 	return err
 }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }
