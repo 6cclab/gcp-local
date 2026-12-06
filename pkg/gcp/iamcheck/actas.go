@@ -18,14 +18,16 @@ const ActAsPermission = "iam.serviceAccounts.actAs"
 // them needs iam.serviceAccounts.actAs on that account for the caller, as
 // in Google Cloud. The test checks every path against the request's proto.
 var actAsFields = map[string][]string{
-	"google.cloud.run.v2.Services.CreateService":               {"service.template.service_account"},
-	"google.cloud.run.v2.Services.UpdateService":               {"service.template.service_account"},
-	"google.cloud.run.v2.Jobs.CreateJob":                       {"job.template.template.service_account"},
-	"google.cloud.run.v2.Jobs.UpdateJob":                       {"job.template.template.service_account"},
-	"google.cloud.run.v2.WorkerPools.CreateWorkerPool":         {"worker_pool.template.service_account"},
-	"google.cloud.run.v2.WorkerPools.UpdateWorkerPool":         {"worker_pool.template.service_account"},
-	"google.cloud.functions.v2.FunctionService.CreateFunction": {"function.service_config.service_account_email"},
-	"google.cloud.functions.v2.FunctionService.UpdateFunction": {"function.service_config.service_account_email"},
+	"google.cloud.bigquery.datatransfer.v1.DataTransferService.CreateTransferConfig": {"service_account_name"},
+	"google.cloud.bigquery.datatransfer.v1.DataTransferService.UpdateTransferConfig": {"service_account_name"},
+	"google.cloud.run.v2.Services.CreateService":                                     {"service.template.service_account"},
+	"google.cloud.run.v2.Services.UpdateService":                                     {"service.template.service_account"},
+	"google.cloud.run.v2.Jobs.CreateJob":                                             {"job.template.template.service_account"},
+	"google.cloud.run.v2.Jobs.UpdateJob":                                             {"job.template.template.service_account"},
+	"google.cloud.run.v2.WorkerPools.CreateWorkerPool":                               {"worker_pool.template.service_account"},
+	"google.cloud.run.v2.WorkerPools.UpdateWorkerPool":                               {"worker_pool.template.service_account"},
+	"google.cloud.functions.v2.FunctionService.CreateFunction":                       {"function.service_config.service_account_email"},
+	"google.cloud.functions.v2.FunctionService.UpdateFunction":                       {"function.service_config.service_account_email"},
 
 	"google.cloud.compute.v1.Instances.Insert":               {"instance_resource.service_accounts[].email"},
 	"google.cloud.compute.v1.Instances.SetServiceAccount":    {"instances_set_service_account_request_resource.email"},

@@ -9,7 +9,7 @@
 //
 //   - a dataset's access list (dataset IAM is built on it; the emulator
 //     ignores changes to it), its times, full id, self link and etag;
-//   - table and routine IAM policies (kept, not enforced);
+//   - table and routine IAM policies, and row-level access on direct reads;
 //   - int64 fields sent as numbers, as Terraform sends them (the emulator
 //     takes only strings);
 //   - writes one at a time per project: the emulator's SQLite fails writes
@@ -39,6 +39,10 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
 	"gcp-local/pkg/local"
+
+	storagepb "cloud.google.com/go/bigquery/storage/apiv1/storagepb"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
 )
 
 // DefaultImage is the emulator image, pinned so every run uses the same
@@ -69,7 +73,7 @@ CREATE TABLE bigquery_loads (
 	job_id      TEXT PRIMARY KEY,
 	source_uris TEXT NOT NULL -- the load's own sourceUris, as JSON
 );
-`}
+`, policiesMigration, adminMigration, routinesMigration}
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
@@ -82,6 +86,10 @@ type Options struct {
 	Env map[string]string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// NewID supplies opaque IDs for BigQuery resources and streams.
+	NewID func() string
+	// TransferCaller supplies the saved transfer owner's IAM identity when a run starts.
+	TransferCaller func(context.Context, string) context.Context
 	// Client sends the calls to the emulators and to Cloud Storage; nil
 	// means a plain client with a 10 minute timeout.
 	Client *http.Client
@@ -95,6 +103,9 @@ type Service struct {
 	linkedDatasets func(string) ([]LinkedDataset, error)
 	datasetNames   sync.Mutex
 	client         *http.Client
+	grpc           *grpc.Server
+	admin          *adminStore
+	adminHandler   http.Handler
 
 	mu         sync.Mutex
 	dbs        map[string]*sql.DB
@@ -110,9 +121,10 @@ type Service struct {
 
 // emulator is a project's container.
 type emulator struct {
-	ready chan struct{} // closed once it answers, or failed to start (err set)
-	addr  string
-	err   error
+	ready       chan struct{} // closed once it answers, or failed to start (err set)
+	addr        string
+	storageAddr string
+	err         error
 	// writes go one at a time; reads go alongside each other.
 	writes sync.RWMutex
 }
@@ -126,6 +138,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.NewID == nil {
+		opts.NewID = uuid.NewString
+	}
 	// Queries can run long; a request's own context bounds it too.
 	client := opts.Client
 	if client == nil {
@@ -138,6 +153,17 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		dbs:    map[string]*sql.DB{}, emulators: map[string]*emulator{}, loads: map[string]loadSource{}, uploads: map[string]*upload{},
 		ctx: ctx, cancel: cancel,
 	}
+	s.grpc = grpc.NewServer(grpc.MaxRecvMsgSize(maxStorageMessage), grpc.MaxSendMsgSize(maxStorageMessage))
+	storagepb.RegisterBigQueryReadServer(s.grpc, &storageRead{service: s, streams: map[string]readPartition{}})
+	storagepb.RegisterBigQueryWriteServer(s.grpc, &storageWrite{service: s, streams: map[string]*writeStream{}})
+	s.admin = &adminStore{s: s}
+	adminHandler, err := s.admin.register()
+	if err != nil {
+		cancel()
+		s.grpc.Stop()
+		return nil, err
+	}
+	s.adminHandler = adminHandler
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels()) // leftovers from an earlier run
 	}
@@ -157,6 +183,7 @@ func (s *Service) Close() error {
 	s.mu.Lock()
 	s.cancel()
 	s.mu.Unlock()
+	s.grpc.Stop()
 	s.wg.Wait()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -212,6 +239,9 @@ func (s *Service) emulatorFor(ctx context.Context, project string) (*emulator, e
 		go func() {
 			defer s.wg.Done()
 			em.addr, em.err = s.start(project)
+			if em.err == nil {
+				em.storageAddr, _ = s.opts.Runtime.HostPort(s.ctx, s.containerName(project), storageGRPCPort)
+			}
 			if em.err != nil {
 				if s.ctx.Err() == nil {
 					log.Printf("bigquery: %s: %v", project, em.err)
@@ -253,11 +283,12 @@ func (s *Service) start(project string) (string, error) {
 	}
 	addr, err := rt.Start(s.ctx, containers.Container{
 		Image: s.opts.Image, Name: s.containerName(project), Port: restPort,
-		Args:   []string{"--project=" + project, "--port=" + restPort, "--database=" + dataMount + "/bigquery.db"},
-		Mounts: map[string]string{dir: dataMount},
-		User:   fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
-		Env:    s.opts.Env,
-		Labels: s.containerLabels(),
+		ExtraPorts: []string{storageGRPCPort},
+		Args:       []string{"--project=" + project, "--port=" + restPort, "--database=" + dataMount + "/bigquery.db"},
+		Mounts:     map[string]string{dir: dataMount},
+		User:       fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
+		Env:        s.opts.Env,
+		Labels:     s.containerLabels(),
 	})
 	if err != nil {
 		return "", fmt.Errorf("the emulator couldn't start: %v", err)
@@ -323,6 +354,14 @@ func (s *Service) forward(ctx context.Context, em *emulator, method, path, rawQu
 // and its uploads (load jobs from a local file) under /upload/bigquery/v2.
 // Anything else is an emulator's call to Cloud Storage.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+		s.grpc.ServeHTTP(w, r)
+		return
+	}
+	if isAdminREST(r) {
+		s.adminHandler.ServeHTTP(w, r)
+		return
+	}
 	prefix := ""
 	switch p := r.URL.Path; {
 	case strings.HasPrefix(p, "/bigquery/v2/"):
@@ -390,6 +429,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs := "/projects/" + rt.project + "/jobs"
 	if r.Method == http.MethodPost && ((prefix != "/upload/bigquery/v2" && path == jobs) || path == "/projects/"+rt.project+"/queries") {
+		body, err = s.rewriteQueryReads(r.Context(), rt.project, body, path == jobs)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 		body, err = rewriteLinkedQuery(rt.project, body, path == jobs, datasets)
 		if err != nil {
 			writeError(w, &apiError{http.StatusBadRequest, "invalidQuery", err.Error()})
@@ -415,6 +459,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var res *reply
 	switch {
+	case rt.table != "" && strings.HasPrefix(path, "/"+tableResource(rt.project, rt.dataset, rt.table)+"/rowAccessPolicies"):
+		res, err = h.rowAccessPolicies(strings.TrimPrefix(path, "/"+tableResource(rt.project, rt.dataset, rt.table)+"/rowAccessPolicies"))
+	case rt.dataset != "" && (path == strings.TrimSuffix("/"+h.routineResource(""), "/") || strings.HasPrefix(path, "/"+h.routineResource(""))) && rt.kind != kindIAM:
+		switch {
+		case path == strings.TrimSuffix("/"+h.routineResource(""), "/") && r.Method == http.MethodGet:
+			res, err = h.listRoutines()
+		default:
+			res, err = h.routineRequest(strings.TrimPrefix(path, "/"+h.routineResource("")))
+		}
+
 	case rt.kind == kindIAM:
 		res, err = h.iam()
 	case rt.kind == kindDatasets && r.Method == http.MethodPost:
@@ -427,6 +481,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res, err = h.updateDataset()
 	case rt.kind == kindDataset && r.Method == http.MethodDelete:
 		res, err = h.deleteDataset()
+	case rt.table != "" && strings.HasSuffix(path, "/data") && r.Method == http.MethodGet:
+		res, err = h.listTableData()
 	case rt.kind == kindTable && r.Method == http.MethodDelete:
 		res, err = h.deleteTable()
 	case rt.kind == kindOther && r.Method == http.MethodPost && rt.table != "" && strings.HasSuffix(path, "/insertAll"):
@@ -466,7 +522,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.status == http.StatusInternalServerError && bytes.Contains(res.body, []byte(`"unsupported bigquery.`)) {
-		// The emulator lacks the method (routines, row access policies).
+		// The emulator lacks the method and the proxy has no implementation.
 		writeError(w, &apiError{http.StatusNotImplemented, "notImplemented", fmt.Sprintf("gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path)})
 		return
 	}
@@ -641,6 +697,14 @@ func (h *handler) deleteDataset() (*reply, error) {
 	if _, err := db.Exec(`DELETE FROM bigquery_datasets WHERE dataset = ?`, h.rt.dataset); err != nil {
 		return nil, err
 	}
+	prefix := "projects/" + h.rt.project + "/datasets/" + h.rt.dataset + "/"
+	if _, err := db.Exec(`DELETE FROM bigquery_routines WHERE substr(name,1,length(?))=?`, prefix, prefix); err != nil {
+		return nil, err
+	}
+
+	if _, err := db.Exec(`DELETE FROM bigquery_row_policies WHERE substr(resource,1,length(?))=?`, prefix, prefix); err != nil {
+		return nil, err
+	}
 	for _, t := range tables {
 		iampolicy.Delete(db, tableResource(h.rt.project, h.rt.dataset, t))
 	}
@@ -671,7 +735,11 @@ func (h *handler) deleteTable() (*reply, error) {
 	if err != nil {
 		return nil, err
 	}
-	return res, iampolicy.Delete(db, tableResource(h.rt.project, h.rt.dataset, h.rt.table))
+	resource := tableResource(h.rt.project, h.rt.dataset, h.rt.table)
+	if _, err := db.Exec(`DELETE FROM bigquery_row_policies WHERE substr(resource,1,length(?))=?`, resource+"/", resource+"/"); err != nil {
+		return nil, err
+	}
+	return res, iampolicy.Delete(db, resource)
 }
 
 func tableResource(project, dataset, table string) string {

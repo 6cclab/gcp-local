@@ -1081,11 +1081,10 @@ Built:
   CSV from Cloud Storage and reads a log entry back from the sink's table, with Google's Go client.
   Python and Node.js clients were checked by hand (queries, loads from a local file, access lists).
 
-Not emulated: queries across projects (each project's emulator has only its own), listing routines
-and row access policies (501), the Storage Read and Write APIs, the Data Transfer, Reservation and
-Connection APIs, `protoPayload` in log sink tables, and any enforcement of IAM. Node.js uploads need
-a placeholder token (the client crashes without one). A crash while a sink's table is being made
-again loses its rows.
+Phase 49 adds cross-project reads, row access policies, Storage Read and Write, and the Data
+Transfer, Reservation and Connection APIs. Opt-in BigQuery IAM enforcement is covered in
+Phase 47. `protoPayload` remains unsupported in log sink tables. Node.js uploads need a
+placeholder token. A crash while a sink's table is being made again loses its rows.
 
 ### Phase 25: Pub/Sub snapshots, schemas and exactly-once delivery
 - **Seek and snapshots**, **schemas** and **exactly-once delivery** for `pkg/gcp/pubsub`, the parts of the
@@ -1715,13 +1714,39 @@ Built:
 Custom build worker pool and VPC connector settings are stored. GPU jobs and builds from source
 repositories are unsupported.
 
+### Phase 49: BigQuery cross-project reads and APIs
+
+Built:
+- **Cross-project queries** read direct table references from the owning emulator and embed
+  typed snapshots in the query. This keeps the pinned emulator and per-project SQLite databases
+  intact. The emulator CLI loads projects at startup, so snapshots avoid restarting the emulator
+  when projects change or merging their database files. Expanded cross-project SQL is limited to
+  1 MB.
+- **Routines and row access policies** list through REST. gcp-local stores policy predicates and
+  grantees, returns policy IAM, and rewrites direct table reads using the OR of the caller's
+  predicates. Policies also apply to Storage Read. Projects using IAM enforcement use the token
+  principal. The rewrite cannot expand views, routines, wildcard tables, dynamic SQL or
+  cross-project write targets. Policy DDL is unsupported by the pinned emulator.
+- **BigQuery Storage** serves Arrow and Avro snapshots with projections, restrictions, offsets
+  and split streams on the BigQuery port. Storage Write accepts proto rows with default,
+  committed, pending and buffered streams. Pending rows become visible on commit and buffered
+  rows on flush. Session and stream bookkeeping is in memory.
+- **Data Transfer** persists configs and runs. UTC schedules use the service clock and scheduled
+  query destinations support append and replacement with a compatible schema. Other data
+  sources record failed runs. Transfer notification settings are stored.
+- **Reservation and Connection** persist reservations, capacity commitments, assignments and
+  Cloud SQL, Cloud Resource and Spark connections. Slot accounting, reservation failover and
+  external connections are outside this phase.
+- **IAM and IaC** cover the new APIs. The BigQuery Terraform example adds a routine, a row access
+  policy, a scheduled query, a reservation and a connection.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
    gRPC APIs, the REST paths come from the same annotations Google's front ends use
-3. **No auth bypass needed**: All endpoints are local-only; skip credential validation entirely. (Later: opt-in
-   IAM enforcement, Phase 31, for teams that want to test their bindings; off by default.)
-   IAM policies are stored and returned so IaC can manage them, but nothing checks them
+3. **Local endpoints with opt-in IAM enforcement**: Credential and permission checks are off by
+   default. IAM policies persist for IaC. Enable IAM enforcement to check calls against policies
+   on supported APIs (Phases 31 and 47).
 4. **SQLite + filesystem**: Simple, zero-config persistence that mirrors real storage semantics
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows
 6. **IaC without edits**: Terraform configs reach gcp-local through override files and endpoint

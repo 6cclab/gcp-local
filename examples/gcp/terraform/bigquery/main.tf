@@ -111,3 +111,58 @@ output "view" {
 output "service_account" {
   value = data.google_bigquery_default_service_account.bq.email
 }
+
+resource "google_bigquery_routine" "double_order_id" {
+  dataset_id      = google_bigquery_dataset.analytics.dataset_id
+  routine_id      = "double_order_id"
+  routine_type    = "SCALAR_FUNCTION"
+  language        = "SQL"
+  definition_body = "order_id * 2"
+  return_type     = jsonencode({ typeKind = "INT64" })
+
+  arguments {
+    name      = "order_id"
+    data_type = jsonencode({ typeKind = "INT64" })
+  }
+}
+
+resource "google_bigquery_row_access_policy" "nonnegative_orders" {
+  dataset_id       = google_bigquery_dataset.analytics.dataset_id
+  table_id         = google_bigquery_table.orders.table_id
+  policy_id        = "nonnegative_orders"
+  filter_predicate = "id >= 0"
+  grantees         = ["allAuthenticatedUsers"]
+}
+
+resource "google_bigquery_data_transfer_config" "daily_orders" {
+  location               = google_bigquery_dataset.analytics.location
+  display_name           = "Daily orders"
+  data_source_id         = "scheduled_query"
+  destination_dataset_id = google_bigquery_dataset.analytics.dataset_id
+  schedule               = "every day 00:00"
+
+  params = {
+    query                           = "SELECT id, customer FROM `${var.project}.analytics.orders`"
+    destination_table_name_template = "daily_orders_{run_date}"
+    write_disposition               = "WRITE_TRUNCATE"
+  }
+}
+
+resource "google_bigquery_reservation" "reporting" {
+  name          = "reporting"
+  location      = "EU"
+  edition       = "ENTERPRISE"
+  slot_capacity = 0
+}
+
+resource "google_bigquery_connection" "cloud_resource" {
+  connection_id = "reports"
+  location      = "EU"
+  friendly_name = "Reports"
+
+  cloud_resource {}
+}
+
+output "transfer_config" {
+  value = google_bigquery_data_transfer_config.daily_orders.name
+}

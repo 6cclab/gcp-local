@@ -1,6 +1,9 @@
 package iamcheck
 
-import "strings"
+import (
+	"net/http"
+	"strings"
+)
 
 // apis lists the services whose permissions are derived (derive.go), by the
 // full name of the gRPC service. Services that share an api are listed in
@@ -14,6 +17,31 @@ var apis = func() map[string]*api {
 			m[s] = a
 		}
 	}
+
+	group(&api{prefix: "bigquery", collections: bigqueryCollections, over: map[string]string{
+		"CreateReadSession": "bigquery.readsessions.create", "ReadRows": "bigquery.readsessions.getData", "SplitReadStream": "bigquery.readsessions.update",
+	}}, "google.cloud.bigquery.storage.v1.BigQueryRead")
+	group(&api{prefix: "bigquery", collections: bigqueryCollections, over: map[string]string{
+		"CreateWriteStream": "bigquery.tables.updateData", "GetWriteStream": "bigquery.tables.get",
+		"AppendRows": "bigquery.tables.updateData", "FinalizeWriteStream": "bigquery.tables.updateData",
+		"FlushRows": "bigquery.tables.updateData", "BatchCommitWriteStreams": "bigquery.tables.updateData",
+	}}, "google.cloud.bigquery.storage.v1.BigQueryWrite")
+
+	group(&api{prefix: "bigquery", collections: []string{"connections"}, iam: map[string]string{"connections": "bigquery.connections"}}, "google.cloud.bigquery.connection.v1.ConnectionService")
+	group(&api{prefix: "bigquery", collections: []string{"reservations"}, iam: map[string]string{"reservations": "bigquery.reservations"}, over: map[string]string{
+		"CreateAssignment": "bigquery.reservationAssignments.create", "ListAssignments": "bigquery.reservationAssignments.list",
+		"DeleteAssignment": "bigquery.reservationAssignments.delete", "UpdateAssignment": "bigquery.reservationAssignments.create",
+		"SearchAssignments": "bigquery.reservationAssignments.search", "SearchAllAssignments": "bigquery.reservationAssignments.search",
+		"MoveAssignment": "bigquery.reservationAssignments.create", "SplitCapacityCommitment": "bigquery.capacityCommitments.update",
+		"MergeCapacityCommitments": "bigquery.capacityCommitments.update",
+	}}, "google.cloud.bigquery.reservation.v1.ReservationService")
+	group(&api{prefix: "bigquery", over: map[string]string{
+		"GetDataSource": "bigquery.transfers.get", "ListDataSources": "bigquery.transfers.get", "CheckValidCreds": "bigquery.transfers.get",
+		"CreateTransferConfig": "bigquery.transfers.update", "UpdateTransferConfig": "bigquery.transfers.update", "DeleteTransferConfig": "bigquery.transfers.update",
+		"GetTransferConfig": "bigquery.transfers.get", "ListTransferConfigs": "bigquery.transfers.get", "ScheduleTransferRuns": "bigquery.transfers.update",
+		"StartManualTransferRuns": "bigquery.transfers.update", "GetTransferRun": "bigquery.transfers.get", "DeleteTransferRun": "bigquery.transfers.update",
+		"ListTransferRuns": "bigquery.transfers.get", "ListTransferLogs": "bigquery.transfers.get",
+	}}, "google.cloud.bigquery.datatransfer.v1.DataTransferService")
 
 	// The services that were guarded first have a hand-written table
 	// (methods.go), which comes first; these cover the methods it leaves out.
@@ -89,7 +117,9 @@ var apis = func() map[string]*api {
 
 	// Cloud Storage's Control API. Requests come through WrapStorage, which
 	// checks bucket resources against the bucket's policy (checkStorageControl).
-	group(&api{prefix: "storage", over: map[string]string{
+	group(&api{prefix: "storage", iam: map[string]string{"buckets": "storage.buckets"}, over: map[string]string{
+		"CreateRapidCache": "storage.anywhereCaches.create", "DisableRapidCache": "storage.anywhereCaches.disable",
+		"GetRapidCache": "storage.anywhereCaches.get", "ListRapidCaches": "storage.anywhereCaches.list", "UpdateRapidCache": "storage.anywhereCaches.update",
 		"DeleteFolderRecursive": "storage.folders.delete", "GetStorageLayout": "storage.objects.list",
 		"GetProjectIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateProjectIntelligenceConfig": "storage.intelligenceConfigs.update",
 		"GetFolderIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateFolderIntelligenceConfig": "storage.intelligenceConfigs.update",
@@ -308,4 +338,30 @@ func lookup(fullMethod string) (Method, bool) {
 		return m, true
 	}
 	return derivedMethod(fullMethod)
+}
+
+// bigqueryPolicyAction maps BigQuery's hand-written row policy REST routes.
+func bigqueryPolicyAction(method string, rest []string) string {
+	if len(rest) == 0 {
+		switch method {
+		case http.MethodGet:
+			return "list"
+		case http.MethodPost:
+			return "create"
+		}
+	}
+	if len(rest) == 1 {
+		if strings.HasSuffix(rest[0], ":getIamPolicy") && method == http.MethodPost {
+			return "getIamPolicy"
+		}
+		switch method {
+		case http.MethodGet:
+			return "get"
+		case http.MethodPut:
+			return "update"
+		case http.MethodDelete:
+			return "delete"
+		}
+	}
+	return ""
 }

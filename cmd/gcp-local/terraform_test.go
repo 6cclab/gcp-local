@@ -426,12 +426,17 @@ var examples = []example{
 		afterRestart: checkBigtableRows,
 	},
 	{
-		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
+		dir: "bigquery", files: []string{"main.tf"}, resources: 12, docker: true,
 		// The apply after the imports writes back what an import can't read:
 		// delete_contents_on_destroy and deletion_protection.
 		imports: []importCheck{
 			{"google_bigquery_dataset.analytics", "projects/my-project/datasets/analytics", []string{"default_table_expiration_ms", "7776000000", `"Analytics"`}},
 			{"google_bigquery_table.orders", "projects/my-project/datasets/analytics/tables/orders", []string{`"ordered_at"`, `"DAY"`}},
+			{"google_bigquery_routine.double_order_id", "projects/my-project/datasets/analytics/routines/double_order_id", []string{`"order_id * 2"`}},
+			{"google_bigquery_reservation.reporting", "projects/my-project/locations/eu/reservations/reporting", []string{`"ENTERPRISE"`}},
+			{"google_bigquery_connection.cloud_resource", "projects/my-project/locations/eu/connections/reports", []string{`"Reports"`}},
+			{"google_bigquery_row_access_policy.nonnegative_orders", "projects/my-project/datasets/analytics/tables/orders/rowAccessPolicies/nonnegative_orders", []string{`"id >= 0"`}},
+			{"google_bigquery_data_transfer_config.daily_orders", "output.transfer_config", []string{`"scheduled_query"`}},
 		},
 		applyAfterImport: true,
 		leftURL: func(base int) string {
