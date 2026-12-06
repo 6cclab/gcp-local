@@ -177,6 +177,9 @@ func (s *Service) start() error {
 		Image: s.opts.Image, Name: s.containerName(), Port: localPort, Labels: s.containerLabels(),
 		Args:   []string{"-jar", "DynamoDBLocal.jar", "-dbPath", dataMount},
 		Mounts: map[string]string{DataDir(s.stateDir): dataMount},
+		// Kept after it exits, so a failed start can say what it printed;
+		// Close removes it, and the next start removes a crash's leftover.
+		KeepOnExit: true,
 	}
 	if runtime.GOOS == "linux" {
 		// Docker Desktop and OrbStack map file ownership on mounts; Linux
