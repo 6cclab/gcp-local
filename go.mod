@@ -37,6 +37,7 @@ require (
 	cloud.google.com/go/storage v1.71.1
 	cloud.google.com/go/vpcaccess v1.16.1
 	cloud.google.com/go/workflows v1.22.1
+	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
@@ -116,6 +117,7 @@ require (
 require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 
 require (
+	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
 	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3
@@ -125,6 +127,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
 	github.com/aws/aws-sdk-go-v2/service/identitystore v1.50.4
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
+	github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
@@ -169,7 +172,6 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
-	github.com/apache/arrow-go/v18 v18.9.0 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.15 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.15 // indirect
@@ -258,7 +260,7 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	k8s.io/klog/v2 v2.140.0 // indirect
+	k8s.io/klog/v2 v2.140.0
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect
 	k8s.io/utils v0.0.0-20260626114624-be93311217bd // indirect
 	rsc.io/binaryregexp v0.2.0 // indirect

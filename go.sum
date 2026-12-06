@@ -98,6 +98,8 @@ github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0.63.0/go.mod h1:2YwTTZvg1Nhk8hvfr9RsA80ehY7dU4bJWWem7ailECQ=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 h1:BvrXkC8g/MqI7lyJt0Jddjuo1hm+NlNx4theSFfhfw8=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0/go.mod h1:O5gqO+rsDs9p6eDe5MNSLfSIcoiw1iGqkyQbiiFCWhU=
+github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
+github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
 github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b h1:mimo19zliBX/vSQ6PWWSL9lK8qwHozUj03+zLoEB8O0=
 github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b/go.mod h1:fvzegU4vN3H1qMT+8wDmzjAcDONcgo2/SZ/TyfdUOFs=
 github.com/andybalholm/brotli v1.2.8 h1:H9F6r7RNwzSRsx/lytpIYkbjNFMt2yNBwsJ2+0gpx78=
@@ -200,6 +202,8 @@ github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 h1:fOeEIKMlgwKbMFSNMM+pLo2NPRJ1
 github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1/go.mod h1:xHaAZkbYuIc9UtLZxdoeyhzmx06g1paDjPkHgljJU/I=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1 h1:g4xyuOlrVfYC5BcjMduJ6yjIASmpbbV4g+WCLGBaAYQ=
 github.com/aws/aws-sdk-go-v2/service/s3control v1.82.1/go.mod h1:RGBBqczMj8WjVxuqcmJjEhbMgFUN5m6bZxzmEoj7mGY=
+github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1 h1:1os4NrTdpqpbFxqWEXu/WAVqCg3hDFXcn5RQpG+H/PY=
+github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1/go.mod h1:EqhJso5pryNzwsSJqV1OOXjyiKqCpwLF/yyh8WzRMWw=
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3 h1:OIPMkVa4JimbtMA3Kv0yBSy2TK5u8OJ76izQ3JWlBvY=
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3/go.mod h1:zQcg+pLXvDkTYUT9CwjuSM4kQtsKgIo+/rN9haN7hAk=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 h1:zJDr+godzS+nvDpFihlsNcHdQWxw5cxhixIM1ncRuy4=

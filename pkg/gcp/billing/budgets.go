@@ -173,7 +173,9 @@ func (s *Service) UpdateBudget(ctx context.Context, req *pb.UpdateBudgetRequest)
 	if in.GetEtag() != "" && in.GetEtag() != b.GetEtag() {
 		return nil, status.Error(codes.Aborted, "The budget changed since it was read (etag mismatch). Read it again and retry.")
 	}
-	paths := req.GetUpdateMask().GetPaths()
+	paths := slices.Clone(req.GetUpdateMask().GetPaths())
+	updateSKUs := slices.Contains(paths, "budget_filter.skus")
+	paths = slices.DeleteFunc(paths, func(path string) bool { return path == "budget_filter.skus" })
 	if req.GetUpdateMask() == nil {
 		in.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
 			if fd.Name() != "name" && fd.Name() != "etag" {
@@ -188,8 +190,17 @@ func (s *Service) UpdateBudget(ctx context.Context, req *pb.UpdateBudgetRequest)
 	if _, err := fieldmaskpb.New(b, paths...); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "Invalid update_mask provided in the request.")
 	}
-	if err := rest.ApplyMask(b, in, paths, "name", "etag"); err != nil {
-		return nil, err
+	if !updateSKUs || len(paths) > 0 {
+		if err := rest.ApplyMask(b, in, paths, "name", "etag"); err != nil {
+			return nil, err
+		}
+	}
+	if updateSKUs {
+		if b.BudgetFilter == nil {
+			b.BudgetFilter = new(pb.Filter)
+		}
+		skus, present := skuFilter(in.GetBudgetFilter())
+		setSKUFilter(b.BudgetFilter, skus, present)
 	}
 	if err := validateBudget(b); err != nil {
 		return nil, err

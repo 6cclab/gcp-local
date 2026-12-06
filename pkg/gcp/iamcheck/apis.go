@@ -1,6 +1,9 @@
 package iamcheck
 
-import "strings"
+import (
+	"net/http"
+	"strings"
+)
 
 // apis lists the services whose permissions are derived (derive.go), by the
 // full name of the gRPC service. Services that share an api are listed in
@@ -14,6 +17,39 @@ var apis = func() map[string]*api {
 			m[s] = a
 		}
 	}
+
+	group(&api{prefix: "serviceusage", over: map[string]string{
+		"BatchEnableServices": "serviceusage.services.enable",
+		"BatchGetServices":    "serviceusage.services.get",
+		"EnableService":       "serviceusage.services.enable",
+		"DisableService":      "serviceusage.services.disable",
+		"GetService":          "serviceusage.services.get",
+		"ListServices":        "serviceusage.services.list",
+	}}, "google.api.serviceusage.v1.ServiceUsage")
+	group(&api{prefix: "bigquery", collections: bigqueryCollections, over: map[string]string{
+		"CreateReadSession": "bigquery.readsessions.create", "ReadRows": "bigquery.readsessions.getData", "SplitReadStream": "bigquery.readsessions.update",
+	}}, "google.cloud.bigquery.storage.v1.BigQueryRead")
+	group(&api{prefix: "bigquery", collections: bigqueryCollections, over: map[string]string{
+		"CreateWriteStream": "bigquery.tables.updateData", "GetWriteStream": "bigquery.tables.get",
+		"AppendRows": "bigquery.tables.updateData", "FinalizeWriteStream": "bigquery.tables.updateData",
+		"FlushRows": "bigquery.tables.updateData", "BatchCommitWriteStreams": "bigquery.tables.updateData",
+	}}, "google.cloud.bigquery.storage.v1.BigQueryWrite")
+
+	group(&api{prefix: "bigquery", collections: []string{"connections"}, iam: map[string]string{"connections": "bigquery.connections"}}, "google.cloud.bigquery.connection.v1.ConnectionService")
+	group(&api{prefix: "bigquery", collections: []string{"reservations"}, iam: map[string]string{"reservations": "bigquery.reservations"}, over: map[string]string{
+		"CreateAssignment": "bigquery.reservationAssignments.create", "ListAssignments": "bigquery.reservationAssignments.list",
+		"DeleteAssignment": "bigquery.reservationAssignments.delete", "UpdateAssignment": "bigquery.reservationAssignments.create",
+		"SearchAssignments": "bigquery.reservationAssignments.search", "SearchAllAssignments": "bigquery.reservationAssignments.search",
+		"MoveAssignment": "bigquery.reservationAssignments.create", "SplitCapacityCommitment": "bigquery.capacityCommitments.update",
+		"MergeCapacityCommitments": "bigquery.capacityCommitments.update",
+	}}, "google.cloud.bigquery.reservation.v1.ReservationService")
+	group(&api{prefix: "bigquery", over: map[string]string{
+		"GetDataSource": "bigquery.transfers.get", "ListDataSources": "bigquery.transfers.get", "CheckValidCreds": "bigquery.transfers.get",
+		"CreateTransferConfig": "bigquery.transfers.update", "UpdateTransferConfig": "bigquery.transfers.update", "DeleteTransferConfig": "bigquery.transfers.update",
+		"GetTransferConfig": "bigquery.transfers.get", "ListTransferConfigs": "bigquery.transfers.get", "ScheduleTransferRuns": "bigquery.transfers.update",
+		"StartManualTransferRuns": "bigquery.transfers.update", "GetTransferRun": "bigquery.transfers.get", "DeleteTransferRun": "bigquery.transfers.update",
+		"ListTransferRuns": "bigquery.transfers.get", "ListTransferLogs": "bigquery.transfers.get",
+	}}, "google.cloud.bigquery.datatransfer.v1.DataTransferService")
 
 	// The services that were guarded first have a hand-written table
 	// (methods.go), which comes first; these cover the methods it leaves out.
@@ -95,7 +131,9 @@ var apis = func() map[string]*api {
 
 	// Cloud Storage's Control API. Authorize checks a bucket, or a folder in
 	// one, against the bucket's policy.
-	group(&api{prefix: "storage", over: map[string]string{
+	group(&api{prefix: "storage", iam: map[string]string{"buckets": "storage.buckets"}, over: map[string]string{
+		"CreateRapidCache": "storage.anywhereCaches.create", "DisableRapidCache": "storage.anywhereCaches.disable",
+		"GetRapidCache": "storage.anywhereCaches.get", "ListRapidCaches": "storage.anywhereCaches.list", "UpdateRapidCache": "storage.anywhereCaches.update",
 		"DeleteFolderRecursive": "storage.folders.delete", "GetStorageLayout": "storage.objects.list",
 		"GetProjectIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateProjectIntelligenceConfig": "storage.intelligenceConfigs.update",
 		"GetFolderIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateFolderIntelligenceConfig": "storage.intelligenceConfigs.update",
@@ -229,6 +267,7 @@ var apis = func() map[string]*api {
 var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]string {
 	m := map[string]string{
 		"BulkInsert": "create", "BulkSetLabels": "setLabels", "Move": "create", "SetEdgeSecurityPolicy": "setSecurityPolicy",
+		"RegionNetworkFirewallPolicies.GetEffectiveFirewalls": "compute.networks.getEffectiveFirewalls", "VpnGateways.GetStatus": "get", "Interconnects.GetDiagnostics": "get", "SwitchToCustomMode": "switchToCustomMode",
 		"GetHealth": "get", "GetEffectiveSecurityPolicies": "get", "Wait": "get", "ListUsable": "list",
 		"ListErrors": "list", "ListManagedInstances": "list", "ListPerInstanceConfigs": "list", "ListInstances": "list",
 		"ListNetworkEndpoints": "list", "ListNamedSets": "list", "ReportHostAsFaulty": "update",
@@ -246,6 +285,14 @@ var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]
 		"Projects.DisableXpnResource": "compute.organizations.disableXpnResource", "Projects.EnableXpnResource": "compute.organizations.enableXpnResource",
 		"Projects.GetXpnHost": "get", "Projects.GetXpnResources": "get", "Projects.ListXpnHosts": "get",
 		"Projects.MoveDisk": "compute.disks.create", "Projects.MoveInstance": "compute.instances.create",
+	}
+	for _, service := range []string{"FirewallPolicies", "NetworkFirewallPolicies", "RegionNetworkFirewallPolicies"} {
+		for _, method := range []string{"AddAssociation", "RemoveAssociation", "PatchAssociation", "AddRule", "PatchRule", "RemoveRule", "AddPacketMirroringRule", "PatchPacketMirroringRule", "RemovePacketMirroringRule"} {
+			m[service+"."+method] = "update"
+		}
+		for _, method := range []string{"GetRule", "GetAssociation", "ListAssociations", "GetPacketMirroringRule"} {
+			m[service+"."+method] = "get"
+		}
 	}
 	// Managing the instances of a group is updating the group.
 	for _, name := range []string{"AbandonInstances", "ApplyUpdatesToInstances", "CreateInstances", "DeleteInstances", "DeletePerInstanceConfigs",
@@ -315,4 +362,30 @@ func lookup(fullMethod string) (Method, bool) {
 		return m, true
 	}
 	return derivedMethod(fullMethod)
+}
+
+// bigqueryPolicyAction maps BigQuery's hand-written row policy REST routes.
+func bigqueryPolicyAction(method string, rest []string) string {
+	if len(rest) == 0 {
+		switch method {
+		case http.MethodGet:
+			return "list"
+		case http.MethodPost:
+			return "create"
+		}
+	}
+	if len(rest) == 1 {
+		if strings.HasSuffix(rest[0], ":getIamPolicy") && method == http.MethodPost {
+			return "getIamPolicy"
+		}
+		switch method {
+		case http.MethodGet:
+			return "get"
+		case http.MethodPut:
+			return "update"
+		case http.MethodDelete:
+			return "delete"
+		}
+	}
+	return ""
 }

@@ -1,9 +1,5 @@
-# An ordinary GCP config for a VPC: a custom-mode network with a subnet for
-# workloads, firewall rules, Cloud NAT, a reserved internal address, a range
-# for private services, and a peering to a shared network. Nothing in it
-# knows about gcp-local. gcp-local stores these resources (nothing
-# carries traffic), so a config that builds a network applies, plans
-# cleanly, and destroys as it would in Google Cloud.
+# VPC networks, peerings, Shared VPC, HA VPN, firewall and PSC resources.
+# gcp-local terraform uses the same configuration with local API endpoints.
 
 terraform {
   required_providers {
@@ -140,12 +136,12 @@ resource "google_compute_global_address" "private_services" {
 }
 
 resource "google_compute_route" "to_vpn" {
-  name             = "to-on-prem"
-  network          = google_compute_network.main.name
-  dest_range       = "192.168.0.0/16"
-  next_hop_ip      = "10.10.0.100"
-  priority         = 500
-  depends_on       = [google_compute_subnetwork.workloads]
+  name        = "to-on-prem"
+  network     = google_compute_network.main.name
+  dest_range  = "192.168.0.0/16"
+  next_hop_ip = "10.10.0.100"
+  priority    = 500
+  depends_on  = [google_compute_subnetwork.workloads]
 }
 
 # A second network, peered both ways.
@@ -177,4 +173,95 @@ output "db_proxy_ip" {
 
 output "default_service_account" {
   value = data.google_compute_default_service_account.default.email
+}
+
+resource "google_compute_network" "auto" {
+  name                    = "auto"
+  auto_create_subnetworks = true
+}
+
+resource "google_compute_network_firewall_policy" "workloads" {
+  name = "workload-policy"
+}
+
+resource "google_compute_network_firewall_policy_rule" "allow_https" {
+  firewall_policy = google_compute_network_firewall_policy.workloads.name
+  priority        = 100
+  action          = "allow"
+  direction       = "INGRESS"
+
+  match {
+    src_ip_ranges = ["10.10.0.0/20"]
+    layer4_configs {
+      ip_protocol = "tcp"
+      ports       = ["443"]
+    }
+  }
+}
+
+resource "google_compute_network_firewall_policy_association" "workloads" {
+  name              = "workload-policy"
+  firewall_policy   = google_compute_network_firewall_policy.workloads.name
+  attachment_target = google_compute_network.main.id
+}
+
+resource "google_compute_ha_vpn_gateway" "main" {
+  name    = "main-vpn"
+  region  = var.region
+  network = google_compute_network.main.id
+}
+
+resource "google_project" "service" {
+  name            = "Network service project"
+  project_id      = "network-service-project"
+  deletion_policy = "DELETE"
+}
+
+resource "google_compute_shared_vpc_host_project" "main" {
+  project = var.project
+}
+
+resource "google_compute_shared_vpc_service_project" "application" {
+  host_project    = google_compute_shared_vpc_host_project.main.project
+  service_project = google_project.service.project_id
+}
+
+resource "google_compute_subnetwork" "psc_nat" {
+  name          = "psc-nat"
+  network       = google_compute_network.main.id
+  region        = var.region
+  ip_cidr_range = "10.32.0.0/24"
+  purpose       = "PRIVATE_SERVICE_CONNECT"
+}
+
+resource "google_compute_region_health_check" "psc" {
+  name = "psc-tcp"
+
+  tcp_health_check {
+    port = 443
+  }
+}
+
+resource "google_compute_region_backend_service" "psc" {
+  name                  = "psc-producer"
+  load_balancing_scheme = "INTERNAL"
+  protocol              = "TCP"
+  health_checks         = [google_compute_region_health_check.psc.id]
+}
+
+resource "google_compute_forwarding_rule" "psc" {
+  name                  = "psc-producer"
+  load_balancing_scheme = "INTERNAL"
+  backend_service       = google_compute_region_backend_service.psc.id
+  subnetwork            = google_compute_subnetwork.workloads.id
+  ports                 = ["443"]
+}
+
+resource "google_compute_service_attachment" "psc" {
+  name                  = "psc-service"
+  region                = var.region
+  target_service        = google_compute_forwarding_rule.psc.id
+  nat_subnets           = [google_compute_subnetwork.psc_nat.id]
+  connection_preference = "ACCEPT_AUTOMATIC"
+  enable_proxy_protocol = false
 }

@@ -46,9 +46,9 @@ func (g *Guard) WrapRoutes(next http.Handler, prefix string, routes *rest.Handle
 // maxRESTBody is the largest REST request body read to decode the request.
 const maxRESTBody = 16 << 20
 
-func (g *Guard) checkRoutes(routes *rest.Handler) func(Principal, *http.Request) *Error {
-	return func(p Principal, r *http.Request) *Error {
-		if p.Admin {
+func (g *Guard) checkRoutes(routes *rest.Handler) func(Principal, *http.Request) error {
+	return func(p Principal, r *http.Request) error {
+		if p.Admin && g.opts.ServiceEnabled == nil {
 			return nil
 		}
 		var body []byte
@@ -68,7 +68,14 @@ func (g *Guard) checkRoutes(routes *rest.Handler) func(Principal, *http.Request)
 		if !matched || err != nil {
 			return nil
 		}
-		return g.authorizeError(p, g.Authorize(r.Context(), method, in))
+		err = g.Authorize(r.Context(), method, in)
+		if len(status.Convert(err).Details()) > 0 {
+			return err
+		}
+		if denied := g.authorizeError(p, err); denied != nil {
+			return denied
+		}
+		return nil
 	}
 }
 

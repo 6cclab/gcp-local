@@ -25,8 +25,8 @@ func (x *healthChecks) List(_ context.Context, r *computepb.ListHealthChecksRequ
 func (x *healthChecks) Delete(_ context.Context, r *computepb.DeleteHealthCheckRequest) (*computepb.Operation, error) {
 	return x.s.healthChecks.delete(r.GetProject(), "", r.GetHealthCheck())
 }
-func (x *healthChecks) Patch(_ context.Context, r *computepb.PatchHealthCheckRequest) (*computepb.Operation, error) {
-	return x.s.healthChecks.update(r.GetProject(), "", r.GetHealthCheck(), r.GetHealthCheckResource(), true)
+func (x *healthChecks) Patch(ctx context.Context, r *computepb.PatchHealthCheckRequest) (*computepb.Operation, error) {
+	return x.s.healthChecks.patch(ctx, r.GetProject(), "", r.GetHealthCheck(), r.GetHealthCheckResource())
 }
 func (x *healthChecks) Update(_ context.Context, r *computepb.UpdateHealthCheckRequest) (*computepb.Operation, error) {
 	return x.s.healthChecks.update(r.GetProject(), "", r.GetHealthCheck(), r.GetHealthCheckResource(), false)
@@ -50,8 +50,8 @@ func (x *regionHealthChecks) List(_ context.Context, r *computepb.ListRegionHeal
 func (x *regionHealthChecks) Delete(_ context.Context, r *computepb.DeleteRegionHealthCheckRequest) (*computepb.Operation, error) {
 	return x.s.healthChecks.delete(r.GetProject(), r.GetRegion(), r.GetHealthCheck())
 }
-func (x *regionHealthChecks) Patch(_ context.Context, r *computepb.PatchRegionHealthCheckRequest) (*computepb.Operation, error) {
-	return x.s.healthChecks.update(r.GetProject(), r.GetRegion(), r.GetHealthCheck(), r.GetHealthCheckResource(), true)
+func (x *regionHealthChecks) Patch(ctx context.Context, r *computepb.PatchRegionHealthCheckRequest) (*computepb.Operation, error) {
+	return x.s.healthChecks.patch(ctx, r.GetProject(), r.GetRegion(), r.GetHealthCheck(), r.GetHealthCheckResource())
 }
 func (x *regionHealthChecks) Update(_ context.Context, r *computepb.UpdateRegionHealthCheckRequest) (*computepb.Operation, error) {
 	return x.s.healthChecks.update(r.GetProject(), r.GetRegion(), r.GetHealthCheck(), r.GetHealthCheckResource(), false)

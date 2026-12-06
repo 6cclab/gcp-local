@@ -101,6 +101,21 @@ func TestSubnetworksAndAddresses(t *testing.T) {
 		t.Fatal("unreserved peering range was accepted")
 	}
 
+	for _, check := range []struct {
+		network, rangeName string
+		private, ok        bool
+	}{
+		{"global/networks/main", "", false, true},
+		{"global/networks/missing", "", false, false},
+		{"global/networks/main", "psa", true, true},
+		{"global/networks/main", "missing", true, false},
+	} {
+		err := e.svc.CheckServiceNetwork(project, check.network, check.rangeName, check.private)
+		if (err == nil) != check.ok {
+			t.Errorf("network validation for %+v: %v", check, err)
+		}
+	}
+
 	// The network can't go while a subnetwork or address uses it.
 	if code, out := e.call("DELETE", "global/networks/main", ""); code != 400 || !strings.Contains(out["error"].(map[string]any)["message"].(string), "already being used") {
 		t.Errorf("deleting a network in use: %d %v", code, out)
@@ -214,3 +229,15 @@ func TestRegionsZonesAndProject(t *testing.T) {
 }
 
 func strp(s string) *string { return &s }
+
+func TestSubnetPatchClearsSecondaryRanges(t *testing.T) {
+	e := newEnv(t)
+	e.mustCall("POST", "global/networks", `{"name":"main","autoCreateSubnetworks":false}`)
+	for _, value := range []string{"[]", "null"} {
+		e.mustCall("POST", "regions/europe-west1/subnetworks", `{"name":"workloads","network":"global/networks/main","ipCidrRange":"10.10.0.0/24","secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"10.20.0.0/24"}]}`)
+		e.mustCall("PATCH", "regions/europe-west1/subnetworks/workloads", `{"secondaryIpRanges":`+value+`}`)
+		e.mustCall("POST", "regions/europe-west1/subnetworks", `{"name":"reuse","network":"global/networks/main","ipCidrRange":"10.20.0.0/24"}`)
+		e.mustCall("DELETE", "regions/europe-west1/subnetworks/reuse", "")
+		e.mustCall("DELETE", "regions/europe-west1/subnetworks/workloads", "")
+	}
+}

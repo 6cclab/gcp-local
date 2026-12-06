@@ -42,7 +42,7 @@ type listener struct {
 func (s *Service) openListener(project string, r *computepb.ForwardingRule) error {
 	target, _ := parseRef(r.GetTarget())
 	isHTTP := target.Collection == "targetHttpProxies" || target.Collection == "targetHttpsProxies"
-	isNetwork := r.GetBackendService() != "" || target.Collection == "targetPools" || target.Collection == "targetTcpProxies" || target.Collection == "targetSslProxies"
+	isNetwork := target.Collection == "serviceAttachments" || r.GetBackendService() != "" || target.Collection == "targetPools" || target.Collection == "targetTcpProxies" || target.Collection == "targetSslProxies"
 	if !isHTTP && !isNetwork {
 		return nil
 	}
@@ -62,7 +62,7 @@ func (s *Service) openListener(project string, r *computepb.ForwardingRule) erro
 	if err != nil {
 		return err
 	}
-	internal := strings.HasPrefix(r.GetLoadBalancingScheme(), "INTERNAL")
+	internal := target.Collection == "serviceAttachments" || strings.HasPrefix(r.GetLoadBalancingScheme(), "INTERNAL")
 	host := s.opts.ListenHost
 	if internal {
 		host = ""

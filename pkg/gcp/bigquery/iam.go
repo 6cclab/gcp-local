@@ -13,14 +13,23 @@ import (
 
 // The emulator has no IAM, so gcp-local keeps table and routine policies,
 // for Terraform's google_bigquery_table_iam_* resources and the client
-// libraries' Policy calls. They aren't enforced. Dataset IAM needs nothing
-// here: it is the dataset's access list.
+// libraries' Policy calls. The IAM guard reads these policies when enforcement
+// is enabled. Dataset IAM is backed by the dataset access list.
 
 // iam answers getIamPolicy, setIamPolicy and testIamPermissions, once the
 // emulator says the table or routine exists.
 func (h *handler) iam() (*reply, error) {
 	kind := strings.Split(h.rt.resource, "/")[4] // projects/P/datasets/D/{tables,routines}/N
-	got, err := h.s.forward(h.r.Context(), h.em, http.MethodGet, "/bigquery/v2/projects/"+h.rt.project+"/datasets/"+h.rt.dataset+"/"+kind+"/"+h.rt.table, "", "", nil)
+	var got *reply
+	var err error
+	if kind == "routines" {
+		method, upstream := h.method, h.upstream
+		h.method, h.upstream = http.MethodGet, "/bigquery/v2/"+h.rt.resource
+		got, err = h.routineRequest(h.rt.table)
+		h.method, h.upstream = method, upstream
+	} else {
+		got, err = h.s.forward(h.r.Context(), h.em, http.MethodGet, "/bigquery/v2/"+h.rt.resource, "", "", nil)
+	}
 	if err != nil || got.status != http.StatusOK {
 		return got, err
 	}

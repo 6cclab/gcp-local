@@ -63,21 +63,29 @@ func parsePackage(name string) (repoName, string, error) {
 }
 
 func parseVersion(name string) (repoName, string, string, error) {
-	pkgName, version, ok := strings.Cut(name, "/versions/")
-	if !ok || version == "" || strings.Contains(version, "/") {
-		return repoName{}, "", "", status.Errorf(codes.InvalidArgument, "Invalid version %q: use PACKAGE_NAME/versions/VERSION.", name)
+	n, tail, err := splitUnder(name, "packages")
+	if err != nil {
+		return n, "", "", err
 	}
-	n, pkg, err := parsePackage(pkgName)
-	return n, pkg, version, err
+	parts := strings.Split(tail, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] != "versions" || parts[2] == "" {
+		return n, "", "", status.Errorf(codes.InvalidArgument, "Invalid version %q: use PACKAGE_NAME/versions/VERSION.", name)
+	}
+	n, pkg, err := parsePackage(n.String() + "/packages/" + parts[0])
+	return n, pkg, parts[2], err
 }
 
 func parseTag(name string) (repoName, string, string, error) {
-	pkgName, tag, ok := strings.Cut(name, "/tags/")
-	if !ok || !tagPattern.MatchString(tag) {
-		return repoName{}, "", "", status.Errorf(codes.InvalidArgument, "Invalid tag %q: use PACKAGE_NAME/tags/TAG.", name)
+	n, tail, err := splitUnder(name, "packages")
+	if err != nil {
+		return n, "", "", err
 	}
-	n, pkg, err := parsePackage(pkgName)
-	return n, pkg, tag, err
+	parts := strings.Split(tail, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] != "tags" || !kfpTagID.MatchString(parts[2]) {
+		return n, "", "", status.Errorf(codes.InvalidArgument, "Invalid tag %q: use PACKAGE_NAME/tags/TAG.", name)
+	}
+	n, pkg, err := parsePackage(n.String() + "/packages/" + parts[0])
+	return n, pkg, parts[2], err
 }
 
 // fileID is the name Artifact Registry gives a file: PACKAGE:VERSION:NAME,

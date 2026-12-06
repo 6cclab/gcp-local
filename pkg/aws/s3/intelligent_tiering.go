@@ -12,9 +12,20 @@ const tieringConfigPrefix = "intelligent-tiering/"
 type tieringConfig struct {
 	XMLName xml.Name `xml:"IntelligentTieringConfiguration"`
 	ID      string   `xml:"Id"`
+	Status  string   `xml:"Status"`
+	Filter  *struct {
+		lifecycleFilter
+		And *lifecycleFilter
+	} `xml:"Filter"`
+	Tierings []struct {
+		Days       int    `xml:"Days"`
+		AccessTier string `xml:"AccessTier"`
+	} `xml:"Tiering"`
 }
 
-// Access-pattern rules round-trip through bucket configuration storage.
+// Access-pattern rules are stored as sent, and applied by tiering.go.
+
+// Configurations round-trip through bucket configuration storage.
 func (s *Service) intelligentTiering(w http.ResponseWriter, rq *req) error {
 	if _, err := s.ownedBucket(rq); err != nil {
 		return err
@@ -48,6 +59,9 @@ func (s *Service) intelligentTiering(w http.ResponseWriter, rq *req) error {
 		}
 		if cfg.ID != id {
 			return invalidArgument("The configuration ID must match the id in the request URI.")
+		}
+		if err := cfg.validate(); err != nil {
+			return err
 		}
 		if err := s.st.setConfig(rq.ctx, s.st.db, rq.bucket, kind, raw); err != nil {
 			return err

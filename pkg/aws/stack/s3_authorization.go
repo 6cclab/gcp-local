@@ -98,7 +98,7 @@ var aclAllow, _ = policy.Parse(`{"Statement":{"Effect":"Allow","Principal":"*","
 
 func s3AuthorizationResource(fields map[string]any) string {
 	if raw, _ := fields["ResourceArn"].(string); raw != "" {
-		if arn, err := awslocal.ParseARN(raw); err == nil && arn.Service == "s3" {
+		if arn, err := awslocal.ParseARN(raw); err == nil && (arn.Service == "s3" || arn.Service == "s3express" || arn.Service == "s3-object-lambda") {
 			return raw
 		}
 	}

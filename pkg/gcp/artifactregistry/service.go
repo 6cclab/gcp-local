@@ -45,7 +45,7 @@ CREATE TABLE ar_repositories (
 	name TEXT PRIMARY KEY,
 	spec TEXT NOT NULL
 );
-` + registry.Schema + lro.Schema("ar_operations"), genericSchema}
+` + registry.Schema + lro.Schema("ar_operations"), genericSchema, aptKeySchema}
 
 // blobGrace is how long an unreferenced blob is kept: long enough for the
 // push that uploaded it to send its manifest.
@@ -63,11 +63,12 @@ type Service struct {
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
 
-	wrapAPI func(http.Handler) http.Handler
+	wrapAPI     func(http.Handler) http.Handler
+	connections Connections
 }
 
 // SetAPIGuard wraps the Admin API (gRPC, and REST under /v1/), which gcp-local
-// guards when it enforces IAM; the Docker registry under /v2/ isn't wrapped.
+// guards when it enforces IAM. SetConnections supplies format authorization.
 // Call it before Handler.
 func (s *Service) SetAPIGuard(wrap func(http.Handler) http.Handler) { s.wrapAPI = wrap }
 
@@ -118,10 +119,12 @@ func (s *Service) Handler() (http.Handler, error) {
 	docker := s.dockerRegistry()
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/v2" || strings.HasPrefix(req.URL.Path, "/v2/") {
-			docker.ServeHTTP(w, req)
+			if !s.serveDockerPull(w, req) {
+				docker.ServeHTTP(w, req)
+			}
 			return
 		}
-		if s.serveNative(w, req) {
+		if s.serveAptKeys(w, req) || s.serveNative(w, req) {
 			return
 		}
 		api.ServeHTTP(w, req)
@@ -954,7 +957,10 @@ func (s *Service) LocalImage(ref, registryHost string) string {
 	if !ok || registryHost == "" {
 		return ref
 	}
-	if _, err := s.dockerRepo(registryPath{Project: project, Repo: repo}); err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, repository, _, err := s.findRepo(project, repo)
+	if err != nil || repository.Format != artifactregistrypb.Repository_DOCKER {
 		return ref
 	}
 	return registryHost + "/" + path

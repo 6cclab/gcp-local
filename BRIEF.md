@@ -413,8 +413,8 @@ Built:
 - **Service Usage API** (REST, mounted on the gateway at `/service_usage/v1/`, the path the
   Terraform override already sent it to): get, list (with `state:ENABLED`/`state:DISABLED` filters),
   batch get, enable, batch enable, disable, and operations, which finish at once. States are stored
-  per project and named with the project number, as Google names them. Nothing checks them: every
-  emulated API works whether it's enabled or not.
+  per project and named with the project number, as Google names them. See the Phase 9 follow-up
+  below for dependency handling, consumer quotas and opt-in enforcement.
 - **System parameters**: REST handlers now ignore `fields`, `quotaUser` and the other parameters
   every Google API takes (the provider sends `fields` when it lists services).
 - **IaC**: `examples/gcp/terraform/iam` enables two APIs, one with `disable_on_destroy`.
@@ -434,13 +434,28 @@ Built:
   three firewall rules, a router with NAT, an internal address, a private services range, a route,
   and a two-way peering.
 
-Not emulated for networking: traffic (nothing is routed or filtered), auto-mode subnetworks (an
-auto-mode network gets none), legacy networks, overlap checks between subnetworks, firewall policies,
-VPN, Interconnect, Shared VPC, Private Service Connect, and clearing a list by patching it to empty.
+Built in the Phase 9 follow-up:
 
-Not emulated for Service Usage: service dependencies (disabling never cascades, `disable_dependent_services` changes
-nothing), usage checks, the list of every available service (a list shows the ones a project has
-enabled or disabled), and consumer quotas.
+- Auto-mode networks create the published regional subnetworks. Custom-mode conversion keeps
+  the generated subnetworks, and legacy networks store their single IPv4 range. Subnet range
+  changes reject overlapping primary or secondary ranges, including routes exchanged by active
+  peerings. REST PATCH retains JSON field presence, so an empty list or null can clear a field.
+- Compute stores hierarchical and network firewall policy rules and associations, VPN gateways and
+  tunnels, Interconnects and attachments, and Shared VPC host and service project associations.
+  Effective firewall responses order hierarchical and network policies relative to VPC firewalls.
+  VM creation on a Shared VPC subnetwork checks host-project IAM when enabled. Matching local
+  HA VPN tunnels report established. VPC routing, packet filtering and real VPN or Interconnect
+  links are outside the local data plane.
+- Private Service Connect stores service attachments and endpoint connection state. Accepted
+  endpoints can relay TCP to the local internal load-balancer listener. Google APIs bundles
+  and UDP Private Service Connect traffic are configuration-only.
+- Service Usage lists available services and defaults, activates dependencies, and checks for
+  enabled dependents on disable. It persists consumer quota overrides. Recent usage checks
+  and quota enforcement are outside the emulator. The optional `service_usage.enforce`
+  setting uses the IAM request interception path to return `SERVICE_DISABLED` with
+  `ErrorInfo` when it resolves a disabled project API.
+- The network and IAM Terraform examples include these resources and exercise the provider's
+  apply, refresh, plan, and destroy paths.
 
 ### Phase 10: Cloud Tasks
 - **Queues and HTTP tasks** — tasks delivered to their URL with Cloud Tasks' rate limits and retries
@@ -609,27 +624,34 @@ Built:
   `/apt/`, `/yum/`), each in its own file in `pkg/gcp/artifactregistry`: the npm registry API
   (publish, packument, tarballs, dist-tags), Maven paths with generated `maven-metadata.xml` and
   checksums (version policy and release immutability enforced), the Python simple index (HTML and
-  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from the stored packages,
-  unsigned), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
+  PEP 691) with twine's upload, apt (`Release` and `Packages(.gz)` built from stored packages), yum (`repomd.xml` and primary metadata built from the rpm headers) and the GOPROXY
   protocol. apt packages, rpms and Go modules are uploaded through the REST media-upload endpoints
   (`aptArtifacts:create`, `yumArtifacts:create`, `goModules:create`). All of them keep packages,
   versions, files and tags in one generic store, so the API's `packages`, `versions`, `files`,
   `tags`, `npmPackages`, `pythonPackages` and `mavenArtifacts` show what a tool uploaded, and a
   delete through the API removes what the tool sees.
-- **Remote repositories** (npm, Maven, Python, yum) fetch from their upstream (npmjs, Maven Central,
-  PyPI or a custom URL) and cache files for good; index documents are fetched again after ten
-  minutes on the service clock. **Virtual repositories** (npm, Maven, Python) read through their
-  upstream policies by priority and merge indexes.
-- **Cleanup policies** (delete and keep conditions, most recent versions, dry run) run once a day per
-  repository on the service clock, for every format including Docker; `Service.Tick` is called every
-  minute by `gcp-local start`. Dry runs only record what would be deleted (`Service.CleanupLog`).
+- **Remote repositories** for Docker, npm, Maven, Python, apt and yum cache upstream artifacts.
+  Docker Hub, npmjs, Maven Central, PyPI and apt presets are supported along with custom URIs.
+  Cache misses require network access to the upstream. Configured upstream credentials come from
+  a local Secret Manager version. With IAM enforcement, the Artifact Registry service agent needs
+  `secretmanager.versions.access`.
+- **Virtual repositories** for Docker, npm, Maven, Python, apt, yum and Go read member repositories by
+  priority. apt and yum merge standard members. The format endpoints check repository IAM when
+  enforcement is enabled.
+- **OS package imports and signing** cover apt and yum imports from local Cloud Storage URIs with
+  wildcards and per-file errors. Standard and virtual apt repositories sign `InRelease` and
+  `Release.gpg` with persisted per-repository keys.
+- **Generic and KFP repositories** serve versioned uploads and downloads. KFP templates also
+  resolve by tag.
+- **Cleanup policies** run daily on the service clock. Delete conditions match tag state, prefixes
+  and age. Keep conditions and most-recent-version rules take precedence. Dry runs record
+  candidates in `Service.CleanupLog` and Cloud Logging's Data Access audit log.
 - **Rules and attachments** are stored and served through the API.
-- **IaC**: `examples/gcp/terraform/artifactregistry-formats`: npm, Maven and Python repositories, a
-  remote npm repository, a virtual one and a cleanup policy.
+- **IaC** covers custom and Docker Hub upstreams, virtual Docker, generic repositories and cleanup
+  conditions in `examples/gcp/terraform/artifactregistry`. The formats example covers npm, Maven
+  and Python.
 
-Not emulated: remote and virtual Docker repositories, remote apt, virtual apt/yum/Go, upstream
-credentials, apt signing, import of apt and yum artifacts from Cloud Storage, generic and KFP
-repositories (stored and listed, not served), rule conditions, vulnerability scanning.
+Not emulated: remote Go serving, rule-resource CEL expressions, and vulnerability scanning.
 
 ### Phase 14: Cloud Run jobs
 - **Jobs** that run tasks to completion, for batch work
@@ -811,43 +833,35 @@ addresses and upstream target ranking are outside the local emulator.
   connect to
 
 Built:
-- **Memorystore for Redis API v1** (gRPC and REST on port 9017, operations under `/v1/`): create, get,
-  list (a region, or `-` for all), update with a mask (display name, labels, memory size,
-  `redis_configs`, replica settings, persistence config, AUTH on or off, maintenance policy),
-  delete, `GetInstanceAuthString`, upgrade, failover.
-- **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
-  `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
-  the instance), data under the state directory, and the published port (6379 first, any free one if that's taken, then
-  kept across restarts and upgrades) reported as `port` with
-  `host` = `gcp-local.localhost`: the host resolves `*.localhost` to loopback, and every
-  container gcp-local runs maps the name to the host (`--add-host ...:host-gateway`).
-- **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
-  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when gcp-local stops,
-  since Docker kills the server. An upgrade saves first, so the new version loads the data. Create, upgrade and restart run in
-  the background; the operation stays open until the server answers `PING` and has its settings.
-  A failed create removes the instance and finishes the operation with the reason.
-- **Settings**: `redis_configs` (`maxmemory-policy`, `notify-keyspace-events`, `activedefrag`,
-  `lfu-decay-time`, `lfu-log-factor`, `stream-node-max-bytes`, `stream-node-max-entries`,
-  `maxmemory-gb`) are checked, applied with `CONFIG SET` at start and on update, and reset to
-  Memorystore's defaults when dropped. `maxmemory` follows `memory_size_gb`.
-- **Fields Terraform reads back**: defaults for tier, version, connect mode, TLS, read replicas and
-  persistence; `current_location_id`, `alternative_location_id`, `nodes`, `replica_count`,
-  `reserved_ip_range`, `secondary_ip_range`, `authorized_network`, `persistence_iam_identity`,
-  `read_endpoint` and port (the server itself), so a re-plan shows no drift.
-- **Restarts**: instances restart when gcp-local starts (REPAIRING until the server answers, the
-  failure shown in `status_message`); ones still being created are removed and their operation
-  fails; containers are stopped when gcp-local stops.
-- **Dashboard**: instances with state, version, tier, memory and address.
-- **IaC**: `examples/gcp/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
-  `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
-  settings and the read endpoint against the real servers.
-
-Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is empty), export and
-import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
-(a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
-(Memorystore for Redis has only RDB), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `gcp-local.localhost` from a
-container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
+- **API v1** (gRPC and REST on port 9017, operations under `/v1/`) supports create,
+  get, list, update, delete, `GetInstanceAuthString`, upgrade, failover, Cloud Storage
+  export and import, and maintenance rescheduling.
+- **Servers** run the requested official Redis image in Docker, from Redis 3.2 through
+  7.2. The reported host is `gcp-local.localhost`. Standard Tier runs real replicas on
+  a private Docker bridge. Stable TCP endpoints route to the primary and, when enabled,
+  balance connections across read replicas. Failover promotes a replica and repoints
+  the others. Limited-data-loss failover checks replication offsets against a 30 MB
+  threshold. Forced failover skips the lag check.
+- **TLS and AUTH** work on both endpoints and across replica connections. TLS requires
+  Redis 6.0 or later and returns a per-instance CA in `server_ca_certs`. Certificates
+  persist across restarts. Certificate rotation is outside the local lifecycle.
+- **Data and settings** include configurable RDB persistence, snapshot-based upgrades,
+  and export to and import from existing local Cloud Storage buckets. Import replaces
+  the dataset while the instance restarts and rejects RDB files from newer Redis
+  releases. Standard Tier reserves 10% of capacity for replication. Redis reports
+  the applied limit through `CONFIG GET maxmemory`.
+- **Maintenance** uses the service clock and a weekly UTC policy. Scheduled maintenance
+  snapshots the dataset, restarts the topology on the existing Docker image, and
+  advances the local maintenance version. The API accepts immediate, next-window,
+  and specific-time rescheduling.
+- **Dependencies** include Compute VPC and Private Service Access range validation
+  when Compute is enabled, and regional Cloud KMS key checks with the Memorystore
+  service agent's IAM grant when enforcement is on. VPC settings are stored as sent
+  with Compute disabled. Data traffic uses local endpoints and data is stored without
+  CMEK encryption.
+- **IaC and dashboard** expose the instance state and endpoints. The Terraform example
+  covers AUTH, verified TLS, read replicas, RDB persistence, a maintenance policy, and
+  a regional Cloud KMS key.
 
 ### Phase 20: Cloud SQL
 - **Real PostgreSQL and MySQL servers**: `google_sql_database_instance`, `google_sql_database` and
@@ -1087,11 +1101,10 @@ Built:
   CSV from Cloud Storage and reads a log entry back from the sink's table, with Google's Go client.
   Python and Node.js clients were checked by hand (queries, loads from a local file, access lists).
 
-Not emulated: queries across projects (each project's emulator has only its own), listing routines
-and row access policies (501), the Storage Read and Write APIs, the Data Transfer, Reservation and
-Connection APIs, `protoPayload` in log sink tables, and any enforcement of IAM. Node.js uploads need
-a placeholder token (the client crashes without one). A crash while a sink's table is being made
-again loses its rows.
+Phase 49 adds cross-project reads, row access policies, Storage Read and Write, and the Data
+Transfer, Reservation and Connection APIs. Opt-in BigQuery IAM enforcement is covered in
+Phase 47. `protoPayload` remains unsupported in log sink tables. Node.js uploads need a
+placeholder token. A crash while a sink's table is being made again loses its rows.
 
 ### Phase 25: Pub/Sub snapshots, schemas and exactly-once delivery
 - **Seek and snapshots**, **schemas** and **exactly-once delivery** for `pkg/gcp/pubsub`, the parts of the
@@ -1416,13 +1429,18 @@ Built: gateway-mounted Cloud Billing v1, Billing Catalog and Billing Budgets v1 
 `rest.Handler`, with shared SQLite state in `pkg/gcp/billing`. Accounts include the default USD
 account, auto-created accounts on first project link, subaccounts and account IAM policies.
 Resource Manager serves the project lifecycle calls Terraform uses around linking, refresh and
-unlinking. The console catalog includes accounts and budgets. The fixed catalog includes
-Compute Engine and Cloud Storage SKUs. Budget amounts, thresholds, filters and notifications
-are stored. The emulator does not evaluate budgets, deliver notifications, export billing data
-or report spend.
+unlinking. Billing records estimated USD usage from Compute VM running time, Storage stored
+bytes, Cloud Run service instance capacity and Cloud SQL runnable instances at fixed catalog
+list prices. Usage can also be injected on a local gateway route. The console shows gross spend
+by project and service. On the service clock, budgets evaluate calendar or custom periods,
+filters, previous-period amounts and linear forecasts, and publish periodic updates to Pub/Sub
+using the billing publisher's IAM permissions. Billing can export a subset of the standard
+usage cost schema to a configured BigQuery dataset. Email recipients and Monitoring channels
+are stored. Run job and worker pool usage and charges from other services are outside the
+usage estimates. See the README for configuration and sampling details.
 
 The billing Terraform example covers project creation with a link, unlinking on update,
-subaccounts, account IAM, separate billing associations and budget import and deletion.
+subaccounts, account IAM, separate billing associations, Pub/Sub notification setup and budget import and deletion.
 Subaccounts persist after Terraform destroy, matching the provider's behavior.
 
 ### Phase 35: Vertex AI
@@ -1636,7 +1654,7 @@ Built:
 
 Built: with `iam.enforce` on, the APIs of Cloud Run (Admin API), Cloud Run functions, Cloud Scheduler,
 Workflows, Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring,
-Artifact Registry (API), Compute Engine, Cloud DNS, BigQuery, Firestore, Datastore, Spanner and Bigtable
+Artifact Registry, Compute Engine, Cloud DNS, BigQuery, Firestore, Datastore, Spanner and Bigtable
 check callers, the last four also on their data planes. `pkg/gcp/iamcheck/derive.go` derives a method's
 permission from its name as Google does (service prefix, the collection from the noun, the verb:
 `Services.GetService` is `run.services.get`, `RunJob` is `run.jobs.run`), `apis.go` lists the services
@@ -1649,8 +1667,9 @@ checked service (`genroles` fetches 26 reference pages; its `keep` list names th
 descriptors for the gRPC-only ones) and fails for a derived permission that no predefined role has, or
 for a method with none. Where each handler is guarded: proto services with `Guard.Wrap` (gRPC by the
 first message, REST by the `rest.Authorizer` hook); ports that also serve other traffic (Cloud Run,
-functions, Eventarc, Artifact Registry) guard only the API (`WrapAPI` option), so invoking, pushed
-events and the Docker registry keep their own checks; the emulators' proxies (`WrapRoutes`) match a REST
+functions, Eventarc, Artifact Registry) use `WrapAPI` for Admin API traffic. Artifact Registry
+checks repository download, upload and delete permissions on format paths. The emulators' proxies
+(`WrapRoutes`) match a REST
 request to its method with the proto annotations (`rest.Handler.Match`) and check it as the gRPC call;
 Cloud DNS and BigQuery map paths by hand (`routes.go`). A query job needs `bigquery.tables.getData` on
 the tables read after `FROM` and `JOIN` (a pattern, not a SQL parser).
@@ -1674,7 +1693,7 @@ stand-in that answers after the guard.
 
 Not checked: the Cloud SQL Admin API, Cloud Run's v1 endpoints (domain mappings, Knative) and source
 builds, the Firestore emulator's rules and event endpoints, BigQuery dataset access
-lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
+lists and uploads' destination tables, the gateway's other APIs (Billing, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
 
@@ -1743,13 +1762,39 @@ enabled. Docker tests exercise backup restore in both emulators, Spanner databas
 and Bigtable authorized views and change streams. The Terraform examples exercise the new
 admin resources and check a clean plan after apply.
 
+### Phase 50: BigQuery cross-project reads and APIs
+
+Built:
+- **Cross-project queries** read direct table references from the owning emulator and embed
+  typed snapshots in the query. This keeps the pinned emulator and per-project SQLite databases
+  intact. The emulator CLI loads projects at startup, so snapshots avoid restarting the emulator
+  when projects change or merging their database files. Expanded cross-project SQL is limited to
+  1 MB.
+- **Routines and row access policies** list through REST. gcp-local stores policy predicates and
+  grantees, returns policy IAM, and rewrites direct table reads using the OR of the caller's
+  predicates. Policies also apply to Storage Read. Projects using IAM enforcement use the token
+  principal. The rewrite cannot expand views, routines, wildcard tables, dynamic SQL or
+  cross-project write targets. Policy DDL is unsupported by the pinned emulator.
+- **BigQuery Storage** serves Arrow and Avro snapshots with projections, restrictions, offsets
+  and split streams on the BigQuery port. Storage Write accepts proto rows with default,
+  committed, pending and buffered streams. Pending rows become visible on commit and buffered
+  rows on flush. Session and stream bookkeeping is in memory.
+- **Data Transfer** persists configs and runs. UTC schedules use the service clock and scheduled
+  query destinations support append and replacement with a compatible schema. Other data
+  sources record failed runs. Transfer notification settings are stored.
+- **Reservation and Connection** persist reservations, capacity commitments, assignments and
+  Cloud SQL, Cloud Resource and Spark connections. Slot accounting, reservation failover and
+  external connections are outside this phase.
+- **IAM and IaC** cover the new APIs. The BigQuery Terraform example adds a routine, a row access
+  policy, a scheduled query, a reservation and a connection.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
    gRPC APIs, the REST paths come from the same annotations Google's front ends use
-3. **No auth bypass needed**: All endpoints are local-only; skip credential validation entirely. (Later: opt-in
-   IAM enforcement, Phase 31, for teams that want to test their bindings; off by default.)
-   IAM policies are stored and returned so IaC can manage them, but nothing checks them
+3. **Local endpoints with opt-in IAM enforcement**: Credential and permission checks are off by
+   default. IAM policies persist for IaC. Enable IAM enforcement to check calls against policies
+   on supported APIs (Phases 31 and 47).
 4. **SQLite + filesystem**: Simple, zero-config persistence that mirrors real storage semantics
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows
 6. **IaC without edits**: Terraform configs reach gcp-local through override files and endpoint

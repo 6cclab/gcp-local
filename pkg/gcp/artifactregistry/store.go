@@ -91,7 +91,7 @@ CREATE TABLE ar_cleanup_log (
 `
 
 // genericTables are the tables DeleteRepository clears for a repository.
-var genericTables = []string{"ar_packages", "ar_versions", "ar_files", "ar_pkgtags", "ar_cache", "ar_rules", "ar_attachments", "ar_cleanup_runs", "ar_cleanup_log"}
+var genericTables = []string{"ar_packages", "ar_versions", "ar_files", "ar_pkgtags", "ar_cache", "ar_rules", "ar_attachments", "ar_cleanup_runs", "ar_cleanup_log", "ar_apt_keys"}
 
 func tstr(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
@@ -121,7 +121,12 @@ func shaHex(b []byte) string {
 // putFileLocked stores a file, creating its package and version when they're
 // new. replaced says the file was already there. fetched marks content that
 // was cached from an upstream repository.
-func (s *Service) putFileLocked(db *sql.DB, repo, pkg, version, name string, content []byte, fetched bool) (replaced bool, err error) {
+type fileWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
+func (s *Service) putFileLocked(db fileWriter, repo, pkg, version, name string, content []byte, fetched bool) (replaced bool, err error) {
 	now := tstr(s.now())
 	if _, err := db.Exec(`INSERT INTO ar_packages (repo, name, create_time, update_time) VALUES (?, ?, ?, ?)
 		ON CONFLICT (repo, name) DO UPDATE SET update_time = excluded.update_time`, repo, pkg, now, now); err != nil {
@@ -305,7 +310,7 @@ func packageTags(db *sql.DB, repo, pkg string) map[string]string {
 	return out
 }
 
-func setPackageTag(db *sql.DB, repo, pkg, tag, version string) error {
+func setPackageTag(db fileWriter, repo, pkg, tag, version string) error {
 	_, err := db.Exec(`INSERT INTO ar_pkgtags (repo, package, tag, version) VALUES (?, ?, ?, ?)
 		ON CONFLICT (repo, package, tag) DO UPDATE SET version = excluded.version`, repo, pkg, tag, version)
 	return err

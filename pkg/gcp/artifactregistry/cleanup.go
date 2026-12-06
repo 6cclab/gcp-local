@@ -86,16 +86,14 @@ func (s *Service) cleanupLocked(db *sql.DB, repo *artifactregistrypb.Repository)
 	if err != nil {
 		return err
 	}
-	var doomed []candidate
+	var dryRun []CleanupEvent
 	for _, c := range cleanupVersions(repo.CleanupPolicies, cands, now) {
-		doomed = append(doomed, c)
-	}
-	for _, c := range doomed {
 		if _, err := db.Exec(`INSERT INTO ar_cleanup_log (repo, time, version, dry_run) VALUES (?, ?, ?, ?)`,
 			repo.Name, tstr(now), c.name(n), repo.CleanupPolicyDryRun); err != nil {
 			return err
 		}
 		if repo.CleanupPolicyDryRun {
+			dryRun = append(dryRun, CleanupEvent{Time: now, Version: c.name(n), DryRun: true})
 			continue
 		}
 		if repo.Format == artifactregistrypb.Repository_DOCKER {
@@ -108,6 +106,9 @@ func (s *Service) cleanupLocked(db *sql.DB, repo *artifactregistrypb.Repository)
 		}
 	}
 	_, err = db.Exec(`INSERT INTO ar_cleanup_runs (repo, last_run) VALUES (?, ?) ON CONFLICT (repo) DO UPDATE SET last_run = excluded.last_run`, repo.Name, tstr(now))
+	if err == nil && len(dryRun) > 0 && s.connections.CleanupAudit != nil {
+		s.connections.CleanupAudit(dryRun)
+	}
 	return err
 }
 
@@ -153,7 +154,7 @@ func cleanupVersions(policies map[string]*artifactregistrypb.CleanupPolicy, cand
 	del := map[key]bool{}
 	for _, id := range ids {
 		p := policies[id]
-		switch p.Action {
+		switch p.GetAction() {
 		case artifactregistrypb.CleanupPolicy_KEEP:
 			if recent := p.GetMostRecentVersions(); recent != nil {
 				byPkg := map[string][]candidate{}
