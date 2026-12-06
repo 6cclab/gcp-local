@@ -346,8 +346,9 @@ Built:
   empty folder for one it may not share.
 - **Admin API** (gRPC and REST): databases (create, get, list, update, delete, with delete
   protection; deleting one clears its documents), indexes (ending on `__name__`, duplicates
-  refused) and fields (index config, TTL), all as finished operations under
-  `projects/P/databases/D/operations`. Stored and returned, not enforced.
+  refused) and fields (index config, TTL). Operations are recorded under
+  `projects/P/databases/D/operations`. See the Firestore and Datastore Admin phase below for
+  index enforcement and operations that now advance on the clock.
 - **Triggers**: functions take `google.cloud.firestore.document.v1.{created,updated,deleted,written}`
   (and `.withAuthContext`) with `database`, `document` (exact or `match-path-pattern`) and
   `namespace` filters. gcp-local registers each with the emulator's trigger API, and again each
@@ -361,9 +362,8 @@ TTL (wave 2): `ttlConfig` fields are swept every minute (`Options.TTLInterval`, 
 the emulator runs; expired documents are deleted through its REST API (`pkg/gcp/firestore/ttl.go`), so
 delete triggers fire. Field paths with backticks or dots weren't tried.
 
-Not emulated: index requirements (queries run without them), removing a trigger from a
-running emulator (its events are dropped until the emulator restarts), backups, managed exports and imports through the Admin API, Datastore
-mode, and MongoDB compatibility. Security rules aren't kept across restarts: load them again.
+The Firestore and Datastore Admin phase adds index requirements, backups, managed transfers,
+named database coverage, and rules persistence. MongoDB compatibility is out of scope.
 
 ### Phase 8: Load balancers
 - **External Application Load Balancer** — the Compute resources Terraform makes one from, and the
@@ -978,9 +978,8 @@ Not emulated: backups, authorized, logical and materialized views,
 memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
 change streams, automated backup policies and row key schemas, CMEK, data
 placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. For Datastore: the Datastore Admin API (indexes,
-managed exports and imports), named databases other than the default one (their data is the
-emulator's but isn't saved), and index requirements.
+without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
+phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1153,9 +1152,9 @@ Built:
 - **IaC**: `examples/gcp/terraform/firestore` adds a `google_eventarc_trigger` (type `written`, document pattern
   `orders/{orderId}`) to a Cloud Run service, next to the function.
 
-Not emulated: Datastore mode triggers, auth context on `.withAuthContext` events (the emulator sends
-none), retries that survive a restart, and removing a trigger from a running emulator. Databases other
-than `(default)` haven't been tried.
+The Firestore and Datastore Admin phase adds Datastore entity triggers, auth context and
+named database coverage. Trigger retries remain in memory. The running emulator keeps a removed
+Firestore trigger registered until restart, and gcp-local drops its events.
 
 ### Phase 28: Cloud Workflows
 - **Cloud Workflows** (`pkg/gcp/workflows`, service `workflows`, port index 23): deploy a workflow, run it,
@@ -1467,6 +1466,34 @@ and workflow template CRUD persist their definitions. Workflow instantiation ret
 “not emulated.” Machine, disk, network, retry and graceful decommission settings are
 stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
 an autoscaling policy.
+
+### Phase 39: Firestore and Datastore Admin
+
+Built:
+
+- Structured queries and aggregations check for required indexes before reaching the emulator.
+  Firestore resolves single-field overrides and collection-group scope. Both Admin APIs advance
+  composite indexes from `CREATING` to `READY` on the clock. `firestore.require_indexes` defaults
+  to true and controls both proxies. [Firestore index types](https://firebase.google.com/docs/firestore/query-data/index-overview)
+- Default and named databases keep separate restart snapshots. The Firestore Admin API manages
+  daily and weekly backup schedules, retention, backup retrieval and deletion, and restores into a
+  new database. Backups contain emulator exports and index configurations. The Datastore-mode
+  emulator supplies snapshots for Firestore Admin operations on `DATASTORE_MODE` databases.
+  TTL policies and rules are independent of backup data. [Firestore backups](https://docs.cloud.google.com/firestore/native/docs/backups)
+- Managed transfers stream the emulator's export files to and from local Cloud Storage. Firestore
+  accepts collection filters. Datastore accepts kind and namespace filters. Import rewrites document
+  or entity keys to the destination project and database. Google Cloud byte compatibility has not
+  been verified.
+- Datastore commits generate entity events with the old and new snapshots for functions and
+  Eventarc. Firestore correlates emulator events with proxied writes to fill `authtype` and
+  `authid` on `.withAuthContext` events. Direct emulator rule updates and Firebase Rules releases
+  are persisted and replayed by database at startup. [Datastore entity triggers](https://docs.cloud.google.com/datastore/docs/extend-with-functions-2nd-gen)
+- The Firestore Terraform example includes a composite index, an index exemption on a named
+  database, and a daily backup schedule. Docker tests cover query rejection and index readiness,
+  cross-database transfers, backup and restore, Datastore function events, and rules replay.
+
+The Admin API stores PITR and CMEK settings for IaC. MongoDB compatibility, point-in-time reads,
+and CMEK encryption are outside this phase.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

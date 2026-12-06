@@ -67,8 +67,19 @@ type DataprocConfig struct {
 	MaxWorkers int `json:"max_workers"`
 }
 
+// FirestoreConfig configures index checks on Firestore and Datastore queries.
+type FirestoreConfig struct {
+	RequireIndexes *bool `json:"require_indexes,omitempty"`
+}
+
+// IndexesRequired reports whether to check queries against the Admin indexes.
+func (c FirestoreConfig) IndexesRequired() bool {
+	return c.RequireIndexes == nil || *c.RequireIndexes
+}
+
 // Config is the application configuration.
 type Config struct {
+	Firestore      FirestoreConfig          `json:"firestore"`
 	DefaultProject string                   `json:"default_project"`
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
