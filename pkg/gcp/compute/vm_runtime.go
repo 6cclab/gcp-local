@@ -238,12 +238,17 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 		ports = append(ports, "22")
 	}
 	for _, field := range strings.Split(metadataValue(vm, "gcp-local-publish-ports"), ",") {
-		port, err := strconv.ParseUint(strings.TrimSpace(field), 10, 16)
-		if err == nil && port > 0 {
-			value := strconv.FormatUint(port, 10)
-			if !slices.Contains(ports, value) {
-				ports = append(ports, value)
-			}
+		raw, proto, _ := strings.Cut(strings.TrimSpace(field), "/")
+		port, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil || port == 0 || (proto != "" && proto != "tcp" && proto != "udp") {
+			continue
+		}
+		value := strconv.FormatUint(port, 10)
+		if proto == "udp" {
+			value += "/udp"
+		}
+		if !slices.Contains(ports, value) {
+			ports = append(ports, value)
 		}
 	}
 	args := containers.Container{

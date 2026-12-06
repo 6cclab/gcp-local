@@ -347,7 +347,7 @@ func (s *Service) reconcile(c protocol.Caller, state *regionState, svc *serviceR
 	for _, task := range state.Tasks {
 		if task.Deployment == primaryID && (task.Data.str("stopCode") == "TaskFailedToStart" ||
 			(task.Data.str("stopCode") == "EssentialContainerExited" && !task.Data.flag("reachedHealthy")) ||
-			task.Data.str("stoppedReason") == "Task failed container health checks.") {
+			task.Data.str("stoppedReason") == "Task failed container health checks." || task.Data.str("stoppedReason") == "Task failed ELB health checks.") {
 			primary.Failures++
 		}
 	}
@@ -368,12 +368,16 @@ func (s *Service) reconcile(c protocol.Caller, state *regionState, svc *serviceR
 		}
 		started, _ := task.Data["startedAt"].(float64)
 		grace := float64(svc.Data.num("healthCheckGracePeriodSeconds"))
-		if task.Data.str("healthStatus") == "UNHEALTHY" && timestamp(now) >= started+grace {
-			task.requestStop("ServiceSchedulerInitiated", "Task failed container health checks.", now)
+		if (task.Data.str("healthStatus") == "UNHEALTHY" || task.TargetUnhealthy) && timestamp(now) >= started+grace {
+			reason := "Task failed container health checks."
+			if task.TargetUnhealthy {
+				reason = "Task failed ELB health checks."
+			}
+			task.requestStop("ServiceSchedulerInitiated", reason, now)
 			continue
 		}
 		active++
-		isHealthy := taskHealthy(task)
+		isHealthy := taskHealthy(task) && (s.opts.TargetHealth == nil || len(svc.Data.objects("loadBalancers")) == 0 || task.TargetHealthy)
 		if isHealthy {
 			task.Data["reachedHealthy"] = true
 			healthy++

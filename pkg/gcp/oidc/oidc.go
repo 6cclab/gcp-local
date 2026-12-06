@@ -100,12 +100,23 @@ var enc = base64.RawURLEncoding
 // IDToken returns a signed ID token for a service account and an audience,
 // valid for an hour from now. Its signature is RS256.
 func (s *Signer) IDToken(email, audience string, now time.Time) string {
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": s.kid})
 	sum := sha256.Sum256([]byte(email))
-	claims, _ := json.Marshal(map[string]any{
+	return s.signJWT(map[string]any{
 		"iss": Issuer, "aud": audience, "azp": email, "email": email, "email_verified": true,
 		"sub": fmt.Sprintf("1%020d", binary.BigEndian.Uint64(sum[:8])), "iat": now.Unix(), "exp": now.Add(TokenLifetime).Unix(),
 	})
+}
+
+func (s *Signer) IAPAssertion(email, subject, audience string, now time.Time) string {
+	return s.signJWT(map[string]any{
+		"iss": "https://cloud.google.com/iap", "aud": audience, "email": email, "sub": subject,
+		"iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(),
+	})
+}
+
+func (s *Signer) signJWT(values map[string]any) string {
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": s.kid})
+	claims, _ := json.Marshal(values)
 	signed := enc.EncodeToString(header) + "." + enc.EncodeToString(claims)
 	h := sha256.Sum256([]byte(signed))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, s.key, crypto.SHA256, h[:])

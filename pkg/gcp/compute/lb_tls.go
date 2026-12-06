@@ -17,24 +17,35 @@ import (
 	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
+	vmbox "gcp-local/pkg/containers/vm"
 	"gcp-local/pkg/seal"
 	"google.golang.org/protobuf/proto"
 )
 
 func (s *Service) tlsConfig(rule ref) *tls.Config {
 	return &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		r, err := s.rules.get(rule.Project, "", rule.Name)
+		r, err := s.rules.get(rule.Project, rule.region(), rule.Name)
 		if err != nil {
 			return nil, err
 		}
 		target, _ := parseRef(r.GetTarget())
-		proxy, err := s.tlsProxies.get(target.Project, "", target.Name)
-		if err != nil {
-			return nil, err
+		var proxy *computepb.TargetHttpsProxy
+		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		if target.Collection == "targetSslProxies" {
+			p, err := s.sslProxies.get(target.Project, target.region(), target.Name)
+			if err != nil {
+				return nil, err
+			}
+			proxy = &computepb.TargetHttpsProxy{SslCertificates: p.SslCertificates, SslPolicy: p.SslPolicy, CertificateMap: p.CertificateMap}
+		} else {
+			proxy, err = s.tlsProxies.get(target.Project, target.region(), target.Name)
+			if err != nil {
+				return nil, err
+			}
+			cfg.NextProtos = []string{"h2", "http/1.1"}
 		}
-		cfg := &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
 		if policy, ok := parseRef(proxy.GetSslPolicy()); ok {
-			p, err := s.sslPolicies.get(policy.Project, "", policy.Name)
+			p, err := s.sslPolicies.get(policy.Project, policy.region(), policy.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -248,13 +259,15 @@ func (s *Service) computeCertificateKey(c *computepb.SslCertificate) ([]byte, er
 }
 
 func (s *Service) redirectHTTPSPort(source *listener, host string) string {
-	if host != "localhost" && host != localIP && !strings.HasSuffix(host, ".localhost") {
+	if host != "localhost" && host != localIP && host != vmbox.GuestHost && !strings.HasSuffix(host, ".localhost") {
 		return ""
 	}
+	sourceRef, _ := parseRef(source.rule)
 	s.lbMu.Lock()
 	var targets []*listener
 	for _, listener := range s.listeners {
-		if listener.https && listener.project == source.project {
+		r, _ := parseRef(listener.rule)
+		if listener.https && listener.project == source.project && r.Scope == sourceRef.Scope && listener.internal == source.internal {
 			targets = append(targets, listener)
 		}
 	}
@@ -265,17 +278,17 @@ func (s *Service) redirectHTTPSPort(source *listener, host string) string {
 	match := ""
 	for _, target := range targets {
 		r, _ := parseRef(target.rule)
-		rule, err := s.rules.get(r.Project, "", r.Name)
+		rule, err := s.rules.get(r.Project, r.region(), r.Name)
 		if err != nil {
 			continue
 		}
 		proxy, _ := parseRef(rule.GetTarget())
-		p, err := s.tlsProxies.get(proxy.Project, "", proxy.Name)
+		p, err := s.tlsProxies.get(proxy.Project, proxy.region(), proxy.Name)
 		if err != nil {
 			continue
 		}
 		m, _ := parseRef(p.GetUrlMap())
-		urlMap, err := s.urlMaps.get(m.Project, "", m.Name)
+		urlMap, err := s.urlMaps.get(m.Project, m.region(), m.Name)
 		if err == nil && matcherFor(urlMap, host) != nil {
 			if match != "" {
 				return ""

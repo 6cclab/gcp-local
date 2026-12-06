@@ -2,7 +2,9 @@ package elbv2
 
 import (
 	"cmp"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"maps"
 	"regexp"
 	"slices"
@@ -291,9 +293,24 @@ func (q session) validateListener(lb *resource, arn string, d fields) error {
 	}
 	if p == "HTTPS" || p == "TLS" {
 		d.defaults(fields{"SslPolicy": "ELBSecurityPolicy-2016-08"})
+		certificates := d.list("Certificates")
+		if len(certificates) != 1 {
+			return invalid("Exactly one certificate must be specified for a secure listener")
+		}
+		if err := q.checkCertificate(fields(certificates[0].(map[string]any)).str("CertificateArn")); err != nil {
+			return err
+		}
 	}
 	if p == "HTTPS" {
 		d.defaults(fields{"MutualAuthentication": fields{"Mode": "off"}})
+		if mutual := d.obj("MutualAuthentication"); mutual.str("Mode") == "verify" {
+			store, err := q.get("TrustStore", mutual.str("TrustStoreArn"))
+			if err != nil {
+				return err
+			}
+			mutual["TrustStoreAssociationStatus"] = "active"
+			mutual["TrustStoreArn"] = store.ARN
+		}
 	}
 	return q.validateActions(d.list("DefaultActions"), network)
 }
@@ -326,9 +343,34 @@ func (q session) createTrust(d fields) (fields, error) {
 		return nil, err
 	}
 	name := d.str("Name")
+	if q.opts.Objects == nil {
+		return nil, fault("CaCertificatesBundleNotFound", "S3 is unavailable")
+	}
+	bundle, err := q.opts.Objects.GetObject(q.ctx, q.Account, q.Region, d.str("CaCertificatesBundleS3Bucket"),
+		d.str("CaCertificatesBundleS3Key"), d.str("CaCertificatesBundleS3ObjectVersion"))
+	if err != nil {
+		return nil, fault("CaCertificatesBundleNotFound", "%v", err)
+	}
+	count := 0
+	for remaining := bundle; len(remaining) != 0; {
+		block, rest := pem.Decode(remaining)
+		if block == nil {
+			break
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if block.Type != "CERTIFICATE" || err != nil || !cert.IsCA {
+			return nil, fault("InvalidCaCertificatesBundle", "The bundle must contain PEM-encoded CA certificates")
+		}
+		count++
+		remaining = rest
+	}
+	if count == 0 {
+		return nil, fault("InvalidCaCertificatesBundle", "No CA certificates found")
+	}
 	r := q.add("TrustStore", q.arn("truststore/"+name+"/"+id()[:16]), "", name, d)
 	r.Data["Status"] = "ACTIVE"
-	r.Data["NumberOfCaCertificates"] = 0
+	r.Data["NumberOfCaCertificates"] = count
+	r.Data["CABundle"] = string(bundle)
 	return result("TrustStore", r), nil
 }
 
@@ -595,6 +637,12 @@ func (q session) certificates(op string, d fields) (fields, error) {
 		arn := fields(v.(map[string]any)).str("CertificateArn")
 		switch op {
 		case "AddListenerCertificates":
+			if !secure(r.Data.str("Protocol")) {
+				return nil, invalid("Listener does not support certificates")
+			}
+			if err := q.checkCertificate(arn); err != nil {
+				return nil, err
+			}
 			extra[arn] = true
 		case "RemoveListenerCertificates":
 			delete(extra, arn)
@@ -648,4 +696,13 @@ func sameFields(stored, requested fields, except string) bool {
 		}
 	}
 	return true
+}
+
+func (q session) checkCertificate(arn string) error {
+	if q.opts.Certificate != nil {
+		if _, err := q.opts.Certificate(q.Caller, arn); err == nil {
+			return nil
+		}
+	}
+	return fault("CertificateNotFound", "Certificate '%s' not found", arn)
 }

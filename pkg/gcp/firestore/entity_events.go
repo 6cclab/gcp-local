@@ -98,7 +98,12 @@ func triggerPathMatches(t Trigger, value string) bool {
 	if !t.Pattern {
 		return t.Document == value
 	}
-	pattern, path := strings.Split(t.Document, "/"), strings.Split(value, "/")
+	return MatchPathPattern(t.Document, value)
+}
+
+// MatchPathPattern evaluates an Eventarc path pattern.
+func MatchPathPattern(expression, value string) bool {
+	pattern, path := strings.Split(expression, "/"), strings.Split(value, "/")
 	// Match each pattern prefix against the possible lengths of the path.
 	// This also bounds matching time when the pattern has several ** parts.
 	previous := make([]bool, len(path)+1)
@@ -111,10 +116,21 @@ func triggerPathMatches(t Trigger, value string) bool {
 			if multiple {
 				current[i+1] = previous[i+1] || current[i]
 			} else {
-				current[i+1] = previous[i] && (segment == "*" || wildcard.MatchString(segment) || segment == part)
+				current[i+1] = previous[i] && matchPathSegment(segment, part)
 			}
 		}
 		previous = current
 	}
 	return previous[len(path)]
+}
+
+func matchPathSegment(pattern, value string) bool {
+	if wildcard.MatchString(pattern) {
+		return value != ""
+	}
+	prefix, suffix, star := strings.Cut(pattern, "*")
+	if !star {
+		return pattern == value
+	}
+	return len(value) >= len(prefix)+len(suffix) && strings.HasPrefix(value, prefix) && strings.HasSuffix(value, suffix)
 }

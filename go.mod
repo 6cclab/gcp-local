@@ -116,6 +116,7 @@ require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indir
 
 require (
 	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
+	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
 	github.com/aws/aws-sdk-go-v2/service/eks v1.106.0

@@ -1,6 +1,8 @@
 # Cloud Storage with Terraform
 
 `main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to gcp-local.
+The example creates a CMEK bucket with Autoclass and soft delete, an HNS bucket and folder,
+and a daily CSV inventory report configuration.
 The IaC acceptance test (`cmd/gcp-local/terraform_test.go`) runs it with Terraform and OpenTofu.
 
 Run it against gcp-local:

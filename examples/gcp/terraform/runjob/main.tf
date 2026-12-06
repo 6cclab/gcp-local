@@ -39,6 +39,7 @@ resource "google_secret_manager_secret_version" "report_token" {
 }
 
 resource "google_cloud_run_v2_job" "nightly_report" {
+  run_execution_token = "initial"
   name                = "nightly-report"
   location            = "europe-west1"
   deletion_protection = false
@@ -51,10 +52,22 @@ resource "google_cloud_run_v2_job" "nightly_report" {
       max_retries = 1
       timeout     = "300s"
 
+      volumes {
+        name = "scratch"
+        empty_dir {
+          medium = "MEMORY"
+        }
+      }
+
       containers {
+        name = "report"
+        volume_mounts {
+          name       = "scratch"
+          mount_path = "/scratch"
+        }
         image   = "alpine:3.20"
         command = ["sh", "-c"]
-        args    = ["echo \"task $CLOUD_RUN_TASK_INDEX of $CLOUD_RUN_TASK_COUNT for $REGION\"; test -n \"$TOKEN\""]
+        args    = ["echo \"task $CLOUD_RUN_TASK_INDEX of $CLOUD_RUN_TASK_COUNT for $REGION\"; test -n \"$TOKEN\" && touch /scratch/report"]
 
         env {
           name  = "REGION"
@@ -68,6 +81,16 @@ resource "google_cloud_run_v2_job" "nightly_report" {
               version = "latest"
             }
           }
+        }
+      }
+
+      containers {
+        name    = "helper"
+        image   = "alpine:3.20"
+        command = ["sleep", "3600"]
+        volume_mounts {
+          name       = "scratch"
+          mount_path = "/scratch"
         }
       }
     }

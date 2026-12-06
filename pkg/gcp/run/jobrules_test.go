@@ -39,7 +39,7 @@ func TestJobDefaults(t *testing.T) {
 	bad := []func(*runpb.Job){
 		func(j *runpb.Job) { j.Template.Template.Containers[0].Image = "" },
 		func(j *runpb.Job) {
-			j.Template.Template.Containers = append(j.Template.Template.Containers, &runpb.Container{Image: "x"})
+			j.Template.Template.Containers = append(j.Template.Template.Containers, &runpb.Container{Image: "x", DependsOn: []string{"unknown"}})
 		},
 		func(j *runpb.Job) { j.Template.TaskCount = -1 },
 		func(j *runpb.Job) { j.Template.Template.Retries = &runpb.TaskTemplate_MaxRetries{MaxRetries: 11} },

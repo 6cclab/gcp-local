@@ -57,13 +57,13 @@ func parseTriggerName(name string) (triggerName, error) {
 // failed events are retried, which the emulator's trigger records).
 type source struct {
 	EventType, Bucket, Topic string
+	NamePattern              string
 	Firestore                firestore.Trigger
 }
 
 // sourceOf reads and checks a trigger's event filters and transport.
 func sourceOf(t *eventarcpb.Trigger) (source, error) {
 	var src source
-	other := map[string]string{}
 	var rest []firestore.Filter // for a Firestore trigger
 	for _, f := range t.EventFilters {
 		switch f.Attribute {
@@ -72,7 +72,6 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 		case "bucket":
 			src.Bucket = f.Value
 		default:
-			other[f.Attribute] = f.Value
 			rest = append(rest, firestore.Filter{Attribute: f.Attribute, Value: f.Value, Operator: f.Operator})
 			continue
 		}
@@ -81,20 +80,24 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 		}
 	}
 	isFirestore := firestore.EventType(src.EventType)
+	_, isStorage := events.StorageNotifications[src.EventType]
 	if !isFirestore {
 		for _, f := range rest {
+			if isStorage && f.Attribute == "name" && f.Operator == "match-path-pattern" {
+				src.NamePattern = f.Value
+				continue
+			}
 			if f.Operator != "" {
 				return src, status.Errorf(codes.Unimplemented, "gcp-local matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
 			}
 		}
 	}
 	src.Topic = t.GetTransport().GetPubsub().GetTopic()
-	_, isStorage := events.StorageNotifications[src.EventType]
 	switch {
 	case src.EventType == "":
 		return src, status.Error(codes.InvalidArgument, "The trigger needs an event filter on type, like google.cloud.pubsub.topic.v1.messagePublished.")
 	case src.EventType == events.PubSubPublished:
-		if src.Bucket != "" || len(other) > 0 {
+		if src.Bucket != "" || len(rest) > 0 {
 			return src, status.Error(codes.InvalidArgument, "A Pub/Sub trigger filters on type only; its topic goes in transport.pubsub.topic.")
 		}
 		if src.Topic != "" && !topicPattern.MatchString(src.Topic) {
@@ -111,8 +114,8 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 		ft.Retry = t.GetRetryPolicy().GetMaxAttempts() != 1
 		src.Firestore = ft
 	case isStorage:
-		if src.Bucket == "" || len(other) > 0 {
-			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger filters on type and bucket.")
+		if src.Bucket == "" || len(rest) > 1 || (len(rest) == 1 && src.NamePattern == "") {
+			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger requires type and bucket and accepts a name path pattern.")
 		}
 		if src.Topic != "" {
 			return src, status.Error(codes.InvalidArgument, "A Cloud Storage trigger can't take a transport topic: Eventarc makes its own.")
@@ -181,7 +184,7 @@ var providers = []*eventarcpb.Provider{
 		var out []*eventarcpb.EventType
 		for _, t := range []string{"finalized", "deleted", "archived", "metadataUpdated"} {
 			out = append(out, &eventarcpb.EventType{Type: "google.cloud.storage.object.v1." + t,
-				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "bucket", Required: true}}})
+				FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}, {Attribute: "bucket", Required: true}, {Attribute: "name", PathPatternSupported: true}}})
 		}
 		return out
 	}()},

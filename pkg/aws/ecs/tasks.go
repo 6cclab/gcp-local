@@ -15,18 +15,21 @@ import (
 )
 
 type taskRecord struct {
-	Data            document
-	Definition      document
-	Next            time.Time
-	Runtime         bool
-	NetworkStarted  bool
-	OwnerStarted    bool
-	Started         map[string]bool
-	LogOffsets      map[string]int
-	Service         string
-	Deployment      string
-	CredentialToken string
-	ExecRequests    []document
+	DrainUntil                     time.Time
+	TargetsRegistered              bool
+	TargetHealthy, TargetUnhealthy bool
+	Data                           document
+	Definition                     document
+	Next                           time.Time
+	Runtime                        bool
+	NetworkStarted                 bool
+	OwnerStarted                   bool
+	Started                        map[string]bool
+	LogOffsets                     map[string]int
+	Service                        string
+	Deployment                     string
+	CredentialToken                string
+	ExecRequests                   []document
 }
 
 type runRequest struct {
@@ -443,6 +446,9 @@ func (s *Service) advanceTask(ctx context.Context, c protocol.Caller, task *task
 			setAttachments(task, "ATTACHED")
 		}
 	case "DEACTIVATING":
+		if task.TargetsRegistered || now.Before(task.DrainUntil) {
+			return
+		}
 		task.transition("STOPPING", now)
 	case "STOPPING":
 		if err := s.stopContainers(ctx, c, task, now); err != nil {
