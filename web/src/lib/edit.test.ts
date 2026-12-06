@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import raw from "../../../pkg/gcp/console/catalog.json";
 import type { Catalog } from "./catalog";
 import { findType } from "./catalog";
-import { changedFields, changedLines, fieldAtLine, fieldDocs, saveRequest, tokens, validate, writable } from "./edit";
+import { changedFields, checkJson, fieldDocs, saveRequest, validate, writable } from "./edit";
 
 const cat = raw as unknown as Catalog;
 const type = (s: string, k: string) => findType(cat, s, k)!.type;
@@ -57,19 +57,7 @@ describe("validation", () => {
   });
 });
 
-describe("the editor's gutter and docs", () => {
-  const text = JSON.stringify({ name: "x", pushConfig: { pushEndpoint: "http://a" }, ackDeadlineSeconds: 30 }, null, 2);
-  it("finds the field a line belongs to", () => {
-    expect(fieldAtLine(text, 1)).toBe("name");
-    expect(fieldAtLine(text, 3)).toBe("pushConfig"); // inside the object
-    expect(fieldAtLine(text, 5)).toBe("ackDeadlineSeconds");
-    expect(fieldAtLine(text, 0)).toBe("");
-  });
-  it("marks the changed lines", () => {
-    const after = text.replace("30", "60");
-    expect([...changedLines(text, after)]).toEqual([5]);
-    expect([...changedLines(text, text)]).toEqual([]);
-  });
+describe("the editor's docs", () => {
   it("lists fields with their docs and marks output-only ones", () => {
     const docs = fieldDocs(cat, "pubsub", "Subscription");
     expect(docs.find((d) => d.name === "state")?.outputOnly).toBe(true);
@@ -78,12 +66,21 @@ describe("the editor's gutter and docs", () => {
   it("drops output-only fields to start a new resource", () => {
     expect(writable(cat, "pubsub", "Subscription", { name: "a", state: "ACTIVE", ackDeadlineSeconds: 10 })).toEqual({ name: "a", ackDeadlineSeconds: 10 });
   });
-  it("tokenizes JSON lines for highlighting", () => {
-    expect(tokens('  "ack": 30,')).toEqual([{ t: "  ", c: "p" }, { t: '"ack"', c: "k" }, { t: ":", c: "p" }, { t: " ", c: "p" }, { t: "30", c: "v" }, { t: ",", c: "p" }]);
-    expect(tokens('  "s": "a\\"b"').map((t) => t.c)).toEqual(["p", "k", "p", "p", "s"]);
-    expect(tokens(line()).map((t) => t.t).join("")).toBe(line());
-    function line() {
-      return '    "x": [true, null, -1.5e3, "t"],';
-    }
+});
+
+describe("checking an editor's text", () => {
+  it("gives the parse error for text that isn't JSON", () => {
+    const c = checkJson('{"a": }');
+    expect(c.value).toBeUndefined();
+    expect(c.error).not.toBe("");
+  });
+  it("wants an object where the caller says so", () => {
+    expect(checkJson("[1]", { object: true }).error).toBe("The resource has to be a JSON object.");
+    expect(checkJson("[1]").error).toBe("");
+  });
+  it("runs the schema's checks on what parses", () => {
+    const c = checkJson('{"ackDeadlineSeconds": "60"}', { validate: (v) => validate(cat, "pubsub", "Subscription", v) });
+    expect(c.value).toEqual({ ackDeadlineSeconds: "60" });
+    expect(c.problems.map((p) => p.path)).toEqual(["ackDeadlineSeconds"]);
   });
 });

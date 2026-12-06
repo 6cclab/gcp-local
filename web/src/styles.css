@@ -33,6 +33,7 @@
   --warn: #e3b341;
   --gcp: #4f86f7;
   --aws: #f29d38;
+  --syntax-string: #9fd0a8;
   --radius: 8px;
 }
 
@@ -227,21 +228,6 @@
     .msg .box { margin-top:2px; }
     .msg .top2 { display:flex; gap:10px; align-items:center; font:11px var(--font-mono); color:var(--faint); }
     .msg pre { margin:6px 0 0; font:12px/1.5 var(--font-mono); color:var(--foreground); white-space:pre-wrap; }
-    /* Editor */
-    .ed { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; flex:1; min-height:0; }
-    .code { flex:1; padding:10px 0; font:12.5px/22px var(--font-mono); overflow:hidden; }
-    .ln { display:grid; grid-template-columns:44px 14px minmax(0,1fr); padding-right:16px; white-space:pre; }
-    .ln .n { color:var(--faint); text-align:right; padding-right:12px; }
-    .ln .g { color:var(--ok); }
-    .ln.chg { background:color-mix(in oklab, var(--ok) 8%, transparent); }
-    .ln.cur { box-shadow:inset 2px 0 0 var(--primary); }
-    .k { color:var(--foreground); } .s { color:#9fd0a8; } .v { color:var(--warn); } .p { color:var(--faint); }
-    .caret { display:inline-block; width:1.5px; height:15px; background:var(--foreground); vertical-align:-3px; }
-    .doc { padding:12px 16px; border-bottom:1px solid var(--border); }
-    .doc.on { background:var(--secondary); }
-    .doc .row1 { display:flex; gap:8px; align-items:center; font:12px var(--font-mono); }
-    .doc .row1 .ty { color:var(--faint); margin-left:auto; font-size:11px; }
-    .doc p { margin:4px 0 0; font-size:12px; color:var(--muted-foreground); text-wrap:pretty; }
     /* Overlay */
     .scrim { position:absolute; inset:0; background:rgba(5,5,7,.62); display:flex; align-items:center; justify-content:center; }
     .app { position:relative; }
@@ -270,9 +256,13 @@
 
 /* App-only rules: the design is a fixed 1440x900 frame; the app fills the
    window and scrolls inside panels. */
-html, body, #root { margin:0; height:100%; background:var(--background); }
-a { color:inherit; text-decoration:none; cursor:pointer; }
-button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+/* Element resets sit in the base layer, under Tailwind's utilities: an
+   unlayered rule would beat every utility on a shadcn button or link. */
+@layer base {
+  html, body, #root { margin:0; height:100%; background:var(--background); }
+  a { color:inherit; text-decoration:none; cursor:pointer; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+}
 button.btn:disabled { opacity:.5; cursor:default; }
 .btn, .seg a, .si, .rail a, .tr.click, .doc, .msg { cursor:pointer; }
 .tr.click:hover, .si:hover, .ctr.click:hover { background:var(--accent); }
@@ -286,15 +276,6 @@ textarea.area { width:100%; resize:vertical; color:var(--foreground); border:0; 
 textarea.area:focus { box-shadow:inset 0 0 0 1px var(--primary); }
 .err { color:var(--destructive); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .empty { padding:16px; color:var(--muted-foreground); font-size:12px; }
-.code { position:relative; overflow:auto; padding:0; }
-.code .layer { position:relative; min-height:100%; }
-.code pre, .code textarea { margin:0; padding:10px 16px 10px 58px; font:12.5px/22px var(--font-mono); white-space:pre; tab-size:2; }
-.code pre { pointer-events:none; color:var(--foreground); }
-.code textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; border:0; outline:0; background:transparent; color:transparent; caret-color:var(--foreground); overflow:hidden; }
-.code .gut { position:absolute; left:0; top:10px; width:44px; text-align:right; font:12.5px/22px var(--font-mono); color:var(--faint); pointer-events:none; }
-.code .gut div.chg { color:var(--ok); }
-.code .bgl { position:absolute; left:0; right:0; height:22px; background:color-mix(in oklab, var(--ok) 8%, transparent); pointer-events:none; }
-.code .bgl.cur { background:transparent; box-shadow:inset 2px 0 0 var(--primary); }
 .palette { position:absolute; inset:0; background:rgba(5,5,7,.62); display:flex; justify-content:center; padding-top:96px; z-index:10; }
 .palette .box2 { width:560px; max-height:420px; background:var(--card); border-radius:12px; box-shadow:inset 0 0 0 1px var(--border), 0 24px 64px rgba(0,0,0,.55); display:flex; flex-direction:column; overflow:hidden; }
 .palette .input { margin:12px; }
@@ -365,7 +346,6 @@ a.card:hover { background:var(--accent); }
 .objpath { display:flex; gap:6px; align-items:center; font:12px var(--font-mono); color:var(--muted-foreground); }
 .objpath a:hover { color:var(--foreground); }
 .hidden-file { display:none; }
-.code pre div { min-height:22px; }
 
 /* BigQuery's query and rows panels */
 .stack { display:flex; flex-direction:column; gap:16px; min-width:0; }

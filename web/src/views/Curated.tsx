@@ -6,6 +6,7 @@
 import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
+import { JsonField, JsonViewer, SqlField } from "@/components/code-editor";
 import { useApp } from "../App";
 import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
 import type { Params } from "../lib/catalog";
@@ -121,7 +122,7 @@ export function Publish({ topic }: { topic: string }) {
       <div className="form scroll">
         <label className="field">
           <span className="label">data</span>
-          <textarea className="area" value={data} onChange={(e) => setData(e.target.value)} spellCheck={false} />
+          <JsonField label="data" value={data} onChange={setData} />
         </label>
         <label className="field">
           <span className="label">attributes</span>
@@ -325,7 +326,7 @@ export function Query({ project, dataset }: { project: string; dataset: string }
       <div className="form">
         <label className="field">
           <span className="label">GoogleSQL, with {dataset} as the default dataset</span>
-          <textarea className="area mono" value={sql} onChange={(e) => setSql(e.target.value)} spellCheck={false} />
+          <SqlField label={`GoogleSQL, with ${dataset} as the default dataset`} value={sql} onChange={setSql} onSave={run} />
         </label>
         <button className="btn primary block" disabled={busy} onClick={run}>
           {busy ? "Running…" : "Run query"}
@@ -401,7 +402,7 @@ export function Incidents({ policy }: { policy: string }) {
       {outbox.data?.map((item) => (
         <details key={item.id}>
           <summary>{item.type} {item.recipient} <span className="mono faint">{when(item.time)}</span></summary>
-          <pre>{JSON.stringify(item.payload, null, 2)}</pre>
+          <JsonViewer value={item.payload} label={`${item.type} payload`} className="max-h-[320px] border-y bg-background" />
         </details>
       ))}
       {outbox.data?.length === 0 && <div className="empty">No notifications recorded.</div>}

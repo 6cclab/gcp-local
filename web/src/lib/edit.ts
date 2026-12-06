@@ -109,38 +109,6 @@ export function validate(cat: Catalog, service: string, schemaName: string, valu
   }
 }
 
-/** The top-level field a line of pretty-printed JSON belongs to (two-space
- *  indent, as JSON.stringify(v, null, 2) writes it). */
-export function fieldAtLine(text: string, line: number): string {
-  const lines = text.split("\n");
-  for (let i = Math.min(line, lines.length - 1); i >= 0; i--) {
-    const m = lines[i].match(/^ {2}"([^"]+)"\s*:/);
-    if (m) return m[1];
-    if (/^\S/.test(lines[i]) && i < line) return "";
-  }
-  return "";
-}
-
-/** The lines of the edited text that differ from the original, by line
- *  number: the gutter marks them. */
-export function changedLines(before: string, after: string): Set<number> {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  const out = new Set<number>();
-  // Lines kept at the start and the end are unchanged; everything between
-  // them is new. Good enough for the edits people make by hand.
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length - 1;
-  let endB = b.length - 1;
-  while (endA >= start && endB >= start && a[endA] === b[endB]) {
-    endA--;
-    endB--;
-  }
-  for (let i = start; i <= endB; i++) out.add(i);
-  return out;
-}
-
 export interface FieldDoc {
   name: string;
   type: string;
@@ -169,17 +137,22 @@ export function writable(cat: Catalog, service: string, schemaName: string, v: O
   return out;
 }
 
-/** Tokens of one line of JSON, for highlighting: keys, strings, other
- *  values and punctuation. */
-export function tokens(line: string): { t: string; c: string }[] {
-  const out: { t: string; c: string }[] = [];
-  const re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)|([^"\d\-tfn]+|.)/g;
-  for (const m of line.matchAll(re)) {
-    if (m[1]) {
-      out.push({ t: m[1], c: m[2] ? "k" : "s" });
-      if (m[2]) out.push({ t: m[2], c: "p" });
-    } else if (m[3]) out.push({ t: m[3], c: "v" });
-    else out.push({ t: m[0], c: "p" });
-  }
-  return out;
+export interface JsonCheck {
+  value?: unknown; // the parsed text, when it parses
+  error: string; // why it doesn't parse, or isn't the object it has to be
+  problems: Problem[]; // what the schema says is wrong with it
 }
+
+/** An editor's text, parsed and checked: the JSON error if it doesn't
+ *  parse, else the schema's problems (when there is a schema). */
+export function checkJson(text: string, opts: { object?: boolean; validate?: (value: unknown) => Problem[] } = {}): JsonCheck {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (e) {
+    return { error: (e as Error).message, problems: [] };
+  }
+  if (opts.object && (typeof value !== "object" || value === null || Array.isArray(value))) return { error: "The resource has to be a JSON object.", problems: [] };
+  return { value, error: "", problems: opts.validate?.(value) ?? [] };
+}
+

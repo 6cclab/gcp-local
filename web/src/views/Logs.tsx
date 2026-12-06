@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { gcp, useFetch } from "../api";
+import { JsonViewer } from "@/components/code-editor";
 import { useApp } from "../App";
 import { clock, message, source, withSince, type LogEntry } from "../lib/logs";
 import { navigate, Seg } from "../ui";
@@ -78,7 +79,7 @@ export function Logs({ filter }: { filter: string }) {
             <h2>Entry</h2>
             <span className="meta">LogEntry</span>
           </div>
-          <div className="entry scroll">{list[sel] ? JSON.stringify(list[sel], null, 2) : ""}</div>
+          {list[sel] && <JsonViewer value={list[sel]} label="Log entry" />}
         </section>
       </div>
     </main>

@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { api, useFetch } from "../api";
+import { JsonViewer } from "@/components/code-editor";
 import { useApp } from "../App";
 import { awsClock, logsPath, type AwsLogEntry } from "../lib/awslogs";
 import { scopeLabel } from "../lib/routes";
@@ -81,7 +82,7 @@ export function AwsLogs({ filter }: { filter: string }) {
             <h2>Event</h2>
             <span className="meta">FilteredLogEvent</span>
           </div>
-          <div className="entry scroll">{list[sel] ? JSON.stringify(list[sel], null, 2) : ""}</div>
+          {list[sel] && <JsonViewer value={list[sel]} label="Log event" />}
         </section>
       </div>
     </main>
