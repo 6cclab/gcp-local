@@ -94,7 +94,7 @@ func TestAssumeRoleWithMFA(t *testing.T) {
 	role := mustOK[*iam.CreateRoleOutput](t)(admin.CreateRole(ctx, &iam.CreateRoleInput{RoleName: aws.String("guarded"), AssumeRolePolicyDocument: aws.String(trust)})).Role
 	device := mustOK[*iam.CreateVirtualMFADeviceOutput](t)(admin.CreateVirtualMFADevice(ctx, &iam.CreateVirtualMFADeviceInput{VirtualMFADeviceName: aws.String("phone")})).VirtualMFADevice
 	seed := mustOK[[]byte](t)(base32.StdEncoding.DecodeString(string(device.Base32StringSeed)))
-	code := func()*string { return aws.String(awslocal.TOTP(seed, e.clock.Now())) }
+	code := func() *string { return aws.String(awslocal.TOTP(seed, e.clock.Now())) }
 	mustOK[*iam.EnableMFADeviceOutput](t)(admin.EnableMFADevice(ctx, &iam.EnableMFADeviceInput{UserName: aws.String("alice"), SerialNumber: device.SerialNumber,
 		AuthenticationCode1: aws.String(awslocal.TOTP(seed, e.clock.Now().Add(-30*time.Second))), AuthenticationCode2: code()}))
 
