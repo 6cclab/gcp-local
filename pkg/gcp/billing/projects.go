@@ -73,8 +73,9 @@ func (s *Service) UpdateProjectBillingInfo(ctx context.Context, req *pb.UpdatePr
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(`INSERT INTO billing_projects(project, account) VALUES (?, ?)
-		ON CONFLICT(project) DO UPDATE SET account = excluded.account`, id, account)
+	_, err = tx.Exec(`INSERT INTO billing_projects(project, account, linked_ns) VALUES (?, ?, ?)
+		ON CONFLICT(project) DO UPDATE SET account = excluded.account, linked_ns = excluded.linked_ns
+		WHERE billing_projects.account != excluded.account`, id, account, s.options.Now().UnixNano())
 	if err != nil {
 		return nil, err
 	}

@@ -190,9 +190,66 @@ Linking a project to an unknown account creates an open account named `Billing a
 IDs must have three groups of six uppercase hexadecimal digits separated by hyphens. A malformed
 resource name returns `400 INVALID_ARGUMENT`. An unlinked project reports billing disabled.
 
-Billing account policies and budget notification settings are stored and returned. Local spend is
-zero, so gcp-local doesn't evaluate budgets or send their notifications. The catalog lists a fixed
-set of Compute Engine and Cloud Storage SKUs. Billing export and cost data aren't emulated.
+### Estimated spend and local test charges
+
+The Cloud Billing console page shows recorded gross USD spend by project and service. While the
+stack is running, billing samples linked projects on the service clock every minute and records
+usage intervals and estimated costs in SQLite. Estimates use fixed USD list prices from the
+local Billing Catalog and differ from Google's billing. They cover Compute Engine vCPU and
+memory hours by machine type, Cloud Storage stored GiB-months by sampled storage class
+(730 hours per month), Cloud Run CPU and memory seconds for sampled service instances, and
+Cloud SQL runnable instance hours at one fixed rate. Sampling can miss short-lived resources,
+capacity changes between samples and time while the emulator is stopped. Cloud Run jobs and
+worker pools, VM disks, network traffic, Storage operations and other services have no estimates.
+
+`POST /_gcp-local/billing/usage` is a gcp-local-only endpoint for tests and demos. It returns
+204 and adds a charge. Use the catalog IDs or your own service and SKU identifiers.
+
+```sh
+curl -X POST http://localhost:9000/_gcp-local/billing/usage \
+  -H 'Content-Type: application/json' \
+  -d '{"project":"my-project","service":"6F81-5844-456A","sku":"0000-0000-0001","cost":51}'
+```
+
+Optional fields include `amount`, `labels`, `credits` (a map from credit type to negative USD
+amount), and RFC 3339 `start` and `end`. Omitted times record a point charge at the current
+service time. Charges use the project's linked billing account or the default account if
+unlinked. Set `billingAccount` to charge a different existing account.
+`GET /_gcp-local/billing/spend` returns the same all-time gross totals as the console.
+
+### Budget updates
+
+Budgets filter by projects, services, subaccounts, labels, credit treatment and known resource
+ancestors. The local REST extension `budgetFilter.skus` accepts SKU IDs or
+`services/SERVICE/skus/SKU` names. Usage that spans period boundaries is prorated by time.
+Month, quarter, year and custom-date boundaries use Pacific time. A previous-period budget uses
+that full period's filtered spend. The forecast projects spend linearly by multiplying accrued
+spend by the ratio of total period time to elapsed period time.
+
+Budget updates publish at the first service tick after each six-hour UTC boundary. Each update
+contains the current cost and the highest configured actual and forecast thresholds reached, when
+applicable. Under IAM enforcement, grant `roles/pubsub.publisher` on the destination topic to
+`serviceAccount:billing-budget-alert@system.gserviceaccount.com`. Default IAM recipient settings
+and Monitoring channels are stored. Email delivery is out of scope.
+[Notification format](https://docs.cloud.google.com/billing/docs/how-to/budgets-programmatic-notifications) ·
+[Publisher identity](https://docs.cloud.google.com/organization-policy/restrict-domains)
+
+### BigQuery billing export
+
+Enable BigQuery, create a dataset in the emulator, and set the following in the gcp-local JSON
+config. This setting is local to gcp-local.
+
+```json
+{"billing":{"export_dataset":"projects/my-project/datasets/billing"}}
+```
+
+On service ticks, billing publishes recorded usage in batches to
+`gcp_billing_export_v1_<ACCOUNT>`, replacing account ID hyphens with underscores. The first export
+to a dataset includes existing records. The schema includes `billing_account_id`, `project`
+(ID and number), `service` and `sku` (ID and description), `usage` (amount and unit in usage and
+pricing units), `cost`, `cost_type`, `currency`, `currency_conversion_rate`, `invoice.month`,
+`labels` (key and value), `credits` (type and amount), and usage start, usage end and export
+timestamps. Export retries use stable insert IDs. [Standard usage cost schema](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage)
 
 ## Terraform and OpenTofu
 
