@@ -46,6 +46,10 @@ type Options struct {
 	// Bucket returns a Cloud Storage bucket's project and IAM policy, and
 	// false when there's no such bucket. Nil leaves bucket requests unchecked.
 	Bucket func(bucket string) (project string, policy *iampb.Policy, ok bool)
+	// Hierarchy gives the folders and organization above projects, and the
+	// groups callers belong to. Nil leaves both out: a resource has only its
+	// own policies and its project's.
+	Hierarchy Hierarchy
 }
 
 // Guard checks requests against stored IAM policies.
@@ -239,6 +243,9 @@ func (g *Guard) check(p Principal, permission, resource string, collections []st
 		return nil
 	}
 	resource = g.canonical(resource)
+	if isHierarchyResource(resource) {
+		return g.checkHierarchy(p, permission, resource, change)
+	}
 	chain, ok := ancestors(resource, collections)
 	if !ok {
 		return denial(p, permission, resource)
@@ -251,6 +258,7 @@ func (g *Guard) check(p Principal, permission, resource string, collections []st
 	for _, name := range chain {
 		policies = append(policies, g.policy(g.rename(name, project)))
 	}
+	policies = append(policies, g.inherited("projects/"+project)...)
 	attrs := g.attributes(permission, resource)
 	if change != nil {
 		cur := policies[0]
@@ -260,7 +268,7 @@ func (g *Guard) check(p Principal, permission, resource string, collections []st
 		attrs.ModifiedGrantsByRole = changedRoles(cur, change.request)
 		iampolicy.RecordPolicyCheck(change.ctx, cur.Etag)
 	}
-	if !g.allowedOn(p, permission, project, attrs, policies...) {
+	if !g.allowedOn(p, permission, "projects/"+project, attrs, policies...) {
 		return denial(p, permission, resource)
 	}
 	return nil
@@ -315,11 +323,11 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 	}
 	resource := resourceName(in)
 	if strings.HasPrefix(fullMethod, "google.iam.v2.Policies.") {
-		project, _, ok := DenyTarget(resource)
+		attachment, _, ok := DenyAttachment(resource)
 		if !ok {
 			return status.Error(codes.InvalidArgument, "Invalid deny policy attachment point.")
 		}
-		resource = "projects/" + project
+		resource = attachment
 	}
 	if strings.HasPrefix(mt.Perm, "iam.roles.") && (resource == "" || strings.HasPrefix(resource, "roles/")) {
 		if !p.Anonymous() && (mt.Perm == "iam.roles.get" || mt.Perm == "iam.roles.list") {
@@ -497,15 +505,18 @@ func (g *Guard) storageAllowed(p Principal, c storageCheck, change *policyChange
 		policies = append(policies, pol)
 	}
 	id, ok := g.projectID(project)
+	scope := ""
 	if ok {
-		policies = append(policies, g.policy("projects/"+id))
+		scope = "projects/" + id
+		policies = append(policies, g.policy(scope))
+		policies = append(policies, g.inherited(scope)...)
 	}
 	attrs := g.attributes(c.perm, resource)
 	if change != nil {
 		attrs.ModifiedGrantsByRole = changedRoles(policies[0], change.request)
 		iampolicy.RecordPolicyCheck(change.ctx, policies[0].Etag)
 	}
-	return g.allowedOn(p, c.perm, id, attrs, policies...), resource
+	return g.allowedOn(p, c.perm, scope, attrs, policies...), resource
 }
 
 // Holds answers testIamPermissions when IAM is enforced: the permissions
@@ -587,11 +598,17 @@ func encodeGRPCMessage(s string) string {
 
 // CheckPolicyHTTP authorizes a change to a gateway project policy.
 func (g *Guard) CheckPolicyHTTP(r *http.Request, req *iampb.SetIamPolicyRequest) *Error {
+	return g.CheckSetPolicyHTTP(r, "resourcemanager.projects.setIamPolicy", req)
+}
+
+// CheckSetPolicyHTTP authorizes a change to the policy of a project, folder
+// or organization, which needs permission on req's resource.
+func (g *Guard) CheckSetPolicyHTTP(r *http.Request, permission string, req *iampb.SetIamPolicyRequest) *Error {
 	p, err := g.Principal(r)
 	if err != nil {
 		return err.(*Error)
 	}
-	return g.check(p, "resourcemanager.projects.setIamPolicy", req.GetResource(), nil, &policyChange{r.Context(), req})
+	return g.check(p, permission, req.GetResource(), nil, &policyChange{r.Context(), req})
 }
 
 func changedRoles(cur *iampb.Policy, req *iampb.SetIamPolicyRequest) []string {
@@ -601,4 +618,10 @@ func changedRoles(cur *iampb.Policy, req *iampb.SetIamPolicyRequest) []string {
 		return []string{}
 	}
 	return iampolicy.ModifiedRoles(cur, req.GetPolicy())
+}
+
+// AllowedOnBucket reports whether a service principal can act on a bucket.
+func (g *Guard) AllowedOnBucket(member, permission, bucket string) bool {
+	ok, _ := g.storageAllowed(Principal{Member: member}, storageCheck{perm: permission, bucket: bucket}, nil)
+	return ok
 }

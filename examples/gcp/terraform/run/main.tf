@@ -15,6 +15,16 @@ variable "project" {
   default = "my-project"
 }
 
+variable "revision" {
+  type    = string
+  default = "web-initial"
+}
+
+variable "previous_revision" {
+  type    = string
+  default = null
+}
+
 provider "google" {
   project = var.project
   region  = "europe-west1"
@@ -50,15 +60,50 @@ resource "google_cloud_run_v2_service" "web" {
   ingress             = "INGRESS_TRAFFIC_ALL"
 
   template {
-    service_account = google_service_account.web.email
+    revision                         = var.revision
+    service_account                  = google_service_account.web.email
+    max_instance_request_concurrency = 2
 
     scaling {
+      min_instance_count = 1
       max_instance_count = 2
     }
 
     containers {
-      image = "us-docker.pkg.dev/cloudrun/container/hello"
+      name       = "app"
+      image      = "us-docker.pkg.dev/cloudrun/container/hello"
+      depends_on = ["sidecar"]
 
+      ports {
+        name           = "http1"
+        container_port = 8080
+      }
+
+      startup_probe {
+        period_seconds    = 1
+        failure_threshold = 10
+        tcp_socket {
+          port = 8080
+        }
+      }
+
+      liveness_probe {
+        period_seconds = 10
+        http_get {
+          path = "/"
+          port = 8080
+        }
+      }
+
+      volume_mounts {
+        name       = "scratch"
+        mount_path = "/scratch"
+      }
+
+      env {
+        name  = "DEPLOYMENT"
+        value = var.revision
+      }
       env {
         name  = "APP_ENV"
         value = "local"
@@ -80,6 +125,37 @@ resource "google_cloud_run_v2_service" "web" {
         }
       }
     }
+
+    containers {
+      name    = "sidecar"
+      image   = "alpine:3.20"
+      command = ["sleep"]
+      args    = ["infinity"]
+    }
+
+    volumes {
+      name = "scratch"
+      empty_dir {
+        medium     = "MEMORY"
+        size_limit = "16Mi"
+      }
+    }
+  }
+
+  traffic {
+    type    = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
+    percent = var.previous_revision == null ? 100 : 50
+    tag     = var.previous_revision == null ? "preview" : null
+  }
+
+  dynamic "traffic" {
+    for_each = var.previous_revision == null ? [] : [var.previous_revision]
+    content {
+      type     = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
+      revision = traffic.value
+      percent  = 50
+      tag      = "preview"
+    }
   }
 
   depends_on = [
@@ -97,4 +173,17 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 
 output "web_url" {
   value = google_cloud_run_v2_service.web.uri
+}
+
+resource "google_cloud_run_domain_mapping" "web" {
+  location = google_cloud_run_v2_service.web.location
+  name     = "web.example.com"
+
+  metadata {
+    namespace = var.project
+  }
+
+  spec {
+    route_name = google_cloud_run_v2_service.web.name
+  }
 }

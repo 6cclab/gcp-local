@@ -11,6 +11,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"gcp-local/pkg/gcp/oidc"
+	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -31,6 +34,7 @@ import (
 
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/iampolicy"
 	"gcp-local/pkg/gcp/logging"
 	"gcp-local/pkg/gcp/lro"
@@ -67,6 +71,13 @@ CREATE TABLE run_tasks (
 	execution TEXT NOT NULL,
 	spec      TEXT NOT NULL
 );
+`, `
+CREATE TABLE run_builds (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
+CREATE TABLE run_domains (
+	domain TEXT PRIMARY KEY,
+	service TEXT NOT NULL,
+	spec TEXT NOT NULL
+);
 `}
 
 // Secrets resolves secret environment variables.
@@ -76,6 +87,19 @@ type Secrets interface {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	InternalKey       string
+	ReadSource        func(string, string, int64) (io.ReadCloser, int64, error)
+	PrepareBuildImage func(context.Context, string) (string, error)
+
+	Invoker *iamcheck.Guard
+	// IDTokens verifies the identity tokens invoker checks accept: gcp-local's
+	// OIDC signer, which also signs the tokens Tasks, Scheduler and IAM issue.
+	IDTokens interface {
+		VerifyOIDC(token, audience string) (*oidc.Claims, error)
+	}
+	Random          func() int
+	BucketDirectory func(string) (string, error)
+
 	// BaseURL is the run port's URL, which service URLs start with.
 	BaseURL string
 	Runtime containers.Runtime
@@ -112,9 +136,10 @@ type Service struct {
 	runpb.UnimplementedTasksServer
 	*lro.Store // the Operations API
 
-	opts     Options
-	stateDir string
-	stateKey string // short hash of stateDir, in container names and labels
+	internalKey string
+	opts        Options
+	stateDir    string
+	stateKey    string // short hash of stateDir, in container names and labels
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -133,10 +158,19 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.After == nil {
+		opts.After = time.After
+	}
+	if opts.Random == nil {
+		opts.Random = func() int { return rand.IntN(100) }
+	}
+	if opts.InternalKey == "" {
+		opts.InternalKey = newInternalKey()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, executions: map[string]*running{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
+		internalKey: opts.InternalKey, opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
+		dbs: map[string]*sql.DB{}, executions: map[string]*running{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart, Now: opts.Now, After: opts.After},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "run_operations", Lock: &s.mu, DB: s.db}
@@ -189,6 +223,10 @@ func (s *Service) recoverLocked(project string) error {
 			}
 		}
 	}
+	if _, err := db.Exec(`UPDATE run_builds SET spec = json_set(spec, '$.status', 'FAILURE', '$.statusDetail', ?)
+		WHERE json_extract(spec, '$.status') = 'QUEUED'`, stoppedMessage); err != nil {
+		return err
+	}
 	return s.recoverJobsLocked(db)
 }
 
@@ -199,6 +237,7 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		s.pool.StopPrefix(ctx, "")
 		s.opts.Runtime.StopAll(ctx, s.containerLabels())
 		cancel()
 	}
@@ -283,10 +322,29 @@ func (s *Service) Handler() (http.Handler, error) {
 	}
 	api := rest.Mux(g, r)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if n, ok := s.mappedHost(req.Host); ok {
+			s.invoke(w, req, n, "", req.URL.Path)
+			return
+		}
+		if strings.HasPrefix(req.URL.Path, "/v2/") && strings.HasSuffix(req.URL.Path, "/builds:submit") {
+			s.serveSubmitBuild(w, req)
+			return
+		}
+		if strings.HasPrefix(req.URL.Path, servicesV1) {
+			s.serveV1(w, req)
+			return
+		}
+		if strings.HasPrefix(req.URL.Path, domainPrefix) {
+			s.serveDomains(w, req)
+			return
+		}
 		if _, ok := parseHost(req.Host); !ok &&
 			(strings.HasPrefix(req.URL.Path, "/v2/") || strings.HasPrefix(req.URL.Path, "/v1/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc")) {
 			api.ServeHTTP(w, req)
 			return
+		}
+		if clean := s.containerInvocation(req); clean != nil {
+			req = clean
 		}
 		s.serveInvoke(w, req)
 	}), nil
@@ -483,17 +541,31 @@ func (s *Service) UpdateService(_ context.Context, r *runpb.UpdateServiceRequest
 		return nil, status.Errorf(codes.FailedPrecondition, "Service %s is being deployed. Wait for that to finish, then try again.", n.ID)
 	}
 	next := proto.Clone(r.GetService()).(*runpb.Service)
+	if mask := r.GetUpdateMask().GetPaths(); len(mask) > 0 && mask[0] != "*" {
+		patch := next
+		next = proto.Clone(cur).(*runpb.Service)
+		if err := rest.ApplyMask(next, patch, mask, "name", "uid", "generation"); err != nil {
+			return nil, err
+		}
+	}
 	if err := validateService(next); err != nil {
 		return nil, err
 	}
 	next.Uid, next.CreateTime, next.Creator = cur.Uid, cur.CreateTime, cur.Creator
 	next.LatestCreatedRevision, next.LatestReadyRevision = cur.LatestCreatedRevision, cur.LatestReadyRevision
+	if cur.LatestReadyRevision != "" && (len(cur.TrafficStatuses) == 0 || cur.TrafficStatuses[0].Revision == "") {
+		cur.TrafficStatuses = resolveTraffic(cur, n, s.opts.BaseURL, cur.LatestReadyRevision)
+	}
+	next.TrafficStatuses, next.ObservedGeneration = cur.TrafficStatuses, cur.ObservedGeneration
+	if next.Annotations["run.googleapis.com/no-traffic"] == "true" {
+		next.Traffic = withoutNewTraffic(cur, next)
+	}
 	fillDefaults(next, n, s.opts.BaseURL, cur.Generation+1, s.opts.Now())
 	// A new revision when the template changes, as in Cloud Run.
 	oldTemplate := proto.Clone(cur.Template).(*runpb.RevisionTemplate)
 	newTemplate := proto.Clone(next.Template).(*runpb.RevisionTemplate)
 	oldTemplate.Revision, newTemplate.Revision = "", ""
-	newRevision := !proto.Equal(oldTemplate, newTemplate) || cur.LatestReadyRevision == ""
+	newRevision := next.Template.Revision != "" && next.Template.Revision != cur.Template.Revision || !proto.Equal(oldTemplate, newTemplate) || !proto.Equal(cur.BuildConfig, next.BuildConfig) || cur.LatestReadyRevision == "" || cur.GetTerminalCondition().GetState() == runpb.Condition_CONDITION_FAILED
 	if r.GetValidateOnly() {
 		return s.validatedOp(n, next)
 	}
@@ -535,7 +607,7 @@ func (s *Service) DeleteService(_ context.Context, r *runpb.DeleteServiceRequest
 	go func() {
 		defer s.wg.Done()
 		if s.opts.Runtime != nil {
-			s.pool.Stop(context.WithoutCancel(s.ctx), n.String())
+			s.pool.StopPrefix(context.WithoutCancel(s.ctx), n.String()+"/revisions/")
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -562,9 +634,39 @@ func (s *Service) startDeploy(n serviceName, svc *runpb.Service, op *longrunning
 // deploy pulls svc's image and creates its revision, or, when the template
 // didn't change, just finishes the operation.
 func (s *Service) deploy(n serviceName, svc *runpb.Service, op *longrunningpb.Operation, newRevision bool) {
+	now := s.opts.Now()
+	var rev *runpb.Revision
 	var failure error
+	revision := svc.LatestReadyRevision
 	if newRevision {
-		failure = s.pull(svc.Template.Containers[0].Image)
+		id := svc.Template.Revision
+		if id == "" {
+			id = revisionID(n, svc.Generation)
+		}
+		rev = revisionOf(svc, id, now)
+		revision = rev.Name
+	}
+	targets := resolveTraffic(svc, n, s.opts.BaseURL, revision)
+	s.mu.Lock()
+	db, err := s.db(n.Project)
+	if err == nil {
+		failure = verifyTargets(db, n, targets, revision)
+		if rev != nil {
+			if _, err := revisionLocked(db, rev.Name); err == nil {
+				failure = status.Errorf(codes.AlreadyExists, "Revision %s already exists.", shortRevision(rev.Name))
+				rev = nil
+			}
+		}
+	} else {
+		failure = err
+	}
+	s.mu.Unlock()
+	if failure == nil && rev != nil {
+		failure = s.prepareSource(s.ctx, n, svc)
+		if failure == nil {
+			rev.Containers = svc.Template.Containers
+			failure = s.prepareRevision(n, svc, rev.Name)
+		}
 	}
 	if s.ctx.Err() != nil {
 		return // gcp-local is stopping; the next start fails the operation
@@ -578,33 +680,46 @@ func (s *Service) deploy(n serviceName, svc *runpb.Service, op *longrunningpb.Op
 	}
 	if err != nil || cur.Uid != svc.Uid || cur.Generation != svc.Generation {
 		// Deleted, or deleted and created again, during the deploy.
+		if rev != nil {
+			s.pool.Stop(context.WithoutCancel(s.ctx), rev.Name)
+		}
 		s.FinishLocked(db, op, nil, status.Newf(codes.Aborted, "Service %s was deleted before this deploy finished.", n.ID))
 		return
 	}
-	now := s.opts.Now()
+	now = s.opts.Now()
+	if rev != nil {
+		cur.LatestCreatedRevision = rev.Name
+		if failure != nil {
+			rev.Conditions[0].State = runpb.Condition_CONDITION_FAILED
+			rev.Conditions[0].Message = failure.Error()
+		}
+		if err := s.saveRevisionLocked(db, rev); err != nil {
+			failure = err
+		}
+	}
 	if failure != nil {
+		if rev != nil {
+			s.pool.Stop(context.WithoutCancel(s.ctx), rev.Name)
+		}
 		markFailed(cur, failure.Error(), now)
 		s.saveLocked(db, cur)
-		s.FinishLocked(db, op, nil, status.New(codes.InvalidArgument, failure.Error()))
+		code := status.Code(failure)
+		if code == codes.Unknown {
+			code = codes.InvalidArgument
+		}
+		s.FinishLocked(db, op, nil, status.New(code, failure.Error()))
 		return
 	}
-	revision := cur.LatestReadyRevision
-	if newRevision {
-		id := revisionID(n, cur.Generation)
-		if cur.Template.Revision != "" {
-			id = cur.Template.Revision
+	for _, old := range cur.TrafficStatuses {
+		name := n.String() + "/revisions/" + shortRevision(old.Revision)
+		if old.Revision != "" && name != revision && !targetsRevision(targets, old.Revision) {
+			s.pool.SetMinimum(name, 0)
 		}
-		rev := revisionOf(cur, id, now)
-		if err := s.saveRevisionLocked(db, rev); err != nil {
-			s.FinishLocked(db, op, nil, status.New(codes.Internal, err.Error()))
-			return
-		}
-		revision = rev.Name
 	}
+	cur.BuildConfig, cur.Template = svc.BuildConfig, svc.Template
 	markReady(cur, revision, now)
+	cur.TrafficStatuses = targets
 	s.saveLocked(db, cur)
-	// The pool replaces a container running another revision on the
-	// service's next request.
 	s.FinishLocked(db, op, cur, nil)
 }
 
@@ -644,6 +759,10 @@ func (s *Service) GetRevision(_ context.Context, r *runpb.GetRevisionRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	return revisionLocked(db, name)
+}
+
+func revisionLocked(db *sql.DB, name string) (*runpb.Revision, error) {
 	var spec string
 	if err := db.QueryRow(`SELECT spec FROM run_revisions WHERE name = ?`, name).Scan(&spec); err == sql.ErrNoRows {
 		return nil, status.Errorf(codes.NotFound, "Revision %s doesn't exist.", name[strings.LastIndex(name, "/")+1:])

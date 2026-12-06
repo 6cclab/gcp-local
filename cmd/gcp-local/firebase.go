@@ -36,6 +36,7 @@ var firebaseEndpoints = map[string]string{
 	"FIREBASE_CLOUDLOGGING_URL":    "logging",
 	"CLOUD_MONITORING_URL":         "monitoring",
 	"FIRESTORE_URL":                "firestore",
+	"FIREBASE_RULES_URL":           "gateway/firebaserules",
 	"FIREBASE_SERVICE_USAGE_URL":   "gateway/service_usage",
 	"FIREBASE_RESOURCEMANAGER_URL": "gateway/resource_manager",
 	"FIREBASE_CLOUDBILLING_URL":    "gateway/firebase_billing",

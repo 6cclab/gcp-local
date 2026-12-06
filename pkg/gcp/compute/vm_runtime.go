@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type vmContainer struct {
 	server     *http.Server
 	guestMu    sync.Mutex
 	guest      map[string]string
+	ports      sync.Map // guest port to published address
 }
 
 type vmSerial = vmbox.Console
@@ -221,8 +223,19 @@ func (s *Service) startVMContainerLocked(project string, vm *computepb.Instance)
 		}, "serialconsole.googleapis.com/serial_port_1_"+stream)
 		return vmLogWriter{io.MultiWriter(serial, writer), writer}
 	}
+	ports := []string{"80", "443", "8080", "8443"}
+	for _, field := range strings.Split(metadataValue(vm, "gcp-local-publish-ports"), ",") {
+		port, err := strconv.ParseUint(strings.TrimSpace(field), 10, 16)
+		if err == nil && port > 0 {
+			value := strconv.FormatUint(port, 10)
+			if !slices.Contains(ports, value) {
+				ports = append(ports, value)
+			}
+		}
+	}
 	args := containers.Container{
-		Name: container.name, Image: image, Labels: labels,
+		ExtraPorts: ports,
+		Name:       container.name, Image: image, Labels: labels,
 		Env: map[string]string{
 			"GCE_METADATA_HOST": net.JoinHostPort(vmbox.GuestHost, strconv.Itoa(port)),
 		},
@@ -282,6 +295,12 @@ func (s *Service) closeVMs() {
 
 // Tick advances persisted VM states using the injected clock.
 func (s *Service) Tick() error {
+	err := s.tickVMs()
+	s.tickHealth()
+	return err
+}
+
+func (s *Service) tickVMs() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.vm.closed {
