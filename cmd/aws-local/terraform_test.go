@@ -8,6 +8,7 @@ package main
 // runs reuse it from a plugin cache in the user cache dir.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,7 +67,10 @@ func TestIaCAcceptance(t *testing.T) {
 			// Examples run side by side, each against its own instance, so a
 			// tool takes about as long as its slowest examples, not their sum.
 			workers := make(chan struct{}, iacWorkers(t))
-			for _, ex := range awsExamples {
+			for i, ex := range awsExamples {
+				if !inShard(t, i) {
+					continue
+				}
 				t.Run(ex.dir, func(t *testing.T) {
 					t.Parallel()
 					workers <- struct{}{}
@@ -76,6 +80,22 @@ func TestIaCAcceptance(t *testing.T) {
 			}
 		})
 	}
+}
+
+// inShard reports whether the i-th example (0-based) belongs to this run:
+// GCP_LOCAL_IAC_SHARD=k/n runs every n-th example from the k-th (1-based),
+// so CI can spread a tool's examples over n runners. Unset, it's every
+// example.
+func inShard(t *testing.T, i int) bool {
+	v := os.Getenv("GCP_LOCAL_IAC_SHARD")
+	if v == "" {
+		return true
+	}
+	var k, n int
+	if _, err := fmt.Sscanf(v, "%d/%d", &k, &n); err != nil || n < 1 || k < 1 || k > n {
+		t.Fatalf("GCP_LOCAL_IAC_SHARD=%q: want k/n, such as 2/3", v)
+	}
+	return i%n == k-1
 }
 
 // iacWorkers is how many examples a tool runs at once: GCP_LOCAL_IAC_WORKERS,
@@ -289,5 +309,24 @@ data "aws_caller_identity" "real" {
 	out, err = inst.run(t, dir, tool, "plan", "-no-color", "-input=false")
 	if err == nil || !strings.Contains(out, "aws-local blocked a call to sts.amazonaws.com") {
 		t.Errorf("plan with a provider aimed at AWS (%v):\n%s", err, out)
+	}
+}
+
+func TestInShardSplitsEveryExampleOnce(t *testing.T) {
+	for i := range 10 {
+		hits := 0
+		for k := 1; k <= 3; k++ {
+			t.Setenv("GCP_LOCAL_IAC_SHARD", fmt.Sprintf("%d/3", k))
+			if inShard(t, i) {
+				hits++
+			}
+		}
+		if hits != 1 {
+			t.Errorf("example %d is in %d of 3 shards, want 1", i, hits)
+		}
+	}
+	t.Setenv("GCP_LOCAL_IAC_SHARD", "")
+	if !inShard(t, 7) {
+		t.Error("without a shard, every example runs")
 	}
 }

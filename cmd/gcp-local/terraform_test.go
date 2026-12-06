@@ -79,7 +79,7 @@ func TestIaCAcceptance(t *testing.T) {
 	for i, tool := range tools {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
-			active := activeExamples(tool)
+			active := activeExamples(t, tool)
 			cache := pluginCacheDir(t, tool)
 			for lane := range lanes {
 				var share []example
@@ -1395,17 +1395,36 @@ func waitForObject(t *testing.T, objectURL string) string {
 	}
 }
 
+// inShard reports whether the i-th example (0-based) belongs to this run:
+// GCP_LOCAL_IAC_SHARD=k/n runs every n-th example from the k-th (1-based),
+// so CI can spread a tool's examples over n runners. Unset, it's every
+// example.
+func inShard(t *testing.T, i int) bool {
+	v := os.Getenv("GCP_LOCAL_IAC_SHARD")
+	if v == "" {
+		return true
+	}
+	var k, n int
+	if _, err := fmt.Sscanf(v, "%d/%d", &k, &n); err != nil || n < 1 || k < 1 || k > n {
+		t.Fatalf("GCP_LOCAL_IAC_SHARD=%q: want k/n, such as 2/3", v)
+	}
+	return i%n == k-1
+}
+
 // iacLaneSlots is how many stacks the acceptance test runs at once, on
 // slots 1 to 4: a TEST_PORT_OFFSET's range has room for five.
 const iacLaneSlots = 4
 
-// activeExamples are the examples a tool runs: all but the ones that build
-// containers (GCP_LOCAL_DOCKER_TESTS=1, Terraform only), narrowed by
-// TEST_EXAMPLES=alloydb,sql while working on one.
-func activeExamples(tool string) []example {
+// activeExamples are the examples a tool runs: this shard's, but not the ones
+// that build containers (GCP_LOCAL_DOCKER_TESTS=1, Terraform only), narrowed
+// by TEST_EXAMPLES=alloydb,sql while working on one.
+func activeExamples(t *testing.T, tool string) []example {
 	var active []example
 	only := strings.Split(os.Getenv("TEST_EXAMPLES"), ",")
-	for _, ex := range examples {
+	for i, ex := range examples {
+		if !inShard(t, i) {
+			continue
+		}
 		if os.Getenv("TEST_EXAMPLES") != "" && !slices.Contains(only, ex.dir) {
 			continue
 		}
@@ -1664,4 +1683,23 @@ func firstNonEmptyEnv(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func TestInShardSplitsEveryExampleOnce(t *testing.T) {
+	for i := range 10 {
+		hits := 0
+		for k := 1; k <= 3; k++ {
+			t.Setenv("GCP_LOCAL_IAC_SHARD", fmt.Sprintf("%d/3", k))
+			if inShard(t, i) {
+				hits++
+			}
+		}
+		if hits != 1 {
+			t.Errorf("example %d is in %d of 3 shards, want 1", i, hits)
+		}
+	}
+	t.Setenv("GCP_LOCAL_IAC_SHARD", "")
+	if !inShard(t, 7) {
+		t.Error("without a shard, every example runs")
+	}
 }

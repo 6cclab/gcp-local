@@ -2304,7 +2304,8 @@ that a second plan shows no changes and that imports match, then destroys it. It
 and `tofu` on your `PATH`. Examples run side by side: gcp-local's in four lanes (a stack each,
 shared out between the installed tools), aws-local's four at a time per tool, each on its own instance
 (`GCP_LOCAL_IAC_WORKERS` changes that). With both tools installed it takes about 6 minutes for
-gcp-local and 17 for aws-local on a laptop. The
+gcp-local and 17 for aws-local on a laptop. `GCP_LOCAL_IAC_SHARD=2/3` runs every third example from
+the second, to spread them over machines. The
 [Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
 runners, and on pull requests that change the examples, the Terraform glue or the dependencies; run
 it from the Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite

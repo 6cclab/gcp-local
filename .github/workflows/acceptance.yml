@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   iac:
-    name: ${{ matrix.binary }} / ${{ matrix.tool }}
+    name: ${{ matrix.binary }} / ${{ matrix.tool }} / ${{ matrix.shard }} of 3
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, 6cclab]
     timeout-minutes: 90
@@ -50,6 +50,9 @@ jobs:
       matrix:
         binary: [gcp-local, aws-local]
         tool: [terraform, tofu]
+        # Each binary and tool's examples spread over three runners: the
+        # providers use real CPU, and one runner's cores were the limit.
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -76,4 +79,5 @@ jobs:
       - name: Run the acceptance test
         env:
           GCP_LOCAL_IAC_TESTS: "1"
+          GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
         run: go test -v -count=1 -timeout 80m -run '^TestIaCAcceptance$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/
