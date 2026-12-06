@@ -286,10 +286,12 @@ func (s *Service) tickAccount(ctx context.Context, account string) error {
 			task := state.Tasks[id]
 			if task.Data.str("desiredStatus") == "STOPPED" {
 				s.syncTaskTargets(ctx, caller, state, task, now)
+				s.syncTaskRegistries(ctx, caller, state, task)
 			}
 			s.advanceTask(ctx, caller, task, now)
 			if task.Data.str("lastStatus") == "RUNNING" {
 				s.syncTaskTargets(ctx, caller, state, task, now)
+				s.syncTaskRegistries(ctx, caller, state, task)
 			}
 		}
 		for _, name := range sortedKeys(state.Services) {
