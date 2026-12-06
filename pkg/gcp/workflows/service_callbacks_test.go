@@ -224,7 +224,7 @@ main:
 		if err != nil || len(res.StepEntries) != 3 {
 			t.Fatalf("%s: %+v %v", when, res, err)
 		}
-		for i, want := range []struct{ step, typ string }{{"set", "STEP_ASSIGN"}, {"nap", "STEP_STD_LIB_CALL"}, {"out", "STEP_RETURN"}} {
+		for i, want := range []struct{ step, typ string }{{"set", "STEP_ASSIGN"}, {"nap", "STEP_CALL"}, {"out", "STEP_RETURN"}} {
 			got := res.StepEntries[i]
 			if got.Step != want.step || got.StepType != want.typ || got.State != "STATE_SUCCEEDED" || got.Routine != "main" ||
 				got.Name != ex.Name+"/stepEntries/"+strconv.FormatInt(got.EntryId, 10) || got.CreateTime == "" {

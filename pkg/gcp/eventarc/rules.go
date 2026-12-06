@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"gcp-local/pkg/gcp/eventpattern"
 	"gcp-local/pkg/gcp/events"
 	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/gcplocal"
@@ -56,14 +57,15 @@ func parseTriggerName(name string) (triggerName, error) {
 // Cloud Storage trigger, and a Firestore trigger's documents (with whether
 // failed events are retried, which the emulator's trigger records).
 type source struct {
-	EventType, Bucket, Topic string
-	NamePattern              string
-	Firestore                firestore.Trigger
+	EventType, Bucket, Topic, Channel string
+	NamePattern                       string
+	Firestore                         firestore.Trigger
 }
 
 // sourceOf reads and checks a trigger's event filters and transport.
 func sourceOf(t *eventarcpb.Trigger) (source, error) {
-	var src source
+	src := source{Channel: t.GetChannel()}
+	other := map[string]string{}
 	var rest []firestore.Filter // for a Firestore trigger
 	for _, f := range t.EventFilters {
 		switch f.Attribute {
@@ -72,6 +74,7 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 		case "bucket":
 			src.Bucket = f.Value
 		default:
+			other[f.Attribute] = f.Value
 			rest = append(rest, firestore.Filter{Attribute: f.Attribute, Value: f.Value, Operator: f.Operator})
 			continue
 		}
@@ -87,7 +90,7 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 				src.NamePattern = f.Value
 				continue
 			}
-			if f.Operator != "" {
+			if f.Operator != "" && !(f.Operator == "match-path-pattern" && f.Attribute == "resourceName" && src.EventType == auditWritten && src.Channel == "") {
 				return src, status.Errorf(codes.Unimplemented, "gcp-local matches event filters exactly; the %s operator isn't emulated for %s.", f.Operator, src.EventType)
 			}
 		}
@@ -96,6 +99,25 @@ func sourceOf(t *eventarcpb.Trigger) (source, error) {
 	switch {
 	case src.EventType == "":
 		return src, status.Error(codes.InvalidArgument, "The trigger needs an event filter on type, like google.cloud.pubsub.topic.v1.messagePublished.")
+	case src.Channel != "":
+		if src.Bucket != "" || src.Topic != "" {
+			return src, status.Error(codes.InvalidArgument, "Channel triggers cannot specify a bucket or transport topic.")
+		}
+	case src.EventType == auditWritten:
+		if src.Topic != "" || src.Bucket != "" || other["serviceName"] == "" || other["methodName"] == "" {
+			return src, status.Error(codes.InvalidArgument, "Audit log triggers require serviceName and methodName filters.")
+		}
+		for _, f := range rest {
+			switch f.Attribute {
+			case "resourceName":
+				if f.Operator == "match-path-pattern" && !eventpattern.Valid(f.Value) {
+					return src, status.Errorf(codes.InvalidArgument, "Invalid resourceName path pattern %q.", f.Value)
+				}
+			case "serviceName", "methodName":
+			default:
+				return src, status.Errorf(codes.InvalidArgument, "Invalid audit log filter %q.", f.Attribute)
+			}
+		}
 	case src.EventType == events.PubSubPublished:
 		if src.Bucket != "" || len(rest) > 0 {
 			return src, status.Error(codes.InvalidArgument, "A Pub/Sub trigger filters on type only; its topic goes in transport.pubsub.topic.")
@@ -147,16 +169,36 @@ func checkDestination(t *eventarcpb.Trigger, location string) error {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return status.Errorf(codes.InvalidArgument, "Invalid destination.http_endpoint.uri %q: use an http or https URL.", d.GetHttpEndpoint().Uri)
 		}
+	case d.GetWorkflow() != "":
+		if !resourceDestination(d.GetWorkflow(), "workflows") {
+			return status.Error(codes.InvalidArgument, "Invalid destination workflow name.")
+		}
+	case d.GetCloudFunction() != "":
+		if !resourceDestination(d.GetCloudFunction(), "functions") {
+			return status.Error(codes.InvalidArgument, "Invalid destination function name.")
+		}
+	case d.GetGke() != nil:
+		g := d.GetGke()
+		if g.Cluster == "" || g.Location == "" || g.Namespace == "" || g.Service == "" {
+			return status.Error(codes.InvalidArgument, "A GKE destination needs a cluster, location, namespace and service.")
+		}
 	case d == nil:
 		return status.Error(codes.InvalidArgument, "The trigger needs a destination.")
 	default:
-		return status.Error(codes.Unimplemented, "gcp-local delivers to Cloud Run services and HTTP endpoints; Workflows, GKE and function destinations aren't emulated.")
+		return status.Error(codes.InvalidArgument, "The trigger needs a destination.")
 	}
 	return nil
 }
 
 // providers are the event providers gcp-local routes.
 var providers = []*eventarcpb.Provider{
+	{Name: "cloudaudit.googleapis.com", DisplayName: "Cloud Audit Logs", EventTypes: []*eventarcpb.EventType{
+		{Type: auditWritten, FilteringAttributes: []*eventarcpb.FilteringAttribute{
+			{Attribute: "type", Required: true}, {Attribute: "serviceName", Required: true}, {Attribute: "methodName", Required: true},
+			{Attribute: "resourceName", PathPatternSupported: true},
+		}},
+	}},
+
 	{Name: "pubsub.googleapis.com", DisplayName: "Cloud Pub/Sub", EventTypes: []*eventarcpb.EventType{
 		{Type: events.PubSubPublished, Description: "A message is published to the specified Pub/Sub topic.",
 			FilteringAttributes: []*eventarcpb.FilteringAttribute{{Attribute: "type", Required: true}}},

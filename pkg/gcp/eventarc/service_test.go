@@ -481,12 +481,12 @@ func TestRejected(t *testing.T) {
 		code codes.Code
 	}{
 		{"no type", &eventarcpb.Trigger{Destination: toRun("")}, codes.InvalidArgument},
-		{"audit logs", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.audit.log.v1.written")}, Destination: toRun("")}, codes.Unimplemented},
+		{"audit logs without required filters", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter(auditWritten)}, Destination: toRun("")}, codes.InvalidArgument},
 		{"storage without bucket", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.storage.object.v1.finalized")}, Destination: toRun("")}, codes.InvalidArgument},
 		{"missing service", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter(events.PubSubPublished)},
 			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_CloudRun{CloudRun: &eventarcpb.CloudRun{Service: "nope"}}}}, codes.InvalidArgument},
 		{"workflow", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter(events.PubSubPublished)},
-			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_Workflow{Workflow: "w"}}}, codes.Unimplemented},
+			Destination: &eventarcpb.Destination{Descriptor_: &eventarcpb.Destination_Workflow{Workflow: "w"}}}, codes.InvalidArgument},
 		{"firestore without a document", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.firestore.document.v1.created"),
 			{Attribute: "database", Value: "(default)"}}, Destination: toRun("")}, codes.InvalidArgument},
 		{"firestore wildcard without the operator", &eventarcpb.Trigger{EventFilters: []*eventarcpb.EventFilter{typeFilter("google.cloud.firestore.document.v1.created"),

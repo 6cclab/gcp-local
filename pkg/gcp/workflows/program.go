@@ -34,8 +34,16 @@ type Param struct {
 
 // Step is one step. A step does one thing (assign, call, steps, switch,
 // for, try, parallel, return, raise) and may then jump with next.
+func (st *Step) historyLabel() string {
+	if st.Name != "" {
+		return st.Name
+	}
+	return st.historyName
+}
+
 type Step struct {
-	Name string
+	historyName string
+	Name        string
 
 	Assign    []assignment
 	Call      string
@@ -241,6 +249,22 @@ func parseSub(name string, m map[string]any) (*Sub, error) {
 	return sub, nil
 }
 
+func nameStepTree(st *Step) {
+	name := st.historyLabel()
+	for i, c := range st.Switch {
+		c.Body.historyName = generatedStepName(name, fmt.Sprintf("condition%d", i+1))
+		nameStepTree(c.Body)
+	}
+	if st.Try != nil {
+		st.Try.historyName = generatedStepName(name, "try")
+		nameStepTree(st.Try)
+	}
+	if st.Except != nil {
+		st.Except.historyName = generatedStepName(name, "except")
+		nameStepTree(st.Except)
+	}
+}
+
 func parseSteps(where string, list []any) ([]*Step, error) {
 	if len(list) == 0 {
 		return nil, srcErr("%s: a list of steps can't be empty.", where)
@@ -265,6 +289,7 @@ func parseSteps(where string, list []any) ([]*Step, error) {
 			if err != nil {
 				return nil, err
 			}
+			nameStepTree(st)
 			out = append(out, st)
 		}
 	}

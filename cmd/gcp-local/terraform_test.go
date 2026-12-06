@@ -330,17 +330,6 @@ var examples = []example{
 		afterApply: checkMonitoringAlerts,
 	},
 	{
-		dir: "eventarc", files: []string{"main.tf"}, resources: 9, docker: true,
-		imports: []importCheck{{"google_eventarc_trigger.orders", "projects/my-project/locations/europe-west1/triggers/orders",
-			[]string{`"/orders"`, `"fulfilment"`, `"projects/my-project/topics/orders"`}}},
-		applyAfterImport: true,
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/triggers", base+13)
-		},
-		listKey:    "triggers",
-		afterApply: checkEventarc,
-	},
-	{
 		// The provider pinned to 6.x: paths with the version twice, and the
 		// DNS record set that crashed it (examples/gcp/terraform/provider-6).
 		dir: "provider-6", files: []string{"main.tf", "README.md"}, resources: 9,

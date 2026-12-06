@@ -23,7 +23,8 @@ const (
 
 // Env is what a running workflow reaches outside itself.
 type Env struct {
-	Now func() time.Time
+	DetailedHistory bool
+	Now             func() time.Time
 	// Sleep waits d on the clock, or until ctx ends.
 	Sleep func(ctx context.Context, d time.Duration) error
 	HTTP  *http.Client
@@ -165,6 +166,7 @@ type frame struct {
 	depth   int
 	sc      *scope
 	th      *thread
+	entry   *StepEntry
 }
 
 func (f *frame) lookupVar(name string) (any, bool) {
@@ -230,7 +232,7 @@ func (f *frame) callSub(name string, args map[string]any) (any, error) {
 	if f.depth >= maxDepth {
 		return nil, &wfError{val: map[string]any{"message": "RecursionError: subworkflows are nested more than 20 deep", "tags": []any{"RecursionError"}}}
 	}
-	child := &frame{m: f.m, ctx: f.ctx, routine: name, depth: f.depth + 1, th: f.th, sc: &scope{vars: map[string]any{}}}
+	child := &frame{m: f.m, ctx: f.ctx, routine: name, depth: f.depth + 1, th: f.th, entry: f.entry, sc: &scope{vars: map[string]any{}}}
 	for k := range args {
 		known := false
 		for _, p := range sub.Params {
@@ -311,12 +313,7 @@ func (f *frame) runStep(st *Step) (ctl, error) {
 	if st.Name != "" {
 		f.setStep(st.Name)
 	}
-	var entry *StepEntry
-	if st.Name != "" && st.kind != "steps" {
-		entry = f.m.beginEntry(f, st)
-	}
-	c, err := f.exec(st)
-	f.m.endEntry(entry, err)
+	c, err := f.traceEntry(st.historyLabel(), stepType(st), nil, func() (ctl, error) { return f.exec(st) })
 	if err != nil {
 		if we, ok := err.(*wfError); ok {
 			seen := false
@@ -376,24 +373,32 @@ func (f *frame) exec(st *Step) (ctl, error) {
 		return f.runSteps(st.Steps)
 	case "switch":
 		for _, c := range st.Switch {
-			v, err := c.Condition.eval(f)
-			if err != nil {
-				return ctl{}, err
-			}
-			b, ok := v.(bool)
-			if !ok {
-				return ctl{}, newErr("TypeError", "a switch condition must be true or false, got a %s", typeName(v))
-			}
-			if b {
-				return f.runStep(c.Body)
+			matched := false
+			result, err := f.traceEntry(st.historyLabel(), "STEP_CONDITION", nil, func() (ctl, error) {
+				v, err := c.Condition.eval(f)
+				if err != nil {
+					return ctl{}, err
+				}
+				b, ok := v.(bool)
+				if !ok {
+					return ctl{}, newErr("TypeError", "a switch condition must be true or false, got a %s", typeName(v))
+				}
+				matched = b
+				if matched {
+					return f.runStep(c.Body)
+				}
+				return ctl{}, nil
+			})
+			if matched || err != nil {
+				return result, err
 			}
 		}
 	case "for":
-		return f.runFor(st.For)
+		return f.runFor(st)
 	case "try":
 		return f.runTry(st)
 	case "parallel":
-		return f.runParallel(st.Parallel)
+		return f.runParallel(st)
 	case "return":
 		v, err := st.Return.eval(f)
 		return ctl{kind: ctlReturn, val: v}, err
@@ -590,7 +595,8 @@ func (f *frame) loopItems(fs *ForSpec) (n int64, item func(i int64) any, err err
 	return b - a + 1, func(i int64) any { return a + i }, nil
 }
 
-func (f *frame) runFor(fs *ForSpec) (ctl, error) {
+func (f *frame) runFor(st *Step) (ctl, error) {
+	fs := st.For
 	n, item, err := f.loopItems(fs)
 	if err != nil {
 		return ctl{}, err
@@ -600,7 +606,11 @@ func (f *frame) runFor(fs *ForSpec) (ctl, error) {
 		if fs.Index != "" {
 			f.setVar(fs.Index, i)
 		}
-		c, err := f.runSteps(fs.Steps)
+		metadata := map[string]string{"progressType": "PROGRESS_TYPE_FOR", "progressNumber": strconv.FormatInt(i+1, 10)}
+		if f.m.env.DetailedHistory {
+			metadata["expectedIteration"] = strconv.FormatInt(n, 10)
+		}
+		c, err := f.traceEntry(st.historyLabel(), "STEP_FOR_ITERATION", metadata, func() (ctl, error) { return f.runSteps(fs.Steps) })
 		if err != nil {
 			return ctl{}, err
 		}
@@ -667,7 +677,7 @@ func (p *retryPolicy) delay(attempt int64) time.Duration {
 func (f *frame) runTry(st *Step) (ctl, error) {
 	var policy *retryPolicy
 	for attempt := int64(0); ; attempt++ {
-		c, err := f.runStep(st.Try)
+		c, err := f.traceEntry(st.historyLabel(), "STEP_TRY", nil, func() (ctl, error) { return f.runStep(st.Try) })
 		we, ok := err.(*wfError)
 		if err == nil || !ok {
 			return c, err
@@ -705,7 +715,7 @@ func (f *frame) runTry(st *Step) (ctl, error) {
 		if st.ExceptVar != "" {
 			f.setVar(st.ExceptVar, we.val)
 		}
-		return f.runStep(st.Except)
+		return f.traceEntry(st.historyLabel(), "STEP_EXCEPT", nil, func() (ctl, error) { return f.runStep(st.Except) })
 	}
 }
 
@@ -721,11 +731,12 @@ func (f *frame) branch(ctx context.Context, shared []string) *frame {
 	defer f.m.mu.Unlock()
 	f.m.threads[th] = true
 	delete(f.m.threads, f.th)
-	return &frame{m: f.m, ctx: ctx, routine: f.routine, depth: f.depth, th: th,
+	return &frame{m: f.m, ctx: ctx, routine: f.routine, depth: f.depth, th: th, entry: f.entry,
 		sc: &scope{vars: f.sc.visible(shared), parent: f.sc, shared: sh}}
 }
 
-func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
+func (f *frame) runParallel(st *Step) (ctl, error) {
+	p := st.Parallel
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -757,7 +768,12 @@ func (f *frame) runParallel(p *ParallelSpec) (ctl, error) {
 			case <-ctx.Done():
 				return
 			}
-			if _, err := child.runSteps(steps); err != nil {
+			kind, progress := "STEP_PARALLEL_BRANCH_ENTRY", "PROGRESS_TYPE_PARALLEL_BRANCH"
+			if p.For != nil {
+				kind, progress = "STEP_FOR_ITERATION", "PROGRESS_TYPE_PARALLEL_FOR"
+			}
+			meta := map[string]string{"threadId": strconv.Itoa(idx + 1), "progressType": progress, "progressNumber": strconv.Itoa(idx + 1)}
+			if _, err := child.traceEntry(st.historyLabel(), kind, meta, func() (ctl, error) { return child.runSteps(steps) }); err != nil {
 				record(idx, err)
 			}
 		}()

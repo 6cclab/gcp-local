@@ -734,13 +734,25 @@ The [Terraform example](examples/gcp/terraform/workerpool) keeps two workers run
 
 ## Eventarc
 
-A trigger delivers Pub/Sub messages, Cloud Storage object events from a bucket, or
-[Firestore document changes](#triggers), to a Cloud Run service (at the trigger's path) or an HTTP endpoint, as the same CloudEvents Eventarc sends, with an
-ID token for the trigger's service account (not signed by Google). As in Google Cloud, a Pub/Sub
-trigger without a topic gets one made for it, and events reach the trigger through a Pub/Sub
-subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
-the trigger's retry policy allows one attempt. The console shows how many events each trigger has
-delivered since gcp-local started, and what the last one got back.
+Eventarc routes Pub/Sub messages, Cloud Storage object events, [Firestore document changes](#triggers),
+Admin Activity audit logs, and events published to channels. Targets can be Cloud Run services,
+HTTP endpoints, Workflows, GKE services, or Cloud Functions. Workflows receive the CloudEvent as
+their execution argument. GKE delivery uses the cluster's Kubernetes service proxy. HTTP endpoint
+network attachments are stored, and the emulator sends requests directly to the configured URL.
+
+- Direct Pub/Sub triggers filter on event type and use `transport.pubsub.topic` to select the topic.
+  Eventarc creates a topic if the field is omitted. Pub/Sub retries failed push deliveries with
+  backoff, subject to the trigger's retry policy.
+- Administrative mutations in the local IAM method map generate `cloudaudit.googleapis.com/activity`
+  entries over REST and unary gRPC. Audit triggers filter on `serviceName`, `methodName`, and
+  optionally `resourceName`, which supports `match-path-pattern`.
+- Create a channel and optionally use its activation token to create a channel connection. Send
+  CloudEvents through the Eventarc Publishing API's `publishEvents` or
+  `publishChannelConnectionEvents` methods on the Eventarc port. The publishing API reports delivery
+  failures to its caller. Audit log delivery is attempted when the log is written.
+- The console shows delivery counts since startup and the latest response. The
+  [Terraform example](examples/gcp/terraform/eventarc) includes a channel and an audit trigger that
+  starts a workflow.
 
 Cloud Storage triggers can limit delivery to object names that match a `name` Eventarc path
 pattern, such as `incoming/**/*.json`. Object ACL changes publish `OBJECT_METADATA_UPDATE`
@@ -764,7 +776,8 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
 - **Executions** run in the background, on gcp-local's clock. `getExecution` shows `state`,
   `result`, `error` (payload, context and stack trace), `status.currentSteps`, `workflowRevisionId`
   and `duration`. `cancelExecution` stops one. An execution that was running when gcp-local stopped
-  comes back `FAILED`. Lists are newest first, and `filter` and `orderBy` are ignored.
+  comes back `FAILED`. Workflow and execution lists accept `filter` expressions for state,
+  timestamps and labels with `NOT`, `AND` and `OR`. Executions are listed newest first.
 - **The language**: `assign`, `call` (`args`, `result`), `switch`, `next`, `return`, `raise`, `try`
   with `except` and `retry` (`${http.default_retry}`, `${http.default_retry_non_idempotent}`, your own
   predicate subworkflow, backoff), `for` (`in`, `range`, `index`, `break`, `continue`), `parallel`
@@ -784,12 +797,16 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   seconds (12 hours by default, on gcp-local's clock; then `TimeoutError`), and returns `http_request`
   (`body`, `headers`, `method`, `query`, `url`), `received_time` and `type`. A JSON or text body is
   decoded. A request that arrives before the workflow waits is kept for the next wait. The execution is
-  `ACTIVE` while it waits. Any caller is accepted. The Executions REST API lists an execution's
+  `ACTIVE` while it waits. With IAM enforcement enabled, callers need a bearer token with
+  `workflows.callbacks.send` on the workflow. In permissive mode any caller can send a callback.
+  The Executions REST API lists an execution's
   callbacks (`GET .../executions/E/callbacks`); the Go gRPC client has no method for it, so use
   `google.golang.org/api/workflowexecutions/v1`.
-- **Execution history.** `GET .../executions/E/stepEntries` and `.../stepEntries/ID`: one entry per
-  named step that ran, with its type, state and exception, kept after the execution ends and across
-  restarts (REST only, as for callbacks).
+- **Execution history.** `GET .../executions/E/stepEntries` and `.../stepEntries/ID`: entries for
+  named steps and generated entries such as `check.condition1`, with navigation to parents,
+  children and adjacent entries. Basic history is the default. Detailed history includes in-scope
+  variables and iteration progress. Set `executionHistoryLevel` on the workflow or override it
+  when creating an execution over REST. History is kept after completion and across restarts.
 - **Parallel failures** raise `ParallelNestedError`, with each failed branch's error in `errors`, in
   branch order.
 - **Connectors** to gcp-local's own services: `googleapis.pubsub.v1...` (publish, topics,
@@ -803,7 +820,7 @@ both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executio
   `workflows.googleapis.com/executions_system`.
 
 Not emulated: keyword arguments in expressions, customer-managed encryption keys (accepted, not
-used), execution history levels and step entries for unnamed steps, `navigationInfo`, callbacks
+used), custom list ordering, callbacks
 across a restart (a running execution comes back `FAILED` anyway), and quotas. Guesses, not checked
 against Google: the shape of `ParallelNestedError`, the argument names of `experimental.executions.*`,
 and what `hash.compute_hmac` and `retry.default_backoff` return.
@@ -1731,7 +1748,7 @@ service's, the project's for everything):
   Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
   sessions and queries, rows, and BigQuery jobs with the tables they read and write.
 - **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
-  endpoints (domain mappings, Knative services) and its source builds, Workflows callbacks, the
+  endpoints (domain mappings, Knative services) and its source builds, the
   Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
   Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
 

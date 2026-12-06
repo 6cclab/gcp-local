@@ -489,28 +489,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	var eventarcFirestore eventarc.Firestore
-	if fsSvc != nil {
-		eventarcFirestore = fsSvc
-	}
-	triggers, err = eventarc.Open(cfg.StateDir, eventarc.Options{
-		BaseURL:        eventarcURL,
-		ManagedIngress: func(r *http.Request) bool { return !enforce.on || run.IsInternal(r, runInternalKey) },
-		Function:       fns.DeliverEvent,
-		Events:         events.Plumbing{PubSub: ps, Storage: store},
-		Firestore:      eventarcFirestore,
-		Run:            runSvc,
-		Client:         internalClient(&http.Client{Timeout: 10 * time.Minute}),
-		WrapAPI:        enforce.api("eventarc"),
-	})
-	if err != nil {
-		return fmt.Errorf("open Eventarc state: %w", err)
-	}
-	fns.SetEventarc(triggers)
-	eventarcHandler, err := triggers.Handler()
-	if err != nil {
-		return err
-	}
 	// Workflows reach gcp-local's own services through their ports (the
 	// googleapis connectors), and write to Cloud Logging when it runs.
 	endpoints := map[string]string{}
@@ -520,7 +498,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: internalClient(enforce.client()),
-		ConnectorToken: enforce.workflowToken()})
+		ConnectorToken: enforce.workflowToken(), CallbackGuard: enforce.guard})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -573,6 +551,35 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if err != nil {
 			return err
 		}
+	}
+	var eventarcFirestore eventarc.Firestore
+	if fsSvc != nil {
+		eventarcFirestore = fsSvc
+	}
+	var clusters eventarc.Clusters
+	if gkeSvc != nil {
+		clusters = gkeSvc
+	}
+	triggers, err = eventarc.Open(cfg.StateDir, eventarc.Options{
+		BaseURL:        eventarcURL,
+		ManagedIngress: func(r *http.Request) bool { return !enforce.on || run.IsInternal(r, runInternalKey) },
+		Function:       fns.DeliverEvent,
+		Events:         events.Plumbing{PubSub: ps, Storage: store},
+		Firestore:      eventarcFirestore,
+		Run:            runSvc,
+		Executions:     flows,
+		Functions:      fns,
+		Clusters:       clusters,
+		Client:         internalClient(&http.Client{Timeout: 10 * time.Minute}),
+		WrapAPI:        enforce.api("eventarc"),
+	})
+	if err != nil {
+		return fmt.Errorf("open Eventarc state: %w", err)
+	}
+	fns.SetEventarc(triggers) // closed with fns, above
+	eventarcHandler, err := triggers.Handler()
+	if err != nil {
+		return err
 	}
 	var redisSvc *redis.Service
 	var redisHandler http.Handler
@@ -818,6 +825,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
+	audit := logging.Audit{StateDir: cfg.StateDir, Logs: logWriter, Tokens: enforce.tokens}
+	if cfg.Services["eventarc"].Enabled {
+		audit.OnEntry = triggers.AuditEntry
+	}
 	var started, notBuilt []string
 	for _, name := range gcplocal.ServiceNames {
 		sc := cfg.Services[name]
@@ -839,7 +850,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		default:
 			h = gcplocal.OneVersion(h)
 		}
-		sm.Register(name, sc.Addr(), h)
+		sm.Register(name, sc.Addr(), audit.Wrap(h))
 		started = append(started, name)
 	}
 	sm.OnShutdown("pubsub", ps.EndRequests)
