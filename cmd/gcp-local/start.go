@@ -635,11 +635,27 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var alloydbHandler http.Handler
 	var alloydbSvc *alloydb.Service
 	if cfg.Services["alloydb"].Enabled {
-		alloydbSvc, err = alloydb.Open(cfg.StateDir, alloydb.Options{Runtime: docker})
+		alloydbOptions := alloydb.Options{Runtime: docker, Tokens: enforce.tokens}
+		if cfg.Services["storage"].Enabled {
+			alloydbOptions.Storage = store
+		}
+		if enforce.on {
+			alloydbOptions.Allowed = func(member, permission, resource string) bool {
+				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"clusters", "instances"}) == nil
+			}
+		}
+		alloydbSvc, err = alloydb.Open(cfg.StateDir, alloydbOptions)
 		if err != nil {
 			return fmt.Errorf("open AlloyDB state: %w", err)
 		}
 		defer alloydbSvc.Close()
+		port := os.Getenv("GCP_LOCAL_ALLOYDB_CONNECTOR_PORT")
+		if port == "" {
+			port = "5433"
+		}
+		if _, err := alloydbSvc.ListenConnectors(net.JoinHostPort(cfg.Services["alloydb"].Listen, port)); err != nil {
+			return fmt.Errorf("start AlloyDB connector listener: %w", err)
+		}
 		if alloydbHandler, err = alloydbSvc.Handler(); err != nil {
 			return err
 		}
@@ -1116,6 +1132,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			for {
 				if err := sqlSvc.Tick(); err != nil {
 					fmt.Fprintln(cmd.ErrOrStderr(), "Run Cloud SQL backup schedule:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+	if alloydbSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := alloydbSvc.Tick(); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Run AlloyDB backup schedule:", err)
 				}
 				select {
 				case <-worker.Done():

@@ -3,10 +3,10 @@ package cloudsql
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
+	"gcp-local/pkg/gcp/postgres"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,25 +15,15 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 )
 
-type ObjectStore interface {
-	ReadObject(bucket, name string, generation int64) (io.ReadCloser, int64, error)
-	WriteObject(bucket, name, contentType string, r io.Reader) error
-}
-
-type streamRuntime interface {
-	ExecStream(context.Context, string, io.Reader, io.Writer, ...string) error
-}
+type ObjectStore = postgres.ObjectStore
+type streamRuntime = postgres.StreamRuntime
 
 func (s *Service) execStream(ctx context.Context, project, name string, in io.Reader, out io.Writer, args ...string) error {
-	rt, ok := s.opts.Runtime.(streamRuntime)
-	if !ok {
-		return errors.New("the container runtime does not support database commands")
-	}
-	return rt.ExecStream(ctx, containerName(s.stateKey, project, name), in, out, args...)
+	return postgres.Exec(ctx, s.opts.Runtime, containerName(s.stateKey, project, name), in, out, args...)
 }
 
 func pgCommand(tool string, args ...string) []string {
-	return append([]string{"gosu", "postgres", tool, "-U", adminUser}, args...)
+	return postgres.Command(adminUser, tool, args...)
 }
 
 func mysqlCommand(tool string, args ...string) []string {
@@ -46,10 +36,7 @@ exec "$tool" -u root "$@"`, "sh", tool}, args...)
 func (s *Service) dump(ctx context.Context, project string, r *row, database string, out io.Writer, gtid bool) error {
 	switch versions[str(r.spec, "databaseVersion")].engine {
 	case pgEngine:
-		if database != "" {
-			return s.execStream(ctx, project, r.name, nil, out, pgCommand("pg_dump", "--dbname="+quoteConnValueString(database), "--no-owner", "--no-privileges")...)
-		}
-		return s.execStream(ctx, project, r.name, nil, out, pgCommand("pg_dumpall", "--database=template1")...)
+		return s.execStream(ctx, project, r.name, nil, out, postgres.DumpCommand(adminUser, database)...)
 	case mysqlEngine:
 		purged := "OFF"
 		if gtid {
@@ -128,29 +115,8 @@ func (s *Service) loadSQL(ctx context.Context, project string, r *row, database 
 			defer f.Close()
 			// The fresh server already has these bootstrap roles. Keep their
 			// setup, except for the private admin's source password.
-			scan := bufio.NewReader(in)
-			globals := true
-			for {
-				line, err := scan.ReadString('\n')
-				if strings.HasPrefix(line, "-- Databases") {
-					globals = false
-				}
-				skip := globals && (line == "CREATE ROLE "+adminUser+";\n" ||
-					strings.HasPrefix(line, "ALTER ROLE "+adminUser+" ") ||
-					line == "DROP ROLE IF EXISTS "+adminUser+";\n" ||
-					line == "CREATE ROLE postgres;\n" || line == "DROP ROLE IF EXISTS postgres;\n" ||
-					line == "CREATE ROLE "+superRole+";\n" || line == "DROP ROLE IF EXISTS "+superRole+";\n")
-				if !skip {
-					if _, e := io.WriteString(f, line); e != nil {
-						return e
-					}
-				}
-				if errors.Is(err, io.EOF) {
-					break
-				}
-				if err != nil {
-					return err
-				}
+			if err := postgres.FilterBootstrapRoles(in, f, adminUser, "postgres", superRole); err != nil {
+				return err
 			}
 			if _, err := f.Seek(0, io.SeekStart); err != nil {
 				return err
@@ -222,9 +188,8 @@ func (s *Service) importExport(kind string) func(string, string, spec) (spec, er
 		field := strings.ToLower(kind) + "Context"
 		cfg, _ := req[field].(spec)
 		uri := str(cfg, "uri")
-		location, ok := strings.CutPrefix(uri, "gs://")
-		bucket, object, split := strings.Cut(location, "/")
-		if !ok || !split || bucket == "" || object == "" {
+		bucket, object, ok := postgres.ObjectPath(uri)
+		if !ok {
 			return nil, invalid("Invalid request: uri must name an object in gs://BUCKET/OBJECT.")
 		}
 		format := orDefault(str(cfg, "fileType"), "SQL")
@@ -250,62 +215,28 @@ func (s *Service) importExport(kind string) func(string, string, spec) (spec, er
 		}
 		return s.operationInstance(project, name, kind, func(ctx context.Context) error {
 			if kind == "IMPORT" {
-				f, _, err := s.opts.Storage.ReadObject(bucket, object, 0)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				var in io.Reader = f
-				if strings.HasSuffix(object, ".gz") {
-					gz, err := gzip.NewReader(f)
-					if err != nil {
-						return err
+				return postgres.ImportObject(s.opts.Storage, bucket, object, func(in io.Reader) error {
+					if format == "CSV" {
+						return s.csv(ctx, project, r, database, cfg, in, nil)
 					}
-					defer gz.Close()
-					in = gz
-				}
-				if format == "CSV" {
-					return s.csv(ctx, project, r, database, cfg, in, nil)
-				}
-				if versions[str(r.spec, "databaseVersion")].engine == pgEngine {
-					user := orDefault(str(cfg, "importUser"), "postgres")
-					in = io.MultiReader(strings.NewReader("SET ROLE "+pgIdentifier(user)+";\n"), in)
-				}
-				return s.loadSQL(ctx, project, r, database, in, false)
-			}
-			f, err := os.CreateTemp(s.stateDir, "sql-export-*")
-			if err != nil {
-				return err
-			}
-			defer os.Remove(f.Name())
-			defer f.Close()
-			contentType := "application/sql"
-			var out io.Writer = f
-			var gz *gzip.Writer
-			if strings.HasSuffix(object, ".gz") {
-				gz = gzip.NewWriter(f)
-				out = gz
+					if versions[str(r.spec, "databaseVersion")].engine == pgEngine {
+						user := orDefault(str(cfg, "importUser"), "postgres")
+						in = io.MultiReader(strings.NewReader("SET ROLE "+pgIdentifier(user)+";\n"), in)
+					}
+					return s.loadSQL(ctx, project, r, database, in, false)
+				})
 			}
 			if format == "CSV" {
-				contentType = "text/csv"
-				err = s.csv(ctx, project, r, database, cfg, nil, out)
-			} else {
-				if versions[str(r.spec, "databaseVersion")].engine == pgEngine {
-					database = orDefault(database, "postgres")
-				}
-				err = s.dump(ctx, project, r, database, out, false)
+				return postgres.ExportObject(s.opts.Storage, s.stateDir, bucket, object, "text/csv", func(out io.Writer) error {
+					return s.csv(ctx, project, r, database, cfg, nil, out)
+				})
 			}
-			if gz != nil {
-				contentType = "application/gzip"
-				err = errors.Join(err, gz.Close())
+			if versions[str(r.spec, "databaseVersion")].engine == pgEngine {
+				database = orDefault(database, "postgres")
 			}
-			if err != nil {
-				return err
-			}
-			if _, err = f.Seek(0, io.SeekStart); err != nil {
-				return err
-			}
-			return s.opts.Storage.WriteObject(bucket, object, contentType, f)
+			return postgres.ExportObject(s.opts.Storage, s.stateDir, bucket, object, "application/sql", func(out io.Writer) error {
+				return s.dump(ctx, project, r, database, out, false)
+			})
 		})
 	}
 }

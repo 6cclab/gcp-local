@@ -13,6 +13,7 @@ import (
 type Account struct {
 	Name  string
 	Roles []string
+	IAM   bool
 }
 
 // Postgres is a connection to a cluster's server, as its admin. The same
@@ -54,12 +55,13 @@ func (s *pgServer) exec(ctx context.Context, template string, args ...any) error
 }
 
 func (s *pgServer) Accounts(ctx context.Context) ([]Account, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.rolname, coalesce(string_agg(g.rolname, ',' ORDER BY g.rolname), '')
+	rows, err := s.db.QueryContext(ctx, `SELECT r.rolname, coalesce(string_agg(g.rolname, ',' ORDER BY g.rolname), ''),
+ coalesce(shobj_description(r.oid, 'pg_authid') = $2, false)
 		FROM pg_roles r
 		LEFT JOIN pg_auth_members m ON m.member = r.oid
 		LEFT JOIN pg_roles g ON g.oid = m.roleid
 		WHERE r.rolcanlogin AND r.rolname <> $1 AND r.rolname NOT LIKE 'pg\_%'
-		GROUP BY r.rolname ORDER BY r.rolname`, localAdmin)
+		GROUP BY r.oid, r.rolname ORDER BY r.rolname`, localAdmin, iamRoleComment)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,7 @@ func (s *pgServer) Accounts(ctx context.Context) ([]Account, error) {
 	for rows.Next() {
 		var a Account
 		var roles string
-		if err := rows.Scan(&a.Name, &roles); err != nil {
+		if err := rows.Scan(&a.Name, &roles, &a.IAM); err != nil {
 			return nil, err
 		}
 		if roles != "" {

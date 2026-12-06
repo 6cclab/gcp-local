@@ -119,13 +119,16 @@ var versions = []struct {
 	Version alloydbpb.DatabaseVersion
 	Image   string
 }{
+	{alloydbpb.DatabaseVersion_POSTGRES_13, "postgres:13"},
 	{alloydbpb.DatabaseVersion_POSTGRES_14, "postgres:14"},
 	{alloydbpb.DatabaseVersion_POSTGRES_15, "postgres:15"},
 	{alloydbpb.DatabaseVersion_POSTGRES_16, "postgres:16"},
+	{alloydbpb.DatabaseVersion_POSTGRES_17, "postgres:17"},
+	{alloydbpb.DatabaseVersion_POSTGRES_18, "postgres:18"},
 }
 
 // defaultVersion is what a cluster runs when database_version is empty: the
-// newest gcp-local has an image for.
+// default for an existing Terraform configuration.
 const defaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
 
 // PullImages are the images `gcp-local pull` fetches ahead of time.
@@ -213,7 +216,7 @@ func newCluster(n clusterName, in *alloydbpb.Cluster, now time.Time, uid string)
 	if c.SubscriptionType == alloydbpb.SubscriptionType_SUBSCRIPTION_TYPE_UNSPECIFIED {
 		c.SubscriptionType = alloydbpb.SubscriptionType_STANDARD
 	}
-	return c, password, nil
+	return c, password, checkBackupConfig(c)
 }
 
 // updatableCluster are the top-level fields of a cluster an update may
@@ -284,8 +287,8 @@ func newInstance(c clusterName, id string, in *alloydbpb.Instance, now time.Time
 			inst.AvailabilityType = alloydbpb.Instance_REGIONAL
 		}
 	case alloydbpb.Instance_READ_POOL:
-		if inst.GetReadPoolConfig().GetNodeCount() < 1 {
-			return nil, status.Error(codes.InvalidArgument, "A READ_POOL instance needs read_pool_config.node_count of at least 1.")
+		if err := checkNodeCount(inst.GetReadPoolConfig().GetNodeCount()); err != nil {
+			return nil, err
 		}
 		if inst.MachineConfig == nil {
 			inst.MachineConfig = &alloydbpb.Instance_MachineConfig{}
@@ -301,12 +304,36 @@ func newInstance(c clusterName, id string, in *alloydbpb.Instance, now time.Time
 	if inst.ActivationPolicy == alloydbpb.Instance_ACTIVATION_POLICY_UNSPECIFIED {
 		inst.ActivationPolicy = alloydbpb.Instance_ALWAYS
 	}
+	if _, err := flagArgs(inst.GetDatabaseFlags()); err != nil {
+		return nil, err
+	}
+	if err := checkCPUCount(inst.GetMachineConfig().GetCpuCount()); err != nil {
+		return nil, err
+	}
 	inst.Name, inst.Uid = c.String()+"/instances/"+id, uid
 	inst.State, inst.Reconciling = alloydbpb.Instance_CREATING, false
 	inst.CreateTime, inst.UpdateTime, inst.DeleteTime = timestamppb.New(now), timestamppb.New(now), nil
 	inst.IpAddress, inst.PublicIpAddress, inst.Etag = "", "", ""
 	inst.WritableNode, inst.Nodes, inst.OutboundPublicIpAddresses = nil, nil, nil
 	return inst, nil
+}
+
+func checkCPUCount(count int32) error {
+	switch count {
+	case 1, 2, 4, 8, 14, 16, 22, 24, 32, 44, 48, 64, 72, 88, 96, 128, 144, 192, 288:
+		return nil
+	default:
+		return status.Errorf(codes.InvalidArgument, "Unsupported cpu_count %d.", count)
+	}
+}
+
+const maxReadPoolNodes = 20
+
+func checkNodeCount(count int32) error {
+	if count < 1 || count > maxReadPoolNodes {
+		return status.Errorf(codes.InvalidArgument, "read_pool_config.node_count must be between 1 and %d.", maxReadPoolNodes)
+	}
+	return nil
 }
 
 // address is where clients connect: the host and the port the server
@@ -330,15 +357,19 @@ const superRole = "alloydbsuperuser"
 
 // checkNewUser validates a create-user request.
 func checkNewUser(id string, in *alloydbpb.User) error {
-	if !userRule.MatchString(id) || id == localAdmin || strings.HasPrefix(id, "pg_") {
+	valid := userRule.MatchString(id)
+	if in.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
+		valid = iamUsername.MatchString(id) && len(id) <= 63
+	}
+	if !valid || id == localAdmin || strings.HasPrefix(id, "pg_") {
 		return status.Errorf(codes.InvalidArgument, "Invalid user ID %q: use letters, digits, underscores, dots and hyphens, starting with a letter or underscore. Names that start with pg_, and %s, are reserved.", id, localAdmin)
 	}
 	return checkUserType(in)
 }
 
 func checkUserType(in *alloydbpb.User) error {
-	if in.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER {
-		return status.Error(codes.InvalidArgument, "gcp-local doesn't run IAM database users. Use user_type ALLOYDB_BUILT_IN with a password.")
+	if in.GetUserType() == alloydbpb.User_ALLOYDB_IAM_USER && in.GetPassword() != "" {
+		return status.Error(codes.InvalidArgument, "IAM database users cannot have a password.")
 	}
 	return nil
 }

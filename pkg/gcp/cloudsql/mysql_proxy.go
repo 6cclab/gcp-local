@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/pem"
+	"gcp-local/pkg/containers/dbserver"
 	"io"
 	"net"
 )
@@ -189,7 +190,7 @@ func (s *Service) relayMySQL(client, raw net.Conn, route connectorRoute, member 
 		switch p.data[0] {
 		case 0x00:
 			if writeMySQL(client, p.seq-offset, p.data) {
-				relay(client, backend)
+				dbserver.Relay(client, backend)
 			}
 			return
 		case 0xff:
