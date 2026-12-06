@@ -9,7 +9,8 @@ func init() {
 		config: map[string]any{"organization": map[string]string{"id": "123456789012", "display_name": "example.com"}},
 		imports: []importCheck{
 			{"google_folder.engineering", "output.engineering_id", []string{`"Engineering"`, "organizations/123456789012"}},
-			{"google_project.shop", "shop-prod-1", []string{`"Shop"`, `folder_id           = "100000000002"`}},
+			// Folder numbers come from a counter other examples share.
+			{"google_project.shop", "shop-prod-1", []string{`"Shop"`, "folder_id", "output.production_id"}},
 			{"google_cloud_identity_group.engineers", "output.group_id", []string{`"Engineers"`, "engineers@example.com"}},
 			{"google_cloud_identity_group_membership.ana", "output.membership_id", []string{"ana@example.com", "MEMBER"}},
 			{"google_folder_iam_member.viewers", "output.folder_member_id", []string{"roles/viewer", "group:engineers@example.com"}},

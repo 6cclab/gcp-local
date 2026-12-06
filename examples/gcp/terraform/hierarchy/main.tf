@@ -90,3 +90,7 @@ output "membership_id" {
 output "folder_member_id" {
   value = "${google_folder.engineering.name} roles/viewer group:engineers@example.com"
 }
+
+output "production_id" {
+  value = google_folder.production.folder_id
+}

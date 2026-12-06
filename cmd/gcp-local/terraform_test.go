@@ -97,6 +97,8 @@ type example struct {
 
 // importCheck removes addr from state and imports it again by id; shows must
 // then appear in `state show`.
+// importCheck imports addr by id and checks the imported state shows each
+// string. An id or shown string of the form output.NAME is that output's value.
 type importCheck struct {
 	addr, id string
 	shows    []string
@@ -1455,6 +1457,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				}
 				out = mustTF("state", "show", im.addr)
 				for _, want := range im.shows {
+					if name, ok := strings.CutPrefix(want, "output."); ok {
+						want = output(name)
+					}
 					if !strings.Contains(out, want) {
 						t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
 					}
