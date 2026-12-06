@@ -4,6 +4,7 @@
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place
 // of HTTP calls.
 
+import { BillingSpend } from "./BillingSpend";
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
@@ -280,6 +281,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
           </Link>
         )}
       </div>
+      {service === "billing" && t.key === "billingAccounts" && <BillingSpend />}
       <div className={curatedCreate ? "split" : "col"} style={{ flex: 1, minHeight: 0 }}>
         <section className="panel bk" style={{ flex: 1 }}>
           <div className="ph">

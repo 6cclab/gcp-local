@@ -7,6 +7,8 @@ cloud.google.com/go/aiplatform v1.127.1 h1:0nZLMFDhco+Swl6+hFuyVm9ipwM9dtpjuUIHH
 cloud.google.com/go/aiplatform v1.127.1/go.mod h1:Sa+alG5a3z5mdqVtP5f8ytG2XFZN7sKFTXTHjyBPRUI=
 cloud.google.com/go/alloydb v1.33.1 h1:R1sSbm+mQMid3dBF604dR2wuNL87dMBpWEJqyma9Hd0=
 cloud.google.com/go/alloydb v1.33.1/go.mod h1:LQ1M5pgEolh9lf6z/25SQtD6pCq8vVcDt3lpmzvQ8is=
+cloud.google.com/go/alloydbconn v1.20.0 h1:Ll3GSOlPsqjmh+NgBhMQKl7qSZQoOxjMbunuC0zRuDY=
+cloud.google.com/go/alloydbconn v1.20.0/go.mod h1:UJC2Yl4yKK/kNoaKM3bZE506FfVuHXfCA/lJTkDXU4c=
 cloud.google.com/go/artifactregistry v1.28.1 h1:NEyF9KX/XcJ4BCsGOtljIj+TIpmHonOH1DbSb5s2tYU=
 cloud.google.com/go/artifactregistry v1.28.1/go.mod h1:vb39UEbrny9nePQZEvqDvc9ojlDB7HVnl4uFU7HeoYE=
 cloud.google.com/go/auth v0.24.4 h1:m49juFKXOaeRwmLgcrd3e4hrwqLDe1+4g8fH0EoznUU=
@@ -96,6 +98,8 @@ github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/cloudmock v0.63.0/go.mod h1:2YwTTZvg1Nhk8hvfr9RsA80ehY7dU4bJWWem7ailECQ=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 h1:BvrXkC8g/MqI7lyJt0Jddjuo1hm+NlNx4theSFfhfw8=
 github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0/go.mod h1:O5gqO+rsDs9p6eDe5MNSLfSIcoiw1iGqkyQbiiFCWhU=
+github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
+github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
 github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b h1:mimo19zliBX/vSQ6PWWSL9lK8qwHozUj03+zLoEB8O0=
 github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b/go.mod h1:fvzegU4vN3H1qMT+8wDmzjAcDONcgo2/SZ/TyfdUOFs=
 github.com/andybalholm/brotli v1.2.8 h1:H9F6r7RNwzSRsx/lytpIYkbjNFMt2yNBwsJ2+0gpx78=
@@ -204,6 +208,8 @@ github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3 h1:OIPMkVa4JimbtMA3Kv0yBS
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3/go.mod h1:zQcg+pLXvDkTYUT9CwjuSM4kQtsKgIo+/rN9haN7hAk=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 h1:zJDr+godzS+nvDpFihlsNcHdQWxw5cxhixIM1ncRuy4=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3/go.mod h1:w55U116XSkpBrwQuwI+jyQMHOmRsubnL9M4QAoW7MJA=
+github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3 h1:TM/ZBVmGMaXDsuZdBV0/67uvtN0FcYdeEim8KCQ3CxM=
+github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3/go.mod h1:Xj9+/p/xB9c/TMJQ2zxXXV/H4KbVFpuPX4jkET3WQt0=
 github.com/aws/aws-sdk-go-v2/service/ses v1.43.3 h1:y8BIqvqu+Q+7WFB0qRAe6JkWpAcZ+Tn24kka3fD1BCo=
 github.com/aws/aws-sdk-go-v2/service/ses v1.43.3/go.mod h1:hNZAtuYMZLWDy4WKfXticwTnEsqPXXTlmMzxW8rdMzQ=
 github.com/aws/aws-sdk-go-v2/service/sesv2 v1.80.3 h1:3JE24v3fRkxzEJXsxmtvv3tOaOoUAVzA7OfOHIULgz4=

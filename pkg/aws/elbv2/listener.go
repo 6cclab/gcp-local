@@ -31,7 +31,8 @@ var backendClient = &http.Client{Transport: backendTransport, CheckRedirect: fun
 
 type socket struct {
 	account, region, arn, balancer, name, dns, scheme string
-	port                                              int
+	port                                              int // the loopback port
+	listenPort                                        int // the port the listener was created with
 	secure                                            atomic.Bool
 	ln                                                net.Listener
 	http                                              *http.Server
@@ -46,6 +47,10 @@ type Endpoint struct {
 	Name        string `json:"name"`
 	DNSName     string `json:"dnsName"`
 	URL         string `json:"url"`
+	// LoadBalancerArn and Port are the load balancer the listener is on and
+	// the port it was created with (URL has the loopback port).
+	LoadBalancerArn string `json:"loadBalancerArn"`
+	Port            int    `json:"port"`
 }
 
 const EndpointsPath = "/_aws-local/elb/listeners"
@@ -55,7 +60,7 @@ func (s *Service) Endpoints() []Endpoint {
 	defer s.mu.Unlock()
 	out := make([]Endpoint, 0, len(s.listeners))
 	for _, l := range s.listeners {
-		out = append(out, Endpoint{l.arn, l.name, l.dns, l.scheme + "://127.0.0.1:" + strconv.Itoa(l.port)})
+		out = append(out, Endpoint{l.arn, l.name, l.dns, l.scheme + "://127.0.0.1:" + strconv.Itoa(l.port), l.balancer, l.listenPort})
 	}
 	slices.SortFunc(out, func(a, b Endpoint) int { return compare(a.ListenerArn, b.ListenerArn) })
 	return out
@@ -64,7 +69,7 @@ func (s *Service) Endpoints() []Endpoint {
 func (q session) start(r *resource, ln net.Listener) {
 	lb := q.items[r.Parent]
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &socket{account: q.Account, region: q.Region, arn: r.ARN, balancer: lb.ARN, name: lb.Name, dns: lb.Data.str("DNSName"), scheme: "tcp", port: r.LocalPort, ln: ln, ctx: ctx, cancel: cancel, conns: make(map[net.Conn]bool)}
+	l := &socket{account: q.Account, region: q.Region, arn: r.ARN, balancer: lb.ARN, name: lb.Name, dns: lb.Data.str("DNSName"), scheme: "tcp", port: r.LocalPort, listenPort: r.Data.num("Port"), ln: ln, ctx: ctx, cancel: cancel, conns: make(map[net.Conn]bool)}
 	q.listeners[l.arn] = l
 	l.secure.Store(secure(r.Data.str("Protocol")))
 	l.scheme = strings.ToLower(r.Data.str("Protocol"))

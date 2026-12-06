@@ -6,6 +6,7 @@ require (
 	cloud.google.com/go v0.123.0
 	cloud.google.com/go/aiplatform v1.127.1
 	cloud.google.com/go/alloydb v1.33.1
+	cloud.google.com/go/alloydbconn v1.20.0
 	cloud.google.com/go/artifactregistry v1.28.1
 	cloud.google.com/go/bigquery v1.86.4
 	cloud.google.com/go/bigtable v1.58.2
@@ -116,6 +117,7 @@ require (
 require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 
 require (
+	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
 	github.com/aws/aws-sdk-go-v2/service/acm v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3
@@ -127,6 +129,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
+	github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8

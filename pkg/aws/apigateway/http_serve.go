@@ -488,10 +488,11 @@ func httpResponseV1(payload []byte) (int, http.Header, []byte, error) {
 
 func (inv *httpInvocation) httpProxyIntegration(integration doc) (*upstream, error) {
 	uri := inv.expandHTTPStageVariables(str(integration, "integrationUri"))
+	dialed := func(c context.Context) context.Context { return c }
 	if str(integration, "connectionType") == "VPC_LINK" {
-		// There is no load balancer or Cloud Map behind a VPC link here: a
-		// private integration is sent to its URI, if that is a URL on a
-		// private network, which the client enforces.
+		// A private integration is sent to the listener or Cloud Map instance
+		// its URI names, or to its URL, which the client allows only on
+		// private networks.
 		st, err := inv.s.store(protocol.Caller{Account: inv.loc.account, Region: inv.loc.region})
 		if err != nil {
 			return nil, err
@@ -500,8 +501,8 @@ func (inv *httpInvocation) httpProxyIntegration(integration doc) (*upstream, err
 		if _, err := st.get("httpvpclink", "", id); err != nil {
 			return nil, fmt.Errorf("the integration uses the VPC link %q, which doesn't exist", id)
 		}
-		if !strings.HasPrefix(uri, "http://") && !strings.HasPrefix(uri, "https://") {
-			return nil, fmt.Errorf("the private integration's URI %q is a load balancer or Cloud Map ARN, which aws-local can't resolve: use the address of the target as an http or https URL", uri)
+		if uri, dialed, err = inv.httpPrivateTarget(inv.r.Context(), integration, uri); err != nil {
+			return nil, err
 		}
 	}
 	for name, value := range inv.params {
@@ -535,7 +536,7 @@ func (inv *httpInvocation) httpProxyIntegration(integration doc) (*upstream, err
 	if method == "" || method == "ANY" {
 		method = input.Method
 	}
-	req, err := http.NewRequestWithContext(input.Context(), method, target.String(), bytes.NewReader(inv.body))
+	req, err := http.NewRequestWithContext(dialed(inv.s.withTLS(input.Context(), inv.loc.account, integration)), method, target.String(), bytes.NewReader(inv.body))
 	if err != nil {
 		return nil, err
 	}

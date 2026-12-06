@@ -11,7 +11,7 @@ const repo = resolve(import.meta.dirname, "../..");
 
 /** Ports for a run: gcp-local's from `base` up, aws-local's 800 above. */
 export function ports() {
-  const base = 40000 + 1000 * Number(process.env.TEST_PORT_OFFSET ?? 0);
+  const base = Number(process.env.E2E_PORT_BASE ?? (40000 + 1000 * Number(process.env.TEST_PORT_OFFSET ?? 0)));
   return { gcp: base, aws: base + 800, extra: base + 850 };
 }
 
@@ -24,6 +24,8 @@ export function envFor(dir: string) {
     AWS_LOCAL_HOME: join(dir, "home", "aws"),
     GCP_LOCAL_PORT_BASE: String(p.gcp),
     AWS_LOCAL_PORT: String(p.aws),
+    AWS_LOCAL_DNS_PORT: "0",
+    GCP_LOCAL_SQL_CONNECTOR_PORT: "0",
     GCP_LOCAL_DEFAULT_PROJECT: "my-project",
   };
 }
@@ -56,11 +58,14 @@ export default async function setup() {
   }
   await waitFor(`http://localhost:${p.gcp}/_gcp-local/api/v1/projects`, "gcp-local", join(dir, "gcp.log"));
   await waitFor(`http://localhost:${p.aws}/_aws-local/health`, "aws-local", join(dir, "aws.log"));
-  const cfg = join(dir, "functions");
-  cpSync(join(repo, "examples/gcp/terraform/functions"), cfg, { recursive: true });
-  execFileSync(gcpBin, ["terraform", "init", "-input=false"], { cwd: cfg, env, stdio: "ignore" });
-  execFileSync(gcpBin, ["terraform", "apply", "-auto-approve", "-input=false"], { cwd: cfg, env, stdio: "inherit" });
+  process.env.E2E_DIR = dir;
+  // Isolated tests with their own fixture can skip the functions deployment.
+  if (process.env.E2E_SKIP_FUNCTIONS !== "1") {
+    const cfg = join(dir, "functions");
+    cpSync(join(repo, "examples/gcp/terraform/functions"), cfg, { recursive: true });
+    execFileSync(gcpBin, ["terraform", "init", "-input=false"], { cwd: cfg, env, stdio: "ignore" });
+    execFileSync(gcpBin, ["terraform", "apply", "-auto-approve", "-input=false"], { cwd: cfg, env, stdio: "inherit" });
+  }
   process.env.CONSOLE_URL = `http://localhost:${p.gcp}/_gcp-local`;
   process.env.AWS_CONSOLE_URL = `http://localhost:${p.aws}/_aws-local`;
-  process.env.E2E_DIR = dir;
 }

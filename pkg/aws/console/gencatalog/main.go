@@ -66,6 +66,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"organizations", "Organizations", "organizations", "2016-11-28"},
 	{"sso-admin", "IAM Identity Center", "sso-admin", "2020-07-20"},
 	{"s3tables", "S3 Tables", "s3tables", "2018-05-10"},
+	{"servicediscovery", "Cloud Map", "servicediscovery", "2017-03-14"},
 }
 
 // jsonNamed lists the models whose members are sent under another name

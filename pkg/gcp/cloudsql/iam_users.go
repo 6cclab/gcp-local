@@ -2,11 +2,9 @@ package cloudsql
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
+	"gcp-local/pkg/gcp/postgres"
 	"net/http"
 	"strings"
 )
@@ -41,9 +39,7 @@ func isIAMFlag(name string) bool {
 }
 
 func iamPassword(admin, user string) string {
-	mac := hmac.New(sha256.New, []byte(admin))
-	mac.Write([]byte("cloudsql-iam:" + user))
-	return hex.EncodeToString(mac.Sum(nil))
+	return postgres.IAMPassword(admin, "cloudsql-iam", user)
 }
 
 func (s *Service) userType(project, instance string, u User) string {

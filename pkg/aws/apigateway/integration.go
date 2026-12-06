@@ -325,12 +325,18 @@ func (inv *invocation) callHTTP(i doc, method, rawURL string, header map[string]
 	}
 	ctx, cancel := context.WithTimeout(inv.r.Context(), timeout)
 	defer cancel()
-	// A VPC link has no load balancer behind it here: the request goes to
-	// the integration's URI, which the client allows only on private networks.
+	ctx = inv.s.withTLS(ctx, inv.loc.account, i)
+	// A VPC link sends the request to the listener of its load balancer that
+	// takes the URI's port. Without load balancers to resolve, the request
+	// goes to the URI, which the client allows only on private networks.
 	if str(i, "connectionType") == "VPC_LINK" {
 		id := inv.expandVars(str(i, "connectionId"))
-		if _, err := inv.st.get("vpclink", "", id); err != nil {
+		link, err := inv.st.get("vpclink", "", id)
+		if err != nil {
 			return nil, fmt.Errorf("the integration uses the VPC link %q, which doesn't exist", id)
+		}
+		if ctx, err = inv.restVPCLink(ctx, link, rawURL); err != nil {
+			return nil, err
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
@@ -368,7 +374,10 @@ func (inv *invocation) callHTTP(i doc, method, rawURL string, header map[string]
 func (inv *invocation) upstreamFailure(err error) {
 	log.Printf("apigateway: %s %s on %s/%s: %v", inv.httpMethod, inv.path, inv.apiID, inv.stageName, err)
 	var rule *gateway.NetworkRuleError
+	var private *privateError
 	switch {
+	case errors.As(err, &private):
+		inv.fail("API_CONFIGURATION_ERROR", "")
 	case errors.As(err, &rule):
 		inv.errorType, inv.errorMsg = "INTEGRATION_FAILURE", rule.Error()
 		h := inv.w.Header()

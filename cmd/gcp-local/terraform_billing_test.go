@@ -8,7 +8,7 @@ import (
 
 func init() {
 	examples = append(examples, example{
-		dir: "billing", files: []string{"main.tf"}, resources: 6,
+		dir: "billing", files: []string{"main.tf"}, resources: 7,
 		imports: []importCheck{
 			{"google_billing_budget.monthly", "output.budget_id", []string{"Team monthly budget", "budget-notifications"}},
 			{"google_billing_project_info.linked", "projects/billing-linked", []string{"billing-linked"}},

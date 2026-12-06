@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"sync"
+	"time"
 
 	pb "cloud.google.com/go/billing/apiv1/billingpb"
 	budgetpb "cloud.google.com/go/billing/budgets/apiv1/budgetspb"
@@ -55,28 +57,41 @@ type Service struct {
 	stateDir string
 	db       *sql.DB
 	random   io.Reader
+	options  Options
+	tickMu   sync.Mutex
+	sampled  time.Time
+	started  time.Time
 }
 
 // Open opens the state shared by all billing accounts and their projects.
 func Open(stateDir string) (*Service, error) {
+	return OpenWithOptions(stateDir, Options{})
+}
+
+// OpenWithOptions opens billing with a service clock and usage integrations.
+func OpenWithOptions(stateDir string, options Options) (*Service, error) {
+	if options.Now == nil {
+		options.Now = time.Now
+	}
 	db, err := local.OpenDB(filepath.Join(stateDir, "billing"))
 	if err != nil {
 		return nil, err
 	}
-	if err = local.Migrate(db, "billing", []string{schema}); err == nil {
+	if err = local.Migrate(db, "billing", []string{schema, usageSchema}); err == nil {
 		err = iampolicy.Migrate(db)
 	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Service{stateDir: stateDir, db: db, random: rand.Reader}, nil
+	now := options.Now().UTC()
+	return &Service{stateDir: stateDir, db: db, random: rand.Reader, options: options, sampled: now, started: now}, nil
 }
 
 func (s *Service) Close() error { return s.db.Close() }
 
 func (s *Service) Handler() (http.Handler, error) {
-	h := &rest.Handler{MarshalOptions: protojson.MarshalOptions{EmitDefaultValues: true}}
+	h := &rest.Handler{MarshalOptions: protojson.MarshalOptions{EmitDefaultValues: true}, DecodeBody: decodeBillingJSON, EncodeBody: encodeBillingJSON}
 	for _, service := range []protoreflect.ServiceDescriptor{
 		pb.File_google_cloud_billing_v1_cloud_billing_proto.Services().ByName("CloudBilling"),
 		pb.File_google_cloud_billing_v1_cloud_catalog_proto.Services().ByName("CloudCatalog"),

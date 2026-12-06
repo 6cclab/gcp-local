@@ -4,7 +4,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
-	"errors"
+	"gcp-local/pkg/containers/dbserver"
+	"gcp-local/pkg/gcp/postgres"
 	"io"
 	"net"
 	"time"
@@ -19,7 +20,7 @@ func (s *Service) relayDatabase(client, backend net.Conn, route connectorRoute, 
 	case "postgres":
 		s.relayPostgres(client, backend, route, certificateIdentity(peer))
 	case "sqlserver":
-		relay(client, backend)
+		dbserver.Relay(client, backend)
 	}
 }
 
@@ -28,12 +29,12 @@ func (s *Service) relayPostgres(client, raw net.Conn, route connectorRoute, memb
 	var message pgproto3.StartupMessage
 	for {
 		var err error
-		startup, err = pgStartup(client)
+		startup, err = postgres.Startup(client)
 		if err != nil {
 			return
 		}
 		switch binary.BigEndian.Uint32(startup[4:8]) {
-		case 80877103:
+		case postgres.SSLRequestCode:
 			if _, err := client.Write([]byte("S")); err != nil {
 				return
 			}
@@ -43,12 +44,12 @@ func (s *Service) relayPostgres(client, raw net.Conn, route connectorRoute, memb
 			}
 			client = conn
 			continue
-		case 80877104:
+		case postgres.GSSRequestCode:
 			if _, err := client.Write([]byte("N")); err != nil {
 				return
 			}
 			continue
-		case 80877102:
+		case postgres.CancelRequestCode:
 			// Cancellation uses the backend's connection ID and secret.
 		default:
 			if message.Decode(startup[4:]) != nil {
@@ -65,17 +66,11 @@ func (s *Service) relayPostgres(client, raw net.Conn, route connectorRoute, memb
 			front := pgproto3.NewBackend(client, client)
 			token := ""
 			if member == "" {
-				front.Send(&pgproto3.AuthenticationCleartextPassword{})
-				if front.Flush() != nil {
+				var ok bool
+				token, ok = postgres.RequestToken(front)
+				if !ok {
 					return
 				}
-				front.SetAuthType(pgproto3.AuthTypeCleartextPassword)
-				msg, err := front.Receive()
-				password, ok := msg.(*pgproto3.PasswordMessage)
-				if err != nil || !ok {
-					return
-				}
-				token = password.Password
 			}
 			if !s.iamLogin(route, user, typ, member, token) {
 				front.Send(&pgproto3.ErrorResponse{Severity: "FATAL", Code: "28P01", Message: "Cloud SQL IAM authentication failed"})
@@ -105,20 +100,5 @@ func (s *Service) relayPostgres(client, raw net.Conn, route connectorRoute, memb
 	if _, err := backend.Write(startup); err != nil {
 		return
 	}
-	relay(client, backend)
-}
-
-func pgStartup(conn net.Conn) ([]byte, error) {
-	var header [4]byte
-	if _, err := io.ReadFull(conn, header[:]); err != nil {
-		return nil, err
-	}
-	size := binary.BigEndian.Uint32(header[:])
-	if size < 8 || size > 10*1024 {
-		return nil, errors.New("invalid PostgreSQL startup packet size")
-	}
-	buf := make([]byte, size)
-	copy(buf, header[:])
-	_, err := io.ReadFull(conn, buf[4:])
-	return buf, err
+	dbserver.Relay(client, backend)
 }

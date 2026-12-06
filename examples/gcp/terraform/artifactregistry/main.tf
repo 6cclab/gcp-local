@@ -1,7 +1,6 @@
 # An ordinary GCP config for Artifact Registry: Docker repositories (one
-# with immutable tags), an npm repository, a remote repository for Docker
-# Hub, and read access for a service account. Nothing in it knows about
-# gcp-local.
+# with immutable tags), remote and virtual Docker, npm and generic
+# repositories, and read access for a service account.
 #
 # Locally, push to localhost:9012/PROJECT/REPOSITORY/IMAGE:
 #
@@ -37,6 +36,18 @@ resource "google_artifact_registry_repository" "containers" {
 
   labels = {
     team = "platform"
+  }
+
+  cleanup_policy_dry_run = true
+
+  cleanup_policies {
+    id     = "delete-old-untagged"
+    action = "DELETE"
+    condition {
+      tag_state             = "UNTAGGED"
+      package_name_prefixes = ["app"]
+      older_than            = "2592000s"
+    }
   }
 
   cleanup_policies {
@@ -76,6 +87,48 @@ resource "google_artifact_registry_repository" "dockerhub" {
       public_repository = "DOCKER_HUB"
     }
   }
+}
+
+resource "google_artifact_registry_repository" "custom_docker" {
+  repository_id = "custom-docker"
+  location      = "europe-west1"
+  format        = "DOCKER"
+  mode          = "REMOTE_REPOSITORY"
+
+  remote_repository_config {
+    disable_upstream_validation = true
+    docker_repository {
+      custom_repository {
+        uri = "https://registry.example.com"
+      }
+    }
+  }
+}
+
+resource "google_artifact_registry_repository" "virtual_docker" {
+  repository_id = "virtual-docker"
+  location      = "europe-west1"
+  format        = "DOCKER"
+  mode          = "VIRTUAL_REPOSITORY"
+
+  virtual_repository_config {
+    upstream_policies {
+      id         = "local"
+      repository = google_artifact_registry_repository.containers.id
+      priority   = 100
+    }
+    upstream_policies {
+      id         = "custom"
+      repository = google_artifact_registry_repository.custom_docker.id
+      priority   = 10
+    }
+  }
+}
+
+resource "google_artifact_registry_repository" "generic" {
+  repository_id = "generic"
+  location      = "europe-west1"
+  format        = "GENERIC"
 }
 
 resource "google_service_account" "deployer" {
