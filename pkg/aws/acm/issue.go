@@ -147,6 +147,26 @@ func (s *Service) issue(db *sql.DB, account string, r *record) error {
 	return nil
 }
 
+// AuthorityCertificate is the CA certificate that signs an account's
+// certificates, which clients of aws-local trust as they trust ACM's public
+// CAs. An account that has never been issued a certificate has no CA, and none
+// is made: it returns nil.
+func (s *Service) AuthorityCertificate(account string) (*x509.Certificate, error) {
+	db, err := s.dbs.For(account)
+	if err != nil {
+		return nil, err
+	}
+	var exists int
+	if err := db.QueryRow("SELECT COUNT(*) FROM authority").Scan(&exists); err != nil || exists == 0 {
+		return nil, err
+	}
+	ca, err := s.authority(db, account)
+	if err != nil {
+		return nil, err
+	}
+	return x509.ParseCertificate(ca.Certificate[0])
+}
+
 func (s *Service) authority(db *sql.DB, account string) (*tls.Certificate, error) {
 	sealer, err := s.keySealer()
 	if err != nil {

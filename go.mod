@@ -129,6 +129,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
+	github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8

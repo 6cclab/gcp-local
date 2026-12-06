@@ -208,6 +208,8 @@ github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3 h1:OIPMkVa4JimbtMA3Kv0yBS
 github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3/go.mod h1:zQcg+pLXvDkTYUT9CwjuSM4kQtsKgIo+/rN9haN7hAk=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3 h1:zJDr+godzS+nvDpFihlsNcHdQWxw5cxhixIM1ncRuy4=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3/go.mod h1:w55U116XSkpBrwQuwI+jyQMHOmRsubnL9M4QAoW7MJA=
+github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3 h1:TM/ZBVmGMaXDsuZdBV0/67uvtN0FcYdeEim8KCQ3CxM=
+github.com/aws/aws-sdk-go-v2/service/servicediscovery v1.50.3/go.mod h1:Xj9+/p/xB9c/TMJQ2zxXXV/H4KbVFpuPX4jkET3WQt0=
 github.com/aws/aws-sdk-go-v2/service/ses v1.43.3 h1:y8BIqvqu+Q+7WFB0qRAe6JkWpAcZ+Tn24kka3fD1BCo=
 github.com/aws/aws-sdk-go-v2/service/ses v1.43.3/go.mod h1:hNZAtuYMZLWDy4WKfXticwTnEsqPXXTlmMzxW8rdMzQ=
 github.com/aws/aws-sdk-go-v2/service/sesv2 v1.80.3 h1:3JE24v3fRkxzEJXsxmtvv3tOaOoUAVzA7OfOHIULgz4=

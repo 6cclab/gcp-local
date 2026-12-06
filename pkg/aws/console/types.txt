@@ -138,3 +138,6 @@ sso-admin permission-sets parent=instances list=ListPermissionSets items=Permiss
 acm certificates list=ListCertificates items=CertificateSummaryList id=CertificateArn get=DescribeCertificate unwrap=Certificate page=NextToken:NextToken create=RequestCertificate delete=DeleteCertificate
 s3tables table-buckets list=ListTableBuckets items=tableBuckets id=tableBucketARN:arn get=GetTableBucket create=CreateTableBucket delete=DeleteTableBucket
 s3tables tables parent=table-buckets list=ListTables items=tables id=tableArn:tableARN get=GetTable
+
+servicediscovery namespaces list=ListNamespaces items=Namespaces id=Id get=GetNamespace unwrap=Namespace create=CreateHttpNamespace delete=DeleteNamespace
+servicediscovery services list=ListServices items=Services id=Id get=GetService unwrap=Service create=CreateService delete=DeleteService

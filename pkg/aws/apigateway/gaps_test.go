@@ -594,7 +594,7 @@ func TestHTTPAPIPrivateIntegrationThroughVPCLink(t *testing.T) {
 		t.Errorf("private integration by URL = %d %q", r.status, r.body)
 	}
 	if r := e.send("GET", e.st.URL+"/arn", host, "", nil); r.status != 500 {
-		t.Errorf("private integration by load balancer ARN = %d %q, want 500: nothing resolves the ARN", r.status, r.body)
+		t.Errorf("private integration by load balancer ARN = %d %q, want 500: no load balancer has the listener", r.status, r.body)
 	}
 	_, err = e.v2.DeleteVpcLink(ctx, &apigwv2.DeleteVpcLinkInput{VpcLinkId: link.VpcLinkId})
 	e.must(err)
