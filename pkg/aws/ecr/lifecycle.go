@@ -365,6 +365,9 @@ func (s *Service) Tick(ctx context.Context) {
 		if err := s.runPolicies(db, account, s.now()); err != nil {
 			log.Printf("ecr: evaluate lifecycle policies for %s: %v", account, err)
 		}
+		if err := s.replicate(ctx, db, account); err != nil {
+			log.Printf("ecr: replicate images of %s: %v", account, err)
+		}
 	}
 }
 

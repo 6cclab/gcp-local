@@ -114,21 +114,27 @@ func checkPoint(ts *monitoringpb.TimeSeries, d *metric.MetricDescriptor, lastEnd
 	}
 	p := ts.Points[0]
 	end := p.GetInterval().GetEndTime()
-	if end == nil {
+	if end == nil || !end.IsValid() {
 		return status.Error(codes.InvalidArgument, "A point needs interval.end_time.")
 	}
 	start := p.GetInterval().GetStartTime()
+	if start != nil && !start.IsValid() {
+		return status.Error(codes.InvalidArgument, "Invalid interval.start_time.")
+	}
 	switch d.MetricKind {
 	case metric.MetricDescriptor_GAUGE:
 		if start != nil && !start.AsTime().Equal(end.AsTime()) {
 			return status.Errorf(codes.InvalidArgument, "%s is a GAUGE: a point's start_time, if set, must equal its end_time.", d.Type)
 		}
-	case metric.MetricDescriptor_CUMULATIVE:
+	case metric.MetricDescriptor_CUMULATIVE, metric.MetricDescriptor_DELTA:
 		if start == nil || !start.AsTime().Before(end.AsTime()) {
-			return status.Errorf(codes.InvalidArgument, "%s is CUMULATIVE: a point needs a start_time before its end_time.", d.Type)
+			return status.Errorf(codes.InvalidArgument, "%s is %s: a point needs a start_time before its end_time.", d.Type, d.MetricKind)
+		}
+		if d.MetricKind == metric.MetricDescriptor_DELTA && start.AsTime().Before(lastEnd) {
+			return status.Error(codes.InvalidArgument, "DELTA intervals must not overlap.")
 		}
 	default:
-		return status.Errorf(codes.InvalidArgument, "Custom metrics can be GAUGE or CUMULATIVE; %s is %s.", d.Type, d.MetricKind)
+		return status.Errorf(codes.InvalidArgument, "Custom metrics can be GAUGE, DELTA or CUMULATIVE; %s is %s.", d.Type, d.MetricKind)
 	}
 	if valueType(p.GetValue()) != d.ValueType {
 		return status.Errorf(codes.InvalidArgument, "%s takes %s values; this point is %s.", d.Type, d.ValueType, valueType(p.GetValue()))

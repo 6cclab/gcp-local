@@ -73,15 +73,12 @@ func (s *Service) CreateMetricDescriptor(_ context.Context, r *monitoringpb.Crea
 		return nil, status.Errorf(codes.InvalidArgument, "Metric types you create start with %s; %q doesn't.", strings.Join(writablePrefixes, ", "), d.GetType())
 	}
 	switch d.MetricKind {
-	case metric.MetricDescriptor_GAUGE, metric.MetricDescriptor_CUMULATIVE:
+	case metric.MetricDescriptor_GAUGE, metric.MetricDescriptor_CUMULATIVE, metric.MetricDescriptor_DELTA:
 	default:
-		return nil, status.Errorf(codes.InvalidArgument, "A custom metric must be GAUGE or CUMULATIVE, not %s.", d.MetricKind)
+		return nil, status.Errorf(codes.InvalidArgument, "A custom metric must be GAUGE, DELTA or CUMULATIVE, not %s.", d.MetricKind)
 	}
 	if d.ValueType == metric.MetricDescriptor_VALUE_TYPE_UNSPECIFIED {
 		return nil, status.Error(codes.InvalidArgument, "A metric descriptor needs a value_type.")
-	}
-	if d.ValueType == metric.MetricDescriptor_MONEY {
-		return nil, status.Error(codes.InvalidArgument, "MONEY values aren't supported for custom metrics.")
 	}
 	d.Name = descriptorName(project, d.Type)
 	s.mu.Lock()
@@ -96,6 +93,9 @@ func (s *Service) GetMetricDescriptor(_ context.Context, r *monitoringpb.GetMetr
 	project, metricType, err := parseChild(r.Name, "metricDescriptors")
 	if err != nil {
 		return nil, err
+	}
+	if spec, ok := serviceMetrics[metricType]; ok {
+		return serviceMetricDescriptor(project, metricType, spec), nil
 	}
 	if strings.HasPrefix(metricType, logMetricPrefix) {
 		for _, d := range s.logDescriptors(project) {
@@ -130,8 +130,19 @@ func (s *Service) ListMetricDescriptors(_ context.Context, r *monitoringpb.ListM
 		return nil, err
 	}
 	all = append(all, s.logDescriptors(project)...)
+	for typ, spec := range serviceMetrics {
+		all = append(all, serviceMetricDescriptor(project, typ, spec))
+	}
 	resp := &monitoringpb.ListMetricDescriptorsResponse{}
+	seen := map[string]bool{}
 	for _, d := range all {
+		if seen[d.Type] {
+			continue
+		}
+		seen[d.Type] = true
+		if spec, ok := serviceMetrics[d.Type]; ok {
+			d = serviceMetricDescriptor(project, d.Type, spec)
+		}
 		if f.Match(map[string]any{"metric": map[string]any{"type": d.Type}, "project": project}) {
 			resp.MetricDescriptors = append(resp.MetricDescriptors, d)
 		}
@@ -186,6 +197,12 @@ var monitoredResources = []struct {
 	{"cloud_run_job", "Cloud Run Job", []string{"project_id", "job_name", "location"}},
 	{"cloud_function", "Cloud Function", []string{"project_id", "function_name", "region"}},
 	{"uptime_url", "Uptime Check URL", []string{"project_id", "host"}},
+	{"servicedirectory_service", "Service Directory Service", []string{"project_id", "location", "namespace_name", "service_name"}},
+	{"pubsub_topic", "Pub/Sub Topic", []string{"project_id", "topic_id"}},
+	{"pubsub_subscription", "Pub/Sub Subscription", []string{"project_id", "subscription_id"}},
+	{"cloud_tasks_queue", "Cloud Tasks Queue", []string{"project_id", "location", "queue_id"}},
+	{"gcs_bucket", "Cloud Storage Bucket", []string{"project_id", "location", "bucket_name"}},
+	{"https_lb_rule", "HTTP(S) Load Balancer Rule", []string{"project_id", "forwarding_rule_name", "url_map_name", "target_proxy_name"}},
 }
 
 func resourceDescriptor(project string, i int) *monitoredres.MonitoredResourceDescriptor {
@@ -266,6 +283,10 @@ func (s *Service) CreateTimeSeries(_ context.Context, r *monitoringpb.CreateTime
 }
 
 func (s *Service) writeLocked(project string, db *sql.DB, key string, ts *monitoringpb.TimeSeries) error {
+	return s.writePointLocked(project, db, key, ts, false)
+}
+
+func (s *Service) writePointLocked(project string, db *sql.DB, key string, ts *monitoringpb.TimeSeries, internal bool) error {
 	mt := ts.GetMetric().GetType()
 	if ts.GetResource().GetType() == "" {
 		return status.Errorf(codes.InvalidArgument, "%s needs a monitored resource, like global.", mt)
@@ -286,11 +307,14 @@ func (s *Service) writeLocked(project string, db *sql.DB, key string, ts *monito
 		if len(ts.Points) > 0 {
 			vt = valueType(ts.Points[0].GetValue())
 		}
-		d = &metric.MetricDescriptor{Name: descriptorName(project, mt), Type: mt, MetricKind: kind, ValueType: vt}
+		d = &metric.MetricDescriptor{Name: descriptorName(project, mt), Type: mt, MetricKind: kind, ValueType: vt, Unit: ts.Unit}
 		auto = true
 	} else {
 		var a emptypb.Empty
 		auto, _ = s.getLocked(project, kindAuto, mt, &a)
+	}
+	if spec, ok := serviceMetrics[mt]; internal && ok {
+		d, auto = serviceMetricDescriptor(project, mt, spec), false
 	}
 	if ts.MetricKind != metric.MetricDescriptor_METRIC_KIND_UNSPECIFIED && ts.MetricKind != d.MetricKind {
 		return status.Errorf(codes.InvalidArgument, "%s is %s; this series says %s.", mt, d.MetricKind, ts.MetricKind)
@@ -307,12 +331,17 @@ func (s *Service) writeLocked(project string, db *sql.DB, key string, ts *monito
 	}
 	var id, lastEnd int64
 	err = db.QueryRow(`SELECT id, last_end FROM monitoring_series WHERE key = ?`, key).Scan(&id, &lastEnd)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
 	var last time.Time
-	if err == nil && lastEnd > 0 {
+	if err == nil {
 		last = time.Unix(0, lastEnd)
 	}
-	if err := checkPoint(ts, d, last); err != nil {
-		return err
+	if !internal {
+		if err := checkPoint(ts, d, last); err != nil {
+			return err
+		}
 	}
 	if auto {
 		if err := s.putLocked(project, kindDescriptor, mt, d); err != nil {
@@ -322,21 +351,28 @@ func (s *Service) writeLocked(project string, db *sql.DB, key string, ts *monito
 			return err
 		}
 	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	end := ts.Points[0].Interval.EndTime.AsTime().UnixNano()
 	if id == 0 {
 		header := &monitoringpb.TimeSeries{Metric: ts.Metric, Resource: ts.Resource, MetricKind: d.MetricKind, ValueType: d.ValueType, Unit: d.Unit}
 		raw, _ := proto.Marshal(header)
-		res, err := db.Exec(`INSERT INTO monitoring_series (key, type, series, last_end) VALUES (?, ?, ?, ?)`, key, mt, raw, end)
+		res, err := tx.Exec(`INSERT INTO monitoring_series (key, type, series, last_end) VALUES (?, ?, ?, ?)`, key, mt, raw, end)
 		if err != nil {
 			return err
 		}
 		id, _ = res.LastInsertId()
-	} else if _, err := db.Exec(`UPDATE monitoring_series SET last_end = ? WHERE id = ?`, end, id); err != nil {
+	} else if _, err := tx.Exec(`UPDATE monitoring_series SET last_end = ? WHERE id = ?`, end, id); err != nil {
 		return err
 	}
 	raw, _ := proto.Marshal(ts.Points[0])
-	_, err = db.Exec(`INSERT INTO monitoring_points (series, end_ts, point) VALUES (?, ?, ?)`, id, end, raw)
-	return err
+	if _, err = tx.Exec(`INSERT INTO monitoring_points (series, end_ts, point) VALUES (?, ?, ?)`, id, end, raw); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // purgeLocked removes points past their retention, at most hourly.
@@ -356,12 +392,12 @@ func (s *Service) ListTimeSeries(_ context.Context, r *monitoringpb.ListTimeSeri
 	if err != nil {
 		return nil, err
 	}
-	if !strings.Contains(r.Filter, "metric.type") {
+	if !strings.Contains(r.Filter, "metric.type") && !strings.HasPrefix(strings.TrimSpace(r.Filter), "select_slo_") {
 		return nil, status.Error(codes.InvalidArgument, `The filter must name a metric type, like metric.type = "custom.googleapis.com/my_metric".`)
 	}
-	f, err := logging.ParseFilter(r.Filter)
+	f, err := parseSeriesFilter(r.Filter)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+		return nil, status.Error(codes.InvalidArgument, status0(err))
 	}
 	if r.GetInterval().GetEndTime() == nil {
 		return nil, status.Error(codes.InvalidArgument, "The request needs interval.end_time.")
@@ -412,16 +448,27 @@ func (s *Service) ListTimeSeries(_ context.Context, r *monitoringpb.ListTimeSeri
 // query reads the series a filter matches in [start, end], written or
 // computed from logs, then applies each aggregation in turn.
 func (s *Service) query(project, raw string, f logging.Filter, aggs []*monitoringpb.Aggregation, start, end time.Time) ([]*monitoringpb.TimeSeries, error) {
-	series, err := s.storedSeries(project, f, start, end)
+	if selector := sloSelector.FindStringSubmatch(raw); selector != nil {
+		return s.querySLO(project, selector, aggs, start, end)
+	}
+	projects, err := s.scopedProjects(project)
 	if err != nil {
 		return nil, err
 	}
-	if strings.Contains(raw, logMetricPrefix) {
-		logSeries, err := s.logSeries(project, raw, f, start, end)
+	var series []*monitoringpb.TimeSeries
+	for _, source := range projects {
+		written, err := s.storedSeries(source, f, start, end)
 		if err != nil {
 			return nil, err
 		}
-		series = append(series, logSeries...)
+		series = append(series, written...)
+		if strings.Contains(raw, logMetricPrefix) {
+			logSeries, err := s.logSeries(source, raw, f, start, end)
+			if err != nil {
+				return nil, err
+			}
+			series = append(series, logSeries...)
+		}
 	}
 	for _, a := range aggs {
 		if a == nil || a.PerSeriesAligner == monitoringpb.Aggregation_ALIGN_NONE {
