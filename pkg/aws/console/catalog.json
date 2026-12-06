@@ -1252,6 +1252,101 @@
    ]
   },
   {
+   "name": "autoscaling",
+   "title": "EC2 Auto Scaling",
+   "types": [
+    {
+     "key": "groups",
+     "name": "groups",
+     "parent": "",
+     "schema": "AutoScalingGroup",
+     "items": "AutoScalingGroups",
+     "id": "AutoScalingGroupName",
+     "methods": {
+      "create": {
+       "op": "CreateAutoScalingGroup",
+       "body": "CreateAutoScalingGroupType"
+      },
+      "delete": {
+       "op": "DeleteAutoScalingGroup",
+       "body": "DeleteAutoScalingGroupType"
+      },
+      "list": {
+       "op": "DescribeAutoScalingGroups",
+       "body": "AutoScalingGroupNamesType",
+       "output": "AutoScalingGroupsType",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateAutoScalingGroup",
+       "body": "UpdateAutoScalingGroupType"
+      }
+     }
+    },
+    {
+     "key": "policies",
+     "name": "policies",
+     "parent": "groups",
+     "schema": "ScalingPolicy",
+     "items": "ScalingPolicies",
+     "id": "PolicyName",
+     "methods": {
+      "create": {
+       "op": "PutScalingPolicy",
+       "body": "PutScalingPolicyType",
+       "output": "PolicyARNType"
+      },
+      "delete": {
+       "op": "DeletePolicy",
+       "body": "DeletePolicyType"
+      },
+      "list": {
+       "op": "DescribePolicies",
+       "body": "DescribePoliciesType",
+       "output": "PoliciesType",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "PutScalingPolicy",
+       "body": "PutScalingPolicyType",
+       "output": "PolicyARNType"
+      }
+     }
+    },
+    {
+     "key": "scheduledActions",
+     "name": "scheduledActions",
+     "parent": "groups",
+     "schema": "ScheduledUpdateGroupAction",
+     "items": "ScheduledUpdateGroupActions",
+     "id": "ScheduledActionName",
+     "methods": {
+      "create": {
+       "op": "PutScheduledUpdateGroupAction",
+       "body": "PutScheduledUpdateGroupActionType"
+      },
+      "delete": {
+       "op": "DeleteScheduledAction",
+       "body": "DeleteScheduledActionType"
+      },
+      "list": {
+       "op": "DescribeScheduledActions",
+       "body": "DescribeScheduledActionsType",
+       "output": "ScheduledActionsType",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "PutScheduledUpdateGroupAction",
+       "body": "PutScheduledUpdateGroupActionType"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "ecr",
    "title": "ECR",
    "types": [
@@ -4810,6 +4905,2315 @@
      "apiId",
      "stageName"
     ]
+   }
+  },
+  "autoscaling": {
+   "AcceleratorCountRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the AcceleratorCount object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The maximum value."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The minimum value."
+     }
+    }
+   },
+   "AcceleratorTotalMemoryMiBRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the AcceleratorTotalMemoryMiB object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The memory maximum in MiB."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The memory minimum in MiB."
+     }
+    }
+   },
+   "Alarm": {
+    "type": "object",
+    "description": "Describes an alarm.",
+    "properties": {
+     "AlarmARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the alarm."
+     },
+     "AlarmName": {
+      "type": "string",
+      "description": "The name of the alarm."
+     }
+    }
+   },
+   "AutoScalingGroup": {
+    "type": "object",
+    "description": "Describes an Auto Scaling group.",
+    "properties": {
+     "AutoScalingGroupARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the Auto Scaling group."
+     },
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "AvailabilityZoneDistribution": {
+      "description": "The EC2 instance capacity distribution across Availability Zones for the Auto Scaling group.",
+      "$ref": "AvailabilityZoneDistribution"
+     },
+     "AvailabilityZoneIds": {
+      "type": "array",
+      "description": "The Availability Zone IDs where the Auto Scaling group can launch instances.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AvailabilityZoneImpairmentPolicy": {
+      "description": "The Availability Zone impairment policy for the Auto Scaling group.",
+      "$ref": "AvailabilityZoneImpairmentPolicy"
+     },
+     "AvailabilityZones": {
+      "type": "array",
+      "description": "One or more Availability Zones for the Auto Scaling group.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CapacityRebalance": {
+      "type": "boolean",
+      "description": "Indicates whether Capacity Rebalancing is enabled."
+     },
+     "CapacityReservationSpecification": {
+      "description": "The capacity reservation specification for the Auto Scaling group.",
+      "$ref": "CapacityReservationSpecification"
+     },
+     "Context": {
+      "type": "string",
+      "description": "Reserved."
+     },
+     "CreatedTime": {
+      "description": "The date and time the Auto Scaling group was created.",
+      "format": "timestamp"
+     },
+     "DefaultCooldown": {
+      "type": "integer",
+      "description": "The duration of the default cooldown period, in seconds, for the Auto Scaling group."
+     },
+     "DefaultInstanceWarmup": {
+      "type": "integer",
+      "description": "The duration of the default EC2 instance warmup time, in seconds, for the Auto Scaling group."
+     },
+     "DeletionProtection": {
+      "type": "string",
+      "description": "The deletion protection setting for the Auto Scaling group.",
+      "enum": [
+       "none",
+       "prevent-all-deletion",
+       "prevent-force-deletion"
+      ]
+     },
+     "DesiredCapacity": {
+      "type": "integer",
+      "description": "The desired size of the Auto Scaling group."
+     },
+     "DesiredCapacityType": {
+      "type": "string",
+      "description": "The unit of measurement for the value specified for desired capacity. Amazon EC2 Auto Scaling supports DesiredCapacityType for attribute-based instance type selection only."
+     },
+     "EnabledMetrics": {
+      "type": "array",
+      "description": "The metrics enabled for the Auto Scaling group.",
+      "items": {
+       "$ref": "EnabledMetric"
+      }
+     },
+     "HealthCheckGracePeriod": {
+      "type": "integer",
+      "description": "The duration of the health check grace period, in seconds, for the Auto Scaling group."
+     },
+     "HealthCheckType": {
+      "type": "string",
+      "description": "One or more comma-separated health check types for the Auto Scaling group."
+     },
+     "InstanceLifecyclePolicy": {
+      "description": "The instance lifecycle policy for the Auto Scaling group.",
+      "$ref": "InstanceLifecyclePolicy"
+     },
+     "InstanceMaintenancePolicy": {
+      "description": "An instance maintenance policy.",
+      "$ref": "InstanceMaintenancePolicy"
+     },
+     "Instances": {
+      "type": "array",
+      "description": "The EC2 instances associated with the Auto Scaling group.",
+      "items": {
+       "$ref": "Instance"
+      }
+     },
+     "LaunchConfigurationName": {
+      "type": "string",
+      "description": "The name of the associated launch configuration for the Auto Scaling group."
+     },
+     "LaunchTemplate": {
+      "description": "The launch template for the Auto Scaling group.",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "LoadBalancerNames": {
+      "type": "array",
+      "description": "One or more load balancers associated with the group.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MaxInstanceLifetime": {
+      "type": "integer",
+      "description": "The maximum amount of time, in seconds, that an EC2 instance can be in service for the Auto Scaling group."
+     },
+     "MaxSize": {
+      "type": "integer",
+      "description": "The maximum size of the Auto Scaling group."
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum size of the Auto Scaling group."
+     },
+     "MixedInstancesPolicy": {
+      "description": "The mixed instances policy for the group.",
+      "$ref": "MixedInstancesPolicy"
+     },
+     "NewInstancesProtectedFromScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether newly launched EC2 instances are protected from termination when scaling in for the Auto Scaling group. For more information about preventing instances from terminating on scale in, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "Operator": {
+      "description": "The entity that manages the Auto Scaling group, if applicable. When set, only the designated operator can make changes to the group configuration.",
+      "$ref": "Operator"
+     },
+     "PlacementGroup": {
+      "type": "string",
+      "description": "The name of the placement group into which to launch EC2 instances for the Auto Scaling group."
+     },
+     "PredictedCapacity": {
+      "type": "integer",
+      "description": "The predicted capacity of the group when it has a predictive scaling policy."
+     },
+     "ServiceLinkedRoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the service-linked role that the Auto Scaling group uses to call other Amazon Web Services on your behalf."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The current state of the Auto Scaling group when the DeleteAutoScalingGroup operation is in progress."
+     },
+     "SuspendedProcesses": {
+      "type": "array",
+      "description": "The suspended processes associated with the Auto Scaling group.",
+      "items": {
+       "$ref": "SuspendedProcess"
+      }
+     },
+     "Tags": {
+      "type": "array",
+      "description": "The tags for the Auto Scaling group.",
+      "items": {
+       "$ref": "TagDescription"
+      }
+     },
+     "TargetGroupARNs": {
+      "type": "array",
+      "description": "The Amazon Resource Names (ARN) of the target groups for your load balancer.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "TerminationPolicies": {
+      "type": "array",
+      "description": "The termination policies for the Auto Scaling group.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "TrafficSources": {
+      "type": "array",
+      "description": "The traffic sources associated with this Auto Scaling group.",
+      "items": {
+       "$ref": "TrafficSourceIdentifier"
+      }
+     },
+     "VPCZoneIdentifier": {
+      "type": "string",
+      "description": "One or more comma-separated subnet IDs for the Auto Scaling group."
+     },
+     "WarmPoolConfiguration": {
+      "description": "The warm pool for the group.",
+      "$ref": "WarmPoolConfiguration"
+     },
+     "WarmPoolSize": {
+      "type": "integer",
+      "description": "The current size of the warm pool."
+     }
+    },
+    "required": [
+     "AutoScalingGroupName",
+     "AvailabilityZones",
+     "CreatedTime",
+     "DefaultCooldown",
+     "DesiredCapacity",
+     "HealthCheckType",
+     "MaxSize",
+     "MinSize"
+    ]
+   },
+   "AutoScalingGroupNamesType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupNames": {
+      "type": "array",
+      "description": "The names of the Auto Scaling groups. By default, you can only specify up to 50 names. You can optionally increase this limit using the MaxRecords property. If you omit this property, all Auto Scaling groups are described.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "Filters": {
+      "type": "array",
+      "description": "One or more filters to limit the results based on specific tags.",
+      "items": {
+       "$ref": "Filter"
+      }
+     },
+     "IncludeInstances": {
+      "type": "boolean",
+      "description": "Specifies whether to include information about Amazon EC2 instances in the response. When set to true (default), the response includes instance details."
+     },
+     "IncludeManagedResources": {
+      "type": "boolean",
+      "description": "Specifies whether to include managed Auto Scaling groups in the response. When set to true (default), the response includes managed Auto Scaling groups."
+     },
+     "MaxRecords": {
+      "type": "integer",
+      "description": "The maximum number of items to return with this call. The default value is 50 and the maximum value is 100. A response can contain fewer items than the value specified by MaxRecords, even when more items are available. To retrieve the additional items, use the NextToken value in a subsequent call rather than relying…"
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     }
+    }
+   },
+   "AvailabilityZoneDistribution": {
+    "type": "object",
+    "description": "Describes an Availability Zone distribution.",
+    "properties": {
+     "CapacityDistributionStrategy": {
+      "type": "string",
+      "description": "If launches fail in an Availability Zone, the following strategies are available. The default is balanced-best-effort. balanced-only - If launches fail in an Availability Zone, Auto Scaling will continue to attempt to launch in the unhealthy zone to preserve a balanced distribution. balanced-best-effort - If launches…",
+      "enum": [
+       "balanced-best-effort",
+       "balanced-only",
+       "reservations-then-balanced"
+      ]
+     }
+    }
+   },
+   "AvailabilityZoneImpairmentPolicy": {
+    "type": "object",
+    "description": "Describes an Availability Zone impairment policy.",
+    "properties": {
+     "ImpairedZoneHealthCheckBehavior": {
+      "type": "string",
+      "description": "Specifies the health check behavior for the impaired Availability Zone in an active zonal shift. If you select Replace unhealthy, instances that appear unhealthy will be replaced in all Availability Zones. If you select Ignore unhealthy, instances will not be replaced in the Availability Zone with the active zonal…",
+      "enum": [
+       "IgnoreUnhealthy",
+       "ReplaceUnhealthy"
+      ]
+     },
+     "ZonalShiftEnabled": {
+      "type": "boolean",
+      "description": "If true, enable zonal shift for your Auto Scaling group."
+     }
+    }
+   },
+   "BaselineEbsBandwidthMbpsRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the BaselineEbsBandwidthMbps object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The maximum value in Mbps."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The minimum value in Mbps."
+     }
+    }
+   },
+   "BaselinePerformanceFactorsRequest": {
+    "type": "object",
+    "description": "The baseline performance to consider, using an instance family as a baseline reference. The instance family establishes the lowest acceptable level of performance. Auto Scaling uses this baseline to guide instance type selection, but there is no guarantee that the selected instance types will always exceed the…",
+    "properties": {
+     "Cpu": {
+      "description": "The CPU performance to consider, using an instance family as the baseline reference.",
+      "$ref": "CpuPerformanceFactorRequest"
+     }
+    }
+   },
+   "CapacityReservationSpecification": {
+    "type": "object",
+    "description": "Describes the Capacity Reservation preference and targeting options. If you specify open or none for CapacityReservationPreference, do not specify a CapacityReservationTarget.",
+    "properties": {
+     "CapacityReservationPreference": {
+      "type": "string",
+      "description": "The capacity reservation preference. The following options are available: capacity-reservations-only - Auto Scaling will only launch instances into a Capacity Reservation or Capacity Reservation resource group. If capacity isn't available, instances will fail to launch. capacity-reservations-first - Auto Scaling will…",
+      "enum": [
+       "capacity-reservations-first",
+       "capacity-reservations-only",
+       "default",
+       "none"
+      ]
+     },
+     "CapacityReservationTarget": {
+      "description": "Describes a target Capacity Reservation or Capacity Reservation resource group.",
+      "$ref": "CapacityReservationTarget"
+     }
+    }
+   },
+   "CapacityReservationTarget": {
+    "type": "object",
+    "description": "The target for the Capacity Reservation. Specify Capacity Reservations IDs or Capacity Reservation resource group ARNs.",
+    "properties": {
+     "CapacityReservationIds": {
+      "type": "array",
+      "description": "The Capacity Reservation IDs to launch instances into.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CapacityReservationResourceGroupArns": {
+      "type": "array",
+      "description": "The resource group ARNs of the Capacity Reservation to launch instances into.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "CpuPerformanceFactorRequest": {
+    "type": "object",
+    "description": "The CPU performance to consider, using an instance family as the baseline reference.",
+    "properties": {
+     "References": {
+      "type": "array",
+      "description": "Specify an instance family to use as the baseline reference for CPU performance. All instance types that match your specified attributes will be compared against the CPU performance of the referenced instance family, regardless of CPU manufacturer or architecture differences. Currently only one instance family can be…",
+      "items": {
+       "$ref": "PerformanceFactorReferenceRequest"
+      }
+     }
+    }
+   },
+   "CreateAutoScalingGroupType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group. This name must be unique per Region per account. The name can contain any ASCII character 33 to 126 including most punctuation characters, digits, and upper and lowercased letters. You cannot use a colon (:) in the name."
+     },
+     "AvailabilityZoneDistribution": {
+      "description": "The instance capacity distribution across Availability Zones.",
+      "$ref": "AvailabilityZoneDistribution"
+     },
+     "AvailabilityZoneIds": {
+      "type": "array",
+      "description": "A list of Availability Zone IDs where the Auto Scaling group can launch instances. You cannot specify both AvailabilityZones and AvailabilityZoneIds in the same request.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AvailabilityZoneImpairmentPolicy": {
+      "description": "The policy for Availability Zone impairment.",
+      "$ref": "AvailabilityZoneImpairmentPolicy"
+     },
+     "AvailabilityZones": {
+      "type": "array",
+      "description": "A list of Availability Zones where instances in the Auto Scaling group can be created. Used for launching into the default VPC subnet in each Availability Zone when not using the VPCZoneIdentifier property, or for attaching a network interface when an existing network interface ID is specified in a launch template.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CapacityRebalance": {
+      "type": "boolean",
+      "description": "Indicates whether Capacity Rebalancing is enabled. Otherwise, Capacity Rebalancing is disabled. When you turn on Capacity Rebalancing, Amazon EC2 Auto Scaling attempts to launch a Spot Instance whenever Amazon EC2 notifies that a Spot Instance is at an elevated risk of interruption. After launching a new instance, it…"
+     },
+     "CapacityReservationSpecification": {
+      "description": "The capacity reservation specification for the Auto Scaling group.",
+      "$ref": "CapacityReservationSpecification"
+     },
+     "Context": {
+      "type": "string",
+      "description": "Reserved."
+     },
+     "DefaultCooldown": {
+      "type": "integer",
+      "description": "Only needed if you use simple scaling policies. The amount of time, in seconds, between one scaling activity ending and another one starting due to simple scaling policies. For more information, see Scaling cooldowns for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide. Default: 300 seconds"
+     },
+     "DefaultInstanceWarmup": {
+      "type": "integer",
+      "description": "The amount of time, in seconds, until a new instance is considered to have finished initializing and resource consumption to become stable after it enters the InService state. During an instance refresh, Amazon EC2 Auto Scaling waits for the warm-up period after it replaces an instance before it moves on to replacing…"
+     },
+     "DeletionProtection": {
+      "type": "string",
+      "description": "The deletion protection setting for the Auto Scaling group. This setting helps safeguard your Auto Scaling group and its instances by controlling whether the DeleteAutoScalingGroup operation is allowed. When deletion protection is enabled, users cannot delete the Auto Scaling group according to the specified…",
+      "enum": [
+       "none",
+       "prevent-all-deletion",
+       "prevent-force-deletion"
+      ]
+     },
+     "DesiredCapacity": {
+      "type": "integer",
+      "description": "The desired capacity is the initial capacity of the Auto Scaling group at the time of its creation and the capacity it attempts to maintain. It can scale beyond this capacity if you configure auto scaling. This number must be greater than or equal to the minimum size of the group and less than or equal to the maximum…"
+     },
+     "DesiredCapacityType": {
+      "type": "string",
+      "description": "The unit of measurement for the value specified for desired capacity. Amazon EC2 Auto Scaling supports DesiredCapacityType for attribute-based instance type selection only. For more information, see Create a mixed instances group using attribute-based instance type selection in the Amazon EC2 Auto Scaling User Guide.…"
+     },
+     "HealthCheckGracePeriod": {
+      "type": "integer",
+      "description": "The amount of time, in seconds, that Amazon EC2 Auto Scaling waits before checking the health status of an EC2 instance that has come into service and marking it unhealthy due to a failed health check. This is useful if your instances do not immediately pass their health checks after they enter the InService state.…"
+     },
+     "HealthCheckType": {
+      "type": "string",
+      "description": "A comma-separated value string of one or more health check types. The valid values are EC2, EBS, ELB, and VPC_LATTICE. EC2 is the default health check and cannot be disabled. For more information, see Health checks for instances in an Auto Scaling group in the Amazon EC2 Auto Scaling User Guide. Only specify EC2 if…"
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The ID of the instance used to base the launch configuration on. If specified, Amazon EC2 Auto Scaling uses the configuration values from the specified instance to create a new launch configuration. To get the instance ID, use the Amazon EC2 DescribeInstances API operation. For more information, see Create an Auto…"
+     },
+     "InstanceLifecyclePolicy": {
+      "description": "The instance lifecycle policy for the Auto Scaling group. This policy controls instance behavior when an instance transitions through its lifecycle states. Configure retention triggers to specify when instances should move to a Retained state instead of automatic termination. For more information, see Control instance…",
+      "$ref": "InstanceLifecyclePolicy"
+     },
+     "InstanceMaintenancePolicy": {
+      "description": "An instance maintenance policy. For more information, see Set instance maintenance policy in the Amazon EC2 Auto Scaling User Guide.",
+      "$ref": "InstanceMaintenancePolicy"
+     },
+     "LaunchConfigurationName": {
+      "type": "string",
+      "description": "The name of the launch configuration to use to launch instances. Conditional: You must specify either a launch template ( LaunchTemplate or MixedInstancesPolicy ) or a launch configuration ( LaunchConfigurationName or InstanceId )."
+     },
+     "LaunchTemplate": {
+      "description": "Information used to specify the launch template and version to use to launch instances. Conditional: You must specify either a launch template ( LaunchTemplate or MixedInstancesPolicy ) or a launch configuration ( LaunchConfigurationName or InstanceId ). The launch template that is specified must be configured for use…",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "LifecycleHookSpecificationList": {
+      "type": "array",
+      "description": "One or more lifecycle hooks to add to the Auto Scaling group before instances are launched.",
+      "items": {
+       "$ref": "LifecycleHookSpecification"
+      }
+     },
+     "LoadBalancerNames": {
+      "type": "array",
+      "description": "A list of Classic Load Balancers associated with this Auto Scaling group. For Application Load Balancers, Network Load Balancers, and Gateway Load Balancers, specify the TargetGroupARNs property instead.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "MaxInstanceLifetime": {
+      "type": "integer",
+      "description": "The maximum amount of time, in seconds, that an instance can be in service. The default is null. If specified, the value must be either 0 or a number equal to or greater than 86,400 seconds (1 day). For more information, see Replace Auto Scaling instances based on maximum instance lifetime in the Amazon EC2 Auto…"
+     },
+     "MaxSize": {
+      "type": "integer",
+      "description": "The maximum size of the group. With a mixed instances policy that uses instance weighting, Amazon EC2 Auto Scaling may need to go above MaxSize to meet your capacity requirements. In this event, Amazon EC2 Auto Scaling will never go above MaxSize by more than your largest instance weight (weights that define how many…"
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum size of the group."
+     },
+     "MixedInstancesPolicy": {
+      "description": "The mixed instances policy. For more information, see Auto Scaling groups with multiple instance types and purchase options in the Amazon EC2 Auto Scaling User Guide. To learn how to prioritize multiple capacity types, see Use Distribution Segments to target multiple capacity types in the Amazon EC2 Auto Scaling User…",
+      "$ref": "MixedInstancesPolicy"
+     },
+     "NewInstancesProtectedFromScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether newly launched instances are protected from termination by Amazon EC2 Auto Scaling when scaling in. For more information about preventing instances from terminating on scale in, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "Operator": {
+      "description": "The entity that manages the Auto Scaling group. If you specify this parameter, Amazon EC2 Auto Scaling passes the operator identity to EC2 for instance launches and only allows the designated operator to make changes to the Auto Scaling group. All mutating API calls from non-operator callers are rejected with an…",
+      "$ref": "Operator"
+     },
+     "PlacementGroup": {
+      "type": "string",
+      "description": "The name of the placement group into which to launch your instances. For more information, see Placement groups in the Amazon EC2 User Guide. A cluster placement group is a logical grouping of instances within a single Availability Zone. You cannot specify multiple Availability Zones and a cluster placement group."
+     },
+     "ServiceLinkedRoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the service-linked role that the Auto Scaling group uses to call other Amazon Web Services service on your behalf. By default, Amazon EC2 Auto Scaling uses a service-linked role named AWSServiceRoleForAutoScaling, which it creates if it does not exist. For more information, see…"
+     },
+     "SkipZonalShiftValidation": {
+      "type": "boolean",
+      "description": "If you enable zonal shift with cross-zone disabled load balancers, capacity could become imbalanced across Availability Zones. To skip the validation, specify true. For more information, see Auto Scaling group zonal shift in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "One or more tags. You can tag your Auto Scaling group and propagate the tags to the Amazon EC2 instances it launches. Tags are not propagated to Amazon EBS volumes. To add tags to Amazon EBS volumes, specify the tags in a launch template but use caution. If the launch template specifies an instance tag with a key that…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "TargetGroupARNs": {
+      "type": "array",
+      "description": "The Amazon Resource Names (ARN) of the Elastic Load Balancing target groups to associate with the Auto Scaling group. Instances are registered as targets with the target groups. The target groups receive incoming traffic and route requests to one or more registered targets. For more information, see Use Elastic Load…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "TerminationPolicies": {
+      "type": "array",
+      "description": "A policy or a list of policies that are used to select the instance to terminate. These policies are executed in the order that you list them. For more information, see Configure termination policies for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide. Valid values: Default | AllocationStrategy |…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "TrafficSources": {
+      "type": "array",
+      "description": "The list of traffic sources to attach to this Auto Scaling group. You can use any of the following as traffic sources for an Auto Scaling group: Classic Load Balancer, Application Load Balancer, Gateway Load Balancer, Network Load Balancer, and VPC Lattice.",
+      "items": {
+       "$ref": "TrafficSourceIdentifier"
+      }
+     },
+     "VPCZoneIdentifier": {
+      "type": "string",
+      "description": "A comma-separated list of subnet IDs for a virtual private cloud (VPC) where instances in the Auto Scaling group can be created. If you specify VPCZoneIdentifier with AvailabilityZones, the subnets that you specify must reside in those Availability Zones."
+     }
+    },
+    "required": [
+     "AutoScalingGroupName",
+     "MaxSize",
+     "MinSize"
+    ]
+   },
+   "CustomizedMetricSpecification": {
+    "type": "object",
+    "description": "Represents a CloudWatch metric of your choosing for a target tracking scaling policy to use with Amazon EC2 Auto Scaling. To create your customized metric specification: Add values for each required property from CloudWatch. You can use an existing metric, or a new metric that you create. To use your own metric, you…",
+    "properties": {
+     "Dimensions": {
+      "type": "array",
+      "description": "The dimensions of the metric. Conditional: If you published your metric with dimensions, you must specify the same dimensions in your scaling policy.",
+      "items": {
+       "$ref": "MetricDimension"
+      }
+     },
+     "MetricName": {
+      "type": "string",
+      "description": "The name of the metric. To get the exact metric name, namespace, and dimensions, inspect the Metric object that is returned by a call to ListMetrics."
+     },
+     "Metrics": {
+      "type": "array",
+      "description": "The metrics to include in the target tracking scaling policy, as a metric data query. This can include both raw metric and metric math expressions.",
+      "items": {
+       "$ref": "TargetTrackingMetricDataQuery"
+      }
+     },
+     "Namespace": {
+      "type": "string",
+      "description": "The namespace of the metric."
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The period of the metric in seconds. The default value is 60. Accepted values are 10, 30, and 60. For high resolution metric, set the value to less than 60. For more information, see Create a target tracking policy using high-resolution metrics for faster response."
+     },
+     "Statistic": {
+      "type": "string",
+      "description": "The statistic of the metric.",
+      "enum": [
+       "Average",
+       "Maximum",
+       "Minimum",
+       "SampleCount",
+       "Sum"
+      ]
+     },
+     "Unit": {
+      "type": "string",
+      "description": "The unit of the metric. For a complete list of the units that CloudWatch supports, see the MetricDatum data type in the Amazon CloudWatch API Reference."
+     }
+    }
+   },
+   "DeleteAutoScalingGroupType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "ForceDelete": {
+      "type": "boolean",
+      "description": "Specifies that the group is to be deleted along with all instances associated with the group, without waiting for all instances to be terminated. This action also deletes any outstanding lifecycle actions associated with the group."
+     }
+    },
+    "required": [
+     "AutoScalingGroupName"
+    ]
+   },
+   "DeletePolicyType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "PolicyName": {
+      "type": "string",
+      "description": "The name or Amazon Resource Name (ARN) of the policy."
+     }
+    },
+    "required": [
+     "PolicyName"
+    ]
+   },
+   "DeleteScheduledActionType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "ScheduledActionName": {
+      "type": "string",
+      "description": "The name of the action to delete."
+     }
+    },
+    "required": [
+     "AutoScalingGroupName",
+     "ScheduledActionName"
+    ]
+   },
+   "DescribePoliciesType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "IncludeManagedResources": {
+      "type": "boolean",
+      "description": "Specifies whether to include scaling policies for managed Auto Scaling groups in the response. When set to true (default), the response includes scaling policies for managed Auto Scaling groups."
+     },
+     "MaxRecords": {
+      "type": "integer",
+      "description": "The maximum number of items to be returned with each call. The default value is 50 and the maximum value is 100. A response can contain fewer items than the value specified by MaxRecords, even when more items are available. To retrieve the additional items, use the NextToken value in a subsequent call rather than…"
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "PolicyNames": {
+      "type": "array",
+      "description": "The names of one or more policies. If you omit this property, all policies are described. If a group name is provided, the results are limited to that group. If you specify an unknown policy name, it is ignored with no error. Array Members: Maximum number of 50 items.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "PolicyTypes": {
+      "type": "array",
+      "description": "One or more policy types. The valid values are SimpleScaling, StepScaling, TargetTrackingScaling, and PredictiveScaling.",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "DescribeScheduledActionsType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "EndTime": {
+      "description": "The latest scheduled start time to return. If scheduled action names are provided, this property is ignored.",
+      "format": "timestamp"
+     },
+     "IncludeManagedResources": {
+      "type": "boolean",
+      "description": "Specifies whether to include scheduled actions for managed Auto Scaling groups in the response. When set to true (default), the response includes scheduled actions for managed Auto Scaling groups."
+     },
+     "MaxRecords": {
+      "type": "integer",
+      "description": "The maximum number of items to return with this call. The default value is 50 and the maximum value is 100. A response can contain fewer items than the value specified by MaxRecords, even when more items are available. To retrieve the additional items, use the NextToken value in a subsequent call rather than relying…"
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The token for the next set of items to return. (You received this token from a previous call.)"
+     },
+     "ScheduledActionNames": {
+      "type": "array",
+      "description": "The names of one or more scheduled actions. If you omit this property, all scheduled actions are described. If you specify an unknown scheduled action, it is ignored with no error. Array Members: Maximum number of 50 actions.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "StartTime": {
+      "description": "The earliest scheduled start time to return. If scheduled action names are provided, this property is ignored.",
+      "format": "timestamp"
+     }
+    }
+   },
+   "DistributionSegment": {
+    "type": "object",
+    "description": "Use this structure to specify the capacity types that Amazon EC2 Auto Scaling prioritizes when it launches instances.",
+    "properties": {
+     "TargetCapacityTypes": {
+      "type": "array",
+      "description": "The capacity types to prioritize, in order. Amazon EC2 Auto Scaling attempts to launch instances in the priority order of the capacity types, and within each capacity type, in the order of instance types listed in your launch template Overrides. The following lists the valid values: on-demand-capacity-reservation…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "capacity-block",
+        "interruptible-capacity-reservation",
+        "on-demand",
+        "on-demand-capacity-reservation"
+       ]
+      }
+     }
+    }
+   },
+   "EnabledMetric": {
+    "type": "object",
+    "description": "Describes an enabled Auto Scaling group metric.",
+    "properties": {
+     "Granularity": {
+      "type": "string",
+      "description": "The granularity of the metric. The only valid value is 1Minute."
+     },
+     "Metric": {
+      "type": "string",
+      "description": "One of the following metrics: GroupMinSize GroupMaxSize GroupDesiredCapacity GroupInServiceInstances GroupPendingInstances GroupStandbyInstances GroupTerminatingInstances GroupTotalInstances GroupInServiceCapacity GroupPendingCapacity GroupStandbyCapacity GroupTerminatingCapacity GroupTotalCapacity…"
+     }
+    }
+   },
+   "Filter": {
+    "type": "object",
+    "description": "Describes a filter that is used to return a more specific list of results from a describe operation. If you specify multiple filters, the filters are automatically logically joined with an AND, and the request returns only the results that match all of the specified filters. For more information, see Tag Auto Scaling…",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the filter. The valid values for Name depend on which API operation you're using with the filter. DescribeAutoScalingGroups Valid values for Name include the following: tag-key - Accepts tag keys. The results only include information about the Auto Scaling groups associated with these tag keys. tag-value -…"
+     },
+     "Values": {
+      "type": "array",
+      "description": "One or more filter values. Filter values are case-sensitive. If you specify multiple values for a filter, the values are automatically logically joined with an OR, and the request returns all results that match any of the specified values. DescribeAutoScalingGroups example: Specify \"tag:environment\" for the filter…",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Instance": {
+    "type": "object",
+    "description": "Describes an EC2 instance.",
+    "properties": {
+     "AvailabilityZone": {
+      "type": "string",
+      "description": "The Availability Zone in which the instance is running."
+     },
+     "AvailabilityZoneId": {
+      "type": "string",
+      "description": "The Availability Zone ID where the instance was launched."
+     },
+     "HealthStatus": {
+      "type": "string",
+      "description": "The last reported health status of the instance. Healthy means that the instance is healthy and should remain in service. Unhealthy means that the instance is unhealthy and that Amazon EC2 Auto Scaling should terminate and replace it."
+     },
+     "ImageId": {
+      "type": "string",
+      "description": "The ID of the Amazon Machine Image (AMI) used for the instance's current root volume. This value reflects the most recent AMI applied to the instance, including updates made through root volume replacement operations. This field appears for: Instances with root volume replacements through Instance Refresh Instances…"
+     },
+     "InstanceId": {
+      "type": "string",
+      "description": "The ID of the instance."
+     },
+     "InstanceType": {
+      "type": "string",
+      "description": "The instance type of the EC2 instance."
+     },
+     "LaunchConfigurationName": {
+      "type": "string",
+      "description": "The launch configuration associated with the instance."
+     },
+     "LaunchTemplate": {
+      "description": "The launch template for the instance.",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "LifecycleState": {
+      "type": "string",
+      "description": "A description of the current lifecycle state. The Quarantined state is not used. For more information, see Amazon EC2 Auto Scaling instance lifecycle in the Amazon EC2 Auto Scaling User Guide.",
+      "enum": [
+       "Detached",
+       "Detaching",
+       "EnteringStandby",
+       "InService",
+       "Pending",
+       "Pending:Proceed",
+       "Pending:Wait",
+       "Quarantined",
+       "ReplacingRootVolume",
+       "ReplacingRootVolume:Proceed",
+       "ReplacingRootVolume:Wait",
+       "RootVolumeReplaced",
+       "Standby",
+       "Terminated",
+       "Terminating",
+       "Terminating:Proceed",
+       "Terminating:Retained",
+       "Terminating:Wait",
+       "Warmed:Hibernated",
+       "Warmed:Pending",
+       "Warmed:Pending:Proceed",
+       "Warmed:Pending:Retained",
+       "Warmed:Pending:Wait",
+       "Warmed:Running",
+       "Warmed:Stopped",
+       "Warmed:Terminated",
+       "Warmed:Terminating",
+       "Warmed:Terminating:Proceed",
+       "Warmed:Terminating:Retained",
+       "Warmed:Terminating:Wait"
+      ]
+     },
+     "ProtectedFromScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether the instance is protected from termination by Amazon EC2 Auto Scaling when scaling in."
+     },
+     "WeightedCapacity": {
+      "type": "string",
+      "description": "The number of capacity units contributed by the instance based on its instance type. Valid Range: Minimum value of 1. Maximum value of 999."
+     }
+    },
+    "required": [
+     "AvailabilityZone",
+     "HealthStatus",
+     "InstanceId",
+     "LifecycleState",
+     "ProtectedFromScaleIn"
+    ]
+   },
+   "InstanceLifecyclePolicy": {
+    "type": "object",
+    "description": "The instance lifecycle policy for the Auto Scaling group. This policy controls instance behavior when an instance transitions through its lifecycle states. Configure retention triggers to specify when instances should move to a Retained state instead of automatic termination. For more information, see Control instance…",
+    "properties": {
+     "RetentionTriggers": {
+      "description": "Specifies the conditions that trigger instance retention behavior. These triggers determine when instances should move to a Retained state instead of automatic termination. This allows you to maintain control over instance management when lifecycles transition and operations fail.",
+      "$ref": "RetentionTriggers"
+     }
+    }
+   },
+   "InstanceMaintenancePolicy": {
+    "type": "object",
+    "description": "Describes an instance maintenance policy. For more information, see Set instance maintenance policy in the Amazon EC2 Auto Scaling User Guide.",
+    "properties": {
+     "MaxHealthyPercentage": {
+      "type": "integer",
+      "description": "Specifies the upper threshold as a percentage of the desired capacity of the Auto Scaling group. It represents the maximum percentage of the group that can be in service and healthy, or pending, to support your workload when replacing instances. Value range is 100 to 200. To clear a previously set value, specify a…"
+     },
+     "MinHealthyPercentage": {
+      "type": "integer",
+      "description": "Specifies the lower threshold as a percentage of the desired capacity of the Auto Scaling group. It represents the minimum percentage of the group to keep in service, healthy, and ready to use to support your workload when replacing instances. Value range is 0 to 100. To clear a previously set value, specify a value…"
+     }
+    }
+   },
+   "InstanceRequirements": {
+    "type": "object",
+    "description": "The attributes for the instance types for a mixed instances policy. Amazon EC2 Auto Scaling uses your specified requirements to identify instance types. Then, it uses your On-Demand and Spot allocation strategies to launch instances from these instance types. When you specify multiple attributes, you get instance…",
+    "properties": {
+     "AcceleratorCount": {
+      "description": "The minimum and maximum number of accelerators (GPUs, FPGAs, or Amazon Web Services Inferentia chips) for an instance type. To exclude accelerator-enabled instance types, set Max to 0. Default: No minimum or maximum limits",
+      "$ref": "AcceleratorCountRequest"
+     },
+     "AcceleratorManufacturers": {
+      "type": "array",
+      "description": "Indicates whether instance types must have accelerators by specific manufacturers. For instance types with NVIDIA devices, specify nvidia. For instance types with AMD devices, specify amd. For instance types with Amazon Web Services devices, specify amazon-web-services. For instance types with Xilinx devices, specify…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "amazon-web-services",
+        "amd",
+        "nvidia",
+        "xilinx"
+       ]
+      }
+     },
+     "AcceleratorNames": {
+      "type": "array",
+      "description": "Lists the accelerators that must be on an instance type. For instance types with NVIDIA A100 GPUs, specify a100. For instance types with NVIDIA V100 GPUs, specify v100. For instance types with NVIDIA K80 GPUs, specify k80. For instance types with NVIDIA T4 GPUs, specify t4. For instance types with NVIDIA M60 GPUs,…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "a100",
+        "k80",
+        "m60",
+        "radeon-pro-v520",
+        "t4",
+        "v100",
+        "vu9p"
+       ]
+      }
+     },
+     "AcceleratorTotalMemoryMiB": {
+      "description": "The minimum and maximum total memory size for the accelerators on an instance type, in MiB. Default: No minimum or maximum limits",
+      "$ref": "AcceleratorTotalMemoryMiBRequest"
+     },
+     "AcceleratorTypes": {
+      "type": "array",
+      "description": "Lists the accelerator types that must be on an instance type. For instance types with GPU accelerators, specify gpu. For instance types with FPGA accelerators, specify fpga. For instance types with inference accelerators, specify inference. Default: Any accelerator type",
+      "items": {
+       "type": "string",
+       "enum": [
+        "fpga",
+        "gpu",
+        "inference"
+       ]
+      }
+     },
+     "AllowedInstanceTypes": {
+      "type": "array",
+      "description": "The instance types to apply your specified attributes against. All other instance types are ignored, even if they match your specified attributes. You can use strings with one or more wild cards, represented by an asterisk ( * ), to allow an instance type, size, or generation. The following are examples: m5.8xlarge,…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "BareMetal": {
+      "type": "string",
+      "description": "Indicates whether bare metal instance types are included, excluded, or required. Default: excluded",
+      "enum": [
+       "excluded",
+       "included",
+       "required"
+      ]
+     },
+     "BaselineEbsBandwidthMbps": {
+      "description": "The minimum and maximum baseline bandwidth performance for an instance type, in Mbps. For more information, see Amazon EBS–optimized instances in the Amazon EC2 User Guide. Default: No minimum or maximum limits",
+      "$ref": "BaselineEbsBandwidthMbpsRequest"
+     },
+     "BaselinePerformanceFactors": {
+      "description": "The baseline performance factors for the instance requirements.",
+      "$ref": "BaselinePerformanceFactorsRequest"
+     },
+     "BurstablePerformance": {
+      "type": "string",
+      "description": "Indicates whether burstable performance instance types are included, excluded, or required. For more information, see Burstable performance instances in the Amazon EC2 User Guide. Default: excluded",
+      "enum": [
+       "excluded",
+       "included",
+       "required"
+      ]
+     },
+     "CpuManufacturers": {
+      "type": "array",
+      "description": "Lists which specific CPU manufacturers to include. For instance types with Intel CPUs, specify intel. For instance types with AMD CPUs, specify amd. For instance types with Amazon Web Services CPUs, specify amazon-web-services. For instance types with Apple CPUs, specify apple. Don't confuse the CPU hardware…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "amazon-web-services",
+        "amd",
+        "apple",
+        "intel"
+       ]
+      }
+     },
+     "ExcludedInstanceTypes": {
+      "type": "array",
+      "description": "The instance types to exclude. You can use strings with one or more wild cards, represented by an asterisk ( * ), to exclude an instance family, type, size, or generation. The following are examples: m5.8xlarge, c5*.*, m5a.*, r*, *3*. For example, if you specify c5*, you are excluding the entire C5 instance family,…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "InstanceGenerations": {
+      "type": "array",
+      "description": "Indicates whether current or previous generation instance types are included. For current generation instance types, specify current. The current generation includes EC2 instance types currently recommended for use. This typically includes the latest two to three generations in each instance family. For more…",
+      "items": {
+       "type": "string",
+       "enum": [
+        "current",
+        "previous"
+       ]
+      }
+     },
+     "LocalStorage": {
+      "type": "string",
+      "description": "Indicates whether instance types with instance store volumes are included, excluded, or required. For more information, see Amazon EC2 instance store in the Amazon EC2 User Guide. Default: included",
+      "enum": [
+       "excluded",
+       "included",
+       "required"
+      ]
+     },
+     "LocalStorageTypes": {
+      "type": "array",
+      "description": "Indicates the type of local storage that is required. For instance types with hard disk drive (HDD) storage, specify hdd. For instance types with solid state drive (SSD) storage, specify ssd. Default: Any local storage type",
+      "items": {
+       "type": "string",
+       "enum": [
+        "hdd",
+        "ssd"
+       ]
+      }
+     },
+     "MaxSpotPriceAsPercentageOfOptimalOnDemandPrice": {
+      "type": "integer",
+      "description": "[Price protection] The price protection threshold for Spot Instances, as a percentage of an identified On-Demand price. The identified On-Demand price is the price of the lowest priced current generation C, M, or R instance type with your specified attributes. If no current generation C, M, or R instance type matches…"
+     },
+     "MemoryGiBPerVCpu": {
+      "description": "The minimum and maximum amount of memory per vCPU for an instance type, in GiB. Default: No minimum or maximum limits",
+      "$ref": "MemoryGiBPerVCpuRequest"
+     },
+     "MemoryMiB": {
+      "description": "The minimum and maximum instance memory size for an instance type, in MiB.",
+      "$ref": "MemoryMiBRequest"
+     },
+     "NetworkBandwidthGbps": {
+      "description": "The minimum and maximum amount of network bandwidth, in gigabits per second (Gbps). Default: No minimum or maximum limits",
+      "$ref": "NetworkBandwidthGbpsRequest"
+     },
+     "NetworkInterfaceCount": {
+      "description": "The minimum and maximum number of network interfaces for an instance type. Default: No minimum or maximum limits",
+      "$ref": "NetworkInterfaceCountRequest"
+     },
+     "OnDemandMaxPricePercentageOverLowestPrice": {
+      "type": "integer",
+      "description": "[Price protection] The price protection threshold for On-Demand Instances, as a percentage higher than an identified On-Demand price. The identified On-Demand price is the price of the lowest priced current generation C, M, or R instance type with your specified attributes. If no current generation C, M, or R instance…"
+     },
+     "RequireHibernateSupport": {
+      "type": "boolean",
+      "description": "Indicates whether instance types must provide On-Demand Instance hibernation support. Default: false"
+     },
+     "SpotMaxPricePercentageOverLowestPrice": {
+      "type": "integer",
+      "description": "[Price protection] The price protection threshold for Spot Instances, as a percentage higher than an identified Spot price. The identified Spot price is the price of the lowest priced current generation C, M, or R instance type with your specified attributes. If no current generation C, M, or R instance type matches…"
+     },
+     "TotalLocalStorageGB": {
+      "description": "The minimum and maximum total local storage size for an instance type, in GB. Default: No minimum or maximum limits",
+      "$ref": "TotalLocalStorageGBRequest"
+     },
+     "VCpuCount": {
+      "description": "The minimum and maximum number of vCPUs for an instance type.",
+      "$ref": "VCpuCountRequest"
+     }
+    },
+    "required": [
+     "MemoryMiB",
+     "VCpuCount"
+    ]
+   },
+   "InstanceReusePolicy": {
+    "type": "object",
+    "description": "Describes an instance reuse policy for a warm pool. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide.",
+    "properties": {
+     "ReuseOnScaleIn": {
+      "type": "boolean",
+      "description": "Specifies whether instances in the Auto Scaling group can be returned to the warm pool on scale in."
+     }
+    }
+   },
+   "InstancesDistribution": {
+    "type": "object",
+    "description": "Use this structure to specify how a mixed instances policy distributes capacity across On-Demand, Spot, and supported Capacity Reservation types, and to specify the allocation strategies that are used to fulfill the capacity.",
+    "properties": {
+     "DistributionSegments": {
+      "type": "array",
+      "description": "The Distribution Segments configuration. Each segment contains an ordered list of capacity types to prioritize. For more information, see Use Distribution Segments to target multiple capacity types in the Amazon EC2 Auto Scaling User Guide.",
+      "items": {
+       "$ref": "DistributionSegment"
+      }
+     },
+     "OnDemandAllocationStrategy": {
+      "type": "string",
+      "description": "The allocation strategy to apply to your On-Demand Instances when they are launched. Possible instance types are determined by the launch template overrides that you specify. The following lists the valid values: lowest-price Uses price to determine which instance types are the highest priority, launching the lowest…"
+     },
+     "OnDemandBaseCapacity": {
+      "type": "integer",
+      "description": "The minimum amount of the Auto Scaling group's capacity that must be fulfilled by On-Demand Instances. This base portion is launched first as your group scales. This number has the same unit of measurement as the group's desired capacity. If you change the default unit of measurement (number of instances) by…"
+     },
+     "OnDemandPercentageAboveBaseCapacity": {
+      "type": "integer",
+      "description": "Controls the percentages of On-Demand Instances and Spot Instances for your additional capacity beyond OnDemandBaseCapacity. Expressed as a number (for example, 20 specifies 20% On-Demand Instances, 80% Spot Instances). If set to 100, only On-Demand Instances are used. Default: 100"
+     },
+     "SpotAllocationStrategy": {
+      "type": "string",
+      "description": "The allocation strategy to apply to your Spot Instances when they are launched. Possible instance types are determined by the launch template overrides that you specify. The following lists the valid values: capacity-optimized Requests Spot Instances using pools that are optimally chosen based on the available Spot…"
+     },
+     "SpotInstancePools": {
+      "type": "integer",
+      "description": "The number of Spot Instance pools across which to allocate your Spot Instances. The Spot pools are determined from the different instance types in the overrides. Valid only when the SpotAllocationStrategy is lowest-price. Value must be in the range of 1–20. Default: 2"
+     },
+     "SpotMaxPrice": {
+      "type": "string",
+      "description": "The maximum price per unit hour that you are willing to pay for a Spot Instance. If your maximum price is lower than the Spot price for the instance types that you selected, your Spot Instances are not launched. We do not recommend specifying a maximum price because it can lead to increased interruptions. When Spot…"
+     }
+    }
+   },
+   "LaunchTemplate": {
+    "type": "object",
+    "description": "Use this structure to specify the launch templates and instance types (overrides) for a mixed instances policy.",
+    "properties": {
+     "LaunchTemplateSpecification": {
+      "description": "The launch template.",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "Overrides": {
+      "type": "array",
+      "description": "Any properties that you specify override the same properties in the launch template.",
+      "items": {
+       "$ref": "LaunchTemplateOverrides"
+      }
+     }
+    }
+   },
+   "LaunchTemplateOverrides": {
+    "type": "object",
+    "description": "Use this structure to let Amazon EC2 Auto Scaling do the following when the Auto Scaling group has a mixed instances policy: Override the instance type that is specified in the launch template. Use multiple instance types. Specify the instance types that you want, or define your instance requirements instead and let…",
+    "properties": {
+     "ImageId": {
+      "type": "string",
+      "description": "The ID of the Amazon Machine Image (AMI) to use for instances launched with this override. When using Instance Refresh with ReplaceRootVolume strategy, this specifies the AMI for root volume replacement operations. For ReplaceRootVolume operations: All overrides in the MixedInstancesPolicy must specify an ImageId The…"
+     },
+     "InstanceRequirements": {
+      "description": "The instance requirements. Amazon EC2 Auto Scaling uses your specified requirements to identify instance types. Then, it uses your On-Demand and Spot allocation strategies to launch instances from these instance types. You can specify up to four separate sets of instance requirements per Auto Scaling group. This is…",
+      "$ref": "InstanceRequirements"
+     },
+     "InstanceType": {
+      "type": "string",
+      "description": "The instance type, such as m3.xlarge. You must specify an instance type that is supported in your requested Region and Availability Zones. For more information, see Instance types in the Amazon EC2 User Guide. You can specify up to 40 instance types per Auto Scaling group."
+     },
+     "LaunchTemplateSpecification": {
+      "description": "Provides a launch template for the specified instance type or set of instance requirements. For example, some instance types might require a launch template with a different AMI. If not provided, Amazon EC2 Auto Scaling uses the launch template that's specified in the LaunchTemplate definition. For more information,…",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "WeightedCapacity": {
+      "type": "string",
+      "description": "If you provide a list of instance types to use, you can specify the number of capacity units provided by each instance type in terms of virtual CPUs, memory, storage, throughput, or other relative performance characteristic. When a Spot or On-Demand Instance is launched, the capacity units count toward the desired…"
+     }
+    }
+   },
+   "LaunchTemplateSpecification": {
+    "type": "object",
+    "description": "Describes the launch template and the version of the launch template that Amazon EC2 Auto Scaling uses to launch Amazon EC2 instances. For more information about launch templates, see Launch templates in the Amazon EC2 Auto Scaling User Guide.",
+    "properties": {
+     "LaunchTemplateId": {
+      "type": "string",
+      "description": "The ID of the launch template. To get the template ID, use the Amazon EC2 DescribeLaunchTemplates API operation. New launch templates can be created using the Amazon EC2 CreateLaunchTemplate API. Conditional: You must specify either a LaunchTemplateId or a LaunchTemplateName."
+     },
+     "LaunchTemplateName": {
+      "type": "string",
+      "description": "The name of the launch template. To get the template name, use the Amazon EC2 DescribeLaunchTemplates API operation. New launch templates can be created using the Amazon EC2 CreateLaunchTemplate API. Conditional: You must specify either a LaunchTemplateId or a LaunchTemplateName."
+     },
+     "Version": {
+      "type": "string",
+      "description": "The version number, $Latest, or $Default. To get the version number, use the Amazon EC2 DescribeLaunchTemplateVersions API operation. New launch template versions can be created using the Amazon EC2 CreateLaunchTemplateVersion API. If the value is $Latest, Amazon EC2 Auto Scaling selects the latest version of the…"
+     }
+    }
+   },
+   "LifecycleHookSpecification": {
+    "type": "object",
+    "description": "Describes information used to specify a lifecycle hook for an Auto Scaling group. For more information, see Amazon EC2 Auto Scaling lifecycle hooks in the Amazon EC2 Auto Scaling User Guide.",
+    "properties": {
+     "DefaultResult": {
+      "type": "string",
+      "description": "The action the Auto Scaling group takes when the lifecycle hook timeout elapses or if an unexpected failure occurs. The default value is ABANDON. Valid values: CONTINUE | ABANDON"
+     },
+     "HeartbeatTimeout": {
+      "type": "integer",
+      "description": "The maximum time, in seconds, that can elapse before the lifecycle hook times out. The range is from 30 to 7200 seconds. The default value is 3600 seconds (1 hour)."
+     },
+     "LifecycleHookName": {
+      "type": "string",
+      "description": "The name of the lifecycle hook."
+     },
+     "LifecycleTransition": {
+      "type": "string",
+      "description": "The lifecycle transition. For Auto Scaling groups, there are two major lifecycle transitions. To create a lifecycle hook for scale-out events, specify autoscaling:EC2_INSTANCE_LAUNCHING. To create a lifecycle hook for scale-in events, specify autoscaling:EC2_INSTANCE_TERMINATING."
+     },
+     "NotificationMetadata": {
+      "type": "string",
+      "description": "Additional information that you want to include any time Amazon EC2 Auto Scaling sends a message to the notification target."
+     },
+     "NotificationTargetARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the notification target that Amazon EC2 Auto Scaling sends notifications to when an instance is in a wait state for the lifecycle hook. You can specify an Amazon SNS topic or an Amazon SQS queue."
+     },
+     "RoleARN": {
+      "type": "string",
+      "description": "The ARN of the IAM role that allows the Auto Scaling group to publish to the specified notification target. For information about creating this role, see Prepare to add a lifecycle hook to your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide. Valid only if the notification target is an Amazon SNS topic or…"
+     }
+    },
+    "required": [
+     "LifecycleHookName",
+     "LifecycleTransition"
+    ]
+   },
+   "MemoryGiBPerVCpuRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the MemoryGiBPerVCpu object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "number",
+      "description": "The memory maximum in GiB."
+     },
+     "Min": {
+      "type": "number",
+      "description": "The memory minimum in GiB."
+     }
+    }
+   },
+   "MemoryMiBRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the MemoryMiB object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The memory maximum in MiB."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The memory minimum in MiB."
+     }
+    },
+    "required": [
+     "Min"
+    ]
+   },
+   "Metric": {
+    "type": "object",
+    "description": "Represents a specific metric.",
+    "properties": {
+     "Dimensions": {
+      "type": "array",
+      "description": "The dimensions for the metric. For the list of available dimensions, see the Amazon Web Services documentation available from the table in Amazon Web Services services that publish CloudWatch metrics in the Amazon CloudWatch User Guide. Conditional: If you published your metric with dimensions, you must specify the…",
+      "items": {
+       "$ref": "MetricDimension"
+      }
+     },
+     "MetricName": {
+      "type": "string",
+      "description": "The name of the metric."
+     },
+     "Namespace": {
+      "type": "string",
+      "description": "The namespace of the metric. For more information, see the table in Amazon Web Services services that publish CloudWatch metrics in the Amazon CloudWatch User Guide."
+     }
+    },
+    "required": [
+     "MetricName",
+     "Namespace"
+    ]
+   },
+   "MetricDataQuery": {
+    "type": "object",
+    "description": "The metric data to return. Also defines whether this call is returning data for one metric only, or whether it is performing a math expression on the values of returned metric statistics to create a new time series. A time series is a series of data points, each of which is associated with a timestamp. For more…",
+    "properties": {
+     "Expression": {
+      "type": "string",
+      "description": "The math expression to perform on the returned data, if this object is performing a math expression. This expression can use the Id of the other metrics to refer to those metrics, and can also use the Id of other expressions to use the result of those expressions. Conditional: Within each MetricDataQuery object, you…"
+     },
+     "Id": {
+      "type": "string",
+      "description": "A short name that identifies the object's results in the response. This name must be unique among all MetricDataQuery objects specified for a single scaling policy. If you are performing math expressions on this set of data, this name represents that data and can serve as a variable in the mathematical expression. The…"
+     },
+     "Label": {
+      "type": "string",
+      "description": "A human-readable label for this metric or expression. This is especially useful if this is a math expression, so that you know what the value represents."
+     },
+     "MetricStat": {
+      "description": "Information about the metric data to return. Conditional: Within each MetricDataQuery object, you must specify either Expression or MetricStat, but not both.",
+      "$ref": "MetricStat"
+     },
+     "ReturnData": {
+      "type": "boolean",
+      "description": "Indicates whether to return the timestamps and raw data values of this metric. If you use any math expressions, specify true for this value for only the final math expression that the metric specification is based on. You must specify false for ReturnData for all the other metrics and expressions used in the metric…"
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "MetricDimension": {
+    "type": "object",
+    "description": "Describes the dimension of a metric.",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The name of the dimension."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the dimension."
+     }
+    },
+    "required": [
+     "Name",
+     "Value"
+    ]
+   },
+   "MetricStat": {
+    "type": "object",
+    "description": "This structure defines the CloudWatch metric to return, along with the statistic and unit. For more information about the CloudWatch terminology below, see Amazon CloudWatch concepts in the Amazon CloudWatch User Guide.",
+    "properties": {
+     "Metric": {
+      "description": "The CloudWatch metric to return, including the metric name, namespace, and dimensions. To get the exact metric name, namespace, and dimensions, inspect the Metric object that is returned by a call to ListMetrics.",
+      "$ref": "Metric"
+     },
+     "Stat": {
+      "type": "string",
+      "description": "The statistic to return. It can include any CloudWatch statistic or extended statistic. For a list of valid values, see the table in Statistics in the Amazon CloudWatch User Guide. The most commonly used metrics for predictive scaling are Average and Sum."
+     },
+     "Unit": {
+      "type": "string",
+      "description": "The unit to use for the returned data points. For a complete list of the units that CloudWatch supports, see the MetricDatum data type in the Amazon CloudWatch API Reference."
+     }
+    },
+    "required": [
+     "Metric",
+     "Stat"
+    ]
+   },
+   "MixedInstancesPolicy": {
+    "type": "object",
+    "description": "Use this structure to launch multiple instance types and configure how capacity is distributed across On-Demand, Spot, and supported Capacity Reservation types within a single Auto Scaling group. A mixed instances policy contains information that Amazon EC2 Auto Scaling can use to launch instances, prioritize capacity…",
+    "properties": {
+     "InstancesDistribution": {
+      "description": "The instances distribution.",
+      "$ref": "InstancesDistribution"
+     },
+     "LaunchTemplate": {
+      "description": "One or more launch templates and the instance types (overrides) that are used to launch EC2 instances to fulfill the configured capacities.",
+      "$ref": "LaunchTemplate"
+     }
+    }
+   },
+   "NetworkBandwidthGbpsRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the NetworkBandwidthGbps object when you specify InstanceRequirements for an Auto Scaling group. Setting the minimum bandwidth does not guarantee that your instance will achieve the minimum bandwidth. Amazon EC2 will identify instance types that support the specified minimum…",
+    "properties": {
+     "Max": {
+      "type": "number",
+      "description": "The maximum amount of network bandwidth, in gigabits per second (Gbps)."
+     },
+     "Min": {
+      "type": "number",
+      "description": "The minimum amount of network bandwidth, in gigabits per second (Gbps)."
+     }
+    }
+   },
+   "NetworkInterfaceCountRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the NetworkInterfaceCount object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The maximum number of network interfaces."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The minimum number of network interfaces."
+     }
+    }
+   },
+   "Operator": {
+    "type": "object",
+    "description": "Describes the entity that manages an Auto Scaling group.",
+    "properties": {
+     "Principal": {
+      "type": "string",
+      "description": "The service principal that is authorized to manage the Auto Scaling group. When an operator is specified, only the designated operator service principal can make mutating changes to the Auto Scaling group."
+     }
+    },
+    "required": [
+     "Principal"
+    ]
+   },
+   "PerformanceFactorReferenceRequest": {
+    "type": "object",
+    "description": "Specify an instance family to use as the baseline reference for CPU performance. All instance types that All instance types that match your specified attributes will be compared against the CPU performance of the referenced instance family, regardless of CPU manufacturer or architecture differences. Currently only one…",
+    "properties": {
+     "InstanceFamily": {
+      "type": "string",
+      "description": "The instance family to use as a baseline reference. Make sure that you specify the correct value for the instance family. The instance family is everything before the period (.) in the instance type name. For example, in the instance c6i.large, the instance family is c6i, not c6. For more information, see Amazon EC2…"
+     }
+    }
+   },
+   "PredefinedMetricSpecification": {
+    "type": "object",
+    "description": "Represents a predefined metric for a target tracking scaling policy to use with Amazon EC2 Auto Scaling.",
+    "properties": {
+     "PredefinedMetricType": {
+      "type": "string",
+      "description": "The metric type. The following predefined metrics are available: ASGAverageCPUUtilization - Average CPU utilization of the Auto Scaling group. ASGAverageCPUUtilizationHighResolution - Average CPU utilization of the Auto Scaling group using a high-resolution metric. ASGAverageNetworkIn - Average number of bytes…",
+      "enum": [
+       "ALBRequestCountPerTarget",
+       "ASGAverageCPUUtilization",
+       "ASGAverageCPUUtilizationHighResolution",
+       "ASGAverageNetworkIn",
+       "ASGAverageNetworkOut"
+      ]
+     },
+     "ResourceLabel": {
+      "type": "string",
+      "description": "A label that uniquely identifies a specific Application Load Balancer target group from which to determine the average request count served by your Auto Scaling group. You can't specify a resource label unless the target group is attached to the Auto Scaling group. You create the resource label by appending the final…"
+     }
+    },
+    "required": [
+     "PredefinedMetricType"
+    ]
+   },
+   "PredictiveScalingConfiguration": {
+    "type": "object",
+    "description": "Represents a predictive scaling policy configuration to use with Amazon EC2 Auto Scaling.",
+    "properties": {
+     "MaxCapacityBreachBehavior": {
+      "type": "string",
+      "description": "Defines the behavior that should be applied if the forecast capacity approaches or exceeds the maximum capacity of the Auto Scaling group. Defaults to HonorMaxCapacity if not specified. The following are possible values: HonorMaxCapacity - Amazon EC2 Auto Scaling can't increase the maximum capacity of the group when…",
+      "enum": [
+       "HonorMaxCapacity",
+       "IncreaseMaxCapacity"
+      ]
+     },
+     "MaxCapacityBuffer": {
+      "type": "integer",
+      "description": "The size of the capacity buffer to use when the forecast capacity is close to or exceeds the maximum capacity. The value is specified as a percentage relative to the forecast capacity. For example, if the buffer is 10, this means a 10 percent buffer, such that if the forecast capacity is 50, and the maximum capacity…"
+     },
+     "MetricSpecifications": {
+      "type": "array",
+      "description": "This structure includes the metrics and target utilization to use for predictive scaling. This is an array, but we currently only support a single metric specification. That is, you can specify a target value and a single metric pair, or a target value and one scaling metric and one load metric.",
+      "items": {
+       "$ref": "PredictiveScalingMetricSpecification"
+      }
+     },
+     "Mode": {
+      "type": "string",
+      "description": "The predictive scaling mode. Defaults to ForecastOnly if not specified.",
+      "enum": [
+       "ForecastAndScale",
+       "ForecastOnly"
+      ]
+     },
+     "SchedulingBufferTime": {
+      "type": "integer",
+      "description": "The amount of time, in seconds, by which the instance launch time can be advanced. For example, the forecast says to add capacity at 10:00 AM, and you choose to pre-launch instances by 5 minutes. In that case, the instances will be launched at 9:55 AM. The intention is to give resources time to be provisioned. It can…"
+     }
+    },
+    "required": [
+     "MetricSpecifications"
+    ]
+   },
+   "PredictiveScalingCustomizedCapacityMetric": {
+    "type": "object",
+    "description": "Describes a customized capacity metric for a predictive scaling policy.",
+    "properties": {
+     "MetricDataQueries": {
+      "type": "array",
+      "description": "One or more metric data queries to provide the data points for a capacity metric. Use multiple metric data queries only if you are performing a math expression on returned data.",
+      "items": {
+       "$ref": "MetricDataQuery"
+      }
+     }
+    },
+    "required": [
+     "MetricDataQueries"
+    ]
+   },
+   "PredictiveScalingCustomizedLoadMetric": {
+    "type": "object",
+    "description": "Describes a custom load metric for a predictive scaling policy.",
+    "properties": {
+     "MetricDataQueries": {
+      "type": "array",
+      "description": "One or more metric data queries to provide the data points for a load metric. Use multiple metric data queries only if you are performing a math expression on returned data.",
+      "items": {
+       "$ref": "MetricDataQuery"
+      }
+     }
+    },
+    "required": [
+     "MetricDataQueries"
+    ]
+   },
+   "PredictiveScalingCustomizedScalingMetric": {
+    "type": "object",
+    "description": "Describes a custom scaling metric for a predictive scaling policy.",
+    "properties": {
+     "MetricDataQueries": {
+      "type": "array",
+      "description": "One or more metric data queries to provide the data points for a scaling metric. Use multiple metric data queries only if you are performing a math expression on returned data.",
+      "items": {
+       "$ref": "MetricDataQuery"
+      }
+     }
+    },
+    "required": [
+     "MetricDataQueries"
+    ]
+   },
+   "PredictiveScalingMetricSpecification": {
+    "type": "object",
+    "description": "This structure specifies the metrics and target utilization settings for a predictive scaling policy. You must specify either a metric pair, or a load metric and a scaling metric individually. Specifying a metric pair instead of individual metrics provides a simpler way to configure metrics for a scaling policy. You…",
+    "properties": {
+     "CustomizedCapacityMetricSpecification": {
+      "description": "The customized capacity metric specification.",
+      "$ref": "PredictiveScalingCustomizedCapacityMetric"
+     },
+     "CustomizedLoadMetricSpecification": {
+      "description": "The customized load metric specification.",
+      "$ref": "PredictiveScalingCustomizedLoadMetric"
+     },
+     "CustomizedScalingMetricSpecification": {
+      "description": "The customized scaling metric specification.",
+      "$ref": "PredictiveScalingCustomizedScalingMetric"
+     },
+     "PredefinedLoadMetricSpecification": {
+      "description": "The predefined load metric specification.",
+      "$ref": "PredictiveScalingPredefinedLoadMetric"
+     },
+     "PredefinedMetricPairSpecification": {
+      "description": "The predefined metric pair specification from which Amazon EC2 Auto Scaling determines the appropriate scaling metric and load metric to use.",
+      "$ref": "PredictiveScalingPredefinedMetricPair"
+     },
+     "PredefinedScalingMetricSpecification": {
+      "description": "The predefined scaling metric specification.",
+      "$ref": "PredictiveScalingPredefinedScalingMetric"
+     },
+     "TargetValue": {
+      "type": "number",
+      "description": "Specifies the target utilization. Some metrics are based on a count instead of a percentage, such as the request count for an Application Load Balancer or the number of messages in an SQS queue. If the scaling policy specifies one of these metrics, specify the target utilization as the optimal average request or…"
+     }
+    },
+    "required": [
+     "TargetValue"
+    ]
+   },
+   "PredictiveScalingPredefinedLoadMetric": {
+    "type": "object",
+    "description": "Describes a load metric for a predictive scaling policy. When returned in the output of DescribePolicies, it indicates that a predictive scaling policy uses individually specified load and scaling metrics instead of a metric pair.",
+    "properties": {
+     "PredefinedMetricType": {
+      "type": "string",
+      "description": "The metric type.",
+      "enum": [
+       "ALBTargetGroupRequestCount",
+       "ASGTotalCPUUtilization",
+       "ASGTotalNetworkIn",
+       "ASGTotalNetworkOut"
+      ]
+     },
+     "ResourceLabel": {
+      "type": "string",
+      "description": "A label that uniquely identifies a specific Application Load Balancer target group from which to determine the request count served by your Auto Scaling group. You can't specify a resource label unless the target group is attached to the Auto Scaling group. You create the resource label by appending the final portion…"
+     }
+    },
+    "required": [
+     "PredefinedMetricType"
+    ]
+   },
+   "PredictiveScalingPredefinedMetricPair": {
+    "type": "object",
+    "description": "Represents a metric pair for a predictive scaling policy.",
+    "properties": {
+     "PredefinedMetricType": {
+      "type": "string",
+      "description": "Indicates which metrics to use. There are two different types of metrics for each metric type: one is a load metric and one is a scaling metric. For example, if the metric type is ASGCPUUtilization, the Auto Scaling group's total CPU metric is used as the load metric, and the average CPU metric is used for the scaling…",
+      "enum": [
+       "ALBRequestCount",
+       "ASGCPUUtilization",
+       "ASGNetworkIn",
+       "ASGNetworkOut"
+      ]
+     },
+     "ResourceLabel": {
+      "type": "string",
+      "description": "A label that uniquely identifies a specific Application Load Balancer target group from which to determine the total and average request count served by your Auto Scaling group. You can't specify a resource label unless the target group is attached to the Auto Scaling group. You create the resource label by appending…"
+     }
+    },
+    "required": [
+     "PredefinedMetricType"
+    ]
+   },
+   "PredictiveScalingPredefinedScalingMetric": {
+    "type": "object",
+    "description": "Describes a scaling metric for a predictive scaling policy. When returned in the output of DescribePolicies, it indicates that a predictive scaling policy uses individually specified load and scaling metrics instead of a metric pair.",
+    "properties": {
+     "PredefinedMetricType": {
+      "type": "string",
+      "description": "The metric type.",
+      "enum": [
+       "ALBRequestCountPerTarget",
+       "ASGAverageCPUUtilization",
+       "ASGAverageNetworkIn",
+       "ASGAverageNetworkOut"
+      ]
+     },
+     "ResourceLabel": {
+      "type": "string",
+      "description": "A label that uniquely identifies a specific Application Load Balancer target group from which to determine the average request count served by your Auto Scaling group. You can't specify a resource label unless the target group is attached to the Auto Scaling group. You create the resource label by appending the final…"
+     }
+    },
+    "required": [
+     "PredefinedMetricType"
+    ]
+   },
+   "PutScalingPolicyType": {
+    "type": "object",
+    "properties": {
+     "AdjustmentType": {
+      "type": "string",
+      "description": "Specifies how the scaling adjustment is interpreted (for example, an absolute number or a percentage). The valid values are ChangeInCapacity, ExactCapacity, and PercentChangeInCapacity. Required if the policy type is StepScaling or SimpleScaling. For more information, see Scaling adjustment types in the Amazon EC2…"
+     },
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "Cooldown": {
+      "type": "integer",
+      "description": "A cooldown period, in seconds, that applies to a specific simple scaling policy. When a cooldown period is specified here, it overrides the default cooldown. Valid only if the policy type is SimpleScaling. For more information, see Scaling cooldowns for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User…"
+     },
+     "Enabled": {
+      "type": "boolean",
+      "description": "Indicates whether the scaling policy is enabled or disabled. The default is enabled. For more information, see Disable a scaling policy for an Auto Scaling group in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "EstimatedInstanceWarmup": {
+      "type": "integer",
+      "description": "Not needed if the default instance warmup is defined for the group. The estimated time, in seconds, until a newly launched instance can contribute to the CloudWatch metrics. This warm-up period applies to instances launched due to a specific target tracking or step scaling policy. When a warm-up period is specified…"
+     },
+     "MetricAggregationType": {
+      "type": "string",
+      "description": "The aggregation type for the CloudWatch metrics. The valid values are Minimum, Maximum, and Average. If the aggregation type is null, the value is treated as Average. Valid only if the policy type is StepScaling."
+     },
+     "MinAdjustmentMagnitude": {
+      "type": "integer",
+      "description": "The minimum value to scale by when the adjustment type is PercentChangeInCapacity. For example, suppose that you create a step scaling policy to scale out an Auto Scaling group by 25 percent and you specify a MinAdjustmentMagnitude of 2. If the group has 4 instances and the scaling policy is performed, 25 percent of 4…"
+     },
+     "MinAdjustmentStep": {
+      "type": "integer",
+      "description": "Available for backward compatibility. Use MinAdjustmentMagnitude instead."
+     },
+     "PolicyName": {
+      "type": "string",
+      "description": "The name of the policy."
+     },
+     "PolicyType": {
+      "type": "string",
+      "description": "One of the following policy types: TargetTrackingScaling StepScaling SimpleScaling (default) PredictiveScaling"
+     },
+     "PredictiveScalingConfiguration": {
+      "description": "A predictive scaling policy. Provides support for predefined and custom metrics. Predefined metrics include CPU utilization, network in/out, and the Application Load Balancer request count. For more information, see PredictiveScalingConfiguration in the Amazon EC2 Auto Scaling API Reference. Required if the policy…",
+      "$ref": "PredictiveScalingConfiguration"
+     },
+     "ScalingAdjustment": {
+      "type": "integer",
+      "description": "The amount by which to scale, based on the specified adjustment type. A positive value adds to the current capacity while a negative number removes from the current capacity. For exact capacity, you must specify a non-negative value. Required if the policy type is SimpleScaling. (Not used with any other policy type.)"
+     },
+     "StepAdjustments": {
+      "type": "array",
+      "description": "A set of adjustments that enable you to scale based on the size of the alarm breach. Required if the policy type is StepScaling. (Not used with any other policy type.)",
+      "items": {
+       "$ref": "StepAdjustment"
+      }
+     },
+     "TargetTrackingConfiguration": {
+      "description": "A target tracking scaling policy. Provides support for predefined or custom metrics. The following predefined metrics are available: ASGAverageCPUUtilization ASGAverageCPUUtilizationHighResolution ASGAverageNetworkIn ASGAverageNetworkOut ALBRequestCountPerTarget If you specify ALBRequestCountPerTarget for the metric,…",
+      "$ref": "TargetTrackingConfiguration"
+     }
+    },
+    "required": [
+     "AutoScalingGroupName",
+     "PolicyName"
+    ]
+   },
+   "PutScheduledUpdateGroupActionType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "DesiredCapacity": {
+      "type": "integer",
+      "description": "The desired capacity is the initial capacity of the Auto Scaling group after the scheduled action runs and the capacity it attempts to maintain. It can scale beyond this capacity if you add more scaling conditions. You must specify at least one of the following properties: MaxSize, MinSize, or DesiredCapacity."
+     },
+     "EndTime": {
+      "description": "The date and time for the recurring schedule to end, in UTC. For example, \"2021-06-01T00:00:00Z\".",
+      "format": "timestamp"
+     },
+     "MaxSize": {
+      "type": "integer",
+      "description": "The maximum size of the Auto Scaling group."
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum size of the Auto Scaling group."
+     },
+     "Recurrence": {
+      "type": "string",
+      "description": "The recurring schedule for this action. This format consists of five fields separated by white spaces: [Minute] [Hour] [Day_of_Month] [Month_of_Year] [Day_of_Week]. The value must be in quotes (for example, \"30 0 1 1,6,12 *\" ). For more information about this format, see Crontab. When StartTime and EndTime are…"
+     },
+     "ScheduledActionName": {
+      "type": "string",
+      "description": "The name of this scaling action."
+     },
+     "StartTime": {
+      "description": "The date and time for this action to start, in YYYY-MM-DDThh:mm:ssZ format in UTC/GMT only and in quotes (for example, \"2021-06-01T00:00:00Z\" ). If you specify Recurrence and StartTime, Amazon EC2 Auto Scaling performs the action at this time, and then performs the action based on the specified recurrence.",
+      "format": "timestamp"
+     },
+     "Time": {
+      "description": "This property is no longer used.",
+      "format": "timestamp"
+     },
+     "TimeZone": {
+      "type": "string",
+      "description": "Specifies the time zone for a cron expression. If a time zone is not provided, UTC is used by default. Valid values are the canonical names of the IANA time zones, derived from the IANA Time Zone Database (such as Etc/GMT+9 or Pacific/Tahiti ). For more information, see…"
+     }
+    },
+    "required": [
+     "AutoScalingGroupName",
+     "ScheduledActionName"
+    ]
+   },
+   "RetentionTriggers": {
+    "type": "object",
+    "description": "Defines the specific triggers that cause instances to be retained in a Retained state rather than terminated. Each trigger corresponds to a different failure scenario during the instance lifecycle. This allows fine-grained control over when to preserve instances for manual intervention.",
+    "properties": {
+     "TerminateHookAbandon": {
+      "type": "string",
+      "description": "Specifies the action when a termination lifecycle hook is abandoned due to failure, timeout, or explicit abandonment (calling CompleteLifecycleAction). Set to retain to move instances to a retained state. Set to terminate for default termination behavior. Retained instances don't count toward desired capacity and…",
+      "enum": [
+       "retain",
+       "terminate"
+      ]
+     }
+    }
+   },
+   "ScalingPolicy": {
+    "type": "object",
+    "description": "Describes a scaling policy.",
+    "properties": {
+     "AdjustmentType": {
+      "type": "string",
+      "description": "Specifies how the scaling adjustment is interpreted (for example, an absolute number or a percentage). The valid values are ChangeInCapacity, ExactCapacity, and PercentChangeInCapacity."
+     },
+     "Alarms": {
+      "type": "array",
+      "description": "The CloudWatch alarms related to the policy.",
+      "items": {
+       "$ref": "Alarm"
+      }
+     },
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "Cooldown": {
+      "type": "integer",
+      "description": "The duration of the policy's cooldown period, in seconds."
+     },
+     "Enabled": {
+      "type": "boolean",
+      "description": "Indicates whether the policy is enabled ( true ) or disabled ( false )."
+     },
+     "EstimatedInstanceWarmup": {
+      "type": "integer",
+      "description": "The estimated time, in seconds, until a newly launched instance can contribute to the CloudWatch metrics."
+     },
+     "MetricAggregationType": {
+      "type": "string",
+      "description": "The aggregation type for the CloudWatch metrics. The valid values are Minimum, Maximum, and Average."
+     },
+     "MinAdjustmentMagnitude": {
+      "type": "integer",
+      "description": "The minimum value to scale by when the adjustment type is PercentChangeInCapacity."
+     },
+     "MinAdjustmentStep": {
+      "type": "integer",
+      "description": "Available for backward compatibility. Use MinAdjustmentMagnitude instead."
+     },
+     "PolicyARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the policy."
+     },
+     "PolicyName": {
+      "type": "string",
+      "description": "The name of the scaling policy."
+     },
+     "PolicyType": {
+      "type": "string",
+      "description": "One of the following policy types: TargetTrackingScaling StepScaling SimpleScaling (default) PredictiveScaling For more information, see Target tracking scaling policies and Step and simple scaling policies in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "PredictiveScalingConfiguration": {
+      "description": "A predictive scaling policy.",
+      "$ref": "PredictiveScalingConfiguration"
+     },
+     "ScalingAdjustment": {
+      "type": "integer",
+      "description": "The amount by which to scale, based on the specified adjustment type. A positive value adds to the current capacity while a negative number removes from the current capacity."
+     },
+     "StepAdjustments": {
+      "type": "array",
+      "description": "A set of adjustments that enable you to scale based on the size of the alarm breach.",
+      "items": {
+       "$ref": "StepAdjustment"
+      }
+     },
+     "TargetTrackingConfiguration": {
+      "description": "A target tracking scaling policy.",
+      "$ref": "TargetTrackingConfiguration"
+     }
+    }
+   },
+   "ScheduledUpdateGroupAction": {
+    "type": "object",
+    "description": "Describes a scheduled scaling action.",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "DesiredCapacity": {
+      "type": "integer",
+      "description": "The desired capacity is the initial capacity of the Auto Scaling group after the scheduled action runs and the capacity it attempts to maintain."
+     },
+     "EndTime": {
+      "description": "The date and time in UTC for the recurring schedule to end. For example, \"2019-06-01T00:00:00Z\".",
+      "format": "timestamp"
+     },
+     "MaxSize": {
+      "type": "integer",
+      "description": "The maximum size of the Auto Scaling group."
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum size of the Auto Scaling group."
+     },
+     "Recurrence": {
+      "type": "string",
+      "description": "The recurring schedule for the action, in Unix cron syntax format. When StartTime and EndTime are specified with Recurrence, they form the boundaries of when the recurring action starts and stops."
+     },
+     "ScheduledActionARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the scheduled action."
+     },
+     "ScheduledActionName": {
+      "type": "string",
+      "description": "The name of the scheduled action."
+     },
+     "StartTime": {
+      "description": "The date and time in UTC for this action to start. For example, \"2019-06-01T00:00:00Z\".",
+      "format": "timestamp"
+     },
+     "Time": {
+      "description": "This property is no longer used.",
+      "format": "timestamp"
+     },
+     "TimeZone": {
+      "type": "string",
+      "description": "The time zone for the cron expression."
+     }
+    }
+   },
+   "StepAdjustment": {
+    "type": "object",
+    "description": "Describes information used to create a step adjustment for a step scaling policy. For the following examples, suppose that you have an alarm with a breach threshold of 50: To trigger the adjustment when the metric is greater than or equal to 50 and less than 60, specify a lower bound of 0 and an upper bound of 10. To…",
+    "properties": {
+     "MetricIntervalLowerBound": {
+      "type": "number",
+      "description": "The lower bound for the difference between the alarm threshold and the CloudWatch metric. If the metric value is above the breach threshold, the lower bound is inclusive (the metric must be greater than or equal to the threshold plus the lower bound). Otherwise, it is exclusive (the metric must be greater than the…"
+     },
+     "MetricIntervalUpperBound": {
+      "type": "number",
+      "description": "The upper bound for the difference between the alarm threshold and the CloudWatch metric. If the metric value is above the breach threshold, the upper bound is exclusive (the metric must be less than the threshold plus the upper bound). Otherwise, it is inclusive (the metric must be less than or equal to the threshold…"
+     },
+     "ScalingAdjustment": {
+      "type": "integer",
+      "description": "The amount by which to scale, based on the specified adjustment type. A positive value adds to the current capacity while a negative number removes from the current capacity. For exact capacity, you must specify a non-negative value."
+     }
+    },
+    "required": [
+     "ScalingAdjustment"
+    ]
+   },
+   "SuspendedProcess": {
+    "type": "object",
+    "description": "Describes an auto scaling process that has been suspended. For more information, see Types of processes in the Amazon EC2 Auto Scaling User Guide.",
+    "properties": {
+     "ProcessName": {
+      "type": "string",
+      "description": "The name of the suspended process."
+     },
+     "SuspensionReason": {
+      "type": "string",
+      "description": "The reason that the process was suspended."
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "Describes a tag for an Auto Scaling group.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The tag key."
+     },
+     "PropagateAtLaunch": {
+      "type": "boolean",
+      "description": "Determines whether the tag is added to new instances as they are launched in the group."
+     },
+     "ResourceId": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "The type of resource. The only supported value is auto-scaling-group."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The tag value."
+     }
+    },
+    "required": [
+     "Key"
+    ]
+   },
+   "TagDescription": {
+    "type": "object",
+    "description": "Describes a tag for an Auto Scaling group.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The tag key."
+     },
+     "PropagateAtLaunch": {
+      "type": "boolean",
+      "description": "Determines whether the tag is added to new instances as they are launched in the group."
+     },
+     "ResourceId": {
+      "type": "string",
+      "description": "The name of the group."
+     },
+     "ResourceType": {
+      "type": "string",
+      "description": "The type of resource. The only supported value is auto-scaling-group."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The tag value."
+     }
+    }
+   },
+   "TargetTrackingConfiguration": {
+    "type": "object",
+    "description": "Represents a target tracking scaling policy configuration to use with Amazon EC2 Auto Scaling.",
+    "properties": {
+     "CustomizedMetricSpecification": {
+      "description": "A customized metric. You must specify either a predefined metric or a customized metric.",
+      "$ref": "CustomizedMetricSpecification"
+     },
+     "DisableScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether scaling in by the target tracking scaling policy is disabled. If scaling in is disabled, the target tracking scaling policy doesn't remove instances from the Auto Scaling group. Otherwise, the target tracking scaling policy can remove instances from the Auto Scaling group. The default is false."
+     },
+     "PredefinedMetricSpecification": {
+      "description": "A predefined metric. You must specify either a predefined metric or a customized metric.",
+      "$ref": "PredefinedMetricSpecification"
+     },
+     "TargetValue": {
+      "type": "number",
+      "description": "The target value for the metric. Some metrics are based on a count instead of a percentage, such as the request count for an Application Load Balancer or the number of messages in an SQS queue. If the scaling policy specifies one of these metrics, specify the target utilization as the optimal average request or…"
+     }
+    },
+    "required": [
+     "TargetValue"
+    ]
+   },
+   "TargetTrackingMetricDataQuery": {
+    "type": "object",
+    "description": "The metric data to return. Also defines whether this call is returning data for one metric only, or whether it is performing a math expression on the values of returned metric statistics to create a new time series. A time series is a series of data points, each of which is associated with a timestamp.",
+    "properties": {
+     "Expression": {
+      "type": "string",
+      "description": "The math expression to perform on the returned data, if this object is performing a math expression. This expression can use the Id of the other metrics to refer to those metrics, and can also use the Id of other expressions to use the result of those expressions. Conditional: Within each TargetTrackingMetricDataQuery…"
+     },
+     "Id": {
+      "type": "string",
+      "description": "A short name that identifies the object's results in the response. This name must be unique among all TargetTrackingMetricDataQuery objects specified for a single scaling policy. If you are performing math expressions on this set of data, this name represents that data and can serve as a variable in the mathematical…"
+     },
+     "Label": {
+      "type": "string",
+      "description": "A human-readable label for this metric or expression. This is especially useful if this is a math expression, so that you know what the value represents."
+     },
+     "MetricStat": {
+      "description": "Information about the metric data to return. Conditional: Within each TargetTrackingMetricDataQuery object, you must specify either Expression or MetricStat, but not both.",
+      "$ref": "TargetTrackingMetricStat"
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The period of the metric in seconds. The default value is 60. Accepted values are 10, 30, and 60. For high resolution metric, set the value to less than 60. For more information, see Create a target tracking policy using high-resolution metrics for faster response."
+     },
+     "ReturnData": {
+      "type": "boolean",
+      "description": "Indicates whether to return the timestamps and raw data values of this metric. If you use any math expressions, specify true for this value for only the final math expression that the metric specification is based on. You must specify false for ReturnData for all the other metrics and expressions used in the metric…"
+     }
+    },
+    "required": [
+     "Id"
+    ]
+   },
+   "TargetTrackingMetricStat": {
+    "type": "object",
+    "description": "This structure defines the CloudWatch metric to return, along with the statistic and unit. For more information about the CloudWatch terminology below, see Amazon CloudWatch concepts in the Amazon CloudWatch User Guide.",
+    "properties": {
+     "Metric": {
+      "description": "The metric to use.",
+      "$ref": "Metric"
+     },
+     "Period": {
+      "type": "integer",
+      "description": "The period of the metric in seconds. The default value is 60. Accepted values are 10, 30, and 60. For high resolution metric, set the value to less than 60. For more information, see Create a target tracking policy using high-resolution metrics for faster response."
+     },
+     "Stat": {
+      "type": "string",
+      "description": "The statistic to return. It can include any CloudWatch statistic or extended statistic. For a list of valid values, see the table in Statistics in the Amazon CloudWatch User Guide. The most commonly used metric for scaling is Average."
+     },
+     "Unit": {
+      "type": "string",
+      "description": "The unit to use for the returned data points. For a complete list of the units that CloudWatch supports, see the MetricDatum data type in the Amazon CloudWatch API Reference."
+     }
+    },
+    "required": [
+     "Metric",
+     "Stat"
+    ]
+   },
+   "TotalLocalStorageGBRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the TotalLocalStorageGB object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "number",
+      "description": "The storage maximum in GB."
+     },
+     "Min": {
+      "type": "number",
+      "description": "The storage minimum in GB."
+     }
+    }
+   },
+   "TrafficSourceIdentifier": {
+    "type": "object",
+    "description": "Identifying information for a traffic source.",
+    "properties": {
+     "Identifier": {
+      "type": "string",
+      "description": "Identifies the traffic source. For Application Load Balancers, Gateway Load Balancers, Network Load Balancers, and VPC Lattice, this will be the Amazon Resource Name (ARN) for a target group in this account and Region. For Classic Load Balancers, this will be the name of the Classic Load Balancer in this account and…"
+     },
+     "Type": {
+      "type": "string",
+      "description": "Provides additional context for the value of Identifier. The following lists the valid values: elb if Identifier is the name of a Classic Load Balancer. elbv2 if Identifier is the ARN of an Application Load Balancer, Gateway Load Balancer, or Network Load Balancer target group. vpc-lattice if Identifier is the ARN of…"
+     }
+    },
+    "required": [
+     "Identifier"
+    ]
+   },
+   "UpdateAutoScalingGroupType": {
+    "type": "object",
+    "properties": {
+     "AutoScalingGroupName": {
+      "type": "string",
+      "description": "The name of the Auto Scaling group."
+     },
+     "AvailabilityZoneDistribution": {
+      "description": "The instance capacity distribution across Availability Zones.",
+      "$ref": "AvailabilityZoneDistribution"
+     },
+     "AvailabilityZoneIds": {
+      "type": "array",
+      "description": "A list of Availability Zone IDs for the Auto Scaling group. You cannot specify both AvailabilityZones and AvailabilityZoneIds in the same request.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "AvailabilityZoneImpairmentPolicy": {
+      "description": "The policy for Availability Zone impairment.",
+      "$ref": "AvailabilityZoneImpairmentPolicy"
+     },
+     "AvailabilityZones": {
+      "type": "array",
+      "description": "One or more Availability Zones for the group.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "CapacityRebalance": {
+      "type": "boolean",
+      "description": "Enables or disables Capacity Rebalancing. If Capacity Rebalancing is disabled, proactive replacement of at-risk Spot Instances does not occur. For more information, see Capacity Rebalancing in Auto Scaling to replace at-risk Spot Instances in the Amazon EC2 Auto Scaling User Guide. To suspend rebalancing across…"
+     },
+     "CapacityReservationSpecification": {
+      "description": "The capacity reservation specification for the Auto Scaling group.",
+      "$ref": "CapacityReservationSpecification"
+     },
+     "Context": {
+      "type": "string",
+      "description": "Reserved."
+     },
+     "DefaultCooldown": {
+      "type": "integer",
+      "description": "Only needed if you use simple scaling policies. The amount of time, in seconds, between one scaling activity ending and another one starting due to simple scaling policies. For more information, see Scaling cooldowns for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "DefaultInstanceWarmup": {
+      "type": "integer",
+      "description": "The amount of time, in seconds, until a new instance is considered to have finished initializing and resource consumption to become stable after it enters the InService state. During an instance refresh, Amazon EC2 Auto Scaling waits for the warm-up period after it replaces an instance before it moves on to replacing…"
+     },
+     "DeletionProtection": {
+      "type": "string",
+      "description": "The deletion protection setting for the Auto Scaling group. This setting helps safeguard your Auto Scaling group and its instances by controlling whether the DeleteAutoScalingGroup operation is allowed. When deletion protection is enabled, users cannot delete the Auto Scaling group according to the specified…",
+      "enum": [
+       "none",
+       "prevent-all-deletion",
+       "prevent-force-deletion"
+      ]
+     },
+     "DesiredCapacity": {
+      "type": "integer",
+      "description": "The desired capacity is the initial capacity of the Auto Scaling group after this operation completes and the capacity it attempts to maintain. This number must be greater than or equal to the minimum size of the group and less than or equal to the maximum size of the group."
+     },
+     "DesiredCapacityType": {
+      "type": "string",
+      "description": "The unit of measurement for the value specified for desired capacity. Amazon EC2 Auto Scaling supports DesiredCapacityType for attribute-based instance type selection only. For more information, see Create a mixed instances group using attribute-based instance type selection in the Amazon EC2 Auto Scaling User Guide.…"
+     },
+     "HealthCheckGracePeriod": {
+      "type": "integer",
+      "description": "The amount of time, in seconds, that Amazon EC2 Auto Scaling waits before checking the health status of an EC2 instance that has come into service and marking it unhealthy due to a failed health check. This is useful if your instances do not immediately pass their health checks after they enter the InService state.…"
+     },
+     "HealthCheckType": {
+      "type": "string",
+      "description": "A comma-separated value string of one or more health check types. The valid values are EC2, EBS, ELB, and VPC_LATTICE. EC2 is the default health check and cannot be disabled. For more information, see Health checks for instances in an Auto Scaling group in the Amazon EC2 Auto Scaling User Guide. Only specify EC2 if…"
+     },
+     "InstanceLifecyclePolicy": {
+      "description": "The instance lifecycle policy for the Auto Scaling group. This policy controls instance behavior when an instance transitions through its lifecycle states. Configure retention triggers to specify when instances should move to a Retained state instead of automatic termination. For more information, see Control instance…",
+      "$ref": "InstanceLifecyclePolicy"
+     },
+     "InstanceMaintenancePolicy": {
+      "description": "An instance maintenance policy. For more information, see Set instance maintenance policy in the Amazon EC2 Auto Scaling User Guide.",
+      "$ref": "InstanceMaintenancePolicy"
+     },
+     "LaunchConfigurationName": {
+      "type": "string",
+      "description": "The name of the launch configuration. If you specify LaunchConfigurationName in your update request, you can't specify LaunchTemplate or MixedInstancesPolicy."
+     },
+     "LaunchTemplate": {
+      "description": "The launch template and version to use to specify the updates. If you specify LaunchTemplate in your update request, you can't specify LaunchConfigurationName or MixedInstancesPolicy.",
+      "$ref": "LaunchTemplateSpecification"
+     },
+     "MaxInstanceLifetime": {
+      "type": "integer",
+      "description": "The maximum amount of time, in seconds, that an instance can be in service. The default is null. If specified, the value must be either 0 or a number equal to or greater than 86,400 seconds (1 day). To clear a previously set value, specify a new value of 0. For more information, see Replacing Auto Scaling instances…"
+     },
+     "MaxSize": {
+      "type": "integer",
+      "description": "The maximum size of the Auto Scaling group. With a mixed instances policy that uses instance weighting, Amazon EC2 Auto Scaling may need to go above MaxSize to meet your capacity requirements. In this event, Amazon EC2 Auto Scaling will never go above MaxSize by more than your largest instance weight (weights that…"
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum size of the Auto Scaling group."
+     },
+     "MixedInstancesPolicy": {
+      "description": "The mixed instances policy. For more information, see Auto Scaling groups with multiple instance types and purchase options in the Amazon EC2 Auto Scaling User Guide. You can remove the Distribution Segments configuration by specifying OnDemandBaseCapacity or OnDemandPercentageAboveBaseCapacity. You can also remove it…",
+      "$ref": "MixedInstancesPolicy"
+     },
+     "NewInstancesProtectedFromScaleIn": {
+      "type": "boolean",
+      "description": "Indicates whether newly launched instances are protected from termination by Amazon EC2 Auto Scaling when scaling in. For more information about preventing instances from terminating on scale in, see Use instance scale-in protection in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "PlacementGroup": {
+      "type": "string",
+      "description": "The name of an existing placement group into which to launch your instances. To remove the placement group setting, pass an empty string for placement-group. For more information about placement groups, see Placement groups in the Amazon EC2 User Guide. A cluster placement group is a logical grouping of instances…"
+     },
+     "ServiceLinkedRoleARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the service-linked role that the Auto Scaling group uses to call other Amazon Web Services on your behalf. For more information, see Service-linked roles in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "SkipZonalShiftValidation": {
+      "type": "boolean",
+      "description": "If you enable zonal shift with cross-zone disabled load balancers, capacity could become imbalanced across Availability Zones. To skip the validation, specify true. For more information, see Auto Scaling group zonal shift in the Amazon EC2 Auto Scaling User Guide."
+     },
+     "TerminationPolicies": {
+      "type": "array",
+      "description": "A policy or a list of policies that are used to select the instances to terminate. The policies are executed in the order that you list them. For more information, see Configure termination policies for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide. Valid values: Default | AllocationStrategy |…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "VPCZoneIdentifier": {
+      "type": "string",
+      "description": "A comma-separated list of subnet IDs for a virtual private cloud (VPC). If you specify VPCZoneIdentifier with AvailabilityZones, the subnets that you specify must reside in those Availability Zones."
+     }
+    },
+    "required": [
+     "AutoScalingGroupName"
+    ]
+   },
+   "VCpuCountRequest": {
+    "type": "object",
+    "description": "Specifies the minimum and maximum for the VCpuCount object when you specify InstanceRequirements for an Auto Scaling group.",
+    "properties": {
+     "Max": {
+      "type": "integer",
+      "description": "The maximum number of vCPUs."
+     },
+     "Min": {
+      "type": "integer",
+      "description": "The minimum number of vCPUs."
+     }
+    },
+    "required": [
+     "Min"
+    ]
+   },
+   "WarmPoolConfiguration": {
+    "type": "object",
+    "description": "Describes a warm pool configuration.",
+    "properties": {
+     "InstanceReusePolicy": {
+      "description": "The instance reuse policy.",
+      "$ref": "InstanceReusePolicy"
+     },
+     "MaxGroupPreparedCapacity": {
+      "type": "integer",
+      "description": "The maximum number of instances that are allowed to be in the warm pool or in any state except Terminated for the Auto Scaling group."
+     },
+     "MinSize": {
+      "type": "integer",
+      "description": "The minimum number of instances to maintain in the warm pool."
+     },
+     "PoolState": {
+      "type": "string",
+      "description": "The instance state to transition to after the lifecycle actions are complete.",
+      "enum": [
+       "Hibernated",
+       "Running",
+       "Stopped"
+      ]
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of a warm pool that is marked for deletion.",
+      "enum": [
+       "PendingDelete"
+      ]
+     }
+    }
    }
   },
   "cloudformation": {
