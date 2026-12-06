@@ -78,6 +78,12 @@ func (q *quotaCounter) take(now time.Time, period string, limit, offset int64) b
 	return true
 }
 
+// restore starts the counter in the period that holds now with used requests
+// already counted: the count a restart read back from the database.
+func (q *quotaCounter) restore(now time.Time, period string, used int64) {
+	q.started, q.window, q.used = true, quotaWindow(now, period), used
+}
+
 // usageTracker holds the throttle buckets and quota counters of usage plans.
 type usageTracker struct {
 	mu      sync.Mutex
@@ -100,6 +106,13 @@ const (
 // admit counts a request by key under plan: first the throttle, then the
 // quota, so a throttled request doesn't use quota.
 func (u *usageTracker) admit(now time.Time, planID, key string, throttle, quota doc) usageVerdict {
+	return u.admitSeeded(now, planID, key, throttle, quota, nil)
+}
+
+// admitSeeded is admit for a quota counter that may need to start from
+// counts kept elsewhere: seed gives the requests already counted in the
+// period that starts at window.
+func (u *usageTracker) admitSeeded(now time.Time, planID, key string, throttle, quota doc, seed func(window time.Time) int64) usageVerdict {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if throttle != nil {
@@ -118,6 +131,9 @@ func (u *usageTracker) admit(now time.Time, planID, key string, throttle, quota 
 		q := u.quotas[id]
 		if q == nil {
 			q = &quotaCounter{}
+			if seed != nil && int64(num(quota, "limit")) > 0 {
+				q.restore(now, str(quota, "period"), seed(quotaWindow(now, str(quota, "period"))))
+			}
 			u.quotas[id] = q
 		}
 		if !q.take(now, str(quota, "period"), int64(num(quota, "limit")), int64(num(quota, "offset"))) {

@@ -1,7 +1,112 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery}",
  "fetched": "2026-12-06",
  "roles": {
+  "roles/bigquery.admin": [
+   "bigquery.tables.updateData",
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.connectedSheetsServiceAgent": [
+   "bigquery.tables.updateData"
+  ],
+  "roles/bigquery.dataEditor": [
+   "bigquery.tables.updateData",
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.dataOwner": [
+   "bigquery.tables.updateData",
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.dataViewer": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.jobUser": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.metadataViewer": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.readSessionUser": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.resourceAdmin": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.resourceEditor": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.resourceViewer": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.routineAdmin": [
+   "bigquery.tables.updateData"
+  ],
+  "roles/bigquery.routineDataEditor": [
+   "bigquery.tables.updateData"
+  ],
+  "roles/bigquery.securityAdmin": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.studioAdmin": [
+   "bigquery.tables.updateData",
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.studioUser": [
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/bigquery.user": [
+   "cloudkms.keyHandles.*",
+   "cloudkms.keyHandles.create",
+   "cloudkms.keyHandles.get",
+   "cloudkms.keyHandles.list",
+   "cloudkms.operations.get",
+   "cloudkms.projects.showEffectiveAutokeyConfig",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
   "roles/cloudkms.admin": [
    "cloudkms.autokeyConfigs.*",
    "cloudkms.autokeyConfigs.get",

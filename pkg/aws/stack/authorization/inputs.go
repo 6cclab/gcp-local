@@ -30,6 +30,33 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "sso":
+		alias("AccountId", "TargetId")
+		if arn, ok := fields["InstanceArn"].(string); ok {
+			fields["InstanceId"] = strings.TrimPrefix(arn, "arn:aws:sso:::instance/")
+		}
+		if arn, ok := fields["PermissionSetArn"].(string); ok {
+			fields["PermissionSetId"] = arn[strings.LastIndex(arn, "/")+1:]
+		}
+		if operation == "CreatePermissionSet" {
+			fields["PermissionSetId"] = "*"
+		}
+	case "organizations":
+		if inputType, ok := fields["PolicyType"].(string); ok && inputType != "" {
+			fields["PolicyType"] = strings.ToLower(inputType)
+		}
+	case "scheduler":
+		switch operation {
+		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":
+			alias("GroupName", "Name")
+		case "ListTagsForResource", "TagResource", "UntagResource":
+			alias("GroupName", "ResourceArn")
+		default:
+			alias("ScheduleName", "Name")
+			if fields["GroupName"] == nil || fields["GroupName"] == "" {
+				fields["GroupName"] = "default"
+			}
+		}
 	case "route53":
 		route53ResourceFields(fields, operation)
 	case "ecs":
@@ -140,6 +167,43 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 		}
 	case "ssm":
+		alias("DocumentName", "Name")
+		alias("BucketName", "OutputS3BucketName")
+		alias("AssociationId", "AssociationIds")
+		alias("InstanceId", "InstanceIds", "Target")
+		if fields["InstanceId"] == nil {
+			if targets, ok := fields["Targets"].([]any); ok {
+				var ids []string
+				for _, target := range targets {
+					t, _ := target.(map[string]any)
+					if key, _ := t["Key"].(string); strings.EqualFold(key, "InstanceIds") {
+						for _, id := range stringsFrom(t["Values"]) {
+							if id != "*" {
+								ids = append(ids, id)
+							}
+						}
+					}
+				}
+				fields["InstanceId"] = ids
+			}
+		}
+		if operation == "StartAutomationExecution" {
+			alias("AutomationDefinitionName", "DocumentName")
+			alias("VersionId", "DocumentVersion")
+			if fields["VersionId"] == nil {
+				fields["VersionId"] = "$DEFAULT"
+			}
+		}
+		if kind, ok := fields["ResourceType"].(string); ok {
+			switch kind {
+			case "Document":
+				alias("DocumentName", "ResourceId")
+			case "Association":
+				alias("AssociationId", "ResourceId")
+			case "Parameter":
+				alias("ParameterNameWithoutLeadingSlash", "ResourceId")
+			}
+		}
 		alias("ParameterNameWithoutLeadingSlash", "Name", "Names", "Path")
 		for _, name := range stringsFrom(fields["ParameterNameWithoutLeadingSlash"]) {
 			if operation == "GetParametersByPath" {

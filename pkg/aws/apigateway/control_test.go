@@ -286,8 +286,8 @@ func TestDeploymentsAndStages(t *testing.T) {
 	_, err = c.DeleteDeployment(ctx, &apigw.DeleteDeploymentInput{RestApiId: &api, DeploymentId: dep.Id})
 	e.must(err)
 	_, err = c.GetSdk(ctx, &apigw.GetSdkInput{RestApiId: &api, StageName: aws.String("dev"), SdkType: aws.String("javascript")})
-	if code(err) != "BadRequestException" || !strings.Contains(err.Error(), "doesn't generate SDKs") {
-		t.Errorf("GetSdk: %v", err)
+	if code(err) != "NotFoundException" || !strings.Contains(err.Error(), "Invalid stage identifier") {
+		t.Errorf("GetSdk on a deleted stage: %v", err)
 	}
 }
 

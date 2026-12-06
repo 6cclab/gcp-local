@@ -84,6 +84,7 @@ var methods = func() map[string]Method {
 		"DisableServiceAccount": "iam.serviceAccounts.disable", "EnableServiceAccount": "iam.serviceAccounts.enable",
 		"CreateServiceAccountKey": "iam.serviceAccountKeys.create", "ListServiceAccountKeys": "iam.serviceAccountKeys.list",
 		"GetServiceAccountKey": "iam.serviceAccountKeys.get", "DeleteServiceAccountKey": "iam.serviceAccountKeys.delete",
+		"UploadServiceAccountKey": "iam.serviceAccountKeys.create", "UndeleteServiceAccount": "iam.serviceAccounts.undelete",
 		"DisableServiceAccountKey": "iam.serviceAccountKeys.disable", "EnableServiceAccountKey": "iam.serviceAccountKeys.enable",
 	})
 

@@ -202,16 +202,21 @@ func (s *Service) GetServiceAccountKey(_ context.Context, r *adminpb.GetServiceA
 }
 
 func (s *Service) ListServiceAccountKeys(_ context.Context, r *adminpb.ListServiceAccountKeysRequest) (*adminpb.ListServiceAccountKeysResponse, error) {
+	// Without key types every key is listed, as in IAM.
+	want := map[adminpb.ListServiceAccountKeysRequest_KeyType]bool{}
 	for _, t := range r.GetKeyTypes() {
-		if t == adminpb.ListServiceAccountKeysRequest_SYSTEM_MANAGED && len(r.GetKeyTypes()) == 1 {
-			return &adminpb.ListServiceAccountKeysResponse{}, nil // gcp-local has no system-managed keys
-		}
+		want[t] = true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, sa, err := s.findAccount(r.GetName())
 	if err != nil {
 		return nil, err
+	}
+	if len(want) == 0 || want[adminpb.ListServiceAccountKeysRequest_SYSTEM_MANAGED] {
+		if _, _, err := s.systemKey(db, sa); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := db.Query(`SELECT spec FROM iam_service_account_keys WHERE account = ? ORDER BY name`, sa.Email)
 	if err != nil {
@@ -228,6 +233,9 @@ func (s *Service) ListServiceAccountKeys(_ context.Context, r *adminpb.ListServi
 		if err := protojson.Unmarshal([]byte(spec), &key); err != nil {
 			return nil, err
 		}
+		if len(want) > 0 && !want[key.KeyType] {
+			continue
+		}
 		key.PublicKeyData = nil
 		res.Keys = append(res.Keys, &key)
 	}
@@ -241,6 +249,9 @@ func (s *Service) DeleteServiceAccountKey(_ context.Context, r *adminpb.DeleteSe
 	if err != nil {
 		return nil, err
 	}
+	if key.KeyType == adminpb.ListServiceAccountKeysRequest_SYSTEM_MANAGED {
+		return nil, errSystemKey(key.Name)
+	}
 	_, err = db.Exec(`DELETE FROM iam_service_account_keys WHERE name = ?`, key.Name)
 	return &emptypb.Empty{}, err
 }
@@ -251,6 +262,9 @@ func (s *Service) setKeyDisabled(name string, disabled bool) (*emptypb.Empty, er
 	db, key, err := s.loadKey(name)
 	if err != nil {
 		return nil, err
+	}
+	if key.KeyType == adminpb.ListServiceAccountKeysRequest_SYSTEM_MANAGED {
+		return nil, errSystemKey(key.Name)
 	}
 	key.Disabled = disabled
 	data, err := protojson.Marshal(key)
