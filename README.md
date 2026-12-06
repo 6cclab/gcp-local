@@ -210,7 +210,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 
 [`examples/gcp/terraform`](examples/gcp/terraform) has configs for each service:
 [Cloud Storage](examples/gcp/terraform/storage), [Pub/Sub](examples/gcp/terraform/pubsub),
-[IAM and Secret Manager](examples/gcp/terraform/iam), [functions](examples/gcp/terraform/functions),
+[IAM and Secret Manager](examples/gcp/terraform/iam), [secret rotation, expiry and regional secrets](examples/gcp/terraform/secretmanager), [workload identity federation](examples/gcp/terraform/iam-federation), [functions](examples/gcp/terraform/functions),
 [Cloud Run](examples/gcp/terraform/run), [Firestore](examples/gcp/terraform/firestore), a
 [load balancer](examples/gcp/terraform/loadbalancer), an [internal load balancer](examples/gcp/terraform/internal-lb),
 a [VPC network](examples/gcp/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/gcp/terraform/network-apis), a
@@ -1392,6 +1392,75 @@ Terraform sees no drift:
 `gcp-local terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
 and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
 balancers: a target HTTPS proxy still serves plain HTTP.
+
+## Secret Manager
+
+Secrets and versions work as in Secret Manager, over gRPC and REST on port 9005. Beyond the basics:
+
+- **Regional secrets** (`projects/P/locations/L/secrets/S`) are served by the same port, so a client or
+  Terraform's `secret_manager_regional_custom_endpoint` pointed at it works. A regional secret has no
+  replication policy; its ID is a separate namespace from global secrets'.
+- **Project numbers**: names the API returns carry the project number
+  (`projects/123456789012/secrets/s`), as Google's do. Requests take the ID or the number. To get IDs
+  back, set `"secret_manager": {"project_ids": true}` in the config file. With `iam.enforce`, policies are
+  matched on either form.
+- **Notifications**: a secret with `topics` publishes to them in gcp-local's Pub/Sub (when it runs):
+  `SECRET_CREATE`, `SECRET_UPDATE`, `SECRET_DELETE` (with `deleteType` `REQUESTED` or `EXPIRATION`),
+  `SECRET_VERSION_ADD`, `_ENABLE`, `_DISABLE`, `_DESTROY` and `_DESTROY_SCHEDULED`, and `SECRET_ROTATE`.
+  Attributes are Google's: `eventType`, `dataFormat` (`JSON_API_V1`), `secretId`, `timestamp`, and
+  `versionId` on version events. The data is the JSON of the secret or version. A topic that doesn't
+  exist is skipped without an error.
+- **Rotation**: at `rotation.next_rotation_time` the secret publishes `SECRET_ROTATE`, then
+  `next_rotation_time` moves to the next whole `rotation_period` after now. With no period the rotation
+  happens once and `rotation` is cleared. Rotation needs a topic, and a period of at least an hour.
+- **Expiry**: a secret is deleted at `expire_time` (or `ttl` after creation or update).
+- **Delayed destruction**: with `version_destroy_ttl` (at least 24 hours), destroying a version
+  disables it and sets `scheduled_destroy_time`; the version is destroyed then. Enabling it first
+  cancels the destruction. (Google's API has no `DESTROY_SCHEDULED` state: the version reads `DISABLED`.)
+- **List filters** on secrets and versions use Google's syntax: `name:`, `labels.k=v`, `create_time>`,
+  `state:(ENABLED OR DISABLED)`, `NOT`, `-`, `AND`, `OR` (binding tighter than `AND`), parentheses, and
+  `field:*` for "is set". There are no regular expressions, as in the REST API. With a filter,
+  `total_size` is 0, as in Google's.
+
+Everything timed runs on the service clock once a second (`Tick` in tests). Secret CMEK is stored
+without checking the key.
+
+## Service account keys, signing and workload identity federation
+
+- **Google-managed keys**: each service account has an RSA key pair gcp-local keeps, listed by
+  `keys.list` as `SYSTEM_MANAGED` (it can't be deleted or disabled and never rotates). Its public half
+  is served by the gateway where Google serves it, so verifiers work with a certs URL pointed at the
+  gateway: `/service_accounts/v1/jwk/EMAIL`, `/service_accounts/v1/metadata/x509/EMAIL` and
+  `/robot/v1/metadata/x509/EMAIL`. Keys uploaded or made by `keys.create` are served too, until disabled.
+- **IAM Credentials** on the gateway (`/iam_credentials/v1/projects/-/serviceAccounts/EMAIL:VERB`, also
+  without enforcement): `generateAccessToken`, `signBlob` and `signJwt`. The last two sign with the
+  account's system-managed key (RS256), so `signJwt` output checks out against the JWK above. They need
+  `iam.serviceAccounts.signBlob` and `signJwt` when IAM is enforced (the Token Creator role). Delegation
+  chains (`delegates`) answer 501.
+- **Key upload** (`keys.upload`) takes an RSA public key in a PEM X.509 certificate. A JWT signed with the
+  private half is accepted as the account.
+- **Undelete**: deleting a service account keeps it for 30 days on the IAM clock. `serviceAccounts.undelete`
+  takes its unique ID and restores the email and ID, not its keys or policy. The email can be reused
+  meanwhile; then undelete fails with `ALREADY_EXISTS`.
+- **Workload identity federation**: workload identity pools and providers
+  (`projects/N/locations/global/workloadIdentityPools/...`, on the IAM port, so Terraform's
+  `iam_beta_custom_endpoint` reaches them). OIDC providers (issuer and allowed audiences, with the issuer's
+  keys from `jwks_json` or fetched from its `/.well-known/openid-configuration` over HTTP, local and private
+  addresses included) and AWS providers (account ID) exchange tokens. SAML and X.509 providers are stored
+  without evaluation. Attribute mappings and attribute conditions are CEL on `assertion`, `google` and
+  `attribute`, with `extract` and the string functions. Deleted pools and providers can be undeleted for
+  30 days. Pool and provider calls aren't permission-checked.
+- **Token exchange**: the gateway serves `POST /sts/v1/token` (RFC 8693). Point a credential
+  configuration's `token_url` at it. An OIDC token is verified against the provider, mapped, checked
+  against the condition and exchanged for an access token that is the principal
+  `principal://iam.googleapis.com/projects/N/locations/global/workloadIdentityPools/POOL/subject/SUBJECT`,
+  and so a member of `principalSet://.../POOL/*`, `/group/G` and `/attribute.NAME/VALUE`. Policies can name
+  any of these, and with `roles/iam.workloadIdentityUser` on a service account the token can call
+  `generateAccessToken` for it.
+- **AWS identities**: gcp-local never calls AWS. It sends the signed `GetCallerIdentity` request to the
+  address in `AWS_ENDPOINT_URL_STS` or `AWS_ENDPOINT_URL` (aws-local's) and uses that answer, so aws-local
+  checks the signature. With neither set, AWS exchanges are refused. An address under `amazonaws.com` is
+  refused too.
 
 ## Enforcing IAM
 
