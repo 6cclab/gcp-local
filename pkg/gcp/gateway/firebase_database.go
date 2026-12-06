@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
 
 	"gcp-local/pkg/gcp/gcplocal"
@@ -14,6 +15,47 @@ func databaseInstance(project, id string) map[string]string {
 		"databaseUrl": "https://" + id + ".firebaseio.com",
 		"type":        "DEFAULT_DATABASE", "state": "ACTIVE",
 	}
+}
+
+// DatabaseInstance is a Realtime Database instance and its deployed rules.
+type DatabaseInstance struct {
+	Project, Name string
+	// Rules is the {"rules": {...}} document deployed to the instance, if any.
+	Rules json.RawMessage
+}
+
+// SetDatabaseRules makes deployed Realtime Database rules take effect: apply
+// gets an instance's rules when they're deployed (not on a dry run). An
+// error from it refuses the deploy.
+func (g *Gateway) SetDatabaseRules(apply func(instance string, rules json.RawMessage) error) {
+	g.applyDatabaseRules = apply
+}
+
+// DatabaseInstances lists every project's Realtime Database instances: the
+// default one, named for the project, and those created by name.
+func (g *Gateway) DatabaseInstances() []DatabaseInstance {
+	projects, _ := gcplocal.ListProjects(g.stateDir)
+	var out []DatabaseInstance
+	for _, project := range projects {
+		db, err := g.firebaseDB(project)
+		if err != nil {
+			continue
+		}
+		names := map[string]bool{project: true}
+		items, _ := firebaseList(db, "database/instances/", true)
+		for _, item := range items {
+			var inst map[string]string
+			if json.Unmarshal(item, &inst) == nil && inst["name"] != "" {
+				names[inst["name"][strings.LastIndex(inst["name"], "/")+1:]] = true
+			}
+		}
+		for name := range names {
+			rules, _ := firebaseGet(db, "database/rules/"+name)
+			out = append(out, DatabaseInstance{Project: project, Name: name, Rules: rules})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Project+"/"+out[i].Name < out[j].Project+"/"+out[j].Name })
+	return out
 }
 
 func (g *Gateway) FirebaseDatabaseHandler() http.Handler {
@@ -93,6 +135,12 @@ func (g *Gateway) FirebaseDatabaseRulesHandler() http.Handler {
 				return
 			}
 			if !dryRun {
+				if g.applyDatabaseRules != nil {
+					if err := g.applyDatabaseRules(id, raw); err != nil {
+						writeError(w, 400, "INVALID_ARGUMENT", err.Error())
+						return
+					}
+				}
 				err = firebaseSet(db, key, map[string]any{"rules": body.Rules})
 			}
 			firebaseResult(w, map[string]string{"status": "ok"}, err)

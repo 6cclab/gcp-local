@@ -30,6 +30,7 @@ import (
 	"gcp-local/pkg/gcp/cloudsql"
 	"gcp-local/pkg/gcp/compute"
 	gcpconsole "gcp-local/pkg/gcp/console"
+	"gcp-local/pkg/gcp/database"
 	"gcp-local/pkg/gcp/dataproc"
 	"gcp-local/pkg/gcp/datastore"
 	"gcp-local/pkg/gcp/dns"
@@ -298,6 +299,25 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	gw := gateway.New(cfg.StateDir)
 	defer gw.Close()
+	// The Realtime Database runs Firebase's emulator in Docker. Rules deployed
+	// through the gateway apply to it.
+	var dbHandler http.Handler
+	if cfg.Services["database"].Enabled {
+		db, err := database.Open(cfg.StateDir, database.Options{Runtime: docker, Image: os.Getenv(envDatabaseImage), DefaultProject: cfg.DefaultProject,
+			Instances: func() []database.Instance {
+				var out []database.Instance
+				for _, in := range gw.DatabaseInstances() {
+					out = append(out, database.Instance{Project: in.Project, Name: in.Name, Rules: in.Rules})
+				}
+				return out
+			}})
+		if err != nil {
+			return fmt.Errorf("open Realtime Database state: %w", err)
+		}
+		defer db.Close()
+		gw.SetDatabaseRules(db.SetRules)
+		dbHandler = db.Handler()
+	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		Invoker: enforce.guard, IDTokens: idSigner, InternalKey: runInternalKey,
 		RuntimeConfig: gw.RuntimeConfig,
@@ -906,6 +926,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"firestore":        guarded["firestore"],
 		"bigtable":         guarded["bigtable"],
 		"datastore":        guarded["datastore"],
+		"database":         dbHandler,
 		"compute":          enforce.wrap(computeHandler),
 		"tasks":            enforce.wrap(tasksHandler),
 		"scheduler":        enforce.wrap(schedulerHandler),
@@ -1287,6 +1308,9 @@ const envSpannerImage = "GCP_LOCAL_SPANNER_IMAGE"
 const (
 	envBigtableImage  = "GCP_LOCAL_BIGTABLE_IMAGE"
 	envDatastoreImage = "GCP_LOCAL_DATASTORE_IMAGE"
+	// envDatabaseImage replaces the image the Realtime Database emulator's
+	// jar runs in.
+	envDatabaseImage = "GCP_LOCAL_DATABASE_IMAGE"
 )
 
 // containerEnv tells function containers where gcp-local's services are:

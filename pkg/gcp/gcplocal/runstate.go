@@ -38,6 +38,7 @@ var emulatorHostEnv = map[string]string{
 	"spanner":   "SPANNER_EMULATOR_HOST",
 	"bigtable":  "BIGTABLE_EMULATOR_HOST",
 	"datastore": "DATASTORE_EMULATOR_HOST",
+	"database":  "FIREBASE_DATABASE_EMULATOR_HOST",
 	"bigquery":  "BIGQUERY_EMULATOR_HOST", // read by the Python and Node.js clients; Go takes option.WithEndpoint
 }
 

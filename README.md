@@ -17,7 +17,7 @@ Both serve the same console, with a picker to switch between them.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore,
+You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database,
 Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis also need Docker.
 
 ```sh
@@ -62,6 +62,7 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   vertexai       http://localhost:9025
   gke            http://localhost:9026
   dataproc       http://localhost:9027
+  database       http://localhost:9028    export FIREBASE_DATABASE_EMULATOR_HOST=localhost:9028
 
 Console: http://localhost:9000/_gcp-local/
 
@@ -99,6 +100,7 @@ State: /Users/you/.gcp-local
 | 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9027 | Dataproc v1 REST and gRPC | endpoint option |
+| 9028 | Firebase Realtime Database (Firebase's emulator, REST and WebSocket) | `FIREBASE_DATABASE_EMULATOR_HOST` |
 | 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
 
 ### The console
@@ -675,6 +677,35 @@ the Instance Admin API itself:
 
 Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `gcp-local terraform` sets it for
 Terraform, since the provider reaches instances and tables over gRPC.
+
+## Realtime Database
+
+The Realtime Database is Firebase's own emulator, run in Docker, so reads, writes, queries, listeners
+and security rules behave as the emulator does. The emulator is a jar that Google publishes for the
+Firebase CLI. The first request downloads it (34 MB) into `~/.gcp-local/cache`, checks its SHA-256,
+and runs it in the image Firestore uses, so that first start needs network access and pulls the image.
+Later starts use the saved jar.
+
+Point the Firebase Admin SDK at it with `FIREBASE_DATABASE_EMULATOR_HOST=localhost:9028`
+(`gcp-local env` sets it). The JavaScript SDK takes `connectDatabaseEmulator(db, "localhost", 9028)`.
+REST works on the same port: `curl 'localhost:9028/messages.json?ns=my-project'`, and a request with
+`Accept: text/event-stream` streams changes. The WebSocket the SDKs use is `/.ws`.
+
+- A database is named by the `ns` query parameter or the first label of the host
+  (`my-project.localhost`, `my-project.firebaseio.com`). A request that names none uses the default
+  project's database.
+- Each database is saved as one JSON file, `~/.gcp-local/projects/PROJECT/database/NAME.json`, a few
+  seconds after a write and when gcp-local stops, and loaded back when the emulator starts. A database
+  belongs to the project whose instance it is, else the project it's named for, else the default project.
+  If gcp-local is killed, the last few seconds of writes are lost. Priorities (`.priority`) aren't saved.
+  While a WebSocket is open the database is saved every few seconds, since writes over it
+  can't be told from reads.
+- `gcp-local firebase deploy --only database` applies the rules to the emulator, and gcp-local gives
+  them again whenever the emulator starts. The rules are checked as the emulator checks them: a
+  request with no auth, or a client SDK's, follows them. The console, and any request with
+  `Authorization: Bearer owner` (what the Admin SDK sends to an emulator), skips them.
+- IAM isn't enforced on this port, as in Firebase. Cloud Functions triggers for database events
+  aren't supported.
 
 ## Datastore
 
@@ -2219,7 +2250,8 @@ own `port`. These variables override the file: `GCP_LOCAL_HOME` (where the confi
 `GCP_LOCAL_PORT_BASE` and `GCP_LOCAL_DEFAULT_PROJECT`. `GCP_LOCAL_FUNCTIONS_BUILDER` replaces
 the buildpacks builder image, `GCP_LOCAL_FIRESTORE_IMAGE` the Firestore emulator image, `GCP_LOCAL_SPANNER_IMAGE` the
 Spanner emulator image, and `GCP_LOCAL_BIGTABLE_IMAGE`, `GCP_LOCAL_DATASTORE_IMAGE` and
-`GCP_LOCAL_BIGQUERY_IMAGE` the Bigtable, Datastore and BigQuery ones.
+`GCP_LOCAL_BIGQUERY_IMAGE` the Bigtable, Datastore and BigQuery ones, and `GCP_LOCAL_DATABASE_IMAGE` the image
+the Realtime Database emulator's jar runs in.
 
 ## What's emulated
 

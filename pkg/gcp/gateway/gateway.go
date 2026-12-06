@@ -43,6 +43,8 @@ type Gateway struct {
 	billing       http.Handler
 	unlinkProject func(string) error
 	hier          *hierarchy.Handler
+
+	applyDatabaseRules func(instance string, rules json.RawMessage) error
 }
 
 // SetGuard makes the gateway check callers of the project IAM policy calls
