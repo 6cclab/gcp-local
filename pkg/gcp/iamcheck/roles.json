@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,cloudfunctions}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,logging,cloudfunctions}",
  "fetched": "2026-12-06",
  "roles": {
   "roles/bigquery.admin": [
@@ -107,8 +107,97 @@
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
   ],
+  "roles/cloudfunctions.admin": [
+   "cloudfunctions.functions.invoke",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.getIamPolicy",
+   "resourcemanager.projects.list",
+   "run.routes.invoke"
+  ],
+  "roles/cloudfunctions.developer": [
+   "cloudfunctions.functions.invoke",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list",
+   "run.routes.invoke"
+  ],
+  "roles/cloudfunctions.editor": [
+   "cloudfunctions.functions.invoke",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list",
+   "run.routes.invoke"
+  ],
   "roles/cloudfunctions.invoker": [
    "cloudfunctions.functions.invoke"
+  ],
+  "roles/cloudfunctions.serviceAgent": [
+   "cloudfunctions.functions.invoke",
+   "iam.serviceAccounts.actAs",
+   "iam.serviceAccounts.getAccessToken",
+   "iam.serviceAccounts.getOpenIdToken",
+   "iam.serviceAccounts.signBlob",
+   "pubsub.subscriptions.consume",
+   "pubsub.subscriptions.create",
+   "pubsub.subscriptions.delete",
+   "pubsub.subscriptions.get",
+   "pubsub.subscriptions.getIamPolicy",
+   "pubsub.subscriptions.list",
+   "pubsub.subscriptions.listEffectiveTags",
+   "pubsub.subscriptions.listTagBindings",
+   "pubsub.subscriptions.setIamPolicy",
+   "pubsub.subscriptions.update",
+   "pubsub.topics.attachSubscription",
+   "pubsub.topics.create",
+   "pubsub.topics.get",
+   "pubsub.topics.list",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.getIamPolicy",
+   "resourcemanager.projects.list",
+   "run.routes.invoke",
+   "storage.buckets.create",
+   "storage.buckets.delete",
+   "storage.buckets.get",
+   "storage.buckets.update",
+   "storage.objects.create",
+   "storage.objects.delete",
+   "storage.objects.get",
+   "storage.objects.list"
+  ],
+  "roles/cloudfunctions.standardServiceAgent": [
+   "cloudfunctions.functions.invoke",
+   "iam.serviceAccounts.actAs",
+   "iam.serviceAccounts.getAccessToken",
+   "iam.serviceAccounts.getOpenIdToken",
+   "iam.serviceAccounts.signBlob",
+   "pubsub.subscriptions.consume",
+   "pubsub.subscriptions.create",
+   "pubsub.subscriptions.delete",
+   "pubsub.subscriptions.get",
+   "pubsub.subscriptions.getIamPolicy",
+   "pubsub.subscriptions.list",
+   "pubsub.subscriptions.listEffectiveTags",
+   "pubsub.subscriptions.listTagBindings",
+   "pubsub.subscriptions.setIamPolicy",
+   "pubsub.subscriptions.update",
+   "pubsub.topics.attachSubscription",
+   "pubsub.topics.create",
+   "pubsub.topics.get",
+   "pubsub.topics.list",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.getIamPolicy",
+   "resourcemanager.projects.list",
+   "run.routes.invoke",
+   "storage.buckets.create",
+   "storage.buckets.delete",
+   "storage.buckets.get",
+   "storage.buckets.update",
+   "storage.objects.create",
+   "storage.objects.delete",
+   "storage.objects.get",
+   "storage.objects.list"
+  ],
+  "roles/cloudfunctions.viewer": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
   ],
   "roles/cloudkms.admin": [
    "cloudkms.autokeyConfigs.*",
@@ -1005,6 +1094,27 @@
    "iam.serviceAccounts.getAccessToken",
    "iam.serviceAccounts.getOpenIdToken",
    "iam.serviceAccounts.list"
+  ],
+  "roles/logging.admin": [
+   "logging.logEntries.route",
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/logging.bucketWriter": [
+   "logging.buckets.write"
+  ],
+  "roles/logging.configWriter": [
+   "resourcemanager.projects.get",
+   "resourcemanager.projects.list"
+  ],
+  "roles/logging.logWriter": [
+   "logging.logEntries.route"
+  ],
+  "roles/logging.privateLogViewer": [
+   "resourcemanager.projects.get"
+  ],
+  "roles/logging.viewer": [
+   "resourcemanager.projects.get"
   ],
   "roles/pubsub.admin": [
    "cloudkms.keyHandles.*",

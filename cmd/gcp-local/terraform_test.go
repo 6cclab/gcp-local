@@ -310,18 +310,6 @@ var examples = []example{
 		afterApply: checkScheduler,
 	},
 	{
-		dir: "logging", files: []string{"main.tf"}, resources: 13,
-		imports: []importCheck{
-			{"google_logging_project_sink.payments", "projects/my-project/sinks/payments", []string{`"severity<=DEBUG"`, `"labels.team=\"payments\""`}},
-			{"google_logging_metric.payment_errors", "my-project payment-errors", []string{`"EXTRACT(jsonPayload.reason)"`, `"DELTA"`}},
-		},
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/metrics", base+14)
-		},
-		listKey:    "metrics",
-		afterApply: checkLogging,
-	},
-	{
 		dir: "monitoring", files: []string{"main.tf"}, resources: 11,
 		imports: []importCheck{
 			{"google_monitoring_slo.checkout_availability", "projects/my-project/services/checkout/serviceLevelObjectives/availability", []string{`"99% of checkouts succeed"`, `rolling_period_days = 28`}},

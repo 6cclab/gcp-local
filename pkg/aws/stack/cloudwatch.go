@@ -1,12 +1,10 @@
 package stack
 
 import (
-	"slices"
+	"gcp-local/pkg/aws/awslocal"
 
 	"gcp-local/pkg/aws/cloudwatch"
-	"gcp-local/pkg/aws/lambda"
 	"gcp-local/pkg/aws/logs"
-	"gcp-local/pkg/aws/sqs"
 )
 
 func init() {
@@ -17,11 +15,18 @@ func init() {
 		s.closers = append([]func() error{svc.Close}, s.closers...)
 		s.OnTick(svc)
 		s.Add("monitoring", svc.Table(), svc.Handler(), cloudwatch.TargetPrefix)
-		if !slices.Contains(s.cfg.Disabled, "monitoring") {
+		if s.cfg.Enabled("monitoring") {
 			s.Tables["cloudwatch"] = svc.Table()
-			Get[*logs.Service](s, "logs").SetMetricSink(svc)
-			Get[*sqs.Service](s, "sqs").SetMetricSink(svc)
-			Get[*lambda.Service](s, "lambda").SetMetricSink(svc)
+			if s.cfg.Enabled("logs") {
+				if logService := Get[*logs.Service](s, "logs"); logService != nil {
+					svc.SetLogEventReader(logService)
+				}
+			}
+			for _, name := range []string{"logs", "sqs", "lambda", "sns", "kinesis", "apigateway", "apigatewayv2", "states", "dynamodb", "s3", "ec2"} {
+				if producer, ok := s.services[name].(interface{ SetMetricSink(awslocal.MetricSink) }); ok && s.cfg.Enabled(name) {
+					producer.SetMetricSink(svc)
+				}
+			}
 		}
 		s.Provide("monitoring", svc)
 		return nil

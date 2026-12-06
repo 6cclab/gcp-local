@@ -198,6 +198,15 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	return d.run(ctx, log, "pull", image)
 }
 
+// PullPlatform fetches an image for an explicitly selected architecture.
+func (d *Docker) PullPlatform(ctx context.Context, image, platform string, log *bytes.Buffer) error {
+	var out bytes.Buffer
+	if err := d.run(ctx, &out, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image); err == nil && strings.TrimSpace(out.String()) == platform {
+		return nil
+	}
+	return d.run(ctx, log, "pull", "--platform", platform, image)
+}
+
 // HasImage reports whether Docker already has the named image.
 func (d *Docker) HasImage(ctx context.Context, image string) bool {
 	return d.run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image) == nil
@@ -398,6 +407,16 @@ func (d *Docker) Stop(ctx context.Context, name string) error {
 	return err
 }
 
+// StopGraceful lets a database flush its persistent state before removal.
+func (d *Docker) StopGraceful(ctx context.Context, name string) error {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "stop", "--time", "15", name)
+	if err != nil && strings.Contains(out.String(), "No such container") {
+		return nil
+	}
+	return err
+}
+
 func (d *Docker) RemoveImage(ctx context.Context, image string) error {
 	var out bytes.Buffer
 	err := d.run(ctx, &out, "rmi", "-f", image)
@@ -428,10 +447,11 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 
 // Stat is a running container and the memory it uses.
 type Stat struct {
-	Name     string            `json:"name"`
-	Kind     string            `json:"kind"`   // its LabelKind
-	Labels   map[string]string `json:"labels"` // its gcp-local.* labels
-	MemoryMB float64           `json:"memoryMB"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind"`   // its LabelKind
+	Labels     map[string]string `json:"labels"` // its gcp-local.* labels
+	CPUPercent *float64          `json:"-"`
+	MemoryMB   float64           `json:"memoryMB"`
 }
 
 // Stats lists the running containers with all of these labels, and the
@@ -472,14 +492,22 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		return nil, err
 	}
 	mem := map[string]float64{}
+	cpu := map[string]*float64{}
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		if name, usage, ok := strings.Cut(line, "\t"); ok {
+			usage, percent, _ := strings.Cut(usage, "\t")
+			if raw, ok := strings.CutSuffix(strings.TrimSpace(percent), "%"); ok {
+				if v, err := strconv.ParseFloat(raw, 64); err == nil {
+					cpu[name] = &v
+				}
+			}
 			used, _, _ := strings.Cut(usage, "/")
 			mem[name] = ParseMemory(strings.TrimSpace(used))
 		}
 	}
 	for i := range stats {
 		stats[i].MemoryMB = mem[stats[i].Name]
+		stats[i].CPUPercent = cpu[stats[i].Name]
 	}
 	return stats, nil
 }

@@ -276,6 +276,8 @@ func (s *Service) publish(ctx context.Context, r publishReq) (id, seq string, er
 	if err != nil {
 		return "", "", err
 	}
+	s.topicMetric(ctx, r.topic, "NumberOfMessagesPublished", "Count", 1)
+	s.topicMetric(ctx, r.topic, "PublishSize", "Bytes", float64(len(r.message)))
 	s.fanOut(ctx, r, id, subs)
 	return id, seq, nil
 }
@@ -305,6 +307,7 @@ func (s *Service) fanOut(ctx context.Context, r publishReq, id string, subs []*s
 			scope = ScopeAttributes
 		}
 		if ok, err := MatchFilterPolicy(u.attrs["FilterPolicy"], scope, filterAttrs(r.attrs), text); err != nil || !ok {
+			s.topicMetric(ctx, r.topic, "NumberOfNotificationsFilteredOut", "Count", 1)
 			continue
 		}
 		n := notification{MessageID: id, TopicARN: topicARN, Subject: r.subject, Message: text, Timestamp: at, Attrs: r.attrs}
@@ -334,7 +337,20 @@ func (s *Service) fanOut(ctx context.Context, r publishReq, id string, subs []*s
 }
 
 // deliver makes one attempt to deliver to a subscription.
-func (s *Service) deliver(ctx context.Context, u *sub, p retryPayload) error {
+func (s *Service) deliver(ctx context.Context, u *sub, p retryPayload) (err error) {
+	if p.Kind == "Notification" && s.metricSink != nil {
+		defer func() {
+			ref, e := parseTopicARN(p.TopicARN)
+			if e != nil {
+				return
+			}
+			name := "NumberOfNotificationsDelivered"
+			if err != nil {
+				name = "NumberOfNotificationsFailed"
+			}
+			s.topicMetric(ctx, ref, name, "Count", 1)
+		}()
+	}
 	switch u.protocol {
 	case "sqs", "lambda", "firehose":
 		if s.targets == nil {
@@ -488,4 +504,13 @@ func (s *Service) Receive(ctx context.Context, arn string, m awslocal.Message) e
 	}
 	_, _, err = s.publish(ctx, r)
 	return err
+}
+
+func (s *Service) topicMetric(ctx context.Context, ref topicRef, name, unit string, value float64) {
+	if s.metricSink == nil {
+		return
+	}
+	_ = s.metricSink.EmitMetrics(context.WithoutCancel(ctx), ref.account, ref.region, awslocal.Metric{
+		Namespace: "AWS/SNS", Name: name, Unit: unit, Dimensions: map[string]string{"TopicName": ref.name}, Timestamp: s.now(), Value: value,
+	})
 }
