@@ -32,10 +32,11 @@ const XMLNS = "http://s3.amazonaws.com/doc/2006-03-01/"
 
 // Service is S3.
 type Service struct {
-	st      *store
-	targets *awslocal.Targets
-	now     func() time.Time
-	table   *protocol.Table
+	metricSink awslocal.MetricSink
+	st         *store
+	targets    *awslocal.Targets
+	now        func() time.Time
+	table      *protocol.Table
 }
 
 // Open opens S3's state. targets carries event notifications; it may be nil.
@@ -229,6 +230,19 @@ func operation(method string, bucket, key string, q url.Values, h http.Header) s
 		return ""
 	}
 	if key == "" {
+		if has("metrics") {
+			switch method {
+			case http.MethodGet:
+				if q.Get("id") == "" {
+					return "ListBucketMetricsConfigurations"
+				}
+				return "GetBucketMetricsConfiguration"
+			case http.MethodPut:
+				return "PutBucketMetricsConfiguration"
+			case http.MethodDelete:
+				return "DeleteBucketMetricsConfiguration"
+			}
+		}
 		if has("intelligent-tiering") {
 			switch method {
 			case http.MethodGet:
@@ -347,6 +361,10 @@ var handlers map[string]handler
 
 func init() {
 	handlers = map[string]handler{
+		"ListBucketMetricsConfigurations":             (*Service).metricsConfiguration,
+		"GetBucketMetricsConfiguration":               (*Service).metricsConfiguration,
+		"PutBucketMetricsConfiguration":               (*Service).metricsConfiguration,
+		"DeleteBucketMetricsConfiguration":            (*Service).metricsConfiguration,
 		"ListBucketIntelligentTieringConfigurations":  (*Service).intelligentTiering,
 		"GetBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
 		"PutBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
@@ -444,9 +462,12 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	s.addCORS(w, rq)
 	w.Header().Set("x-amz-request-id", protocol.RequestID())
 	w.Header().Set("x-amz-id-2", "aws-local")
-	if err := h(s, w, rq); err != nil {
+	start := s.now()
+	err = h(s, w, rq)
+	if err != nil {
 		writeError(w, r, err)
 	}
+	s.requestMetrics(rq, w, op, start, err)
 }
 
 // checkPresigned refuses an expired presigned URL, on the service clock.
@@ -499,3 +520,5 @@ func readXML(r io.Reader, v any) error {
 
 // httpDate is the format of Last-Modified and other date headers.
 func httpDate(t time.Time) string { return t.UTC().Format(http.TimeFormat) }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

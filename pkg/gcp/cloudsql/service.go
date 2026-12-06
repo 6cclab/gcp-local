@@ -8,6 +8,7 @@
 package cloudsql
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -19,9 +20,12 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,7 +51,7 @@ CREATE TABLE sql_operations (
 	spec    TEXT NOT NULL,
 	created INTEGER NOT NULL
 );
-`, certificateSchema, userSchema, rotationSchema, iamEmailSchema}
+`, certificateSchema, userSchema, rotationSchema, iamEmailSchema, operationsSchema, replacementSchema}
 
 // KindSQL labels the containers of Cloud SQL instances.
 const KindSQL = "sql"
@@ -58,10 +62,12 @@ type Options struct {
 	// to loopback, including for connections using the PRIVATE address type.
 	ConnectorAddress string
 
-	Runtime      containers.Runtime
-	Tokens       *iamcheck.Tokens
-	Allowed      func(member, permission, resource string) bool
-	PrivateRange func(project, network, allocatedRange string) (netip.Prefix, error)
+	Runtime               containers.Runtime
+	Storage               ObjectStore
+	AllowDeletedNameReuse bool
+	Tokens                *iamcheck.Tokens
+	Allowed               func(member, permission, resource string) bool
+	PrivateRange          func(project, network, allocatedRange string) (netip.Prefix, error)
 	// Dial connects to a server; nil opens a real connection.
 	Dial Dial
 	// Now is the clock; nil means time.Now.
@@ -152,6 +158,11 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	type start struct {
+		project  string
+		instance *row
+	}
+	var starts []start
 	for _, p := range projects {
 		db, err := s.db(p)
 		if err != nil {
@@ -165,7 +176,17 @@ func Open(stateDir string, opts Options) (*Service, error) {
 			cancel()
 			return nil, err
 		}
+		if err := s.recoverInterruptedOperations(db, p); err != nil {
+			s.closeDBs()
+			cancel()
+			return nil, fmt.Errorf("recover Cloud SQL operations for %s: %w", p, err)
+		}
 		for _, r := range rows {
+			if err := s.recoverReplacement(ctx, db, p, r); err != nil {
+				s.closeDBs()
+				cancel()
+				return nil, fmt.Errorf("recover Cloud SQL data for %s: %w", key(p, r.name), err)
+			}
 			if path(r.spec, "settings", "ipConfiguration", "privateNetwork") != nil && str(r.spec, "gcpLocalPrivateIP") == "" && opts.PrivateRange != nil {
 				if err := s.assignPrivateIP(p, r.spec, nil); err != nil {
 					log.Printf("sql: %s: allocate private IP: %v", key(p, r.name), err)
@@ -176,7 +197,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 
 			switch str(r.spec, "state") {
 			case stateRunnable:
-				s.launch(p, r, "", nil)
+				starts = append(starts, start{project: p, instance: r})
 			case statePending:
 				// gcp-local stopped while the server was being created.
 				r.spec["state"] = stateFailed
@@ -184,6 +205,10 @@ func Open(stateDir string, opts Options) (*Service, error) {
 			}
 		}
 	}
+	for _, entry := range starts {
+		s.launch(entry.project, entry.instance, "", nil)
+	}
+
 	return s, nil
 }
 
@@ -232,6 +257,11 @@ func (s *Service) Close() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.StopAll(ctx, s.labels())
 		cancel()
+	}
+	if rt, ok := s.opts.Runtime.(sqlNetwork); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = rt.RemoveNetwork(ctx, s.networkName())
 	}
 	s.closeDBs()
 	return nil
@@ -285,7 +315,9 @@ func (s *Service) getLocked(project, name string) (*row, error) {
 	return nil, &userError{404, "instanceDoesNotExist", "The Cloud SQL instance does not exist."}
 }
 
-func (s *Service) saveLocked(db *sql.DB, r *row) error {
+func (s *Service) saveLocked(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, r *row) error {
 	raw, err := json.Marshal(r.spec)
 	if err != nil {
 		return err
@@ -371,10 +403,24 @@ func (s *Service) up(ctx context.Context, project, name string, sp spec, rn *run
 	if rt == nil {
 		return "", nil, errors.New("no container runtime is set up")
 	}
-	v := versions[str(sp, "databaseVersion")]
+	version := str(sp, "databaseVersion")
+	v := versions[version]
 	region := str(sp, "region")
 	dir := s.dataDir(project, name)
+	if v.engine == sqlServerEngine {
+		return s.upSQLServer(ctx, project, name, sp, rn, port, adminPassword, rootPassword)
+	}
 	c := dbserver.Container(v.engine.name, v.image, containerName(s.stateKey, project, name), dir, s.labels(), adminUser, adminPassword, "postgres")
+	if version == "MYSQL_5_7" {
+		if platformRuntime, ok := rt.(interface {
+			PullPlatform(context.Context, string, string, *bytes.Buffer) error
+		}); ok {
+			c.Platform = "linux/amd64"
+			if err := platformRuntime.PullPlatform(ctx, c.Image, c.Platform, new(bytes.Buffer)); err != nil {
+				return "", nil, fmt.Errorf("MySQL 5.7 requires Docker linux/amd64 support: %w", err)
+			}
+		}
+	}
 	if v.engine.name == "mysql" {
 		delete(c.Env, "MYSQL_ROOT_PASSWORD")
 		c.Env["MYSQL_ALLOW_EMPTY_PASSWORD"] = "yes"
@@ -397,6 +443,32 @@ func (s *Service) up(ctx context.Context, project, name string, sp spec, rn *run
 		c.HostPort = ""
 		c.Network = "none"
 	}
+	replica := str(sp, "masterInstanceName") != ""
+	participant := replica
+	if c.Unpublished && !participant {
+		s.mu.Lock()
+		participant = len(s.replicaNamesLocked(project, name)) != 0
+		s.mu.Unlock()
+	}
+	if !c.Unpublished || participant {
+		if netRuntime, ok := rt.(sqlNetwork); ok {
+			s.mu.Lock()
+			err := netRuntime.EnsureNetwork(ctx, s.networkName(), s.labels())
+			s.mu.Unlock()
+			if err != nil {
+				return "", nil, err
+			}
+			c.Network = s.networkName()
+		}
+	}
+	if replica && v.engine == pgEngine {
+		if err := rt.Pull(ctx, c.Image, new(bytes.Buffer)); err != nil {
+			return "", nil, err
+		}
+		if err := s.seedPostgresReplica(ctx, c, dir, project, sp, adminPassword); err != nil {
+			return "", nil, err
+		}
+	}
 	s.mu.Lock()
 	ca, err := s.caLocked(project, name)
 	var crl []byte
@@ -410,6 +482,9 @@ func (s *Service) up(ctx context.Context, project, name string, sp spec, rn *run
 	if err := configureTLS(&c, dir, sp, rn, ca, crl); err != nil {
 		return "", nil, err
 	}
+	args, _ := flagArguments(version, path(sp, "settings", "databaseFlags"))
+	args = append(args, replicationArgs(c, version, replica && str(sp, "state") != statePending)...)
+	c.Command[2] += " " + strings.Join(args, " ")
 	rn.adminPassword = adminPassword
 	rn.localDial = s.containerDial(c)
 	var backendDial func(context.Context) (net.Conn, error)
@@ -424,7 +499,7 @@ func (s *Service) up(ctx context.Context, project, name string, sp spec, rn *run
 		}
 		if mysql, ok := server.(interface {
 			SetMySQLCertificatePolicy(context.Context, bool) error
-		}); ok {
+		}); ok && !replica {
 			if err := applyMySQLCertificatePolicy(ctx, mysql, dir, sslMode(sp) == "TRUSTED_CLIENT_CERTIFICATE_REQUIRED"); err != nil {
 				server.Close()
 				return nil, err
@@ -559,13 +634,37 @@ func (s *Service) listOps(project, instance string) ([]spec, error) {
 // createInstance records a new instance and starts its server. The returned
 // operation is done when the server accepts logins.
 func (s *Service) createInstance(project string, req spec) (spec, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if primary := str(req, "masterInstanceName"); primary != "" && (str(req, "databaseVersion") == "" || str(req, "region") == "") {
+		name := primary
+		if _, n, ok := strings.Cut(primary, ":"); ok {
+			name = n
+		}
+		if source, err := s.getLocked(project, name); err == nil {
+			req = clone(req)
+			req["databaseVersion"] = orDefault(str(req, "databaseVersion"), str(source.spec, "databaseVersion"))
+			req["region"] = orDefault(str(req, "region"), str(source.spec, "region"))
+		}
+	}
 	sp, root, err := newSpec(project, req, s.opts.Now())
 	if err != nil {
 		return nil, err
 	}
+	master, err := s.prepareReplicaLocked(project, sp)
+	if err != nil {
+		return nil, err
+	}
+	return s.createLocked(project, sp, root, "CREATE", nil, master)
+}
+
+func (s *Service) createLocked(project string, sp spec, root, kind string, source, master *row) (spec, error) {
 	name := str(sp, "name")
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if versions[str(sp, "databaseVersion")].engine == sqlServerEngine {
+		if _, ok := s.opts.Runtime.(sqlServerRuntime); !ok {
+			return nil, &userError{501, "unimplemented", "SQL Server requires the Docker runtime and linux/amd64 support."}
+		}
+	}
 	if s.ctx.Err() != nil {
 		return nil, &userError{503, "backendError", "gcp-local is stopping."}
 	}
@@ -576,33 +675,106 @@ func (s *Service) createInstance(project string, req spec) (spec, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !s.opts.AllowDeletedNameReuse {
+		var until int64
+		err := db.QueryRow("SELECT reserved_until FROM sql_deleted_instances WHERE name=?", name).Scan(&until)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if until > s.opts.Now().Unix() {
+			return nil, &userError{409, "instanceAlreadyExists", "This deleted instance name is reserved for one week."}
+		}
+	}
 	if err := s.assignPrivateIP(project, sp, nil); err != nil {
 		return nil, err
 	}
+	if s.restarting[key(project, name)] {
+		return nil, &userError{409, "operationInProgress", "The previous instance is still being deleted."}
+	}
+	attachPrivatePrimary := master != nil && privateOnly(master.spec) && len(s.replicaNamesLocked(project, master.name)) == 0
 	pw := make([]byte, 12)
 	rand.Read(pw)
 	r := &row{name: name, spec: sp, adminPassword: hex.EncodeToString(pw)}
+	if master != nil {
+		r.adminPassword = master.adminPassword
+	}
+	if source != nil {
+		r.adminPassword = source.adminPassword
+	}
 	if err := s.saveLocked(db, r); err != nil {
 		return nil, err
 	}
-	op, err := s.newOpLocked(project, "CREATE", name, "RUNNING")
+	op, err := s.newOpLocked(project, kind, name, "RUNNING")
 	if err != nil {
 		return nil, err
 	}
 	opCopy := clone(op)
-	s.launch(project, r, root, func(err error) {
+	if source != nil {
+		s.restarting[key(project, source.name)] = true
+	}
+	if master != nil {
+		s.restarting[key(project, master.name)] = true
+	}
+	complete := func(err error) {
+		if err == nil && source != nil {
+			var f *os.File
+			f, err = os.CreateTemp(s.stateDir, "sql-clone-*.sql")
+			if err == nil {
+				f.Close()
+				defer os.Remove(f.Name())
+				err = s.dumpFile(s.ctx, project, source, f.Name(), false)
+				if err == nil {
+					err = s.loadFile(s.ctx, project, r, f.Name())
+				}
+			}
+		}
+		if err == nil && master != nil && versions[str(sp, "databaseVersion")].engine == mysqlEngine {
+			err = s.seedMySQLReplica(s.ctx, project, master, r)
+		}
 		state := stateRunnable
 		if err != nil {
 			state = stateFailed
 		}
 		s.mu.Lock()
-		if cur, e := s.getLocked(project, name); e == nil { // not deleted meanwhile
+		if source != nil {
+			delete(s.restarting, key(project, source.name))
+		}
+		if master != nil {
+			delete(s.restarting, key(project, master.name))
+		}
+		if err == nil && source != nil {
+			err = copyIAMUsers(db, orDefault(str(source.spec, "masterInstanceName"), source.name), name)
+			if err != nil {
+				state = stateFailed
+			}
+		}
+		if cur, e := s.getLocked(project, name); e == nil {
 			cur.spec["state"] = state
 			s.saveLocked(db, cur)
 		}
 		s.mu.Unlock()
 		s.finishOp(project, op, err)
-	})
+	}
+	if attachPrivatePrimary {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			if err := s.stopInstance(s.ctx, project, master.name); err != nil {
+				complete(err)
+				return
+			}
+			if err := s.startReplacement(project, master); err != nil {
+				complete(err)
+				return
+			}
+			s.mu.Lock()
+			s.launch(project, r, root, complete)
+			s.mu.Unlock()
+		}()
+	} else {
+		s.launch(project, r, root, complete)
+	}
+
 	return opCopy, nil
 }
 
@@ -624,14 +796,17 @@ func (s *Service) updateInstance(project, name string, req spec, replace bool) (
 	if err := s.assignPrivateIP(project, next, r.spec); err != nil {
 		return nil, err
 	}
-	changed := sslMode(r.spec) != sslMode(next) || privateOnly(r.spec) != privateOnly(next)
+	if str(next, "databaseVersion") != str(r.spec, "databaseVersion") {
+		return s.upgradeLocked(project, r, next)
+	}
+	changed := !reflect.DeepEqual(path(r.spec, "settings", "databaseFlags"), path(next, "settings", "databaseFlags")) || sslMode(r.spec) != sslMode(next) || privateOnly(r.spec) != privateOnly(next)
+	if changed {
+		return s.applySettingsLocked(project, r, next, "UPDATE")
+	}
 	r.spec = next
 	db, _ := s.db(project)
 	if err := s.saveLocked(db, r); err != nil {
 		return nil, err
-	}
-	if changed {
-		return s.restartLocked(project, name, "UPDATE")
 	}
 	return s.newOpLocked(project, "UPDATE", name, "DONE")
 }
@@ -703,7 +878,7 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 		s.mu.Unlock()
 		return nil, err
 	}
-	if s.restarting[key(project, name)] {
+	if s.ctx.Err() != nil || s.restarting[key(project, name)] || str(r.spec, "state") == statePending {
 		s.mu.Unlock()
 		return nil, &userError{409, "operationInProgress", "The instance is restarting."}
 	}
@@ -711,9 +886,16 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 		s.mu.Unlock()
 		return nil, invalid("The instance can't be deleted: deletion protection is on. Turn it off, then delete the instance.")
 	}
-	rn := s.runs[key(project, name)]
-	delete(s.runs, key(project, name))
+	if len(s.replicaNamesLocked(project, name)) != 0 {
+		s.mu.Unlock()
+		return nil, invalid("Delete or promote the read replicas before deleting the primary.")
+	}
+	k := key(project, name)
+	rn := s.runs[k]
+	delete(s.runs, k)
+	s.restarting[k] = true
 	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.restarting, k); s.mu.Unlock() }()
 
 	if rn != nil {
 		rn.cancel()
@@ -747,6 +929,9 @@ func (s *Service) deleteInstance(project, name string) (spec, error) {
 		if _, err := tx.Exec(query, name); err != nil {
 			return nil, err
 		}
+	}
+	if _, err := tx.Exec("INSERT INTO sql_deleted_instances(name,reserved_until) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET reserved_until=excluded.reserved_until", name, s.opts.Now().AddDate(0, 0, 7).Unix()); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -783,7 +968,11 @@ func (s *Service) renderLocked(project string, r *row, base string) spec {
 			state = stateFailed
 		}
 	}
-	return render(r.spec, state, base, r.port)
+	sp := clone(r.spec)
+	if names := s.replicaNamesLocked(project, r.name); len(names) > 0 {
+		sp["replicaNames"] = names
+	}
+	return render(sp, state, base, r.port)
 }
 
 func (s *Service) getInstance(project, name, base string) (spec, error) {
@@ -801,10 +990,29 @@ func (s *Service) getInstance(project, name, base string) (spec, error) {
 // withServer runs fn against an instance's server and records the
 // operation it is.
 func (s *Service) withServer(ctx context.Context, project, instance, opType string, fn func(Server) error) (spec, error) {
+	s.mu.Lock()
+	if err := s.instanceAvailableLocked(project, instance); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	r, err := s.getLocked(project, instance)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	if str(r.spec, "masterInstanceName") != "" {
+		s.mu.Unlock()
+		return nil, invalid("The instance is a read replica. Make changes on the primary.")
+	}
+	k := key(project, instance)
+	s.restarting[k] = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.restarting, k); s.mu.Unlock() }()
 	server, _, err := s.server(ctx, project, instance)
 	if err != nil {
 		return nil, err
 	}
+
 	if err := fn(server); err != nil {
 		return nil, err
 	}

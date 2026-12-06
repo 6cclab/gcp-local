@@ -65,8 +65,9 @@ func init() {
 
 type ec2Ticker struct{ *ec2.Service }
 
-func (t ec2Ticker) Tick(context.Context) {
+func (t ec2Ticker) Tick(ctx context.Context) {
 	if err := t.Service.Tick(); err != nil {
 		log.Printf("EC2 tick: %v", err)
 	}
+	t.PublishCPU(ctx)
 }

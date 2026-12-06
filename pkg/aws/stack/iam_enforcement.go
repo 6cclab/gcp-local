@@ -571,6 +571,16 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 	if action == "" {
 		return a.failure(dest.Service, "aws-local doesn't know which IAM action delivery to "+target+" needs.")
 	}
+	// CloudWatch's service-linked roles authorize its own account's OpsCenter
+	// and Incident Manager alarm actions.
+	if source.Service == "cloudwatch" && strings.HasPrefix(source.Resource, "alarm:") && source.Account != "" &&
+		source.Account == dest.Account && message.RoleARN == "" {
+		if (action == "ssm:CreateOpsItem" && dest.Service == "ssm" && source.Region == dest.Region && strings.HasPrefix(dest.Resource, "opsitem:")) ||
+			(action == "ssm-incidents:StartIncident" && dest.Service == "ssm-incidents" && dest.Region == "" && strings.HasPrefix(dest.Resource, "responseplan/")) {
+			return nil
+		}
+	}
+
 	account := message.SourceAccount
 	if account == "" {
 		account = source.Account
@@ -588,6 +598,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		service = "cloudwatch"
 	}
 	principal := service + ".amazonaws.com"
+	if service == "cloudwatch" && strings.HasPrefix(source.Resource, "metric-stream/") {
+		principal = "streams.metrics.cloudwatch.amazonaws.com"
+	}
 	if service == "cloudwatch" && dest.Service == "lambda" {
 		principal = "lambda.alarms.cloudwatch.amazonaws.com"
 	}

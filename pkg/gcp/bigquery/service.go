@@ -89,10 +89,12 @@ type Options struct {
 
 // Service is the emulators and what gcp-local adds to them.
 type Service struct {
-	opts     Options
-	stateDir string
-	stateKey string
-	client   *http.Client
+	opts           Options
+	stateDir       string
+	stateKey       string
+	linkedDatasets func(string) ([]LinkedDataset, error)
+	datasetNames   sync.Mutex
+	client         *http.Client
 
 	mu         sync.Mutex
 	dbs        map[string]*sql.DB
@@ -359,6 +361,41 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &apiError{http.StatusBadRequest, "invalid", err.Error()})
 		return
 	}
+	creatingDataset := rt.kind == kindDatasets && r.Method == http.MethodPost
+	if creatingDataset {
+		unlock := s.LockDatasetNames()
+		defer unlock()
+	}
+	datasets, err := s.linked(rt.project)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	for _, ds := range datasets {
+		if ds.ID == rt.dataset {
+			linkedResponse(w, r, rt, base, ds)
+			return
+		}
+	}
+	if creatingDataset {
+		var req struct{ DatasetReference struct{ DatasetID string } }
+		if json.Unmarshal(body, &req) == nil {
+			for _, ds := range datasets {
+				if ds.ID == req.DatasetReference.DatasetID {
+					writeError(w, &apiError{http.StatusConflict, "duplicate", "Already Exists: Dataset " + rt.project + ":" + ds.ID})
+					return
+				}
+			}
+		}
+	}
+	jobs := "/projects/" + rt.project + "/jobs"
+	if r.Method == http.MethodPost && ((prefix != "/upload/bigquery/v2" && path == jobs) || path == "/projects/"+rt.project+"/queries") {
+		body, err = rewriteLinkedQuery(rt.project, body, path == jobs, datasets)
+		if err != nil {
+			writeError(w, &apiError{http.StatusBadRequest, "invalidQuery", err.Error()})
+			return
+		}
+	}
 	em, err := s.emulatorFor(r.Context(), rt.project)
 	if err != nil {
 		writeError(w, &apiError{http.StatusServiceUnavailable, "backendError", err.Error()})
@@ -376,7 +413,6 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if prefix == "/upload/bigquery/v2" {
 		h.upstream = prefix + path
 	}
-	jobs := "/projects/" + rt.project + "/jobs"
 	var res *reply
 	switch {
 	case rt.kind == kindIAM:
@@ -384,7 +420,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rt.kind == kindDatasets && r.Method == http.MethodPost:
 		res, err = h.insertDataset()
 	case rt.kind == kindDatasets && r.Method == http.MethodGet:
-		res, err = h.listDatasets()
+		res, err = h.listDatasets(datasets)
 	case rt.kind == kindDataset && r.Method == http.MethodGet:
 		res, err = h.getDataset()
 	case rt.kind == kindDataset && (r.Method == http.MethodPatch || r.Method == http.MethodPut):
@@ -551,7 +587,7 @@ func (h *handler) updateDataset() (*reply, error) {
 	return h.withDataset(res, h.rt.dataset, meta)
 }
 
-func (h *handler) listDatasets() (*reply, error) {
+func (h *handler) listDatasets(linked []LinkedDataset) (*reply, error) {
 	res, err := h.pass()
 	if err != nil || res.status != http.StatusOK {
 		return res, err
@@ -565,6 +601,12 @@ func (h *handler) listDatasets() (*reply, error) {
 		if ds, ok := it.(map[string]any); ok {
 			fillListedDataset(ds, h.rt.project)
 		}
+	}
+	for _, ds := range linked {
+		items = append(items, ds.resource(h.rt.project, h.base))
+	}
+	if len(linked) > 0 {
+		list["datasets"] = items
 	}
 	list["kind"] = "bigquery#datasetList"
 	res.body, _ = json.Marshal(list)
