@@ -849,18 +849,26 @@ func checkNetwork(t *testing.T, base int, output func(string) string) {
 	}
 	var list struct {
 		Items []struct {
-			Name     string
-			Peerings []struct{ Name, State string }
+			Name                  string
+			AutoCreateSubnetworks bool
+			Subnetworks           []string
+			Peerings              []struct{ Name, State string }
 		}
 	}
 	json.NewDecoder(res.Body).Decode(&list)
 	res.Body.Close()
 	for _, n := range list.Items {
+		if n.Name == "auto" {
+			if !n.AutoCreateSubnetworks || len(n.Subnetworks) == 0 {
+				t.Errorf("auto-mode network: %+v", n)
+			}
+			continue
+		}
 		if len(n.Peerings) != 1 || n.Peerings[0].State != "ACTIVE" {
 			t.Errorf("network %s peerings: %v", n.Name, n.Peerings)
 		}
 	}
-	if len(list.Items) != 2 {
+	if len(list.Items) != 3 {
 		t.Errorf("networks: %v", list.Items)
 	}
 }

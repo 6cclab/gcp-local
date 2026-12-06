@@ -210,6 +210,13 @@ func requestResource(msg proto.Message) string {
 // resource field is an instance, a disk or a firewall, not a name to check.
 func computeResource(msg proto.Message) string {
 	m := msg.ProtoReflect()
+	for _, field := range []protoreflect.Name{"parent_id", "target_resource"} {
+		if fd := m.Descriptor().Fields().ByName(field); fd != nil && fd.Kind() == protoreflect.StringKind {
+			if v := m.Get(fd).String(); strings.HasPrefix(v, "organizations/") || strings.HasPrefix(v, "folders/") {
+				return v
+			}
+		}
+	}
 	if fd := m.Descriptor().Fields().ByName("project"); fd != nil && fd.Kind() == protoreflect.StringKind {
 		if v := m.Get(fd).String(); v != "" {
 			return "projects/" + v

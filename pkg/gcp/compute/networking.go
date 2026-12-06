@@ -1,10 +1,8 @@
 package compute
 
-// VPC networking, stored: networks (with peering), subnetworks, firewalls,
-// routers (Cloud NAT is part of a router), routes and regional addresses.
-// Nothing carries traffic: these exist so configs that create them apply,
-// and so other resources can point at them. Also the read-only lookups
-// configs use: regions, zones, and the project's Compute settings.
+// VPC control-plane resources include networks, peerings, subnetworks,
+// classic firewalls, Cloud Routers, routes and regional addresses. Load
+// balancer listeners and PSC endpoints use the separate local data plane.
 
 import (
 	"context"
@@ -26,7 +24,14 @@ import (
 
 func prepareNetwork(_, _ string, n *computepb.Network) error {
 	if n.IPv4Range != nil {
-		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate legacy networks (IPv4Range). Use a VPC network.")
+		prefix, err := netip.ParsePrefix(n.GetIPv4Range())
+		if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() || prefix.Bits() > 29 {
+			return status.Errorf(codes.InvalidArgument, "Invalid value for field 'resource.IPv4Range': '%s'.", n.GetIPv4Range())
+		}
+		if n.GetAutoCreateSubnetworks() {
+			return status.Error(codes.InvalidArgument, "IPv4Range and autoCreateSubnetworks cannot both be specified.")
+		}
+		n.AutoCreateSubnetworks = proto.Bool(false)
 	}
 	if n.AutoCreateSubnetworks == nil {
 		n.AutoCreateSubnetworks = proto.Bool(true) // the API's default
@@ -262,6 +267,9 @@ func (s *Service) updatePeeringsLocked(project string, n *computepb.Network) err
 				if other, found, err := s.networks.load(db, peer.Scope, peer.Name); err == nil && found {
 					for _, back := range other.Peerings {
 						if canonical(peer.Project, back.GetNetwork()) == n.GetSelfLink() {
+							if err := s.validatePeeringLocked(project, n, other, p, back); err != nil {
+								return err
+							}
 							state, detail = "ACTIVE", "[2026-01-01T00:00:00.000-00:00]: Connected."
 						}
 					}
@@ -301,20 +309,51 @@ type networks struct {
 }
 
 func (x *networks) Insert(_ context.Context, r *computepb.InsertNetworkRequest) (*computepb.Operation, error) {
-	return x.s.networks.insert(r.GetProject(), "", r.GetNetworkResource())
+	return x.s.insertNetwork(r.GetProject(), r.GetNetworkResource())
 }
 func (x *networks) Get(_ context.Context, r *computepb.GetNetworkRequest) (*computepb.Network, error) {
-	return x.s.networks.get(r.GetProject(), "", r.GetNetwork())
+	items, err := x.s.readNetworks(r.GetProject(), r.GetNetwork())
+	if err != nil {
+		return nil, err
+	}
+	return items[0], nil
 }
 func (x *networks) List(_ context.Context, r *computepb.ListNetworksRequest) (*computepb.NetworkList, error) {
-	items, err := x.s.networks.list(r.GetProject(), "")
+	items, err := x.s.readNetworks(r.GetProject(), "")
 	return &computepb.NetworkList{Kind: proto.String("compute#networkList"), Items: items}, err
 }
 func (x *networks) Delete(_ context.Context, r *computepb.DeleteNetworkRequest) (*computepb.Operation, error) {
-	return x.s.networks.delete(r.GetProject(), "", r.GetNetwork())
+	return x.s.deleteNetwork(r.GetProject(), r.GetNetwork())
 }
 func (x *networks) Patch(_ context.Context, r *computepb.PatchNetworkRequest) (*computepb.Operation, error) {
-	return x.s.networks.update(r.GetProject(), "", r.GetNetwork(), r.GetNetworkResource(), true)
+	return x.s.networks.change(r.GetProject(), "", r.GetNetwork(), "patch", func(n *computepb.Network) error {
+		in := r.GetNetworkResource()
+		if in == nil {
+			return status.Error(codes.InvalidArgument, "The request needs a network.")
+		}
+		if in.AutoCreateSubnetworks != nil && in.GetAutoCreateSubnetworks() != n.GetAutoCreateSubnetworks() {
+			return status.Error(codes.InvalidArgument, "Use switchToCustomMode to change the subnet creation mode.")
+		}
+		if in.IPv4Range != nil && in.GetIPv4Range() != n.GetIPv4Range() {
+			return status.Error(codes.InvalidArgument, "The network IPv4Range cannot be changed.")
+		}
+		if in.Description != nil {
+			n.Description = in.Description
+		}
+		if in.RoutingConfig != nil {
+			if n.RoutingConfig == nil {
+				n.RoutingConfig = &computepb.NetworkRoutingConfig{}
+			}
+			mergePatch(n.RoutingConfig.ProtoReflect(), in.RoutingConfig.ProtoReflect())
+		}
+		if in.Mtu != nil {
+			n.Mtu = in.Mtu
+		}
+		if in.NetworkFirewallPolicyEnforcementOrder != nil {
+			n.NetworkFirewallPolicyEnforcementOrder = in.NetworkFirewallPolicyEnforcementOrder
+		}
+		return nil
+	})
 }
 func (x *networks) AddPeering(_ context.Context, r *computepb.AddPeeringNetworkRequest) (*computepb.Operation, error) {
 	req := r.GetNetworksAddPeeringRequestResource()
@@ -372,16 +411,25 @@ func (x *networks) RemovePeering(_ context.Context, r *computepb.RemovePeeringNe
 	return op, err
 }
 func (x *networks) UpdatePeering(_ context.Context, r *computepb.UpdatePeeringNetworkRequest) (*computepb.Operation, error) {
-	return x.s.networks.change(r.GetProject(), "", r.GetNetwork(), "updatePeering", func(n *computepb.Network) error {
+	var peer string
+	op, err := x.s.networks.change(r.GetProject(), "", r.GetNetwork(), "updatePeering", func(n *computepb.Network) error {
 		upd := r.GetNetworksUpdatePeeringRequestResource().GetNetworkPeering()
 		for _, p := range n.Peerings {
 			if p.GetName() == upd.GetName() {
+				peer = p.GetNetwork()
+				if upd.Network != nil && canonical(r.GetProject(), upd.GetNetwork()) != peer {
+					return status.Error(codes.InvalidArgument, "The peer network cannot be changed.")
+				}
 				mergePatch(p.ProtoReflect(), upd.ProtoReflect())
 				return x.s.updatePeeringsLocked(r.GetProject(), n)
 			}
 		}
 		return status.Errorf(codes.NotFound, "The network %s has no peering named %s.", n.GetName(), upd.GetName())
 	})
+	if err == nil {
+		x.s.syncPeer(r.GetProject(), peer)
+	}
+	return op, err
 }
 
 type subnetworks struct {
@@ -402,8 +450,8 @@ func (x *subnetworks) List(_ context.Context, r *computepb.ListSubnetworksReques
 func (x *subnetworks) Delete(_ context.Context, r *computepb.DeleteSubnetworkRequest) (*computepb.Operation, error) {
 	return x.s.subnets.delete(r.GetProject(), r.GetRegion(), r.GetSubnetwork())
 }
-func (x *subnetworks) Patch(_ context.Context, r *computepb.PatchSubnetworkRequest) (*computepb.Operation, error) {
-	return x.s.subnets.update(r.GetProject(), r.GetRegion(), r.GetSubnetwork(), r.GetSubnetworkResource(), true)
+func (x *subnetworks) Patch(ctx context.Context, r *computepb.PatchSubnetworkRequest) (*computepb.Operation, error) {
+	return x.s.subnets.patch(ctx, r.GetProject(), r.GetRegion(), r.GetSubnetwork(), r.GetSubnetworkResource())
 }
 func (x *subnetworks) SetPrivateIpGoogleAccess(_ context.Context, r *computepb.SetPrivateIpGoogleAccessSubnetworkRequest) (*computepb.Operation, error) {
 	return x.s.subnets.change(r.GetProject(), r.GetRegion(), r.GetSubnetwork(), "setPrivateIpGoogleAccess", func(sn *computepb.Subnetwork) error {
@@ -415,7 +463,7 @@ func (x *subnetworks) ExpandIpCidrRange(_ context.Context, r *computepb.ExpandIp
 	return x.s.subnets.change(r.GetProject(), r.GetRegion(), r.GetSubnetwork(), "expandIpCidrRange", func(sn *computepb.Subnetwork) error {
 		old := netip.MustParsePrefix(sn.GetIpCidrRange())
 		wider, err := netip.ParsePrefix(r.GetSubnetworksExpandIpCidrRangeRequestResource().GetIpCidrRange())
-		if err != nil || wider.Bits() >= old.Bits() || !wider.Contains(old.Addr()) {
+		if err != nil || !wider.Addr().Is4() || wider != wider.Masked() || wider.Bits() >= old.Bits() || !wider.Contains(old.Addr()) {
 			return status.Errorf(codes.InvalidArgument, "The new range must be wider than %s and contain it.", old)
 		}
 		sn.IpCidrRange = proto.String(wider.String())
@@ -441,8 +489,8 @@ func (x *firewalls) List(_ context.Context, r *computepb.ListFirewallsRequest) (
 func (x *firewalls) Delete(_ context.Context, r *computepb.DeleteFirewallRequest) (*computepb.Operation, error) {
 	return x.s.firewalls.delete(r.GetProject(), "", r.GetFirewall())
 }
-func (x *firewalls) Patch(_ context.Context, r *computepb.PatchFirewallRequest) (*computepb.Operation, error) {
-	return x.s.firewalls.update(r.GetProject(), "", r.GetFirewall(), r.GetFirewallResource(), true)
+func (x *firewalls) Patch(ctx context.Context, r *computepb.PatchFirewallRequest) (*computepb.Operation, error) {
+	return x.s.firewalls.patch(ctx, r.GetProject(), "", r.GetFirewall(), r.GetFirewallResource())
 }
 func (x *firewalls) Update(_ context.Context, r *computepb.UpdateFirewallRequest) (*computepb.Operation, error) {
 	return x.s.firewalls.update(r.GetProject(), "", r.GetFirewall(), r.GetFirewallResource(), false)
@@ -466,8 +514,8 @@ func (x *routers) List(_ context.Context, r *computepb.ListRoutersRequest) (*com
 func (x *routers) Delete(_ context.Context, r *computepb.DeleteRouterRequest) (*computepb.Operation, error) {
 	return x.s.routers.delete(r.GetProject(), r.GetRegion(), r.GetRouter())
 }
-func (x *routers) Patch(_ context.Context, r *computepb.PatchRouterRequest) (*computepb.Operation, error) {
-	return x.s.routers.update(r.GetProject(), r.GetRegion(), r.GetRouter(), r.GetRouterResource(), true)
+func (x *routers) Patch(ctx context.Context, r *computepb.PatchRouterRequest) (*computepb.Operation, error) {
+	return x.s.routers.patch(ctx, r.GetProject(), r.GetRegion(), r.GetRouter(), r.GetRouterResource())
 }
 func (x *routers) Update(_ context.Context, r *computepb.UpdateRouterRequest) (*computepb.Operation, error) {
 	return x.s.routers.update(r.GetProject(), r.GetRegion(), r.GetRouter(), r.GetRouterResource(), false)
@@ -658,10 +706,18 @@ func (x projects) Get(_ context.Context, r *computepb.GetProjectRequest) (*compu
 	// Opening the project's state makes its number known, so the default
 	// service account it names can be looked up next.
 	x.s.mu.Lock()
-	_, err := x.s.db(r.GetProject())
+	db, err := x.s.db(r.GetProject())
+	var isHost bool
+	if err == nil {
+		isHost, _, err = sharedVPC(db)
+	}
 	x.s.mu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	xpnStatus := "UNSPECIFIED_XPN_PROJECT_STATUS"
+	if isHost {
+		xpnStatus = "HOST"
 	}
 	number := gcplocal.ProjectNumber(r.GetProject())
 	id, _ := strconv.ParseUint(number, 10, 64)
@@ -669,7 +725,7 @@ func (x projects) Get(_ context.Context, r *computepb.GetProjectRequest) (*compu
 		Kind: proto.String("compute#project"), Name: proto.String(r.GetProject()), Id: proto.Uint64(id),
 		DefaultServiceAccount: proto.String(number + "-compute@developer.gserviceaccount.com"),
 		DefaultNetworkTier:    proto.String("PREMIUM"),
-		XpnProjectStatus:      proto.String("UNSPECIFIED_XPN_PROJECT_STATUS"),
+		XpnProjectStatus:      proto.String(xpnStatus),
 		SelfLink:              proto.String(linkPrefix + "projects/" + r.GetProject()),
 		CommonInstanceMetadata: &computepb.Metadata{Kind: proto.String("compute#metadata"),
 			Fingerprint: proto.String(fingerprint(&computepb.Metadata{}))},

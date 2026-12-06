@@ -413,8 +413,8 @@ Built:
 - **Service Usage API** (REST, mounted on the gateway at `/service_usage/v1/`, the path the
   Terraform override already sent it to): get, list (with `state:ENABLED`/`state:DISABLED` filters),
   batch get, enable, batch enable, disable, and operations, which finish at once. States are stored
-  per project and named with the project number, as Google names them. Nothing checks them: every
-  emulated API works whether it's enabled or not.
+  per project and named with the project number, as Google names them. See the Phase 9 follow-up
+  below for dependency handling, consumer quotas and opt-in enforcement.
 - **System parameters**: REST handlers now ignore `fields`, `quotaUser` and the other parameters
   every Google API takes (the provider sends `fields` when it lists services).
 - **IaC**: `examples/gcp/terraform/iam` enables two APIs, one with `disable_on_destroy`.
@@ -434,13 +434,28 @@ Built:
   three firewall rules, a router with NAT, an internal address, a private services range, a route,
   and a two-way peering.
 
-Not emulated for networking: traffic (nothing is routed or filtered), auto-mode subnetworks (an
-auto-mode network gets none), legacy networks, overlap checks between subnetworks, firewall policies,
-VPN, Interconnect, Shared VPC, Private Service Connect, and clearing a list by patching it to empty.
+Built in the Phase 9 follow-up:
 
-Not emulated for Service Usage: service dependencies (disabling never cascades, `disable_dependent_services` changes
-nothing), usage checks, the list of every available service (a list shows the ones a project has
-enabled or disabled), and consumer quotas.
+- Auto-mode networks create the published regional subnetworks. Custom-mode conversion keeps
+  the generated subnetworks, and legacy networks store their single IPv4 range. Subnet range
+  changes reject overlapping primary or secondary ranges, including routes exchanged by active
+  peerings. REST PATCH retains JSON field presence, so an empty list or null can clear a field.
+- Compute stores hierarchical and network firewall policy rules and associations, VPN gateways and
+  tunnels, Interconnects and attachments, and Shared VPC host and service project associations.
+  Effective firewall responses order hierarchical and network policies relative to VPC firewalls.
+  VM creation on a Shared VPC subnetwork checks host-project IAM when enabled. Matching local
+  HA VPN tunnels report established. VPC routing, packet filtering and real VPN or Interconnect
+  links are outside the local data plane.
+- Private Service Connect stores service attachments and endpoint connection state. Accepted
+  endpoints can relay TCP to the local internal load-balancer listener. Google APIs bundles
+  and UDP Private Service Connect traffic are configuration-only.
+- Service Usage lists available services and defaults, activates dependencies, and checks for
+  enabled dependents on disable. It persists consumer quota overrides. Recent usage checks
+  and quota enforcement are outside the emulator. The optional `service_usage.enforce`
+  setting uses the IAM request interception path to return `SERVICE_DISABLED` with
+  `ErrorInfo` when it resolves a disabled project API.
+- The network and IAM Terraform examples include these resources and exercise the provider's
+  apply, refresh, plan, and destroy paths.
 
 ### Phase 10: Cloud Tasks
 - **Queues and HTTP tasks** — tasks delivered to their URL with Cloud Tasks' rate limits and retries
@@ -1667,7 +1682,7 @@ stand-in that answers after the guard.
 
 Not checked: the Cloud SQL Admin API, Cloud Run's v1 endpoints (domain mappings, Knative) and source
 builds, Workflows callbacks, the Firestore emulator's rules and event endpoints, BigQuery dataset access
-lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
+lists and uploads' destination tables, the gateway's other APIs (Billing, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
 

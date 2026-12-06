@@ -15,6 +15,15 @@ var apis = func() map[string]*api {
 		}
 	}
 
+	group(&api{prefix: "serviceusage", over: map[string]string{
+		"BatchEnableServices": "serviceusage.services.enable",
+		"BatchGetServices":    "serviceusage.services.get",
+		"EnableService":       "serviceusage.services.enable",
+		"DisableService":      "serviceusage.services.disable",
+		"GetService":          "serviceusage.services.get",
+		"ListServices":        "serviceusage.services.list",
+	}}, "google.api.serviceusage.v1.ServiceUsage")
+
 	// The services that were guarded first have a hand-written table
 	// (methods.go), which comes first; these cover the methods it leaves out.
 	group(&api{
@@ -222,6 +231,7 @@ var apis = func() map[string]*api {
 var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]string {
 	m := map[string]string{
 		"BulkInsert": "create", "BulkSetLabels": "setLabels", "Move": "create", "SetEdgeSecurityPolicy": "setSecurityPolicy",
+		"RegionNetworkFirewallPolicies.GetEffectiveFirewalls": "compute.networks.getEffectiveFirewalls", "VpnGateways.GetStatus": "get", "Interconnects.GetDiagnostics": "get", "SwitchToCustomMode": "switchToCustomMode",
 		"GetHealth": "get", "GetEffectiveSecurityPolicies": "get", "Wait": "get", "ListUsable": "list",
 		"ListErrors": "list", "ListManagedInstances": "list", "ListPerInstanceConfigs": "list", "ListInstances": "list",
 		"ListNetworkEndpoints": "list", "ListNamedSets": "list", "ReportHostAsFaulty": "update",
@@ -239,6 +249,14 @@ var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]
 		"Projects.DisableXpnResource": "compute.organizations.disableXpnResource", "Projects.EnableXpnResource": "compute.organizations.enableXpnResource",
 		"Projects.GetXpnHost": "get", "Projects.GetXpnResources": "get", "Projects.ListXpnHosts": "get",
 		"Projects.MoveDisk": "compute.disks.create", "Projects.MoveInstance": "compute.instances.create",
+	}
+	for _, service := range []string{"FirewallPolicies", "NetworkFirewallPolicies", "RegionNetworkFirewallPolicies"} {
+		for _, method := range []string{"AddAssociation", "RemoveAssociation", "PatchAssociation", "AddRule", "PatchRule", "RemoveRule", "AddPacketMirroringRule", "PatchPacketMirroringRule", "RemovePacketMirroringRule"} {
+			m[service+"."+method] = "update"
+		}
+		for _, method := range []string{"GetRule", "GetAssociation", "ListAssociations", "GetPacketMirroringRule"} {
+			m[service+"."+method] = "get"
+		}
 	}
 	// Managing the instances of a group is updating the group.
 	for _, name := range []string{"AbandonInstances", "ApplyUpdatesToInstances", "CreateInstances", "DeleteInstances", "DeletePerInstanceConfigs",

@@ -27,6 +27,11 @@ const (
 	EnvSQLConnectorPort = "GCP_LOCAL_SQL_CONNECTOR_PORT"
 )
 
+// ServiceUsageConfig controls project API enablement checks.
+type ServiceUsageConfig struct {
+	Enforce bool `json:"enforce"`
+}
+
 // IAMConfig holds the IAM settings.
 type IAMConfig struct {
 	// Enforce makes the services that support it check callers against the
@@ -107,6 +112,7 @@ type Config struct {
 	GKE            GKEConfig                `json:"gke"`
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	Compute        ComputeConfig            `json:"compute"`
+	ServiceUsage   ServiceUsageConfig       `json:"service_usage"`
 	IAM            IAMConfig                `json:"iam"`
 	SecretManager  SecretManagerConfig      `json:"secret_manager"`
 	Organization   OrganizationConfig       `json:"organization"`
@@ -174,6 +180,7 @@ type fileConfig struct {
 	StateDir       *string                      `json:"state_dir"`
 	Services       map[string]fileServiceConfig `json:"services"`
 	GKE            *GKEConfig                   `json:"gke"`
+	ServiceUsage   *ServiceUsageConfig          `json:"service_usage"`
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
@@ -226,6 +233,9 @@ func LoadFile(path string) (*Config, error) {
 	if fc.PortBase != nil {
 		cfg.PortBase = *fc.PortBase
 		cfg.applyPortBase()
+	}
+	if fc.ServiceUsage != nil {
+		cfg.ServiceUsage = *fc.ServiceUsage
 	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce

@@ -1,7 +1,6 @@
 // Package serviceusage emulates the Service Usage API's service states:
 // which APIs a project has enabled, as google_project_service manages them.
-// States are stored per project; nothing else in gcp-local checks them, so
-// every emulated API works whether it's enabled or not.
+// States are stored per project.
 package serviceusage
 
 import (
@@ -13,6 +12,8 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -36,7 +37,7 @@ CREATE TABLE su_services (
 	name    TEXT PRIMARY KEY,
 	enabled INTEGER NOT NULL
 );
-`}
+`, quotaMigration}
 
 // maxOps caps the finished operations kept for clients that poll them.
 const maxOps = 1000
@@ -81,6 +82,21 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if q, ok := parseQuotaPath(req.URL.EscapedPath()); ok {
+			s.serveQuota(w, req, q)
+			return
+		}
+		if strings.HasPrefix(req.URL.Path, "/v1/v1beta1/") {
+			req = req.Clone(req.Context())
+			req.URL.Path = strings.TrimPrefix(req.URL.Path, "/v1")
+			if req.URL.RawPath != "" {
+				req.URL.RawPath = strings.TrimPrefix(req.URL.RawPath, "/v1")
+			}
+			if q, ok := parseQuotaPath(req.URL.EscapedPath()); ok {
+				s.serveQuota(w, req, q)
+				return
+			}
+		}
 		if m := identityPath.FindStringSubmatch(req.URL.Path); m != nil && req.Method == http.MethodPost {
 			s.serveIdentity(w, m[1], m[2])
 			return
@@ -188,18 +204,9 @@ func (s *Service) stateLocked(project, name string) (bool, error) {
 	var enabled bool
 	err = db.QueryRow(`SELECT enabled FROM su_services WHERE name = ?`, name).Scan(&enabled)
 	if err == sql.ErrNoRows {
-		return false, nil
+		return slices.Contains(strings.Fields(defaultServices), strings.TrimSuffix(name, apiSuffix)), nil
 	}
 	return enabled, err
-}
-
-func (s *Service) setLocked(project, name string, enabled bool) error {
-	db, err := s.db(project)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(`INSERT INTO su_services (name, enabled) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET enabled = excluded.enabled`, name, enabled)
-	return err
 }
 
 // doneLocked records a finished operation with its response.
@@ -256,23 +263,33 @@ func (s *Service) ListServices(_ context.Context, r *serviceusagepb.ListServices
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT name, enabled FROM su_services ORDER BY name`)
+	states, err := s.listStates(db)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := &serviceusagepb.ListServicesResponse{}
-	for rows.Next() {
-		var name string
-		var enabled bool
-		if err := rows.Scan(&name, &enabled); err != nil {
-			return nil, err
-		}
+	names := make([]string, 0, len(states))
+	for name, enabled := range states {
 		if want == nil || *want == enabled {
-			out.Services = append(out.Services, service(project, name, enabled))
+			names = append(names, name)
 		}
 	}
-	return out, rows.Err()
+	sort.Strings(names)
+	start := 0
+	if token := r.GetPageToken(); token != "" {
+		start = sort.Search(len(names), func(i int) bool { return names[i] > token })
+	}
+	end := len(names)
+	if size := int(r.GetPageSize()); size > 0 && size < end-start {
+		end = start + size
+	}
+	out := &serviceusagepb.ListServicesResponse{}
+	for _, name := range names[start:end] {
+		out.Services = append(out.Services, service(project, name, states[name]))
+	}
+	if end < len(names) {
+		out.NextPageToken = names[end-1]
+	}
+	return out, nil
 }
 
 func (s *Service) BatchGetServices(_ context.Context, r *serviceusagepb.BatchGetServicesRequest) (*serviceusagepb.BatchGetServicesResponse, error) {
@@ -297,7 +314,7 @@ func (s *Service) EnableService(_ context.Context, r *serviceusagepb.EnableServi
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.setLocked(project, name, true); err != nil {
+	if err := s.setServicesLocked(project, dependencyClosure([]string{name}, false), true); err != nil {
 		return nil, err
 	}
 	return s.doneLocked(&serviceusagepb.EnableServiceResponse{Service: service(project, name, true)})
@@ -318,18 +335,16 @@ func (s *Service) BatchEnableServices(_ context.Context, r *serviceusagepb.Batch
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.setServicesLocked(project, dependencyClosure(r.GetServiceIds(), false), true); err != nil {
+		return nil, err
+	}
 	res := &serviceusagepb.BatchEnableServicesResponse{}
 	for _, id := range r.GetServiceIds() {
-		if err := s.setLocked(project, id, true); err != nil {
-			return nil, err
-		}
 		res.Services = append(res.Services, service(project, id, true))
 	}
 	return s.doneLocked(res)
 }
 
-// DisableService disables a service. Services have no dependencies here, so
-// disable_dependent_services changes nothing.
 func (s *Service) DisableService(_ context.Context, r *serviceusagepb.DisableServiceRequest) (*longrunningpb.Operation, error) {
 	project, name, err := s.splitName(r.GetName())
 	if err != nil {
@@ -337,7 +352,7 @@ func (s *Service) DisableService(_ context.Context, r *serviceusagepb.DisableSer
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.setLocked(project, name, false); err != nil {
+	if err := s.disableLocked(project, name, r.GetDisableDependentServices()); err != nil {
 		return nil, err
 	}
 	return s.doneLocked(&serviceusagepb.DisableServiceResponse{Service: service(project, name, false)})
@@ -350,4 +365,11 @@ func (s *Service) GetOperation(_ context.Context, r *longrunningpb.GetOperationR
 		return op, nil
 	}
 	return nil, status.Errorf(codes.NotFound, "Operation %s not found.", r.GetName())
+}
+
+// Enabled reads the service state for request enforcement.
+func (s *Service) Enabled(project, service string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stateLocked(project, service)
 }

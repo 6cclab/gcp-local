@@ -316,7 +316,7 @@ func (h *Handler) Match(r *http.Request) (method string, in proto.Message, match
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts, verb, err := split(r)
 	if err != nil {
-		writeError(w, err)
+		WriteError(w, err)
 		return
 	}
 
@@ -330,20 +330,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if rt.httpMethod != r.Method {
 			continue
 		}
+		if r.Method == http.MethodPatch {
+			r = r.WithContext(context.WithValue(r.Context(), patchBodyKey{}, new(json.RawMessage)))
+		}
 		in, err := rt.decode(r, vars, h.DecodeBody)
 		if err != nil {
-			writeError(w, err)
+			WriteError(w, err)
 			return
 		}
 		if a, ok := r.Context().Value(authorizerKey{}).(Authorizer); ok {
 			if err := a.Authorize(r.Context(), rt.name, in); err != nil {
-				writeError(w, err)
+				WriteError(w, err)
 				return
 			}
 		}
 		out, err := rt.call(r.Context(), in)
 		if err != nil {
-			writeError(w, err)
+			WriteError(w, err)
 			return
 		}
 		data, err := h.MarshalOptions.Marshal(out)
@@ -351,7 +354,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data, err = h.EncodeBody(data, out)
 		}
 		if err != nil {
-			writeError(w, err)
+			WriteError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
@@ -359,12 +362,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pathMatched {
-		writeError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
+		WriteError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 		return
 	}
 	// Unimplemented, not NotFound: Terraform reads a 404 as "the resource is
 	// gone", which would hide that the API (schemas, IAM, …) isn't emulated.
-	writeError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
+	WriteError(w, status.Errorf(codes.Unimplemented, "gcp-local doesn't emulate %s %s.", r.Method, r.URL.Path))
 }
 
 // decode builds the request message from the body, path variables and query
@@ -377,6 +380,9 @@ func (rt *route) decode(r *http.Request, vars map[string]string, decodeBody func
 		data, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
 		if err != nil {
 			return nil, err
+		}
+		if body, ok := r.Context().Value(patchBodyKey{}).(*json.RawMessage); ok {
+			*body = data
 		}
 		if len(strings.TrimSpace(string(data))) > 0 {
 			target := msg
@@ -520,7 +526,8 @@ func (e *HTTPError) Error() string { return e.Status.Message() }
 
 func (e *HTTPError) GRPCStatus() *status.Status { return e.Status }
 
-func writeError(w http.ResponseWriter, err error) {
+// WriteError encodes a gRPC status in Google's REST error envelope.
+func WriteError(w http.ResponseWriter, err error) {
 	st, _ := status.FromError(err)
 	code := httpStatus[st.Code()]
 	if code == 0 {
@@ -535,6 +542,15 @@ func writeError(w http.ResponseWriter, err error) {
 		body["errors"] = []map[string]string{{
 			"domain": "global", "reason": override.Reason, "message": st.Message(),
 		}}
+	}
+	if len(st.Proto().GetDetails()) > 0 {
+		var details []json.RawMessage
+		for _, detail := range st.Proto().GetDetails() {
+			if data, err := protojson.Marshal(detail); err == nil {
+				details = append(details, data)
+			}
+		}
+		body["details"] = details
 	}
 	body["code"] = code
 	w.Header().Set("Content-Type", "application/json; charset=UTF-8")

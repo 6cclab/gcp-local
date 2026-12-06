@@ -43,7 +43,7 @@ type connectorToken struct {
 	expires time.Time
 }
 
-func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service, hier *hierarchy.Store) *enforcement {
+func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.Service, hier *hierarchy.Store, enabled func(string, string) (bool, error)) *enforcement {
 	e := &enforcement{on: cfg.IAM.Enforce, tokens: iamcheck.NewTokens(nil, nil)}
 	e.tokens.VerifyJWT = accounts.VerifyJWT
 	e.iam = accounts
@@ -54,14 +54,20 @@ func newEnforcement(cfg *gcplocal.Config, store *storage.Service, accounts *iam.
 		endpoint = os.Getenv("AWS_ENDPOINT_URL")
 	}
 	accounts.SetAWSEndpoint(endpoint)
-	if !e.on {
+	if !cfg.ServiceUsage.Enforce {
+		enabled = nil
+	}
+	if !e.on && enabled == nil {
 		return e
 	}
 	e.guard = iamcheck.New(iamcheck.Options{
 		StateDir: cfg.StateDir, Tokens: e.tokens, Account: accounts.Account, Bucket: store.BucketPolicy,
 		CustomRoleHas: accounts.CustomRoleHas, DenyPolicies: accounts.DenyPolicies,
-		Hierarchy: hier,
+		Hierarchy: hier, ServiceEnabled: enabled, SkipIAM: !e.on,
 	})
+	if !e.on {
+		return e
+	}
 	for _, sc := range cfg.Services {
 		if sc.Enabled {
 			e.addrs = append(e.addrs, sc.Addr())
@@ -82,7 +88,7 @@ func (e *enforcement) Close() {
 
 // wrap guards a service whose API is proto-based.
 func (e *enforcement) wrap(h http.Handler) http.Handler {
-	if !e.on || h == nil {
+	if e.guard == nil || h == nil {
 		return h
 	}
 	return e.guard.Wrap(h)
@@ -92,7 +98,7 @@ func (e *enforcement) wrap(h http.Handler) http.Handler {
 // serves its shared IAM policy methods (prefix is the permission prefix of
 // the API: "spanner", "cloudfunctions").
 func (e *enforcement) wrapAPI(h http.Handler, prefix string) http.Handler {
-	if !e.on || h == nil {
+	if e.guard == nil || h == nil {
 		return h
 	}
 	return e.guard.WrapAPI(h, prefix)
@@ -102,7 +108,7 @@ func (e *enforcement) wrapAPI(h http.Handler, prefix string) http.Handler {
 // serves what the guard must not touch (calling a function, pushed events,
 // the Docker registry). Nil when enforcement is off.
 func (e *enforcement) api(prefix string) func(http.Handler) http.Handler {
-	if !e.on {
+	if e.guard == nil {
 		return nil
 	}
 	return func(h http.Handler) http.Handler { return e.guard.WrapAPI(h, prefix) }
@@ -111,7 +117,7 @@ func (e *enforcement) api(prefix string) func(http.Handler) http.Handler {
 // routes guards a service that passes REST requests to an emulator: the
 // services' proto annotations say which method a request is.
 func (e *enforcement) routes(h http.Handler, prefix string, services ...string) (http.Handler, error) {
-	if !e.on || h == nil {
+	if e.guard == nil || h == nil {
 		return h, nil
 	}
 	var sds []protoreflect.ServiceDescriptor
@@ -131,7 +137,7 @@ func (e *enforcement) routes(h http.Handler, prefix string, services ...string) 
 
 // dns guards Cloud DNS.
 func (e *enforcement) dns(h http.Handler) http.Handler {
-	if !e.on || h == nil {
+	if e.guard == nil || h == nil {
 		return h
 	}
 	return e.guard.WrapDNS(h)
@@ -139,7 +145,7 @@ func (e *enforcement) dns(h http.Handler) http.Handler {
 
 // bigquery guards BigQuery.
 func (e *enforcement) bigquery(h http.Handler) http.Handler {
-	if !e.on || h == nil {
+	if e.guard == nil || h == nil {
 		return h
 	}
 	return e.guard.WrapBigQuery(h)
@@ -176,7 +182,7 @@ func (e *enforcement) workflowToken() func(account string) (string, error) {
 
 // storage guards Cloud Storage.
 func (e *enforcement) storage(h http.Handler) http.Handler {
-	if !e.on {
+	if e.guard == nil {
 		return h
 	}
 	return e.guard.WrapStorage(h)
@@ -237,4 +243,11 @@ func (e *enforcement) loggingSinkAllowed(member, permission, resource string) er
 		return err.GRPC()
 	}
 	return nil
+}
+
+func (e *enforcement) usageOnly(h http.Handler, service string, pathProject bool) http.Handler {
+	if h == nil || e.guard == nil {
+		return h
+	}
+	return e.guard.WrapServiceUsageOnly(h, service, pathProject)
 }

@@ -1546,13 +1546,49 @@ global HTTPS, regional internal HTTP, TCP proxy and passthrough listeners.
 
 ## Networks
 
-VPC networks, subnetworks, firewall rules, routers with Cloud NAT, routes, peerings and reserved
-addresses are stored, so a config that builds a network applies and destroys as it does in Google
-Cloud, with the same rules: a network can't be deleted while a subnetwork, rule or address uses it,
-and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. An internal address
-gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
-Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
-and App Engine's) exist without being created.
+Compute stores VPC networks, routes, addresses, peerings, firewalls and Cloud Routers with
+NAT and BGP configuration. A new auto-mode network gets one subnetwork per available region
+using [Google's published ranges](https://cloud.google.com/vpc/docs/subnets#ip-ranges).
+Switching to custom mode keeps the subnetworks. Legacy networks use a single IPv4 range.
+Subnetwork creation, updates and range expansion check primary and secondary ranges against
+the local VPC and exchanged peering ranges. REST PATCH accepts empty arrays and null to clear
+fields.
+
+Google's Compute clients can read effective firewall rules for a network or VM interface.
+Hierarchical firewall policies are evaluated from the organization down through folders.
+Global and regional network policies follow the VPC's classic firewall enforcement setting.
+Firewall rule evaluation here determines the rules and their order for the API response.
+
+HA VPN, classic and external gateways, tunnels, Interconnects and VLAN attachments are
+stored. HA VPN gateways get two interface addresses. A tunnel reports `ESTABLISHED` when a
+matching local HA VPN tunnel peers back. Interconnect attachments expose their provisioning state
+and partner pairing key. VPN, Interconnect, VPC routes, NAT and firewall settings do not
+configure packet routing or filtering between containers.
+
+A Shared VPC service project can create VMs on its host project's subnetworks.
+With IAM enforcement enabled, VM creation requires `compute.subnetworks.use` on the host
+subnetwork. Private Service Connect stores service attachments and endpoints, including Google
+APIs bundles. Accepted service-attachment endpoints can relay TCP connections to the producer's
+local internal load-balancer listener. Google APIs bundles and UDP PSC endpoints store their
+configuration only. The [network Terraform example](examples/gcp/terraform/network) exercises
+these control-plane resources alongside the existing VPC and peering configuration.
+
+### Service Usage
+
+The gateway serves Service Usage at `/service_usage/v1/` and consumer quotas at
+`/service_usage/v1beta1/`. Service lists include the local API catalog, common Google APIs,
+and each project's recorded service states. Projects start with Google's documented default
+services. Enabling a service also enables its modeled dependencies. Disabling a service with
+enabled dependents requires `disableDependentServices` and disables those dependents as well.
+The API accepts `checkIfServiceHasUsage` without checking recent activity.
+
+Consumer quota overrides are persisted and reflected in the quota metrics and limits API.
+They do not rate-limit local requests. The [IAM Terraform example](examples/gcp/terraform/iam)
+includes service enablement and a consumer quota override.
+
+Set `"service_usage": {"enforce": true}` in the config to check project API state on supported
+REST and gRPC request paths. Requests to a disabled service return `403 SERVICE_DISABLED`
+with Google-style `ErrorInfo`. The setting defaults to false and is independent of IAM enforcement.
 
 ### Certificates, VPC Access connectors and service connection policies
 
@@ -1660,13 +1696,13 @@ service's, the project's for everything):
 - **Checked**: Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM, Cloud Run (the Admin
   API; invoking a service is checked as before), Cloud Run functions, Cloud Scheduler, Workflows,
   Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring, Artifact
-  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Cloud DNS, BigQuery,
+  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Service Usage, Cloud DNS, BigQuery,
   Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
   sessions and queries, rows, and BigQuery jobs with the tables they read and write.
 - **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
   endpoints (domain mappings, Knative services) and its source builds, Workflows callbacks, the
   Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
-  Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
+  VPC Access, Network Connectivity, Vertex AI and the console.
 
 **Where the permissions come from.** Google names a method's permission from its service, the kind of
 resource and the verb: `google.cloud.run.v2.Services.GetService` needs `run.services.get`, `RunJob` needs

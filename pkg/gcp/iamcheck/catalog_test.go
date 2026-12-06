@@ -30,6 +30,7 @@ import (
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/gcp/run"
 	"gcp-local/pkg/gcp/scheduler"
+	"gcp-local/pkg/gcp/serviceusage"
 	"gcp-local/pkg/gcp/spanner"
 	"gcp-local/pkg/gcp/workflows"
 )
@@ -145,6 +146,11 @@ func openServices(t *testing.T) {
 	t.Cleanup(func() { sp.Close() })
 	_, err = sp.Handler()
 	check(err)
+	usage := serviceusage.Open(t.TempDir())
+	t.Cleanup(func() { usage.Close() })
+	_, err = usage.Handler()
+	check(err)
+
 }
 
 // serviceMethods lists the full names of a service's methods from its proto.

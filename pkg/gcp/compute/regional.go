@@ -33,8 +33,8 @@ func (x *regionBackendServices) Update(_ context.Context, r *computepb.UpdateReg
 	return x.s.backends.update(r.GetProject(), r.GetRegion(), r.GetBackendService(), r.GetBackendServiceResource(), false)
 }
 
-func (x *regionBackendServices) Patch(_ context.Context, r *computepb.PatchRegionBackendServiceRequest) (*computepb.Operation, error) {
-	return x.s.backends.update(r.GetProject(), r.GetRegion(), r.GetBackendService(), r.GetBackendServiceResource(), true)
+func (x *regionBackendServices) Patch(ctx context.Context, r *computepb.PatchRegionBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.patch(ctx, r.GetProject(), r.GetRegion(), r.GetBackendService(), r.GetBackendServiceResource())
 }
 
 type regionSSLCertificates struct {
@@ -92,8 +92,8 @@ func (x *regionURLMaps) Update(_ context.Context, r *computepb.UpdateRegionUrlMa
 	return x.s.urlMaps.update(r.GetProject(), r.GetRegion(), r.GetUrlMap(), r.GetUrlMapResource(), false)
 }
 
-func (x *regionURLMaps) Patch(_ context.Context, r *computepb.PatchRegionUrlMapRequest) (*computepb.Operation, error) {
-	return x.s.urlMaps.update(r.GetProject(), r.GetRegion(), r.GetUrlMap(), r.GetUrlMapResource(), true)
+func (x *regionURLMaps) Patch(ctx context.Context, r *computepb.PatchRegionUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.patch(ctx, r.GetProject(), r.GetRegion(), r.GetUrlMap(), r.GetUrlMapResource())
 }
 
 type regionHTTPProxies struct {
@@ -147,8 +147,8 @@ func (x *regionHTTPSProxies) Delete(_ context.Context, r *computepb.DeleteRegion
 	return x.s.tlsProxies.delete(r.GetProject(), r.GetRegion(), r.GetTargetHttpsProxy())
 }
 
-func (x *regionHTTPSProxies) Patch(_ context.Context, r *computepb.PatchRegionTargetHttpsProxyRequest) (*computepb.Operation, error) {
-	return x.s.tlsProxies.update(r.GetProject(), r.GetRegion(), r.GetTargetHttpsProxy(), r.GetTargetHttpsProxyResource(), true)
+func (x *regionHTTPSProxies) Patch(ctx context.Context, r *computepb.PatchRegionTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.patch(ctx, r.GetProject(), r.GetRegion(), r.GetTargetHttpsProxy(), r.GetTargetHttpsProxyResource())
 }
 
 func (x *regionHTTPSProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapRegionTargetHttpsProxyRequest) (*computepb.Operation, error) {
@@ -178,17 +178,20 @@ func (x *regionalRules) Insert(_ context.Context, r *computepb.InsertForwardingR
 	return x.s.insertRule(r.GetProject(), r.GetRegion(), r.GetForwardingRuleResource())
 }
 func (x *regionalRules) Get(_ context.Context, r *computepb.GetForwardingRuleRequest) (*computepb.ForwardingRule, error) {
-	return x.s.rules.get(r.GetProject(), r.GetRegion(), r.GetForwardingRule())
+	return x.s.getForwardingRule(r.GetProject(), r.GetRegion(), r.GetForwardingRule())
 }
 func (x *regionalRules) List(_ context.Context, r *computepb.ListForwardingRulesRequest) (*computepb.ForwardingRuleList, error) {
 	items, err := x.s.rules.list(r.GetProject(), r.GetRegion())
+	if err == nil {
+		err = x.s.refreshPSCStatuses(r.GetProject(), items)
+	}
 	return &computepb.ForwardingRuleList{Kind: proto.String("compute#forwardingRuleList"), Items: items}, err
 }
 func (x *regionalRules) Delete(_ context.Context, r *computepb.DeleteForwardingRuleRequest) (*computepb.Operation, error) {
 	return x.s.deleteRule(r.GetProject(), r.GetRegion(), r.GetForwardingRule())
 }
-func (x *regionalRules) Patch(_ context.Context, r *computepb.PatchForwardingRuleRequest) (*computepb.Operation, error) {
-	return x.s.rules.update(r.GetProject(), r.GetRegion(), r.GetForwardingRule(), r.GetForwardingRuleResource(), true)
+func (x *regionalRules) Patch(ctx context.Context, r *computepb.PatchForwardingRuleRequest) (*computepb.Operation, error) {
+	return x.s.rules.patch(ctx, r.GetProject(), r.GetRegion(), r.GetForwardingRule(), r.GetForwardingRuleResource())
 }
 func (x *regionalRules) SetTarget(_ context.Context, r *computepb.SetTargetForwardingRuleRequest) (*computepb.Operation, error) {
 	return x.s.setRuleTarget(r.GetProject(), r.GetRegion(), r.GetForwardingRule(), r.GetTargetReferenceResource().GetTarget())

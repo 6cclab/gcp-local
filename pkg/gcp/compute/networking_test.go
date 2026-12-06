@@ -214,3 +214,15 @@ func TestRegionsZonesAndProject(t *testing.T) {
 }
 
 func strp(s string) *string { return &s }
+
+func TestSubnetPatchClearsSecondaryRanges(t *testing.T) {
+	e := newEnv(t)
+	e.mustCall("POST", "global/networks", `{"name":"main","autoCreateSubnetworks":false}`)
+	for _, value := range []string{"[]", "null"} {
+		e.mustCall("POST", "regions/europe-west1/subnetworks", `{"name":"workloads","network":"global/networks/main","ipCidrRange":"10.10.0.0/24","secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"10.20.0.0/24"}]}`)
+		e.mustCall("PATCH", "regions/europe-west1/subnetworks/workloads", `{"secondaryIpRanges":`+value+`}`)
+		e.mustCall("POST", "regions/europe-west1/subnetworks", `{"name":"reuse","network":"global/networks/main","ipCidrRange":"10.20.0.0/24"}`)
+		e.mustCall("DELETE", "regions/europe-west1/subnetworks/reuse", "")
+		e.mustCall("DELETE", "regions/europe-west1/subnetworks/workloads", "")
+	}
+}

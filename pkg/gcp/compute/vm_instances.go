@@ -18,12 +18,13 @@ func (s *Service) reserveVMIPsLocked(db resourceReader, scope, subnet string, us
 	if err != nil {
 		return err
 	}
+	pool, _ := parseRef(subnet)
 	for _, instance := range instances {
-		if scopeOf(zoneRegion(resourceName(instance.GetZone()))) != scope {
+		if pool.Collection != "networks" && scopeOf(zoneRegion(resourceName(instance.GetZone()))) != scope {
 			continue
 		}
 		for _, nic := range instance.NetworkInterfaces {
-			if nic.GetSubnetwork() == subnet {
+			if nic.GetSubnetwork() == subnet || (nic.GetSubnetwork() == "" && nic.GetNetwork() == subnet) {
 				used[nic.GetNetworkIP()] = true
 			}
 		}
@@ -80,6 +81,16 @@ func (s *Service) prepareNICsLocked(db resourceReader, project, zone string, ins
 		}
 		subnetDB := db
 		if subnetProject != project {
+			if subnet == "" {
+				return status.Error(codes.InvalidArgument, "Specify a subnetwork when using a Shared VPC network.")
+			}
+			_, host, err := sharedVPC(db)
+			if err != nil {
+				return err
+			}
+			if host != subnetProject {
+				return status.Error(codes.InvalidArgument, "The subnetwork must be in the same project or its Shared VPC host project.")
+			}
 			other, err := s.db(subnetProject)
 			if err != nil {
 				return err
@@ -101,8 +112,22 @@ func (s *Service) prepareNICsLocked(db resourceReader, project, zone string, ins
 				break
 			}
 		}
+		if selected == nil && subnet == "" && haveNetwork {
+			n, found, err := s.networks.load(subnetDB, "global", networkRef.Name)
+			if err != nil {
+				return err
+			}
+			if found && n.IPv4Range != nil {
+				prefix := netip.MustParsePrefix(n.GetIPv4Range())
+				selected = &computepb.Subnetwork{Network: n.SelfLink, IpCidrRange: n.IPv4Range, GatewayAddress: proto.String(prefix.Addr().Next().String())}
+			}
+		}
 		if selected == nil && network == defaultNetwork && (subnet == "" || subnet == defaultSubnet) {
-			cidr := fmt.Sprintf("10.%d.0.0/20", 128+fnvSum(region)%64)
+			octet := autoSubnetOctet[region]
+			if octet == 0 {
+				octet = 128
+			}
+			cidr := fmt.Sprintf("10.%d.0.0/20", octet)
 			selected = &computepb.Subnetwork{SelfLink: proto.String(defaultSubnet), Network: proto.String(defaultNetwork), IpCidrRange: proto.String(cidr)}
 			if err := prepareSubnetwork(project, scope, selected); err != nil {
 				return err
@@ -118,11 +143,15 @@ func (s *Service) prepareNICsLocked(db resourceReader, project, zone string, ins
 			return status.Error(codes.InvalidArgument, "The subnetwork does not belong to the network.")
 		}
 		nic.Network, nic.Subnetwork = selected.Network, selected.SelfLink
-		used := reserved[nic.GetSubnetwork()]
+		ipPool := nic.GetSubnetwork()
+		if ipPool == "" {
+			ipPool = nic.GetNetwork()
+		}
+		used := reserved[ipPool]
 		if used == nil {
 			used = map[string]bool{selected.GetGatewayAddress(): true}
-			reserved[nic.GetSubnetwork()] = used
-			if err := s.reserveVMIPsLocked(db, scope, nic.GetSubnetwork(), used); err != nil {
+			reserved[ipPool] = used
+			if err := s.reserveVMIPsLocked(db, scope, ipPool, used); err != nil {
 				return err
 			}
 			if err := s.reserveNetworkIPsLocked(db, scope, used); err != nil {
