@@ -201,3 +201,102 @@ func TestMergePatch(t *testing.T) {
 		t.Errorf("after the patch: %v", dst)
 	}
 }
+
+func TestPathTemplateRewrite(t *testing.T) {
+	m := &computepb.UrlMap{
+		DefaultService: proto.String("default"),
+		HostRules:      []*computepb.HostRule{{Hosts: []string{"*"}, PathMatcher: proto.String("paths")}},
+		PathMatchers: []*computepb.PathMatcher{{
+			Name: proto.String("paths"), DefaultService: proto.String("default"),
+			RouteRules: []*computepb.HttpRouteRule{{
+				Service:     proto.String("items"),
+				MatchRules:  []*computepb.HttpRouteRuleMatch{{PathTemplateMatch: proto.String("/{x=*}/items/{y=**}")}},
+				RouteAction: &computepb.HttpRouteAction{UrlRewrite: &computepb.UrlRewrite{PathTemplateRewrite: proto.String("/inventory/{y}/{x}")}},
+			}},
+		}},
+	}
+	for _, tc := range []struct{ path, service, rewritten string }{
+		{"/shop/items/one/two", "items", "/inventory/one/two/shop"},
+		{"/shop/items/", "items", "/inventory//shop"},
+		{"/shop%2Fteam/items/one", "items", "/inventory/one/shop%2Fteam"},
+		{"/shop/team/items/one", "default", "/shop/team/items/one"},
+	} {
+		d := route(m, "example.com", tc.path, nil, nil, func(int) int { return 0 })
+		if got := rewritePath(d, tc.path); d.Service != tc.service || got != tc.rewritten {
+			t.Errorf("%q routed to %s and rewrote to %q", tc.path, d.Service, got)
+		}
+	}
+	re, err := pathTemplate("/{folder=assets/*}/{name}")
+	if err != nil || templateCaptures(re, "/assets/css/main")["folder"] != "assets/css" {
+		t.Fatalf("composite template: %v, %v", re, err)
+	}
+	for _, bad := range []string{"x", "/{x=*}/{x=*}", "/{_x=*}", "/{x=**}/suffix", "/a*b", "/*/*/*/*/*/*"} {
+		if _, err := pathTemplate(bad); err == nil {
+			t.Errorf("accepted invalid template %q", bad)
+		}
+	}
+	if err := validateTemplateRewrite(re, "/{missing}"); err == nil {
+		t.Error("accepted unknown rewrite variable")
+	}
+}
+
+func TestCORSPolicyOrigin(t *testing.T) {
+	p := &computepb.CorsPolicy{
+		AllowOrigins:       []string{"https://example.com"},
+		AllowOriginRegexes: []string{`https://[a-z]+\.example\.com`},
+	}
+	for _, tc := range []struct{ origin, want string }{
+		{"https://example.com", "https://example.com"},
+		{"https://shop.example.com", "https://shop.example.com"},
+		{"https://shop.example.com.invalid", ""},
+		{"http://example.com", ""},
+		{"", ""},
+	} {
+		if got := corsOrigin(p, tc.origin); got != tc.want {
+			t.Errorf("origin %q = %q, want %q", tc.origin, got, tc.want)
+		}
+	}
+	p.AllowOrigins = []string{"*"}
+	if got := corsOrigin(p, "https://other.example"); got != "*" {
+		t.Errorf("wildcard = %q", got)
+	}
+	p.AllowCredentials = proto.Bool(true)
+	if got := corsOrigin(p, "https://other.example"); got != "https://other.example" {
+		t.Errorf("credentialed origin = %q", got)
+	}
+	p.Disabled = proto.Bool(true)
+	if got := corsOrigin(p, "https://other.example"); got != "" {
+		t.Errorf("disabled origin = %q", got)
+	}
+}
+
+func TestAffinityHash(t *testing.T) {
+	endpoints := []lbEndpoint{
+		{addr: "127.0.0.1:80", capacity: 1},
+		{addr: "127.0.0.1:81", capacity: 1},
+		{addr: "127.0.0.1:82", capacity: 1},
+	}
+	reversed := []lbEndpoint{endpoints[2], endpoints[1], endpoints[0]}
+	for _, policy := range []string{"RING_HASH", "MAGLEV"} {
+		index := affinityEndpoint("example-session", policy, endpoints, 1024)
+		if got := affinityEndpoint("example-session", policy, reversed, 1024); reversed[got].addr != endpoints[index].addr {
+			t.Errorf("%s selection changed when the endpoints were reordered", policy)
+		}
+	}
+	if hashAffinity("same") != hashAffinity("same") || hashAffinity("same") == hashAffinity("different") {
+		t.Fatal("affinity hash did not preserve key identity")
+	}
+}
+
+func TestServerlessURLMask(t *testing.T) {
+	for _, tc := range []struct{ mask, host, path, variable, want string }{
+		{"/<service>", "shop.localhost:9100", "/store/items/one", "service", "store"},
+		{"<service>.example.com", "shop.example.com.localhost:9100", "/items/one", "service", "shop"},
+		{"api.example.com/v1/<function>", "api.example.com", "/v1/hello/friends", "function", "hello"},
+		{"/v1/<function>", "api.example.com", "/v2/hello", "function", ""},
+	} {
+		if got := maskedService(tc.mask, tc.host, tc.path, tc.variable); got != tc.want {
+			t.Errorf("mask %q on %q%q = %q, want %q", tc.mask, tc.host, tc.path, got, tc.want)
+		}
+	}
+}

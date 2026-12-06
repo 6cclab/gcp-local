@@ -19,7 +19,9 @@ import (
 
 // Runtime is the fake. Lock Mu to read its fields while containers run.
 type Runtime struct {
-	Mu sync.Mutex
+	// ExecFunc handles commands issued to fake Kubernetes containers.
+	ExecFunc func(context.Context, containers.Container, ...string) ([]byte, error)
+	Mu       sync.Mutex
 	// Builds records each build's environment.
 	Builds    []map[string]string
 	FailBuild bool
@@ -264,4 +266,14 @@ func (f *Runtime) Running() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// IsRunning reports whether a fake container is running.
+func (f *Runtime) IsRunning(_ context.Context, name string) (bool, error) {
+	for _, running := range f.Running() {
+		if running == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }

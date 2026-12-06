@@ -373,20 +373,51 @@ Google Cloud.
 
 ## Cloud Run services
 
-Deploying a service pulls its image into Docker; an image you built locally is used as it is, so it
-doesn't have to be pushed anywhere. The service's first request starts a container, with the port,
-command, arguments and environment variables from its template. Secret variables are read from
-Secret Manager when the container starts. A change to the template makes a new revision, and the
-next request starts a container for it.
+Deploying a service pulls its images into Docker or uses images already present locally. Changing
+its template creates a revision. Each instance runs the ingress container and its sidecars in a
+shared network namespace. The containers can reach one another over `localhost`. Startup runs in
+`depends_on` order and waits for configured HTTP, TCP, or gRPC startup probes before routing requests.
+A failed startup probe fails the deploy. Repeated liveness probe failures replace the instance.
 
-Each service has two URLs, both in its `urls`:
+Each service has two URLs in `urls`:
 
-- `http://localhost:9006/PROJECT/REGION/SERVICE/…`, its `uri`. The app sees the path after the
-  service name.
-- `http://SERVICE.REGION.PROJECT.localhost:9006/…`, for apps that need to own the whole path, such
-  as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
+- `http://localhost:9006/PROJECT/REGION/SERVICE/…` strips the service prefix before proxying.
+- `http://SERVICE.REGION.PROJECT.localhost:9006/…` sends the entire path to the container.
 
-Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+Cloud Run distributes untagged requests by the configured revision percentages. A tag reaches its
+revision even at 0%. Use `TAG---SERVICE` in either URL form. A domain mapping serves requests whose
+`Host` is the mapped domain or `DOMAIN.localhost`. The v1 API returns the DNS records in the mapping's
+status. Domain verification and certificate provisioning are outside the emulator.
+
+Set revision concurrency, minimum instances, and maximum instances in `template`. Minimum instances
+start during deployment. Spare instances stop after 15 minutes idle. At capacity, requests queue for
+at least 10 seconds or 3.5 times the average startup time, whichever is longer. A saturated revision
+returns 429 when its queue times out. A request that times out waiting for an instance to start can
+return 500.
+
+Volume support includes per-instance in-memory `emptyDir` with an optional size limit, Secret
+Manager files with version paths and modes, and Cloud SQL sockets. Cloud Storage mounts expose the
+bucket's local generation files and respect read-only mode. Writes go straight to the emulator's files
+and bypass Storage API metadata and notifications. gcp-local stores the NFS configuration and fails
+the deploy with a mount error. VPC access and Direct VPC egress are stored without a network data plane.
+
+When IAM enforcement is enabled, a local identity token must have the service URL or a configured
+custom audience and identify a principal with `run.routes.invoke`. Public `allUsers` bindings and
+`invoker_iam_disabled` allow unauthenticated calls. Internal ingress accepts requests from the local
+delivery services. Managed containers can use `GCP_LOCAL_RUN_INTERNAL_URL/PROJECT/REGION/SERVICE/…`
+as their internal address. The internal-and-load-balancing setting also accepts gcp-local's load
+balancers.
+
+With the gcloud endpoints set by `eval "$(gcp-local env)"`, run
+`gcloud run deploy SERVICE --source . --region REGION` from a directory containing a Dockerfile.
+gcloud uploads the source to local Cloud Storage, submits the build, and polls its Cloud Build
+operation. The emulator builds with Docker and pushes the image to local Artifact Registry.
+The v2 service API also accepts `buildConfig.sourceLocation` for a staged ZIP or tar.gz containing
+a Dockerfile. Buildpack builds depend on the local Docker buildpack runtime and builder image.
+
+The [Terraform example](examples/gcp/terraform/run) creates a service and a domain mapping. After
+the initial apply, run `gcp-local terraform apply -var=revision=web-next -var=previous_revision=web-initial`
+to deploy a second revision and split traffic evenly. Pass the same variables to the next plan.
 
 ## Firestore
 
@@ -1231,34 +1262,48 @@ gcp-local stores them, along with SSL certificates, SSL policies and health chec
 forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
 restarts. `gcp-local status` and the console list them.
 
-Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
-with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
+The URL map supports host rules, longest-match path rules, and priority-ordered route rules.
+Matches can use headers, query parameters and path templates such as `/{shop=*}/items/{item=**}`.
+Actions include weighted splits, redirects, host and path rewrites, header changes, retries, CORS,
+fault injection and request mirroring.
 
-- A backend service with a serverless network endpoint group sends the request to its Cloud Run
-  service or function, with the path unchanged.
-- A backend bucket serves the bucket's objects, with its website settings: the main page for a path
-  ending in `/`, and the 404 page for a missing object.
+- Serverless network endpoint groups route to Cloud Run and Cloud Functions. A URL mask such as
+  `/<service>` or `<service>.example.com` extracts the service name from the request.
+- Backend buckets serve Cloud Storage objects with their website index and 404 pages.
+- Global backend services can send traffic to named ports on managed and unmanaged VM instance
+  groups, and to endpoints in zonal `GCE_VM_IP_PORT` network endpoint groups. VM containers publish
+  ports 80, 443, 8080 and 8443 on the host loopback. To publish other ports when a VM starts, set
+  its `gcp-local-publish-ports` metadata to a comma-separated list.
+- HTTP, HTTPS, HTTP/2, TCP, SSL and gRPC health checks run against local and private addresses.
+  The backend service's `getHealth` reports the state after the configured thresholds. Traffic goes
+  to healthy endpoints when available and spreads across reachable endpoints when all are unhealthy.
+  Serverless NEGs do not use health checks.
+- Capacity scalers weight endpoint selection. A scaler of zero drains the backend.
+  `ROUND_ROBIN`, `LEAST_REQUEST` and `RANDOM` control selection. Client IP, `GCLB` cookies,
+  request headers and configured cookies support affinity with ring hash or Maglev. Backend
+  rate and utilization limits, including `max_rate_per_instance`, are stored without enforcement.
 
-Google's rules apply where a config can get them wrong: a regional proxy, URL map, certificate,
-SSL policy or backend must be in the same region; an internal forwarding rule needs an active
-proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) in its region and network, and gets the
-next free IP in its subnetwork; a backend service with serverless backends can't have health checks;
-and a resource another one uses can't be deleted. An SSL policy's `enabledFeatures` are its
-profile's cipher suites, from Google's table.
+Global HTTPS proxies terminate TLS on their forwarding rule's listed port. They select
+self-managed certificates or Certificate Manager map entries using SNI and apply the SSL policy's
+minimum TLS version and configurable TLS 1.2 cipher suites. Managed certificates include their
+configured DNS names and the corresponding `.localhost` names. To trust managed certificates,
+add `lb-ca.pem` from the gcp-local state directory to your client's trust store. The file is created
+on the first managed TLS handshake. For example, if your DNS name is `shop.example.com`, use
+`curl --cacert <state-dir>/lb-ca.pem https://shop.example.com.localhost:9101/` once the CA is available.
+Self-managed certificates use their own trust chain. Recreate self-managed certificates added
+before TLS support so gcp-local can store their private keys. HTTP-to-HTTPS redirects for local hostnames
+use the listed TLS port when the matching HTTPS forwarding rule can be identified.
 
-Some things work differently on your machine:
+Regional load balancers retain their existing HTTP listener and serverless backend behavior.
+Regional resources must reference resources in the same region. An internal forwarding rule
+requires an active proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) and keeps its
+subnetwork IP while listening on localhost. External rules report `127.0.0.1`. Internet and
+hybrid backends, App Engine, passthrough load balancers, and target TCP, SSL and gRPC proxies
+are outside this implementation. Cloud CDN, Cloud Armor and IAP settings are stored without
+enforcement.
 
-- An external address or forwarding rule has the IP `127.0.0.1`. An internal rule keeps its
-  subnetwork IP, but you reach it on its localhost port.
-- Host rules match the `Host` header. A host rule for `shop.example.com` also matches
-  `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
-  without editing `/etc/hosts`.
-- HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
-  there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
-- Only serverless network endpoint groups and buckets can receive backend traffic. Cloud CDN,
-  Cloud Armor and IAP settings are stored but do nothing, health checks aren't
-  run, and SSL policies don't change anything, since there's no TLS.
-- Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
+The [VM load balancer Terraform example](examples/gcp/terraform/loadbalancer-vm) configures a
+health check, instance group backend, TLS listener, path template, retries, CORS and cookie affinity.
 
 ## Networks
 
@@ -1354,13 +1399,16 @@ match `resource.name` with `startsWith`, `endsWith` or `extract`, and check `res
 `api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', [])` contains the roles whose grants
 the request changes. Resource tags are unavailable, so `matchTag` and `matchTagId` return false.
 
-IAM v2 deny policies attach to projects. Matching deny rules take precedence over allow bindings and
-honor principal and permission exceptions. User and service account principals and the public
-principal set are evaluated. Other principal sets are stored without evaluation. Denial conditions
+IAM v2 deny policies attach to projects, folders and the organization (see
+[Organization, folders and groups](#organization-folders-and-groups)), and the ones along a resource's
+chain all apply. Matching deny rules take precedence over allow bindings and
+honor principal and permission exceptions. User and service account principals, the public
+principal set and `principalSet://goog/group/EMAIL` are evaluated. Other principal sets are stored
+without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: groups, organization and folder policies, and `actAs`. Predefined roles are generated
+Not emulated: `actAs`. Predefined roles are generated
 from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
@@ -1368,6 +1416,53 @@ management and project changes. `testIamPermissions` applies the same allow, con
 checks. With enforcement off, it returns all requested permissions. Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked.
+
+## Organization, folders and groups
+
+gcp-local can have one organization, with folders under it, projects in the folders, and Cloud
+Identity groups as IAM principals. Set the organization in the config file:
+
+```json
+{ "organization": { "id": "123456789012", "display_name": "example.com" } }
+```
+
+Without it there's no organization: folders can't be created, and a project's `parent` is stored as
+sent, as before. The gateway (port 9000) serves:
+
+- **Organizations** (Resource Manager v1 and v3): `get`, `search` (`domain:example.com`,
+  `directoryCustomerId:...`), and the IAM policy methods. `google_organization` works.
+- **Folders** (v2 and v3): create under the organization or another folder (up to 10 levels deep),
+  `get`, `list`, `search`, `patch` of the display name, `move`, `delete`, `undelete`, and the IAM policy
+  methods. Create, move, delete and undelete are operations that are done when they return. Display names
+  are unique among siblings, 3 to 30 characters. A folder with a folder or an active project in it
+  can't be deleted. Deleting is soft: the folder becomes `DELETE_REQUESTED` and `undelete` brings it back.
+  gcp-local never purges it.
+- **Projects**: create (v1 `parent: {"type": "folder", "id": "123"}`, v3 `parent: "folders/123"`) and v3
+  `move`, `projects.search` and `list` by `parent`, v1 `list` with `parent.type` and `parent.id` filters,
+  and v1 `getAncestry`. The parent is kept in the project's metadata. An update that doesn't name
+  the parent keeps it. With an organization set, a parent that doesn't exist is refused.
+- **Cloud Identity groups** (`cloudidentity.googleapis.com/v1`; the Terraform setting is
+  `cloud_identity_custom_endpoint`): groups keyed by email, with memberships whose members are users,
+  service accounts or other groups. `google_cloud_identity_group` and
+  `google_cloud_identity_group_membership` work. Group search beyond `parent`, role changes and
+  transitive membership searches aren't emulated, and the API isn't checked against IAM policies:
+  Google gates it with Workspace admin roles.
+
+Policies inherit as in Google Cloud. With [IAM enforcement](#enforcing-iam) on, a caller holds a
+permission on a resource when a binding on the resource, its project, any folder above it or the
+organization gives it, so a role granted on a folder reaches every project below it and none outside.
+A `group:EMAIL` member matches a caller in the group directly or through nested groups. Deny policies
+on any of those levels are checked first, and conditions work at every level. `testIamPermissions` on a
+project counts the inherited grants. Folder and organization methods need `resourcemanager.folders.*`
+or `resourcemanager.organizations.*` (`get`, `list`, `create`, `update`, `move`, `delete`,
+`undelete`, `getIamPolicy`, `setIamPolicy`); creating a project under a parent needs
+`resourcemanager.projects.create` on it, and moving one needs `resourcemanager.projects.move` on the
+project and `resourcemanager.projects.create` on the destination.
+
+Not emulated: organization policies (constraints), tags and tag bindings, liens, VPC Service
+Controls, Essential Contacts and billing account hierarchy. The
+[hierarchy example](examples/gcp/terraform/hierarchy/) applies, plans, imports and destroys folders,
+a project in them, a group with a member, and folder and organization grants.
 
 ## Commands
 
@@ -1444,7 +1539,8 @@ run `gcp-local start` first. Its tools:
 
 gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
 hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
-a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+a service agent's, or a `project_number` variable. `organization` gives the home an organization
+(see [Organization, folders and groups](#organization-folders-and-groups)). Set a project's number before you use the project: whatever
 already has the old number in it, such as a default account gcp-local created, keeps it until
 `gcp-local reset --project my-project`.
 

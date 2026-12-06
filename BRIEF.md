@@ -299,31 +299,29 @@ Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is 
 - **Services** — `google_cloud_run_v2_service` deploys a user's image, as Cloud Run does
 
 Built:
-- **Cloud Run Admin API v2** (gRPC and REST on port 9006): services (create, get, list, update,
-  delete, all as long-running operations, `validate_only` included), revisions (get, list), IAM
-  policies on services (stored, not checked), and operations (get, list, wait) under `/v2/`.
-- **Deploying**: the image is pulled (a local image is used as is), so a missing image fails the
-  deploy, as in Cloud Run. A template change makes a revision named like `web-00002-abc`; other
-  changes (labels, say) don't. An update while a deploy runs is refused. Defaults Cloud Run fills in
-  come back the same (port 8080, 1 CPU and 512Mi, a 300s timeout, the compute service account, all
-  traffic to the latest revision), so a plan after apply shows no changes.
-- **Running**: one container per service, started by its first request, with the image's own
-  platform, the template's port, command, arguments and environment variables, and secret variables
-  read from Secret Manager. The container also gets `K_SERVICE`, `K_REVISION`, `K_CONFIGURATION`,
-  `GOOGLE_CLOUD_PROJECT` and the emulator variables. Requests reach it at
-  `/PROJECT/REGION/SERVICE/…` and at the root of `SERVICE.REGION.PROJECT.localhost`, with the
-  template's timeout.
-- **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
-  proxy) moved to `pkg/containers`, and long-running operations to `pkg/gcp/lro`. Every container is
-  labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
-  killed stack left behind.
-- **IaC**: `examples/gcp/terraform/run`: a service with a service account, a plain and a secret
-  environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
+- **Cloud Run Admin API**: v2 REST and gRPC on port 9006 for services, revisions, operations, and
+  service IAM policies. The v1 API serves domain mappings and the service deployment paths used by
+  gcloud. The revision delete operation removes revisions that are eligible for deletion.
+- **Revisions and serving**: an image or template change creates a revision. Local images are used
+  as-is and other images are pulled. Requests reach the service by path or `*.localhost` host.
+  Traffic weights select immutable revisions, and tagged URLs can reach revisions at 0%. The API
+  reports resolved traffic statuses.
+- **Instances**: sidecars share the ingress container's network namespace. Dependency order and
+  startup probes gate readiness. Liveness probes replace unhealthy instances. The shared HTTP
+  container pool honors request concurrency and maximum instances, keeps revision minimums warm,
+  queues at capacity, and stops spare instances when idle.
+- **Volumes**: in-memory empty directories, Secret Manager files, Cloud Storage bucket directories,
+  and Cloud SQL sockets. Cloud Storage writes go directly to generation files. An NFS mount fails
+  startup with a specific error. VPC access and Direct VPC egress are stored without a data plane.
+- **Access**: invoker IAM consumes gcp-local-issued ID tokens. Internal ingress distinguishes
+  local service callers and the local load balancer. Domain mapping status includes DNS records.
+- **Source builds**: staged Dockerfile archives build in Docker and push to local Artifact Registry.
+  Cloud Run serves build submission and the Cloud Build status polling used for that flow.
+- **IaC**: `examples/gcp/terraform/run` covers service IAM, sidecars, volumes, probes, scaling, a
+  tagged traffic split after a second deployment, and a domain mapping.
 
-Not emulated: more than one container per service (sidecars), volumes other than Cloud SQL's, traffic splits and tags that
-take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappings, scaling (one
-container serves every request; instance counts and concurrency are stored only), probes, VPC
-access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
+Cloud Run jobs are implemented separately. Worker pools, GPUs, and Cloud Run for Anthos are
+outside the emulator.
 
 ### Phase 7: Firestore
 - **Firestore** — documents, queries, transactions and listeners, for client libraries and IaC
@@ -395,11 +393,19 @@ Built:
 - **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
-Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
-active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
-groups, App Engine, path template matches and rewrites, regional and internal load balancers,
-target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
-retries, fault injection, mirroring, CORS policies and session affinity.
+Built (global external load balancer extension): HTTPS forwarding rules terminate TLS with SNI,
+self-managed certificates, managed certificates issued by the local CA (`lb-ca.pem` in the state
+directory), Certificate Manager maps and SSL policies. VM instance groups and zonal
+`GCE_VM_IP_PORT` endpoints receive traffic over published ports. Health checks run on Compute's tick
+and backend service `getHealth` reports their state. Traffic excludes unhealthy endpoints while
+healthy endpoints are available. Serverless NEG URL masks, path templates, retries, CORS, cookie
+and header affinity, client IP affinity, fault injection and mirroring are implemented. The
+`loadbalancer-vm` Terraform example covers the global Compute resources.
+
+Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
+backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
+this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
+without enforcement.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -1299,7 +1305,7 @@ operations and checks deny rules before evaluating allow bindings. User and serv
 principals and the public principal set are evaluated. The Terraform `iam-advanced` example
 applies, plans, imports and destroys all three resources.
 
-Not emulated: groups, organization and folder hierarchy, VPC
+Not emulated: VPC
 Service Controls, `actAs`, the dead-letter publishing identity, Workflows connectors calling as the
 workflow's service account, and enforcement on other services. Roles:
 `pkg/gcp/iamcheck/roles.json`, generated by `pkg/gcp/iamcheck/genroles` from
@@ -1437,7 +1443,8 @@ runs the startup script, with per-instance metadata and IAM access tokens availa
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
 also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
 metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+readback. The global load balancer extension adds VM workload ports and instance group traffic.
+SSH is outside this phase.
 
 The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
 REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
@@ -1467,6 +1474,42 @@ and workflow template CRUD persist their definitions. Workflow instantiation ret
 “not emulated.” Machine, disk, network, retry and graceful decommission settings are
 stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
 an autoscaling policy.
+
+### Phase 39: Resource hierarchy and groups
+
+Built: one organization per home (config `organization: {id, display_name}`; none by default, which
+keeps projects' `parent` stored as sent), folders under it, and Cloud Identity groups. `pkg/gcp/hierarchy`
+keeps them in `<state>/hierarchy/` (organization and folder IAM policies, folders, groups, memberships,
+operations) and serves them on the gateway: Resource Manager organizations (v1, v3), folders (v2, v3:
+create, get, list, search, patch, move, soft delete as `DELETE_REQUESTED`, undelete, IAM; 10 levels, unique
+sibling names, delete only when empty) and Cloud Identity v1 groups and memberships. Projects
+(`pkg/gcp/gateway/projects.go`) take a `parent` on create (v1 `{type, id}` and v3 `folders/N`; stored in
+the v1 shape in the project's metadata, where Autokey reads it), and get `projects.move`, v3 and v1
+search and list by parent, and `getAncestry`. The folders' operations are stored and done when returned;
+Cloud Identity's carry no name, because the Terraform provider takes a group's ID from it when it has one.
+
+IAM evaluation changes only what `iamcheck` gathers: `Options.Hierarchy` (an interface the store
+implements) gives a resource's ancestors and a caller's groups. A resource's policies are its own, its
+project's, then each folder's and the organization's, nearest first; deny policies along the same chain
+are checked before allow; conditions run at every level. `group:EMAIL` members match the caller's
+groups, direct or nested (`hierarchy.Closure`), and `principalSet://goog/group/EMAIL` works in deny
+rules. `Principal` keeps its groups in a string so it stays comparable. Folder and organization methods
+check `resourcemanager.folders.*` and `resourcemanager.organizations.*` (roles.json regenerated with those
+prefixes); IAM v2 deny policies attach to folders and the organization, kept in the hierarchy database
+under ids prefixed with the attachment, with their operations filed under
+`gcplocal.HierarchyProject`. Lookup order and locking: the gateway never calls the store while holding
+its own lock; the store calls the gateway (`Projects`) without holding its own for project parents.
+Tests: pure-function tests of the chain, nested groups and policy gathering; enforcement through Cloud
+Storage with Google's client (grant on a folder reaches the project below and not one outside, an
+organization deny policy, nested group grants, conditions); Google's Go clients for Resource Manager
+v1 and v3 and Cloud Identity against the gateway; the Terraform `hierarchy` example (folders, nested
+folder, a project in it, folder and organization IAM members, a group and a membership) applies, plans
+clean, imports and destroys.
+
+Not emulated: VPC Service Controls, organization policies (constraints; not even stored), tags and
+tag bindings, Essential Contacts, billing account hierarchy, purging of deleted
+folders after 30 days, Cloud Identity group search beyond `parent`, transitive membership search and
+`modifyMembershipRoles`, access control on the Cloud Identity API.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

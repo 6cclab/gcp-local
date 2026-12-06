@@ -155,7 +155,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart},
+		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart, Now: opts.Now},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "fn_operations", Lock: &s.mu, DB: s.db}
@@ -872,3 +872,6 @@ func serveV1(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": http.StatusNotImplemented, "status": "UNIMPLEMENTED",
 		"message": "gcp-local emulates Cloud Functions 2nd gen only (the v2 API): " + r.Method + " " + r.URL.Path + " isn't emulated."}})
 }
+
+// Tick removes idle function instances using the shared container pool.
+func (s *Service) Tick(ctx context.Context) { s.pool.Sweep(ctx) }
