@@ -750,20 +750,43 @@ and what `hash.compute_hmac` and `retry.default_backoff` return.
 
 ## Cloud Logging
 
-Entries written with Google's logging libraries or `entries:write` are kept per project and read back
-with the Logging query language, through `ListLogEntries` or the console. Cloud Run services,
-functions and job tasks log what they print as Cloud Run does: each line in
-`run.googleapis.com/stdout` or `stderr`, a JSON line as a structured entry (its `severity`,
-`message`, `logging.googleapis.com/labels`, `logging.googleapis.com/trace` and so on), and one entry per
-request in `run.googleapis.com/requests`. Sinks route them
-as in Google Cloud: to log buckets (each project has `_Default` and `_Required`), Pub/Sub topics, and
-Cloud Storage buckets, as one file per log and hour, and BigQuery datasets, as a table per log
-(`run_googleapis_com_stderr_20261204`, or one partitioned table with `use_partitioned_tables`) whose
-columns grow with the fields entries bring. Exclusions, views, retention and locked buckets work;
-`TailLogEntries` streams new entries. Log-based metrics count in Cloud Monitoring. A deleted log
-bucket is gone at once, where Google Cloud keeps it for 7 days. In BigQuery, `protoPayload` isn't
-exported, numbers are FLOATs, and an entry whose field changed type is left out (gcp-local's own
-log says so), where Cloud Logging reports it in the project's logs.
+Entries written with Google's logging libraries or `entries:write` are read back with the Logging
+query language through `ListLogEntries` or the console. `TailLogEntries` streams new entries.
+Projects, folders, organizations and billing accounts have their own logs, buckets, views, sinks,
+exclusions and settings.
+
+Cloud Run services, functions and job tasks log what they print. Each line goes to
+`run.googleapis.com/stdout` or `stderr`. A JSON line becomes a structured entry with fields such as
+`severity`, `message`, `logging.googleapis.com/labels` and `logging.googleapis.com/trace`. Each
+request also gets an entry in `run.googleapis.com/requests`.
+
+- Folder and organization sinks with `includeChildren` route logs from descendant projects. A
+  matching intercepting sink forwards to its destination project and suppresses descendant sinks
+  while preserving the originating resource's `_Required` sink. The REST API exposes
+  `interceptChildren`. Logging snapshots inherited default bucket location and default sink
+  configuration when it first provisions a resource's built-in buckets and sinks.
+  [Aggregated sinks](https://docs.cloud.google.com/logging/docs/export/aggregated_sinks_overview)
+- Sinks can deliver across projects to log buckets, Pub/Sub topics, Cloud Storage buckets and
+  BigQuery datasets. With IAM enforcement enabled, grant the sink's `writerIdentity` write access
+  on the destination. Denied deliveries write a `logging.googleapis.com/sink_error` entry.
+- `CopyLogEntries` returns an operation with the number of matched entries copied. It uses the same
+  newline-delimited JSON files as Cloud Storage sinks, grouped by log ID and UTC hour under
+  `LOG_ID/YYYY/MM/DD/HH:00:00_HH:59:59_S0.json`. A deleted log bucket reserves its name in
+  `DELETE_REQUESTED` for seven days on the service clock and can be undeleted during that window. Sinks continue to deliver during the window.
+  Remove the link before deleting a linked bucket. [Log bucket lifecycle](https://docs.cloud.google.com/logging/docs/buckets#delete_bucket)
+- Bucket CMEK (`cmekSettings.kmsKeyName`) and Logging CMEK settings validate that the named Cloud KMS key is usable. A disabled
+  bucket key blocks new deliveries to that bucket. Log entries remain plaintext.
+- For an analytics-enabled project bucket, create a link to expose a read-only `_AllLogs` view.
+  Query it in BigQuery as `PROJECT.DATASET._AllLogs` with the full name in backticks. With BigQuery
+  enabled, `POST /v2/projects/PROJECT:queryData` accepts a JSON `query` containing a GoogleSQL
+  `SELECT`. Reference a bucket or view by its full Logging resource name in backticks, or use
+  `PROJECT.LOCATION.BUCKET.VIEW`. The response uses the BigQuery query result format. Both paths
+  expand a snapshot into the query text, with a 1 MB expanded SQL limit and the BigQuery emulator's
+  SQL support. Linked datasets expose `_AllLogs` only. Query the Logging view directly via
+  `queryData` to apply its filter.
+- BigQuery sink exports use one table per log and day, or one partitioned table with
+  `use_partitioned_tables`. Sink exports omit `protoPayload`, use FLOAT for numbers and skip
+  entries whose fields change type. Cloud Monitoring reads the log-based metrics.
 
 ## Cloud Monitoring
 

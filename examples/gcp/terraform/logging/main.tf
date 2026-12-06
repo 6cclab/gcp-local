@@ -66,11 +66,12 @@ resource "google_storage_bucket_iam_member" "audit_sink_writes" {
 
 # Payments logs are kept longer, in their own bucket, without debug noise.
 resource "google_logging_project_bucket_config" "payments" {
-  project        = var.project
-  location       = "europe-west1"
-  bucket_id      = "payments"
-  retention_days = 90
-  description    = "Payments service logs"
+  project          = var.project
+  location         = "europe-west1"
+  bucket_id        = "payments"
+  enable_analytics = true
+  retention_days   = 90
+  description      = "Payments service logs"
 }
 
 resource "google_logging_project_sink" "payments" {
@@ -124,4 +125,69 @@ resource "google_logging_metric" "payment_errors" {
 
 output "errors_writer" {
   value = google_logging_project_sink.errors.writer_identity
+}
+
+variable "organization_id" {
+  type    = string
+  default = "123456789012"
+}
+
+resource "google_folder" "services" {
+  display_name        = "Logged services"
+  parent              = "organizations/${var.organization_id}"
+  deletion_protection = false
+}
+
+resource "google_logging_folder_exclusion" "health_checks" {
+  folder      = google_folder.services.name
+  name        = "folder-health-checks"
+  description = "Health checks in the folder's own logs"
+  filter      = "httpRequest.requestUrl=\"/healthz\""
+}
+
+resource "google_project" "archive" {
+  project_id      = "logging-central"
+  name            = "Central logs"
+  folder_id       = google_folder.services.name
+  deletion_policy = "DELETE"
+}
+
+resource "google_logging_project_bucket_config" "central" {
+  project        = google_project.archive.project_id
+  location       = "global"
+  bucket_id      = "central"
+  retention_days = 30
+}
+
+resource "google_logging_project_sink" "central" {
+  name                   = "central-errors"
+  destination            = "logging.googleapis.com/${google_logging_project_bucket_config.central.id}"
+  filter                 = "severity>=ERROR"
+  unique_writer_identity = true
+}
+
+resource "google_project_iam_member" "central_writer" {
+  project = google_project.archive.project_id
+  role    = "roles/logging.bucketWriter"
+  member  = google_logging_project_sink.central.writer_identity
+}
+
+resource "google_logging_organization_sink" "central" {
+  org_id           = var.organization_id
+  name             = "organization-audit"
+  destination      = "logging.googleapis.com/${google_logging_project_bucket_config.central.id}"
+  include_children = true
+  filter           = "log_id(\"cloudaudit.googleapis.com/activity\")"
+}
+
+resource "google_project_iam_member" "organization_writer" {
+  project = google_project.archive.project_id
+  role    = "roles/logging.bucketWriter"
+  member  = google_logging_organization_sink.central.writer_identity
+}
+
+resource "google_logging_linked_dataset" "payments" {
+  bucket      = google_logging_project_bucket_config.payments.id
+  link_id     = "payments_logs"
+  description = "Analytics over the payments log bucket"
 }
