@@ -189,7 +189,7 @@ blocked, except during `init`, which downloads providers and modules. Run `init`
 
 The examples in `examples/aws/terraform/` (S3, S3 access points in a VPC, messaging, DynamoDB, Lambda, ECS, Kinesis, IAM, IAM virtual MFA devices, secrets,
 Cloud Map, events) each apply, show no changes on a second plan, import, and destroy cleanly with both tools;
-the acceptance tests in `cmd/aws-local` check that.
+the acceptance tests in `cmd/aws-local` check that, every night in CI (see Development in the README).
 
 ## The console
 

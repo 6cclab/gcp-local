@@ -1,0 +1,79 @@
+# The IaC acceptance test: every Terraform example under examples/ applied
+# with the real Google and AWS providers, under Terraform and OpenTofu,
+# against gcp-local and aws-local. A second plan must show no changes, imports
+# must match, and destroy must leave nothing. It takes minutes per binary and
+# tool, so `go test ./...` skips it (GCP_LOCAL_IAC_TESTS turns it on) and this
+# workflow runs it instead:
+#
+#   - every night, on main;
+#   - from the Actions tab (Run workflow), on any branch;
+#   - on pull requests that change what it tests directly: the examples, the
+#     Terraform glue, or the dependencies. Changes to the services themselves
+#     are covered by the nightly run.
+#
+# It runs on the self-hosted runners (label 6cclab), which have Docker for the
+# emulators that need it (DynamoDB Local, Firestore). This repository is
+# public, and a self-hosted runner runs whatever code a job checks out, so
+# pull requests from forks never get a job here: only branches of this
+# repository do.
+name: Acceptance
+
+on:
+  schedule:
+    - cron: "23 7 * * *" # every night, 07:23 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/**"
+      - "cmd/*/terraform*.go"
+      - "pkg/iac/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/acceptance.yml"
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes its running check redundant.
+concurrency:
+  group: acceptance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iac:
+    name: ${{ matrix.binary }} / ${{ matrix.tool }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, 6cclab]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        binary: [gcp-local, aws-local]
+        tool: [terraform, tofu]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # mattn/go-sqlite3 needs cgo.
+      - name: Install a C compiler
+        run: command -v gcc >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc libc6-dev; }
+
+      - uses: hashicorp/setup-terraform@v3
+        if: matrix.tool == 'terraform'
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - uses: opentofu/setup-opentofu@v1
+        if: matrix.tool == 'tofu'
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+
+      - name: Run the acceptance test
+        env:
+          GCP_LOCAL_IAC_TESTS: "1"
+        run: go test -v -count=1 -timeout 80m -run '^TestIaCAcceptance$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/

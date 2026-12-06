@@ -2292,12 +2292,18 @@ and others) get the same answer as a 400, because they retry a 501 until their 2
 ## Development
 
 ```sh
-go test ./...                                   # everything except Docker builds
+go test ./...                                   # everything except Docker builds and the IaC acceptance test
 GCP_LOCAL_DOCKER_TESTS=1 go test ./...       # also real functions, services and every emulator (minutes)
+GCP_LOCAL_IAC_TESTS=1 go test ./cmd/...      # also every Terraform example, under Terraform and OpenTofu
 ```
 
-The IaC acceptance test needs `terraform` and `tofu` on your `PATH`. Set `TEST_PORT_OFFSET` to run
-two copies of the suite at once.
+The IaC acceptance test applies every example under `examples/` with the real providers, checks
+that a second plan shows no changes and that imports match, then destroys it. It needs `terraform`
+and `tofu` on your `PATH` and takes 15 minutes or more. The
+[Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
+runners, and on pull requests that change the examples, the Terraform glue or the dependencies; run
+it from the Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite
+at once.
 
 The repo builds two binaries from one module:
 
