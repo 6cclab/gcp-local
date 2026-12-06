@@ -10,6 +10,7 @@ func init() {
 		}
 		s.OnClose(svc.Close)
 		s.OnTick(svc)
+		svc.SetDockerCallbacks(true)
 		// S3 is the edge's fallback, so it's served for any request no
 		// other service claims.
 		s.Add("s3", svc.Table(), svc.Handler())
