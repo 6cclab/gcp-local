@@ -22,7 +22,6 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -158,7 +157,7 @@ func (s *Service) Close() error {
 // Handler serves the API on one port: gRPC and REST under /v1/. The HTTP
 // server must accept unencrypted HTTP/2.
 func (s *Service) Handler() (http.Handler, error) {
-	g := grpc.NewServer()
+	g := rest.NewGRPCServer()
 	secretmanagerpb.RegisterSecretManagerServiceServer(g, s)
 	r := &rest.Handler{}
 	if err := r.Register(secretmanagerpb.File_google_cloud_secretmanager_v1_service_proto.Services().ByName("SecretManagerService"), s); err != nil {

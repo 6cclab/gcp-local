@@ -201,6 +201,12 @@ func TestDockerStats(t *testing.T) {
 	if !strings.Contains(string(ps), "--filter label="+LabelState+"=k1") {
 		t.Errorf("docker %s", ps)
 	}
+	// The columns the fake prints are the ones Stats asks docker for, in
+	// that order: memory, then CPU.
+	args, _ := os.ReadFile(filepath.Join(dir, "stats-args"))
+	if m, c := strings.Index(string(args), "{{.MemUsage}}"), strings.Index(string(args), "{{.CPUPerc}}"); m < 0 || c < m {
+		t.Errorf("docker %s", args)
+	}
 	cpu := 12.5
 	want := []Stat{
 		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5, CPUPercent: &cpu},

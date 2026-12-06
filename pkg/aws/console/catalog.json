@@ -3226,6 +3226,63 @@
      }
     }
    ]
+  },
+  {
+   "name": "s3tables",
+   "title": "S3 Tables",
+   "types": [
+    {
+     "key": "table-buckets",
+     "name": "table-buckets",
+     "parent": "",
+     "schema": "GetTableBucketResponse",
+     "items": "tableBuckets",
+     "id": "tableBucketARN",
+     "itemId": "arn",
+     "methods": {
+      "create": {
+       "op": "CreateTableBucket",
+       "body": "CreateTableBucketRequest",
+       "output": "CreateTableBucketResponse"
+      },
+      "delete": {
+       "op": "DeleteTableBucket",
+       "body": "DeleteTableBucketRequest"
+      },
+      "get": {
+       "op": "GetTableBucket",
+       "body": "GetTableBucketRequest",
+       "output": "GetTableBucketResponse"
+      },
+      "list": {
+       "op": "ListTableBuckets",
+       "body": "ListTableBucketsRequest",
+       "output": "ListTableBucketsResponse"
+      }
+     }
+    },
+    {
+     "key": "tables",
+     "name": "tables",
+     "parent": "table-buckets",
+     "schema": "GetTableResponse",
+     "items": "tables",
+     "id": "tableArn",
+     "itemId": "tableARN",
+     "methods": {
+      "get": {
+       "op": "GetTable",
+       "body": "GetTableRequest",
+       "output": "GetTableResponse"
+      },
+      "list": {
+       "op": "ListTables",
+       "body": "ListTablesRequest",
+       "output": "ListTablesResponse"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -44848,6 +44905,330 @@
       ]
      }
     }
+   }
+  },
+  "s3tables": {
+   "CreateTableBucketRequest": {
+    "type": "object",
+    "properties": {
+     "encryptionConfiguration": {
+      "description": "The encryption configuration to use for the table bucket. This configuration specifies the default encryption settings that will be applied to all tables created in this bucket unless overridden at the table level. The configuration includes the encryption algorithm and, if using SSE-KMS, the KMS key to use.",
+      "$ref": "EncryptionConfiguration"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name for the table bucket."
+     },
+     "storageClassConfiguration": {
+      "description": "The default storage class configuration for the table bucket. This configuration will be applied to all new tables created in this bucket unless overridden at the table level. If not specified, the service default storage class will be used.",
+      "$ref": "StorageClassConfiguration"
+     },
+     "tags": {
+      "type": "object",
+      "description": "A map of user-defined tags that you would like to apply to the table bucket that you are creating. A tag is a key-value pair that you apply to your resources. Tags can help you organize and control access to resources. For more information, see Tagging for cost allocation or attribute-based access control (ABAC). You…",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "DeleteTableBucketRequest": {
+    "type": "object",
+    "properties": {
+     "tableBucketARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table bucket."
+     }
+    },
+    "required": [
+     "tableBucketARN"
+    ]
+   },
+   "EncryptionConfiguration": {
+    "type": "object",
+    "description": "Configuration specifying how data should be encrypted. This structure defines the encryption algorithm and optional KMS key to be used for server-side encryption.",
+    "properties": {
+     "kmsKeyArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the KMS key to use for encryption. This field is required only when sseAlgorithm is set to aws:kms."
+     },
+     "sseAlgorithm": {
+      "type": "string",
+      "description": "The server-side encryption algorithm to use. Valid values are AES256 for S3-managed encryption keys, or aws:kms for Amazon Web Services KMS-managed encryption keys. If you choose SSE-KMS encryption you must grant the S3 Tables maintenance principal access to your KMS key. For more information, see Permissions…",
+      "enum": [
+       "AES256",
+       "aws:kms"
+      ]
+     }
+    },
+    "required": [
+     "sseAlgorithm"
+    ]
+   },
+   "GetTableBucketRequest": {
+    "type": "object",
+    "properties": {
+     "tableBucketARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table bucket."
+     }
+    },
+    "required": [
+     "tableBucketARN"
+    ]
+   },
+   "GetTableBucketResponse": {
+    "type": "object",
+    "properties": {
+     "arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table bucket."
+     },
+     "createdAt": {
+      "description": "The date and time the table bucket was created.",
+      "format": "timestamp"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the table bucket"
+     },
+     "ownerAccountId": {
+      "type": "string",
+      "description": "The ID of the account that owns the table bucket."
+     },
+     "tableBucketId": {
+      "type": "string",
+      "description": "The unique identifier of the table bucket."
+     },
+     "type": {
+      "type": "string",
+      "description": "The type of the table bucket.",
+      "enum": [
+       "aws",
+       "customer"
+      ]
+     }
+    },
+    "required": [
+     "arn",
+     "createdAt",
+     "name",
+     "ownerAccountId"
+    ]
+   },
+   "GetTableRequest": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "The name of the table."
+     },
+     "namespace": {
+      "type": "string",
+      "description": "The name of the namespace the table is associated with."
+     },
+     "tableArn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table."
+     },
+     "tableBucketARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table bucket associated with the table."
+     }
+    }
+   },
+   "GetTableResponse": {
+    "type": "object",
+    "properties": {
+     "createdAt": {
+      "description": "The date and time the table bucket was created at.",
+      "format": "timestamp"
+     },
+     "createdBy": {
+      "type": "string",
+      "description": "The ID of the account that created the table."
+     },
+     "format": {
+      "type": "string",
+      "description": "The format of the table.",
+      "enum": [
+       "ICEBERG"
+      ]
+     },
+     "managedByService": {
+      "type": "string",
+      "description": "The service that manages the table."
+     },
+     "managedTableInformation": {
+      "description": "If this table is managed by S3 Tables, contains additional information such as replication details.",
+      "$ref": "ManagedTableInformation"
+     },
+     "metadataLocation": {
+      "type": "string",
+      "description": "The metadata location of the table."
+     },
+     "modifiedAt": {
+      "description": "The date and time the table was last modified on.",
+      "format": "timestamp"
+     },
+     "modifiedBy": {
+      "type": "string",
+      "description": "The ID of the account that last modified the table."
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the table."
+     },
+     "namespace": {
+      "type": "array",
+      "description": "The namespace associated with the table.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "namespaceId": {
+      "type": "string",
+      "description": "The unique identifier of the namespace containing this table."
+     },
+     "ownerAccountId": {
+      "type": "string",
+      "description": "The ID of the account that owns the table."
+     },
+     "tableARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the table."
+     },
+     "tableBucketId": {
+      "type": "string",
+      "description": "The unique identifier of the table bucket containing this table."
+     },
+     "type": {
+      "type": "string",
+      "description": "The type of the table.",
+      "enum": [
+       "aws",
+       "customer"
+      ]
+     },
+     "versionToken": {
+      "type": "string",
+      "description": "The version token of the table."
+     },
+     "warehouseLocation": {
+      "type": "string",
+      "description": "The warehouse location of the table."
+     }
+    },
+    "required": [
+     "createdAt",
+     "createdBy",
+     "format",
+     "modifiedAt",
+     "modifiedBy",
+     "name",
+     "namespace",
+     "ownerAccountId",
+     "tableARN",
+     "type",
+     "versionToken",
+     "warehouseLocation"
+    ]
+   },
+   "ListTableBucketsRequest": {
+    "type": "object",
+    "properties": {
+     "continuationToken": {
+      "type": "string",
+      "description": "ContinuationToken indicates to Amazon S3 that the list is being continued on this bucket with a token. ContinuationToken is obfuscated and is not a real key. You can use this ContinuationToken for pagination of the list results."
+     },
+     "maxBuckets": {
+      "type": "integer",
+      "description": "The maximum number of table buckets to return in the list."
+     },
+     "prefix": {
+      "type": "string",
+      "description": "The prefix of the table buckets."
+     },
+     "type": {
+      "type": "string",
+      "description": "The type of table buckets to filter by in the list.",
+      "enum": [
+       "aws",
+       "customer"
+      ]
+     }
+    }
+   },
+   "ListTablesRequest": {
+    "type": "object",
+    "properties": {
+     "continuationToken": {
+      "type": "string",
+      "description": "ContinuationToken indicates to Amazon S3 that the list is being continued on this bucket with a token. ContinuationToken is obfuscated and is not a real key. You can use this ContinuationToken for pagination of the list results."
+     },
+     "maxTables": {
+      "type": "integer",
+      "description": "The maximum number of tables to return."
+     },
+     "namespace": {
+      "type": "string",
+      "description": "The namespace of the tables."
+     },
+     "prefix": {
+      "type": "string",
+      "description": "The prefix of the tables."
+     },
+     "tableBucketARN": {
+      "type": "string",
+      "description": "The Amazon resource Name (ARN) of the table bucket."
+     }
+    },
+    "required": [
+     "tableBucketARN"
+    ]
+   },
+   "ManagedTableInformation": {
+    "type": "object",
+    "description": "Contains information about tables that are managed by S3 Tables, including replication information for replica tables.",
+    "properties": {
+     "replicationInformation": {
+      "description": "If this table is a replica, contains information about the source table from which it is replicated.",
+      "$ref": "ReplicationInformation"
+     }
+    }
+   },
+   "ReplicationInformation": {
+    "type": "object",
+    "description": "Contains information about the source of a replicated table.",
+    "properties": {
+     "sourceTableARN": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the source table from which this table is replicated."
+     }
+    },
+    "required": [
+     "sourceTableARN"
+    ]
+   },
+   "StorageClassConfiguration": {
+    "type": "object",
+    "description": "The configuration details for the storage class of tables or table buckets. This allows you to optimize storage costs by selecting the appropriate storage class based on your access patterns and performance requirements.",
+    "properties": {
+     "storageClass": {
+      "type": "string",
+      "description": "The storage class for the table or table bucket. Valid values include storage classes optimized for different access patterns and cost profiles.",
+      "enum": [
+       "INTELLIGENT_TIERING",
+       "STANDARD"
+      ]
+     }
+    },
+    "required": [
+     "storageClass"
+    ]
    }
   },
   "scheduler": {

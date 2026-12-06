@@ -109,6 +109,9 @@ func (c *call) createZone() (int, any, error) {
 	if !ok || dnsName == "." {
 		return 0, nil, invalidValue("entity.managedZone.dnsName", str(z, "dnsName"))
 	}
+	if err := c.checkCount("managedZones", "zone", ""); err != nil {
+		return 0, nil, err
+	}
 	if existing, err := getDoc(c.db, "zone", "", name); err != nil {
 		return 0, nil, err
 	} else if existing != nil {
@@ -118,7 +121,7 @@ func (c *call) createZone() (int, any, error) {
 		z["visibility"] = "public"
 	}
 	z["dnsName"] = dnsName
-	if err := checkZone(z); err != nil {
+	if err := c.validateZone(z); err != nil {
 		return 0, nil, err
 	}
 	id := c.s.nextID()
@@ -136,6 +139,9 @@ func (c *call) createZone() (int, any, error) {
 	}
 	defer tx.Rollback()
 	if err := putDoc(tx, "zone", "", name, z); err != nil {
+		return 0, nil, err
+	}
+	if err := ensureKeys(tx, z, nil, str(z, "creationTime")); err != nil {
 		return 0, nil, err
 	}
 	if !zoneHasNoRecords(z) {
@@ -194,7 +200,11 @@ func (c *call) changeZone(name string, merge bool) (int, any, error) {
 			}
 		}
 	}
-	if err := checkZone(next); err != nil {
+	if err := c.validateZone(next); err != nil {
+		return 0, nil, err
+	}
+	keys, err := listDocs(c.db, "dnsKey", name)
+	if err != nil {
 		return 0, nil, err
 	}
 	op := c.newOperation(name, "update", old, next)
@@ -204,6 +214,9 @@ func (c *call) changeZone(name string, merge bool) (int, any, error) {
 	}
 	defer tx.Rollback()
 	if err := putDoc(tx, "zone", "", name, next); err != nil {
+		return 0, nil, err
+	}
+	if err := ensureKeys(tx, next, keys, timestamp(c.s.now())); err != nil {
 		return 0, nil, err
 	}
 	if err := putDoc(tx, "operation", name, str(op, "id"), op); err != nil {
@@ -243,7 +256,7 @@ func (c *call) deleteZone(name string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM rrsets WHERE zone = ?`, `DELETE FROM changes WHERE zone = ?`, `DELETE FROM docs WHERE kind = 'operation' AND parent = ?`} {
+	for _, q := range []string{`DELETE FROM rrsets WHERE zone = ?`, `DELETE FROM changes WHERE zone = ?`, `DELETE FROM docs WHERE kind IN ('operation', 'dnsKey') AND parent = ?`} {
 		if _, err := tx.Exec(q, name); err != nil {
 			return err
 		}
@@ -467,6 +480,9 @@ func (c *call) commit(zone string, ch *Change) (*Change, error) {
 	if len(ch.Additions) == 0 && len(ch.Deletions) == 0 {
 		return nil, badRequest("Invalid value for 'entity.change': a change needs at least one addition or deletion.")
 	}
+	if err := checkChangeQuota(ch); err != nil {
+		return nil, err
+	}
 	apex := str(z, "dnsName")
 	current, err := loadRRSets(c.db, zone)
 	if err != nil {
@@ -475,6 +491,11 @@ func (c *call) commit(zone string, ch *Change) (*Change, error) {
 	next, err := applyChange(apex, current, ch)
 	if err != nil {
 		return nil, err
+	}
+	if len(next) > len(current) {
+		if err := limit("rrsetsPerManagedZone", len(next)); err != nil {
+			return nil, err
+		}
 	}
 	// Every change moves the zone's SOA serial on, unless it replaces the SOA itself.
 	soa := rrKey{apex, "SOA"}

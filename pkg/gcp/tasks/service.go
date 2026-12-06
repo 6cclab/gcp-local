@@ -20,7 +20,6 @@ import (
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -230,7 +229,7 @@ func (s *Service) Close() error {
 // Handler serves the API on one port: gRPC, and REST under /v2/. The HTTP
 // server must accept unencrypted HTTP/2.
 func (s *Service) Handler() (http.Handler, error) {
-	g := grpc.NewServer()
+	g := rest.NewGRPCServer()
 	cloudtaskspb.RegisterCloudTasksServer(g, s)
 	longrunningpb.RegisterOperationsServer(g, s.Store)
 	r := &rest.Handler{}

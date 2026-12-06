@@ -3,6 +3,8 @@ package containers
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"os/exec"
 	"strings"
 )
 
@@ -76,4 +78,30 @@ func (d *Docker) ContainerIP(ctx context.Context, name, network string) (string,
 	format := `{{with index .NetworkSettings.Networks "` + network + `"}}{{.IPAddress}}{{end}}`
 	err := d.run(ctx, &out, "inspect", "--format", format, name)
 	return strings.TrimSpace(out.String()), err
+}
+
+// ImportK3sImage copies a Docker image into the node's containerd image store.
+func (d *Docker) ImportK3sImage(ctx context.Context, node, image string) error {
+	save := exec.CommandContext(ctx, d.bin(), "image", "save", image)
+	stream, err := save.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	save.Stderr = &stderr
+	if err := save.Start(); err != nil {
+		return err
+	}
+	load := exec.CommandContext(ctx, d.bin(), "exec", "-i", node, "ctr", "images", "import", "-")
+	load.Stdin = stream
+	out, loadErr := load.CombinedOutput()
+	_ = stream.Close()
+	saveErr := save.Wait()
+	if loadErr != nil {
+		return fmt.Errorf("import image %s into %s: %w: %s", image, node, loadErr, out)
+	}
+	if saveErr != nil {
+		return fmt.Errorf("save image %s: %w: %s", image, saveErr, stderr.Bytes())
+	}
+	return nil
 }

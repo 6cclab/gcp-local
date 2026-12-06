@@ -2,11 +2,14 @@ package iamcheck
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
+
+	"gcp-local/pkg/gcp/bqauth"
+	"gcp-local/pkg/gcp/bqsql"
 )
 
 // Hand-written REST APIs: Cloud DNS and BigQuery. Their routes aren't proto
@@ -27,7 +30,10 @@ func (g *Guard) WrapDNS(next http.Handler) http.Handler {
 // WrapBigQuery guards BigQuery's REST API. A request that isn't the
 // BigQuery API (the emulator's calls to Cloud Storage) is passed on.
 func (g *Guard) WrapBigQuery(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkPaths(bigqueryRoute), "")
+	return g.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := PrincipalFrom(r.Context())
+		next.ServeHTTP(w, r.WithContext(bqauth.WithCaller(r.Context(), g.bigQueryCaller(p))))
+	}), g.checkPaths(bigqueryRoute), "")
 }
 
 // checkPaths turns a route function into a check: covered says the request
@@ -115,6 +121,9 @@ func dnsRoute(r *http.Request) ([]routeCheck, bool) {
 		c, ok := dnsCollections[name]
 		if name == "operations" && collection == "managedZones" {
 			c, ok = "managedZoneOperations", true
+		}
+		if name == "rules" && collection == "responsePolicies" {
+			c, ok = "responsePolicyRules", true
 		}
 		if !ok {
 			return nil, false
@@ -252,6 +261,12 @@ func bigqueryDatasets(r *http.Request, project string, rest []string, check func
 			return check(perms["update"], member), true
 		}
 		return nil, true
+	}
+	if len(rest) >= 4 && kind == "tables" && rest[3] == "rowAccessPolicies" {
+		if action := bigqueryPolicyAction(method, rest[4:]); action != "" {
+			return check("bigquery.rowAccessPolicies."+action, member), true
+		}
+		return nil, false
 	}
 	if len(rest) == 4 && kind == "tables" {
 		switch {
@@ -415,51 +430,37 @@ func queryReads(project string, body []byte) []routeCheck {
 	return out
 }
 
-var (
-	fromTable = regexp.MustCompile("(?i)\\b(?:from|join)\\s+(`[^`]+`|[A-Za-z0-9_\\-]+(?:[.:][A-Za-z0-9_\\-*$]+){0,2})")
-	cteName   = regexp.MustCompile(`(?i)(?:\bwith|,)\s+(?:recursive\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+as\s*\(`)
-)
-
-// queryTables lists the tables a query reads: the names after FROM and JOIN,
-// qualified with the job's project and default dataset (as "project.dataset")
-// where the query leaves them out. It reads SQL by pattern, not by parsing,
-// so a table named any other way (a subquery's alias, a function's argument)
-// isn't found; names of WITH queries and INFORMATION_SCHEMA views are left
-// out.
+// queryTables lists distinct direct reads using the same references the proxy rewrites.
 func queryTables(project, defaultDataset, sql string) []tableRef {
-	ctes := map[string]bool{}
-	for _, m := range cteName.FindAllStringSubmatch(sql, -1) {
-		ctes[strings.ToLower(m[1])] = true
-	}
+	p, d, _ := strings.Cut(defaultDataset, ".")
 	seen := map[tableRef]bool{}
 	var out []tableRef
-	for _, m := range fromTable.FindAllStringSubmatch(sql, -1) {
-		name := strings.Trim(m[1], "`")
-		if strings.Contains(strings.ToUpper(name), "INFORMATION_SCHEMA") || strings.EqualFold(name, "unnest") {
-			continue
+	for _, ref := range bqsql.References(sql, project, p, d) {
+		t := tableRef{ref.Project, ref.Dataset, ref.Name}
+		if !seen[t] {
+			out = append(out, t)
+			seen[t] = true
 		}
-		name = strings.Replace(name, ":", ".", 1) // legacy project:dataset.table
-		parts := strings.Split(name, ".")
-		var t tableRef
-		switch len(parts) {
-		case 3:
-			t = tableRef{parts[0], parts[1], parts[2]}
-		case 2:
-			t = tableRef{project, parts[0], parts[1]}
-		case 1:
-			if ctes[strings.ToLower(parts[0])] || defaultDataset == "" {
-				continue
-			}
-			p, d, _ := strings.Cut(defaultDataset, ".")
-			t = tableRef{p, d, parts[0]}
-		default:
-			continue
-		}
-		if t.table == "" || strings.HasPrefix(t.table, "(") || seen[t] {
-			continue
-		}
-		seen[t] = true
-		out = append(out, t)
 	}
 	return out
+}
+
+func (g *Guard) bigQueryCaller(p Principal) bqauth.Caller {
+	p = g.withGroups(p)
+	caller := bqauth.Caller{Member: p.Member, Check: func(permission, resource string) error {
+		if err := g.Check(p, permission, resource, bigqueryCollections); err != nil {
+			return err.GRPC()
+		}
+		return nil
+	}}
+	if !p.Admin {
+		caller.Matches = p.MatchesMember
+	}
+	return caller
+}
+
+// BigQueryTransferCaller restores the transfer owner's current IAM permissions.
+func (g *Guard) BigQueryTransferCaller(ctx context.Context, member string) context.Context {
+	p := Principal{Member: member, Admin: member == ""}
+	return bqauth.WithCaller(ctx, g.bigQueryCaller(p))
 }

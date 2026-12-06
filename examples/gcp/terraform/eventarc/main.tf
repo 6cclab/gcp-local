@@ -132,3 +132,63 @@ resource "google_eventarc_trigger" "uploads" {
 output "orders_subscription" {
   value = google_eventarc_trigger.orders.transport[0].pubsub[0].subscription
 }
+
+resource "google_workflows_workflow" "audit" {
+  name                = "audit-events"
+  region              = "europe-west1"
+  service_account     = google_service_account.events.email
+  deletion_protection = false
+
+  source_contents = <<-EOT
+    main:
+      params: [event]
+      steps:
+        - done:
+            return: $${event}
+  EOT
+}
+
+resource "google_project_iam_member" "events_run_workflow" {
+  project = var.project
+  role    = "roles/workflows.invoker"
+  member  = "serviceAccount:${google_service_account.events.email}"
+}
+
+resource "google_eventarc_trigger" "secret_created" {
+  name            = "secret-created"
+  location        = "europe-west1"
+  service_account = google_service_account.events.email
+
+  matching_criteria {
+    attribute = "type"
+    value     = "google.cloud.audit.log.v1.written"
+  }
+
+  matching_criteria {
+    attribute = "serviceName"
+    value     = "secretmanager.googleapis.com"
+  }
+
+  matching_criteria {
+    attribute = "methodName"
+    value     = "google.cloud.secretmanager.v1.SecretManagerService.CreateSecret"
+  }
+
+  matching_criteria {
+    attribute = "resourceName"
+    value     = "projects/${data.google_project.this.number}/secrets/*"
+    operator  = "match-path-pattern"
+  }
+
+  destination {
+    workflow = google_workflows_workflow.audit.id
+  }
+
+  depends_on = [google_project_iam_member.events_receive, google_project_iam_member.events_run_workflow]
+}
+
+resource "google_eventarc_channel" "partner" {
+  name                 = "partner-events"
+  location             = "europe-west1"
+  third_party_provider = "projects/${var.project}/locations/europe-west1/providers/datadog"
+}

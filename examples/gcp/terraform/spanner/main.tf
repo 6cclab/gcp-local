@@ -59,3 +59,33 @@ resource "google_spanner_database_iam_member" "writer" {
 output "database" {
   value = "projects/${var.project}/instances/${google_spanner_instance.main.name}/databases/${google_spanner_database.shop.name}"
 }
+
+resource "google_spanner_instance_config" "custom" {
+  name         = "custom-nam3"
+  display_name = "US East with an optional west replica"
+  base_config  = "nam3"
+
+  labels = {
+    team = "payments"
+  }
+
+  replicas {
+    location = "us-west2"
+    type     = "READ_ONLY"
+  }
+}
+
+resource "google_spanner_backup_schedule" "daily" {
+  instance           = google_spanner_instance.main.name
+  database           = google_spanner_database.shop.name
+  name               = "daily"
+  retention_duration = "604800s"
+
+  spec {
+    cron_spec {
+      text = "0 12 * * *"
+    }
+  }
+
+  full_backup_spec {}
+}

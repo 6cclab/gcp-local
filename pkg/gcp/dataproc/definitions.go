@@ -4,7 +4,6 @@ import (
 	"context"
 
 	pb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
-	opb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -207,12 +206,4 @@ func (s *Service) DeleteWorkflowTemplate(_ context.Context, r *pb.DeleteWorkflow
 func (s *Service) ListWorkflowTemplates(_ context.Context, r *pb.ListWorkflowTemplatesRequest) (*pb.ListWorkflowTemplatesResponse, error) {
 	items, next, err := listDefinitions(s, r.GetParent(), templates, r.GetPageSize(), r.GetPageToken(), func() *pb.WorkflowTemplate { return new(pb.WorkflowTemplate) })
 	return &pb.ListWorkflowTemplatesResponse{Templates: items, NextPageToken: next}, err
-}
-
-func (*Service) InstantiateWorkflowTemplate(context.Context, *pb.InstantiateWorkflowTemplateRequest) (*opb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Workflow template execution is not emulated.")
-}
-
-func (*Service) InstantiateInlineWorkflowTemplate(context.Context, *pb.InstantiateInlineWorkflowTemplateRequest) (*opb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Workflow template execution is not emulated.")
 }

@@ -107,13 +107,23 @@ var dataMethods = func() map[string]Method {
 		return []string{"spanner.databases.beginOrRollbackReadWriteTransaction"}
 	}, "spanner.databases.beginReadOnlyTransaction", "spanner.databases.beginOrRollbackReadWriteTransaction")
 
-	collections = []string{"instances", "tables"}
+	collections = []string{"instances", "tables", "authorizedViews"}
 	add(BigtableService, map[string]string{
-		"ReadRows": "bigtable.tables.readRows", "SampleRowKeys": "bigtable.tables.readRows",
 		"ReadChangeStream": "bigtable.tables.readRows", "GenerateInitialChangeStreamPartitions": "bigtable.tables.readRows",
-		"MutateRow": "bigtable.tables.mutateRows", "MutateRows": "bigtable.tables.mutateRows",
-		"CheckAndMutateRow": "bigtable.tables.mutateRows", "ReadModifyWriteRow": "bigtable.tables.mutateRows",
 	})
+	for method, action := range map[string]string{
+		"ReadRows": "readRows", "SampleRowKeys": "sampleRowKeys", "MutateRow": "mutateRows", "MutateRows": "mutateRows",
+		"CheckAndMutateRow": "mutateRows", "ReadModifyWriteRow": "mutateRows",
+	} {
+		tablePerm := "bigtable.tables." + action
+		viewPerm := "bigtable.authorizedViews." + action
+		dynamic(BigtableService, method, func(in proto.Message) []string {
+			if r, ok := in.(interface{ GetAuthorizedViewName() string }); ok && r.GetAuthorizedViewName() != "" {
+				return []string{viewPerm}
+			}
+			return []string{tablePerm}
+		}, tablePerm, viewPerm)
+	}
 	return m
 }()
 
