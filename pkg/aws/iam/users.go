@@ -42,6 +42,7 @@ type userRec struct {
 	Groups       []string            `json:"groups,omitempty"`
 	Keys         []AccessKeyMetadata `json:"keys,omitempty"`
 	LoginProfile *LoginProfile       `json:"login_profile,omitempty"`
+	MFA          []string            `json:"mfa,omitempty"` // serial numbers of enabled devices
 }
 
 // Group is IAM's Group shape.
@@ -312,6 +313,8 @@ func (s *Service) registerUsers() {
 				return deleteConflict("Cannot delete entity, must remove users from group first.")
 			case u.LoginProfile != nil:
 				return deleteConflict("Cannot delete entity, must delete login profile first.")
+			case len(u.MFA) > 0:
+				return deleteConflict("Cannot delete entity, must delete MFA device first.")
 			}
 			return remove(ctx, tx, kindUser, in.UserName)
 		})

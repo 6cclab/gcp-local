@@ -27,6 +27,10 @@ type TrustRequest struct {
 
 type TrustAuthorizer func(context.Context, TrustRequest) error
 
+// MFAVerifier checks a one-time code from the MFA device serial against the
+// IAM user it's enabled for.
+type MFAVerifier func(ctx context.Context, user, serial, code string) error
+
 // RoleLookup returns an IAM role's id, if the role exists.
 type RoleLookup func(ctx context.Context, account, roleName string) (roleID string, ok bool)
 
@@ -35,6 +39,7 @@ type Service struct {
 	creds             *awslocal.Credentials
 	roles             RoleLookup
 	trust             TrustAuthorizer
+	mfa               MFAVerifier
 	webIdentity       webIdentityVerifier
 	now               func() time.Time
 	table             *protocol.Table
@@ -59,6 +64,33 @@ func New(creds *awslocal.Credentials, roles RoleLookup, now func() time.Time) *S
 }
 
 func (s *Service) SetTrustAuthorizer(authorize TrustAuthorizer) { s.trust = authorize }
+
+// SetMFAVerifier makes SerialNumber and TokenCode count only when the code is
+// right. Without one, STS takes any six-digit code, as it did before IAM kept
+// devices.
+func (s *Service) SetMFAVerifier(verify MFAVerifier) { s.mfa = verify }
+
+// checkMFA verifies the serial number and code of an STS call, for the IAM
+// user making it. It reports whether the call carried an MFA code.
+func (s *Service) checkMFA(ctx context.Context, serial, code string) (bool, error) {
+	if serial == "" && code == "" {
+		return false, nil
+	}
+	if serial == "" || code == "" {
+		return false, protocol.Invalid("SerialNumber and TokenCode must be given together.")
+	}
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		return false, protocol.Invalid("TokenCode must be 6 digits.")
+	}
+	if s.mfa == nil {
+		return true, nil
+	}
+	var user string
+	if arn := protocol.CallerFrom(ctx).Arn; strings.Contains(arn, ":user/") {
+		user = arn[strings.LastIndex(arn, "/")+1:]
+	}
+	return true, s.mfa(ctx, user, serial, code)
+}
 
 // Table is STS's operations.
 func (s *Service) Table() *protocol.Table { return s.table }
@@ -122,6 +154,10 @@ type assumeRoleOutput struct {
 
 func (s *Service) assumeRole(ctx context.Context, in *assumeRoleInput) (*assumeRoleOutput, error) {
 	session := awslocal.Session{SessionPolicy: in.Policy, Tags: map[string]string{}}
+	withMFA, err := s.checkMFA(ctx, in.SerialNumber, in.TokenCode)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range in.PolicyArns {
 		session.PolicyARNs = append(session.PolicyARNs, p.Arn)
 	}
@@ -132,6 +168,11 @@ func (s *Service) assumeRole(ctx context.Context, in *assumeRoleInput) (*assumeR
 		session.Tags[tag.Key] = tag.Value
 		trust.Context["aws:RequestTag/"+tag.Key] = []string{tag.Value}
 		trust.Context["aws:TagKeys"] = append(trust.Context["aws:TagKeys"], tag.Key)
+	}
+	if withMFA {
+		session.MFA, session.MFATime = true, s.now().Unix()
+		trust.Context["aws:MultiFactorAuthPresent"] = []string{"true"}
+		trust.Context["aws:MultiFactorAuthAge"] = []string{"0"}
 	}
 	if in.ExternalId != "" {
 		trust.Context["sts:ExternalId"] = []string{in.ExternalId}
@@ -310,7 +351,15 @@ func (s *Service) getSessionToken(ctx context.Context, in *getSessionTokenInput)
 		return nil, err
 	}
 	c := protocol.CallerFrom(ctx)
-	creds, err := s.issue(c.Account, c.Arn, c.UserID, d, awslocal.Session{MFA: in.TokenCode != ""})
+	withMFA, err := s.checkMFA(ctx, in.SerialNumber, in.TokenCode)
+	if err != nil {
+		return nil, err
+	}
+	session := awslocal.Session{MFA: withMFA}
+	if withMFA {
+		session.MFATime = s.now().Unix()
+	}
+	creds, err := s.issue(c.Account, c.Arn, c.UserID, d, session)
 	return &getSessionTokenOutput{Credentials: creds}, err
 }
 
