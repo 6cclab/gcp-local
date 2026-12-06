@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/protocol"
 )
 
@@ -40,8 +41,10 @@ type recordsInput struct {
 }
 
 func (s *Service) registerRecords() {
-	streamOp(s, "PutRecord", refOf[*putInput], true, s.putRecord)
-	streamOp(s, "PutRecords", refOf[*putBatchInput], true, s.putRecords)
+	streamOp(s, "PutRecord", refOf[*putInput], true, s.putRecord, func(ctx context.Context, l location, in *putInput, _ object) {
+		s.recordMetrics(ctx, l, 1, len(in.Data))
+	})
+	streamOp(s, "PutRecords", refOf[*putBatchInput], true, s.putRecords, s.batchMetrics)
 	streamOp(s, "GetShardIterator", refOf[*iteratorInput], false, s.getIterator)
 	protocol.Register(s.table, "GetRecords", s.getRecords)
 }
@@ -244,4 +247,27 @@ func children(shards []shard, parent string) []object {
 		}
 	}
 	return out
+}
+
+func (s *Service) batchMetrics(ctx context.Context, l location, in *putBatchInput, out object) {
+	bytes, count := 0, 0
+	for i, r := range out["Records"].([]object) {
+		if r["ErrorCode"] == nil {
+			count++
+			bytes += len(in.Records[i].Data)
+		}
+	}
+	s.recordMetrics(ctx, l, count, bytes)
+}
+
+func (s *Service) recordMetrics(ctx context.Context, l location, count, bytes int) {
+	if s.metricSink == nil || count == 0 {
+		return
+	}
+	dims := map[string]string{"StreamName": l.Name}
+	now := s.now()
+	_ = s.metricSink.EmitMetrics(context.WithoutCancel(ctx), l.Account, l.Region,
+		awslocal.Metric{Namespace: "AWS/Kinesis", Name: "IncomingRecords", Unit: "Count", Dimensions: dims, Timestamp: now, Value: float64(count)},
+		awslocal.Metric{Namespace: "AWS/Kinesis", Name: "IncomingBytes", Unit: "Bytes", Dimensions: dims, Timestamp: now, Value: float64(bytes)},
+	)
 }

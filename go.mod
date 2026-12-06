@@ -96,6 +96,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
+	go.opentelemetry.io/proto/otlp v1.11.0
 	google.golang.org/api v0.317.0
 	google.golang.org/genai v1.80.0
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2

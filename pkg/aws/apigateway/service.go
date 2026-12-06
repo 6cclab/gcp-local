@@ -66,6 +66,7 @@ type Options struct {
 
 // Service is API Gateway.
 type Service struct {
+	metricSink    awslocal.MetricSink
 	opts          Options
 	stateDir      string
 	dbs           *awslocal.DBs
@@ -294,3 +295,5 @@ func (s *Service) newID() (string, error) {
 }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

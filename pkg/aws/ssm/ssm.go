@@ -57,16 +57,21 @@ var steps = []string{
 		data TEXT NOT NULL,
 		PRIMARY KEY (region, name)
 	)`,
+	opsSchema,
+	automationSchema,
+	awslocal.OutboxSchema("ssm"),
 }
 
 // Service is Parameter Store.
 type Service struct {
-	dbs             *awslocal.DBs
-	sealer          *seal.Sealer
-	kms             KMS
-	now             func() time.Time
-	table           *protocol.Table
-	publicParameter func(string) (string, bool)
+	invokeAutomation AutomationInvoker
+	dbs              *awslocal.DBs
+	outbox           awslocal.OutboxStore
+	sealer           *seal.Sealer
+	kms              KMS
+	now              func() time.Time
+	table            *protocol.Table
+	publicParameter  func(string) (string, bool)
 }
 
 // Open opens Parameter Store's state. kms resolves custom KeyIds; nil
@@ -80,6 +85,9 @@ func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (
 		return nil, fmt.Errorf("open the seal key: %w", err)
 	}
 	s := &Service{dbs: awslocal.NewDBs(stateDir, "ssm", steps), sealer: sealer, kms: kms, now: now, table: protocol.NewTable("ssm")}
+	s.outbox = awslocal.OutboxStore{DBs: s.dbs, Service: "ssm"}
+	s.registerOpsItems()
+	s.registerAutomation()
 	s.registerWrite()
 	s.registerRead()
 	s.registerLabelsAndTags()

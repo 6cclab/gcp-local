@@ -4,6 +4,10 @@ package authorization
 func PassedRoles(service, operation string, fields map[string]any) (string, []string) {
 	var values []string
 	switch service {
+	case "monitoring", "cloudwatch":
+		if operation == "PutMetricStream" {
+			return "streams.metrics.cloudwatch.amazonaws.com", stringsFrom(fields["RoleArn"])
+		}
 	case "ecs":
 		source := fields
 		if operation == "RunTask" || operation == "StartTask" {

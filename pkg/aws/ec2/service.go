@@ -36,17 +36,19 @@ type Credentials struct {
 }
 
 type Service struct {
-	dbs      *awslocal.DBs
-	now      func() time.Time
-	table    *protocol.Table
-	stateDir string
-	options  Options
-	mu       sync.Mutex
-	closed   bool
-	restored bool
-	scopes   map[scope]bool
-	guests   map[string]*guest
-	consoles map[string]*vm.Console
+	metricSink awslocal.MetricSink
+	lastCPU    time.Time
+	dbs        *awslocal.DBs
+	now        func() time.Time
+	table      *protocol.Table
+	stateDir   string
+	options    Options
+	mu         sync.Mutex
+	closed     bool
+	restored   bool
+	scopes     map[scope]bool
+	guests     map[string]*guest
+	consoles   map[string]*vm.Console
 }
 
 type scope struct{ account, region string }

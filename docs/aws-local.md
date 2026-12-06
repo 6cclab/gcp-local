@@ -203,8 +203,8 @@ isn't running and how to start it. The account and region pickers set the scope.
 | DynamoDB | Amazon's DynamoDB Local in Docker: tables, items, queries, transactions, TTL, streams; tags, PITR settings and resource policies added by aws-local | Only what DynamoDB Local supports |
 | KMS | Symmetric, RSA, ECDSA and HMAC keys with real cryptography, aliases, data keys, grants (`CreateGrant`, `ListGrants`, `ListRetirableGrants`, `RetireGrant`, `RevokeGrant`) | Key policy checks depend on the IAM mode. With IAM enforcement on, a grant lets its grantee do the listed operations with no key policy or IAM statement, subject to `EncryptionContextEquals` and `EncryptionContextSubset`, and its retiring principal can retire it. An explicit deny still wins. `CreateGrant` sets the `kms:GranteePrincipal`, `kms:RetiringPrincipal`, `kms:GrantOperations`, `kms:GrantConstraintType` and `kms:GrantIsForAWSResource` condition keys. A grant token that aws-local didn't issue is refused (checked with IAM enforcement on); a valid one adds nothing, because grants take effect at once. With enforcement off, grants are stored and nothing is checked |
 | Secrets Manager | Secrets, versions and stages, encrypted at rest and under a KMS key when given, rotation through the rotation function's four steps (`createSecret`, `setSecret`, `testSecret`, `finishSecret`) | `RotateSecret` runs the steps before it returns, with `RotateImmediately` (the default), and the schedule (`AutomaticallyAfterDays`, or `ScheduleExpression` as `rate()` or `cron()`) runs them on the service clock. The function moves `AWSCURRENT` itself, as in AWS. A failed step stops the run, leaves `AWSPENDING` where the function put it and doesn't change `LastRotatedDate`; `RotateSecret` still succeeds and the failure is kept (Go: `RotationError`). A failed scheduled rotation waits an hour before the next try. Under IAM enforcement the function's resource policy must allow `secretsmanager.amazonaws.com`, or `RotateSecret` fails with `AccessDeniedException`. `Duration` is stored, not applied. Managed rotation for RDS-owned secrets isn't built: TODO once `pkg/aws/rds` exists, rotate the master password of an instance with `ManageMasterUserPassword` |
-| SSM Parameter Store | String, StringList and SecureString parameters, history, labels, paths, tags | The rest of Systems Manager isn't emulated |
-| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms, SNS and Lambda alarm actions, dashboards, service metrics from Lambda and SQS | Metric streams, Contributor Insights rules, and advanced alarm settings such as composite action suppression are stored without execution. Anomaly detectors are stored and anomaly alarms stay in `INSUFFICIENT_DATA`. Other alarm actions are recorded in history without execution. |
+| Systems Manager | String, StringList and SecureString parameters, history, labels, paths and tags. OpsItem creation and queries, local Automation runbooks with AWS API steps, and alarm-triggered incident records in the outbox. | Automation uses a single document version and runs sequential AWS API steps. AWS-managed runbooks and Incident Manager response plan management are outside the emulation. |
+| CloudWatch | Metrics with 15-day retention, statistics and percentiles, metric math and search, metric and composite alarms with action suppression, SNS and Lambda actions, SSM OpsItems and Automation actions, Incident Manager outbox records, dashboards, minute aggregates streamed to Firehose in JSON and OpenTelemetry 0.7 and 1.0, Contributor Insights reports over Logs, and statistical anomaly bands and alarms. Service metrics come from Lambda, SQS, Route 53, S3, SNS, Kinesis, DynamoDB, API Gateway, Step Functions and EC2. | Metric streams use local account metrics. Contributor Insights evaluates the current rule over retained JSON or CLF events. Unhandled alarm actions are recorded in history. |
 | CloudWatch Logs | Groups, streams, filtering, Logs Insights queries, retention, subscription filters to Lambda and Firehose, metric filters that publish matching events to CloudWatch, with JSON field extraction and per-minute defaults | Transformed-log and system-field settings on metric filters are stored |
 | Kinesis Data Streams | Streams, records, iterators, resharding, consumers, `SubscribeToShard` with pushed records and five-minute subscriptions, tags, on-demand and provisioned modes | Encryption and resource policies are stored, not applied |
 | EventBridge | Buses, rules by event pattern or schedule, input transformers, targets (Lambda, SQS, SNS, Firehose, other buses) | |
@@ -251,7 +251,7 @@ CloudFormation supports these resource types. Each row gives the namespace and t
 | `AWS::KinesisFirehose` | DeliveryStream |
 | `AWS::StepFunctions` | StateMachine, Activity |
 | `AWS::ECR` | Repository |
-| `AWS::CloudWatch` | Alarm, CompositeAlarm, Dashboard |
+| `AWS::CloudWatch` | Alarm, AnomalyDetector, CompositeAlarm, Dashboard |
 | `AWS::SES` | EmailIdentity, ConfigurationSet, Template |
 | `AWS::Cognito` | UserPool, UserPoolClient, UserPoolDomain, UserPoolGroup, UserPoolResourceServer, IdentityPool, IdentityPoolRoleAttachment |
 | `AWS::ApiGateway` | RestApi, Resource, Method, Deployment, Stage, Authorizer, ApiKey, UsagePlan, UsagePlanKey, Model, RequestValidator, GatewayResponse |
@@ -292,9 +292,28 @@ differs from the translator's, which hashes a Python `str()` of the body.
 
 CloudWatch uses the `monitoring` signing name and supports Query, JSON 1.0, and
 Smithy RPC v2 CBOR. Metric math supports arithmetic, `SUM`, `AVG`, `MIN`, `MAX`,
-`FILL`, `METRICS()`, `RATE`, `IF`, and `SEARCH` by namespace, dimension and metric name.
+`FILL`, `METRICS()`, `RATE`, `IF`, `SEARCH` by namespace, dimension and metric name,
+`INSIGHT_RULE_METRIC`, and `ANOMALY_DETECTION_BAND`.
 Entity metadata is stored with submitted metrics. Sub-minute statistics are
 available for high-resolution samples from the past three hours.
+
+Anomaly bands use the mean and standard deviation of up to two weeks of earlier
+observations, with hourly seasonality and a fallback across all hours. The model
+honors excluded training intervals. Band values differ from AWS's ML model.
+The band requires five usable training observations. Alarms remain in
+`INSUFFICIENT_DATA` while training.
+
+Metric streams flush completed minutes on the service clock. Configure the
+stream role to trust `streams.metrics.cloudwatch.amazonaws.com` and grant it
+`firehose:PutRecord`. Firehose applies its own delivery interval.
+
+S3 request metrics require a bucket metrics configuration. DynamoDB read capacity
+uses the units reported by DynamoDB Local. EC2 CPU utilization comes from
+running instance containers and is available by instance ID and Auto Scaling
+group when the instance has the group tag. Systems Manager Automation runs
+local Automation documents with sequential `aws:executeAwsApi` steps. Incident
+Manager actions record the response plan and alarm event in the SSM outbox.
+
 
 Function URL configs return `http://<id>.lambda-url.<region>.localhost:<edge-port>/`.
 If your client can't resolve subdomains of `localhost`, call

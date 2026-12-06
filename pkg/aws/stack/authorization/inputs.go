@@ -140,6 +140,13 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 		}
 	case "ssm":
+		alias("ResourceId", "OpsItemId")
+		alias("DocumentName", "Name")
+		alias("AutomationDefinitionName", "DocumentName")
+		alias("VersionId", "DocumentVersion")
+		if operation == "StartAutomationExecution" && fields["VersionId"] == nil {
+			fields["VersionId"] = "$DEFAULT"
+		}
 		alias("ParameterNameWithoutLeadingSlash", "Name", "Names", "Path")
 		for _, name := range stringsFrom(fields["ParameterNameWithoutLeadingSlash"]) {
 			if operation == "GetParametersByPath" {
@@ -186,6 +193,8 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			fields["EventBusName"] = names
 		}
 	case "cloudwatch":
+		alias("InsightRuleName", "RuleName", "RuleNames")
+		alias("MetricStreamName", "Name", "Names")
 		alias("AlarmName", "AlarmNames", "ResourceARN")
 		alias("DashboardName", "DashboardNames", "ResourceARN")
 	case "states":
