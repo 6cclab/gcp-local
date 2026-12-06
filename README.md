@@ -2198,7 +2198,7 @@ gcp-local terraform …           # run Terraform against gcp-local
 gcp-local tofu …                # run OpenTofu against gcp-local
 gcp-local firebase …            # run the Firebase CLI against gcp-local
 gcp-local snapshot save|restore|list|delete   # save a project's state, put it back
-gcp-local mcp                   # serve gcp-local to coding agents (stdio)
+gcp-local mcp                   # serve gcp-local and aws-local to coding agents (stdio)
 ```
 
 ### Snapshots
@@ -2225,22 +2225,33 @@ copy files.
 
 ### Coding agents
 
+A running gcp-local serves coding agents over the Model Context Protocol at
+`http://localhost:9099/mcp` (`port_base` + 99), and a running aws-local at
+`http://localhost:4566/_aws-local/mcp`. `start` prints the address. Both serve the same tools, for
+both clouds, so register one:
+
 ```sh
-claude mcp add gcp-local -- gcp-local mcp
+claude mcp add --transport http local-stack http://localhost:9099/mcp
 ```
 
-`gcp-local mcp` serves the Model Context Protocol on stdin and stdout. It doesn't start the stack:
-run `gcp-local start` first. Its tools:
+The endpoint is up whenever that stack runs, and stays up while gcp-local restarts for a reset or a
+snapshot. To reach the tools while neither stack runs (to see what's stored, or to reset), register
+the stdio server instead: `claude mcp add local-stack -- gcp-local mcp` (or `aws-local mcp`). Most
+tools take `cloud`, `gcp` or `aws`:
 
-| Tool | What it does |
-|------|--------------|
-| `status` | Whether the stack runs, the default project, and each service's URL and health |
-| `list_projects` | The projects with state, and the default |
-| `project_resources` | What a project holds, per service (the console's summary), or one `section` |
-| `read_logs` | Recent Cloud Logging entries, newest first, with a Cloud Logging `filter` and a `limit` |
-| `reset_project` | Delete a project's state (the running stack restarts for a moment) |
-| `snapshot_save`, `snapshot_restore`, `snapshot_list` | As the commands above |
-| `env` | What `gcp-local env` prints |
+| Tool | gcp | aws |
+|------|-----|-----|
+| `status` | Whether it runs, the default project, each service's URL and health | Whether it runs, the default account and region, the endpoint, each service's health. Without `cloud`, both |
+| `list_scopes` | Projects with state, and the default | Accounts with state, the default account and region. Always both, and works while stopped |
+| `resources` | What a `project` holds (the console's summary), or one `section`, such as `Buckets` | How many resources each service holds in an `account` and `region`, or with `section` set to a service (`sqs`), its resources |
+| `read_logs` | Cloud Logging entries, newest first, with a Cloud Logging `filter` | CloudWatch Logs events, newest first, across log groups or one `group`, with a filter pattern |
+| `read_outbox` | An alert `policy`'s notifications | The [outbox](docs/aws-local.md#outbox): SES and SNS email, SMS and push, Cognito codes, by `service`, `kind` and `to` |
+| `env` | What `gcp-local env` prints | What `aws-local env` prints |
+| `reset` | Delete a project's state (a running gcp-local restarts for a moment) | Delete an account's state. aws-local has to be stopped first |
+| `snapshot_save`, `snapshot_restore`, `snapshot_list` | As the commands above | None: aws-local has no snapshots |
+
+From `aws-local mcp`, gcp-local's `reset` and snapshots work only while gcp-local runs.
+`gcp-local mcp` does them while it's stopped too.
 
 ## Configuration
 

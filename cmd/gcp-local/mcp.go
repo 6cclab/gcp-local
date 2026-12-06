@@ -1,338 +1,98 @@
 package main
 
-// `gcp-local mcp`: a Model Context Protocol server on stdio, so a coding
-// agent can see and reset the gcp-local running on this machine. It reads
-// the stack the way the CLI does (the run state, then the gateway's console
-// API and the services' own APIs), so it works against a stack started by
-// anyone with the same GCP_LOCAL_HOME.
+// `gcp-local mcp`: the Model Context Protocol server both binaries serve
+// (pkg/agent), for gcp-local and aws-local. From here it can also reset a
+// project or use snapshots while gcp-local is stopped, on the files.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
-	"sort"
-	"strings"
-	"time"
+	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
-	"gcp-local/pkg/console"
+	"gcp-local/pkg/agent"
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/snapshot"
+	"gcp-local/pkg/gcp/stackops"
+	"gcp-local/pkg/local"
 )
 
 func newMCPCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "mcp",
-		Short: "Serve gcp-local to coding agents over the Model Context Protocol (stdio)",
-		Long: `Run a Model Context Protocol server on standard input and output. An agent
-(Claude Code, Cursor and others) can then check which services run, list a
-project's resources, read its logs, save and restore snapshots, reset a
-project, and get the environment variables that point clients at gcp-local.
+		Short: "Serve gcp-local and aws-local to coding agents over the Model Context Protocol (stdio)",
+		Long: `Run a Model Context Protocol server on standard input and output, for both
+gcp-local and aws-local. An agent (Claude Code, Cursor and others) can then
+check which of them run, list projects and accounts and what they hold, read
+logs and the aws-local outbox, reset a project or an account, save and
+restore gcp-local snapshots, and get the environment variables that point
+clients at either one. "aws-local mcp" serves the same tools.
 
-Register it with your agent as the command "gcp-local mcp", for example:
+A running gcp-local also serves these tools over HTTP, at
+http://localhost:9099/mcp by default (port_base + 99; start prints the
+address). Register one of the two with your agent once:
 
-  claude mcp add gcp-local -- gcp-local mcp
+  claude mcp add --transport http local-stack http://localhost:9099/mcp
+  claude mcp add local-stack -- gcp-local mcp
 
-Start the stack yourself with "gcp-local start": the server doesn't start
-it. Resetting a project or restoring a snapshot restarts the running stack
-for a moment (see "gcp-local snapshot --help").`,
+Resetting a gcp-local project or restoring a snapshot restarts gcp-local for
+a moment; aws-local resets only while it's stopped.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return newMCPServer(*configPath).Run(cmd.Context(), &mcp.StdioTransport{})
+			return newMCPServer(*configPath, awslocal.DefaultConfigPath()).Run(cmd.Context(), &mcp.StdioTransport{})
 		},
 	}
 }
 
-// ---- Tool inputs ----
-
-type noInput struct{}
-
-type projectInput struct {
-	Project string `json:"project,omitempty" jsonschema:"the project ID; defaults to the default project"`
+// newMCPServer serves both clouds; gcp-local's operations work on the files
+// while it's stopped.
+func newMCPServer(gcpConfig, awsConfig string) *mcp.Server {
+	return agent.New(&agent.GCP{ConfigPath: gcpConfig, Offline: runStackOp}, &agent.AWS{ConfigPath: awsConfig})
 }
 
-type resourcesInput struct {
-	Project string `json:"project,omitempty" jsonschema:"the project ID; defaults to the default project"`
-	Section string `json:"section,omitempty" jsonschema:"only this part of the summary, such as Buckets, Topics or Secrets; leave out for all of it"`
-}
+// mcpService is the run state's name for the MCP endpoint, and mcpPortOffset
+// its port above port_base: below the load balancers (lbPortOffset).
+const (
+	mcpService    = "mcp"
+	mcpPortOffset = 99
+)
 
-type logsInput struct {
-	Project string `json:"project,omitempty" jsonschema:"the project ID; defaults to the default project"`
-	Filter  string `json:"filter,omitempty" jsonschema:"a Cloud Logging filter, such as severity>=ERROR or resource.type=\"cloud_function\""`
-	Limit   int    `json:"limit,omitempty" jsonschema:"how many entries, newest first (default 50, at most 500)"`
-}
-
-type snapshotSaveInput struct {
-	Name    string `json:"name" jsonschema:"the snapshot's name: lowercase letters, digits, dots, hyphens, underscores"`
-	Project string `json:"project,omitempty" jsonschema:"the project to save; defaults to the default project"`
-}
-
-type snapshotRestoreInput struct {
-	Name string `json:"name" jsonschema:"the snapshot to restore, into the project it was saved from"`
-}
-
-// mcpTools is what the server needs from the machine: the config and the
-// running stack, read fresh on each call.
-type mcpTools struct{ configPath string }
-
-func newMCPServer(configPath string) *mcp.Server {
-	t := &mcpTools{configPath}
-	server := mcp.NewServer(&mcp.Implementation{Name: "gcp-local", Version: "0.1.0"}, &mcp.ServerOptions{
-		Instructions: "gcp-local emulates Google Cloud services on this machine. Use status first: it says whether the stack runs. Reset and restore restart the stack for a moment.",
-	})
-	mcp.AddTool(server, &mcp.Tool{Name: "status", Description: "Whether gcp-local is running, the default project, and each service's URL and health."}, t.status)
-	mcp.AddTool(server, &mcp.Tool{Name: "list_projects", Description: "The projects that have state in gcp-local, and the default project."}, t.listProjects)
-	mcp.AddTool(server, &mcp.Tool{Name: "project_resources", Description: "What a project holds, service by service (buckets, topics, secrets, functions and so on), as JSON. Needs gcp-local running."}, t.projectResources)
-	mcp.AddTool(server, &mcp.Tool{Name: "read_logs", Description: "Recent Cloud Logging entries of a project, newest first, optionally narrowed by a Cloud Logging filter. Needs gcp-local running with the logging service."}, t.readLogs)
-	mcp.AddTool(server, &mcp.Tool{Name: "reset_project", Description: "Delete all of a project's state. Can't be undone, except from a snapshot. Restarts a running gcp-local for a moment."}, t.resetProject)
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot_save", Description: "Save a project's whole state under a name. Restarts a running gcp-local for a moment."}, t.snapshotSave)
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot_restore", Description: "Replace a project's state with a saved snapshot. Anything stored since is lost. Restarts a running gcp-local for a moment."}, t.snapshotRestore)
-	mcp.AddTool(server, &mcp.Tool{Name: "snapshot_list", Description: "The saved snapshots: name, project, size and time."}, t.snapshotList)
-	mcp.AddTool(server, &mcp.Tool{Name: "env", Description: "The shell commands (what `gcp-local env` prints) that point client libraries and gcloud at the running gcp-local."}, t.env)
-	return server
-}
-
-func text(s string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
-}
-
-func jsonText(v any) (*mcp.CallToolResult, any, error) {
-	data, err := json.MarshalIndent(v, "", "  ")
+// serveMCP serves the MCP tools over HTTP for as long as gcp-local runs,
+// across the restarts its operations make: a reset an agent asks for
+// restarts the gateway, and the call waits for it on this listener. It
+// returns the base URL, or "" when the port is taken (gcp-local runs on
+// without it, and says so).
+func serveMCP(ctx context.Context, out io.Writer, configPath string) string {
+	cfg, err := gcplocal.LoadConfig(configPath)
 	if err != nil {
-		return nil, nil, err
+		return "" // runStart reports the config error
 	}
-	return text(string(data)), nil, nil
-}
-
-var errStackNotRunning = errors.New("gcp-local isn't running. Start it with `gcp-local start`.")
-
-// running returns the run state of a live gcp-local, or an error that says
-// it isn't.
-func (t *mcpTools) running() (*runState, error) {
-	rs, err := readRunState()
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", runStatePath(), err)
+	port := 0
+	if cfg.PortBase != 0 {
+		port = cfg.PortBase + mcpPortOffset
 	}
-	if !rs.running() {
-		return nil, errStackNotRunning
+	host := cfg.Services["gateway"].Listen
+	// While the stack is down for an operation, another one waits for it
+	// instead of changing the files under the restart.
+	restarting := func(context.Context, *gcplocal.Config, stackops.Request) (stackops.Result, error) {
+		return stackops.Result{}, errors.New("gcp-local is starting or restarting. Try again in a moment.")
 	}
-	return rs, nil
-}
-
-func (t *mcpTools) project(p string) (*gcplocal.Config, string, error) {
-	cfg, err := gcplocal.LoadConfig(t.configPath)
-	if err != nil {
-		return nil, "", err
+	srv := agent.New(&agent.GCP{ConfigPath: configPath, Offline: restarting}, &agent.AWS{ConfigPath: awslocal.DefaultConfigPath()})
+	sm := local.NewServerManager(gcplocal.HealthPath)
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", agent.HTTPHandler(srv))
+	sm.Register(mcpService, net.JoinHostPort(host, strconv.Itoa(port)), mux)
+	if err := sm.Listen(); err != nil {
+		fmt.Fprintf(out, "The MCP endpoint didn't start: %v. Agents can still run `gcp-local mcp`.\n\n", err)
+		return ""
 	}
-	if p == "" {
-		p = cfg.DefaultProject
-	}
-	return cfg, p, gcplocal.ValidateProjectID(p)
-}
-
-var apiClient = &http.Client{Timeout: 30 * time.Second}
-
-func getJSON(ctx context.Context, rawURL string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return err
-	}
-	return doJSON(req, out)
-}
-
-func doJSON(req *http.Request, out any) error {
-	res, err := apiClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK {
-		var e struct {
-			Error any `json:"error"`
-		}
-		if json.Unmarshal(body, &e) == nil && e.Error != nil {
-			return fmt.Errorf("%s answered %d: %v", req.URL.Host, res.StatusCode, e.Error)
-		}
-		return fmt.Errorf("%s answered %d: %.200s", req.URL.Host, res.StatusCode, body)
-	}
-	return json.Unmarshal(body, out)
-}
-
-func (t *mcpTools) status(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-	cfg, err := gcplocal.LoadConfig(t.configPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	out := map[string]any{"running": false, "default_project": cfg.DefaultProject, "state_dir": cfg.StateDir}
-	if rs, err := t.running(); err == nil {
-		var services []console.ServiceHealth
-		if err := getJSON(ctx, rs.URL("gateway")+"/_gcp-local/api/v1/services", &services); err != nil {
-			return nil, nil, err
-		}
-		out["running"], out["pid"], out["services"] = true, rs.PID, services
-	}
-	return jsonText(out)
-}
-
-func (t *mcpTools) listProjects(_ context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
-	cfg, err := gcplocal.LoadConfig(t.configPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	projects, err := gcplocal.ListProjects(cfg.StateDir)
-	if err != nil {
-		return nil, nil, err
-	}
-	sort.Strings(projects)
-	return jsonText(map[string]any{"projects": projects, "default": cfg.DefaultProject})
-}
-
-func (t *mcpTools) projectResources(ctx context.Context, _ *mcp.CallToolRequest, in resourcesInput) (*mcp.CallToolResult, any, error) {
-	_, project, err := t.project(in.Project)
-	if err != nil {
-		return nil, nil, err
-	}
-	rs, err := t.running()
-	if err != nil {
-		return nil, nil, err
-	}
-	var summary map[string]json.RawMessage
-	if err := getJSON(ctx, rs.URL("gateway")+"/_gcp-local/api/v1/projects/"+project+"/summary", &summary); err != nil {
-		return nil, nil, err
-	}
-	if in.Section != "" {
-		for key, v := range summary {
-			if strings.EqualFold(key, in.Section) {
-				return jsonText(map[string]json.RawMessage{key: v})
-			}
-		}
-		keys := make([]string, 0, len(summary))
-		for k := range summary {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		return nil, nil, fmt.Errorf("The summary has no section %q. Sections: %s.", in.Section, strings.Join(keys, ", "))
-	}
-	return jsonText(summary)
-}
-
-func (t *mcpTools) readLogs(ctx context.Context, _ *mcp.CallToolRequest, in logsInput) (*mcp.CallToolResult, any, error) {
-	_, project, err := t.project(in.Project)
-	if err != nil {
-		return nil, nil, err
-	}
-	rs, err := t.running()
-	if err != nil {
-		return nil, nil, err
-	}
-	logging := rs.URL("logging")
-	if logging == "" {
-		return nil, nil, errors.New("Cloud Logging isn't running. Enable the logging service in the config file and restart gcp-local.")
-	}
-	limit := in.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	limit = min(limit, 500)
-	body, _ := json.Marshal(map[string]any{
-		"resourceNames": []string{"projects/" + project},
-		"filter":        in.Filter,
-		"orderBy":       "timestamp desc",
-		"pageSize":      limit,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, logging+"/v2/entries:list", bytes.NewReader(body))
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	var resp struct {
-		Entries []json.RawMessage `json:"entries"`
-	}
-	if err := doJSON(req, &resp); err != nil {
-		return nil, nil, err
-	}
-	if resp.Entries == nil {
-		resp.Entries = []json.RawMessage{}
-	}
-	return jsonText(map[string]any{"project": project, "filter": in.Filter, "entries": resp.Entries})
-}
-
-func (t *mcpTools) resetProject(ctx context.Context, _ *mcp.CallToolRequest, in projectInput) (*mcp.CallToolResult, any, error) {
-	cfg, project, err := t.project(in.Project)
-	if err != nil {
-		return nil, nil, err
-	}
-	res, err := runStackOp(ctx, cfg, opRequest{Kind: opReset, Project: project})
-	if err != nil {
-		return nil, nil, err
-	}
-	if res.Note == "" {
-		res.Note = "Deleted all state for project " + project + "."
-	}
-	return text(res.Note), nil, nil
-}
-
-func (t *mcpTools) snapshotSave(ctx context.Context, _ *mcp.CallToolRequest, in snapshotSaveInput) (*mcp.CallToolResult, any, error) {
-	cfg, project, err := t.project(in.Project)
-	if err != nil {
-		return nil, nil, err
-	}
-	res, err := runStackOp(ctx, cfg, opRequest{Kind: opSave, Project: project, Name: in.Name})
-	if err != nil {
-		return nil, nil, err
-	}
-	return jsonText(res.Snapshot)
-}
-
-func (t *mcpTools) snapshotRestore(ctx context.Context, _ *mcp.CallToolRequest, in snapshotRestoreInput) (*mcp.CallToolResult, any, error) {
-	cfg, err := gcplocal.LoadConfig(t.configPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	res, err := runStackOp(ctx, cfg, opRequest{Kind: opRestore, Name: in.Name})
-	if err != nil {
-		return nil, nil, err
-	}
-	return jsonText(res.Snapshot)
-}
-
-func (t *mcpTools) snapshotList(context.Context, *mcp.CallToolRequest, noInput) (*mcp.CallToolResult, any, error) {
-	list, err := snapshot.List(gcplocal.Home())
-	if err != nil {
-		return nil, nil, err
-	}
-	if list == nil {
-		list = []snapshot.Info{}
-	}
-	return jsonText(map[string]any{"snapshots": list})
-}
-
-func (t *mcpTools) env(context.Context, *mcp.CallToolRequest, noInput) (*mcp.CallToolResult, any, error) {
-	cfg, err := gcplocal.LoadConfig(t.configPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	rs, err := t.running()
-	if err != nil {
-		return nil, nil, err
-	}
-	vars, err := envVars(cfg, &rs.RunState)
-	if err != nil {
-		return nil, nil, err
-	}
-	var b strings.Builder
-	if err := writeGcloudToken(); err != nil {
-		return nil, nil, err
-	}
-	for _, v := range vars {
-		fmt.Fprintf(&b, "export %s=%s\n", v[0], shellQuote(v[1]))
-	}
-	return text(b.String()), nil, nil
+	go sm.Serve(ctx)
+	_, bound, _ := net.SplitHostPort(sm.Addr(mcpService))
+	return "http://" + net.JoinHostPort(host, bound)
 }
