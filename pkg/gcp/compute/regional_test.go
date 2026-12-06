@@ -3,8 +3,10 @@ package compute
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net/http"
 	"strings"
@@ -112,10 +114,11 @@ func TestRegionalLoadBalancer(t *testing.T) {
 		Name: proto.String("web"), DefaultUrlRedirect: &computepb.HttpRedirectAction{HostRedirect: proto.String("example.com")},
 	}}))
 
+	certificate, privateKey := testCertificatePair(t)
 	certs := testValue[*compute.RegionSslCertificatesClient](t)(compute.NewRegionSslCertificatesRESTClient(ctx, e.opts...))
 	defer certs.Close()
 	wait(t)(certs.Insert(ctx, &computepb.InsertRegionSslCertificateRequest{Project: project, Region: region, SslCertificateResource: &computepb.SslCertificate{
-		Name: proto.String("web"), Certificate: proto.String(testCertificate(t)), PrivateKey: proto.String("write-only"),
+		Name: proto.String("web"), Certificate: proto.String(certificate), PrivateKey: proto.String(privateKey),
 	}}))
 	policies := testValue[*compute.RegionSslPoliciesClient](t)(compute.NewRegionSslPoliciesRESTClient(ctx, e.opts...))
 	defer policies.Close()
@@ -165,6 +168,10 @@ func TestRegionalLoadBalancer(t *testing.T) {
 	}
 
 	lb := e.lbURL("web")
+	internal := e.svc.LoadBalancers(project)[0].InternalURL
+	if internal != strings.Replace(lb, "localhost", "host.docker.internal", 1) {
+		t.Fatalf("internal listener address = %q", internal)
+	}
 	for _, restart := range []bool{false, true} {
 		if restart {
 			e.close()
@@ -173,7 +180,7 @@ func TestRegionalLoadBalancer(t *testing.T) {
 				t.Fatalf("listener moved after restart: %s to %s", lb, got)
 			}
 		}
-		resp, body := get(t, lb+"/users?x=1", "example.com", nil)
+		resp, body := regionalGet(t, lb+"/users?x=1", certificate)
 		if resp.StatusCode != 200 || body != "run /my-project/europe-west1/api/users" {
 			t.Fatalf("backend response: %d %q", resp.StatusCode, body)
 		}
@@ -188,15 +195,27 @@ func TestRegionalLoadBalancer(t *testing.T) {
 	}
 }
 
-func testCertificate(t *testing.T) string {
+func testCertificatePair(t *testing.T) (string, string) {
 	t.Helper()
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		DNSNames:     []string{"example.com"},
-		NotBefore:    time.Unix(0, 0),
-		NotAfter:     time.Unix(2_000_000_000, 0),
+		SerialNumber: big.NewInt(1), DNSNames: []string{"example.com"},
+		NotBefore: time.Unix(0, 0), NotAfter: time.Unix(2_000_000_000, 0),
 	}
 	der := testValue[[]byte](t)(x509.CreateCertificate(rand.Reader, template, template, key.Public(), key))
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	pk := testValue[[]byte](t)(x509.MarshalPKCS8PrivateKey(key))
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}))
+}
+
+func regionalGet(t *testing.T, endpoint, certificate string) (*http.Response, string) {
+	t.Helper()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(certificate))
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: "example.com", RootCAs: roots}}}
+	defer client.CloseIdleConnections()
+	req := testValue[*http.Request](t)(http.NewRequest(http.MethodGet, endpoint, nil))
+	req.Host = "example.com"
+	response := testValue[*http.Response](t)(client.Do(req))
+	defer response.Body.Close()
+	return response, string(testValue[[]byte](t)(io.ReadAll(response.Body)))
 }

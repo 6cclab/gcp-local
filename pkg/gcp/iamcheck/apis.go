@@ -228,6 +228,13 @@ var computeAPI = &api{prefix: "compute", compute: true, over: func() map[string]
 		"RequestRemovePeering": "removePeering", "CancelRequestRemovePeering": "removePeering",
 		"GetNamedSet": "get", "GetNatIpInfo": "get", "GetNatMappingInfo": "get", "GetRouterStatus": "get", "Preview": "get",
 		"DeleteNamedSet": "update", "PatchNamedSet": "update", "UpdateNamedSet": "update", "PatchRoutePolicy": "update",
+		// Cloud Armor rule edits, target pool backups and TCP proxy settings
+		// update the resource (Google has no per-rule or per-setter permission).
+		"SecurityPolicies.AddRule": "update", "SecurityPolicies.PatchRule": "update", "SecurityPolicies.RemoveRule": "update",
+		"SecurityPolicies.GetRule": "get", "SecurityPolicies.ListPreconfiguredExpressionSets": "list",
+		"RegionSecurityPolicies.AddRule": "update", "RegionSecurityPolicies.PatchRule": "update", "RegionSecurityPolicies.RemoveRule": "update",
+		"RegionSecurityPolicies.GetRule": "get", "RegionSecurityPolicies.SetLabels": "update",
+		"TargetPools.SetBackup": "update", "TargetTcpProxies.SetBackendService": "update", "TargetTcpProxies.SetProxyHeader": "update",
 		"Projects.DisableXpnHost": "compute.organizations.disableXpnHost", "Projects.EnableXpnHost": "compute.organizations.enableXpnHost",
 		"Projects.DisableXpnResource": "compute.organizations.disableXpnResource", "Projects.EnableXpnResource": "compute.organizations.enableXpnResource",
 		"Projects.GetXpnHost": "get", "Projects.GetXpnResources": "get", "Projects.ListXpnHosts": "get",

@@ -390,10 +390,21 @@ healthy endpoints are available. Serverless NEG URL masks, path templates, retri
 and header affinity, client IP affinity, fault injection and mirroring are implemented. The
 `loadbalancer-vm` Terraform example covers the global Compute resources.
 
-Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
-backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
-this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
-without enforcement.
+Built (regional and network load balancers): regional external and internal HTTP(S) listeners
+use the same URL map engine and `compute_ports` allocator as global rules. Managed regional
+rules require a proxy-only subnet. Internal listeners publish a Docker host address on their
+allocated port. Global and regional TCP and SSL proxies use healthy endpoints. Regional TCP
+and UDP passthrough rules support backend services and legacy target pools with client tuple
+affinity. Internet and hybrid NEGs connect to the host-reachable origins. Traffic Director
+gRPC proxy resources validate URL map references and are stored without xDS serving.
+
+Built (backend policies): Cloud Armor applies source IP and CEL rules, redirects, throttling and
+rate-based bans, including backend bucket edge policies. WAF rule sets are represented by
+expressions that evaluate false. IAP uses local Google identity tokens, backend service IAM
+grants and signed assertions. Cloud CDN supports memory caching, cache keys and TTLs, negative
+caching, URL map invalidation and signed URLs and cookies. Backend rate, connection and
+estimated utilization limits spill traffic to available endpoints. App Engine backends,
+Cloud Armor Adaptive Protection and threat intelligence, Media CDN and xDS are out of scope.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has

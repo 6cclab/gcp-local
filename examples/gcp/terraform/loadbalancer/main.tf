@@ -59,6 +59,11 @@ resource "google_storage_bucket_object" "not_found" {
 resource "google_compute_backend_bucket" "site" {
   name        = "site"
   bucket_name = google_storage_bucket.site.name
+  enable_cdn  = true
+  cdn_policy {
+    cache_mode  = "FORCE_CACHE_ALL"
+    default_ttl = 300
+  }
 }
 
 # ---- The API ----
@@ -96,6 +101,7 @@ resource "google_compute_backend_service" "api" {
   name                  = "api"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.api.id
 
   backend {
     group = google_compute_region_network_endpoint_group.api.id
@@ -116,6 +122,11 @@ resource "google_compute_url_map" "web" {
   path_matcher {
     name            = "shop"
     default_service = google_compute_backend_bucket.site.id
+
+    path_rule {
+      paths   = ["/private/*"]
+      service = google_compute_backend_service.private_api.id
+    }
 
     path_rule {
       paths   = ["/api/*"]
@@ -185,4 +196,47 @@ resource "google_compute_global_forwarding_rule" "http" {
 
 output "ip_address" {
   value = google_compute_global_address.web.address
+}
+
+resource "google_compute_security_policy" "api" {
+  name = "api"
+  rule {
+    action   = "deny(403)"
+    priority = 1000
+    match {
+      expr {
+        expression = "request.path == '/api/blocked'"
+      }
+    }
+  }
+  rule {
+    action   = "allow"
+    priority = 2147483647
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+  }
+}
+
+resource "google_compute_backend_service" "private_api" {
+  name                  = "private-api"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+
+  backend {
+    group = google_compute_region_network_endpoint_group.api.id
+  }
+
+  iap {
+    enabled = true
+  }
+}
+
+resource "google_iap_web_backend_service_iam_member" "private_api" {
+  web_backend_service = google_compute_backend_service.private_api.name
+  role                = "roles/iap.httpsResourceAccessor"
+  member              = "user:developer@example.com"
 }
