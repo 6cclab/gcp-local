@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
+	apigwv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/smithy-go"
 
 	"gcp-local/pkg/aws/apigateway"
@@ -164,6 +166,8 @@ type env struct {
 	clock    *awstest.Clock
 	svc      *apigateway.Service
 	c        *apigw.Client
+	v2       *apigwv2.Client
+	rolls    atomic.Value // func() float64, the random number canaries split traffic with
 	lambda   *fakeLambda
 	logs     *fakeLogs
 	verifier *fakeVerifier
@@ -195,11 +199,19 @@ func start(t *testing.T) *env {
 			return e.verifier
 		},
 		Edge: func() http.Handler { return st.Edge },
+		Rand: func() float64 { return e.rolls.Load().(func() float64)() },
+		// The VPC endpoints EC2 would have: one in vpc-1.
+		VPCEndpoint: func(account, region, id string) (string, bool) {
+			return "vpc-1", id == "vpce-abc" || id == "vpce-other"
+		},
 	})
+	e.rolls.Store(func() float64 { return 0.99 })
 	t.Cleanup(func() { e.svc.Close() })
 	st.Edge.Handle("apigateway", e.svc.Handler())
-	e.svc.RegisterHTTP(st.Edge)
+	st.Edge.Handle("apigatewayv2", e.svc.HTTPHandler())
+	e.svc.RegisterGateways(st.Edge, true, true)
 	e.c = apigw.NewFromConfig(st.Config())
+	e.v2 = apigwv2.NewFromConfig(st.Config())
 	return e
 }
 

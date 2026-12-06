@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -31,12 +32,19 @@ func (s *Service) RegisterHTTP(e *edge.Edge) {
 	s.RegisterGateways(e, true, false)
 }
 
-// RegisterGateways installs shared execute-api routing for both API protocols.
+// RegisterGateways installs shared execute-api routing for both API protocols,
+// the @connections API of WebSocket APIs, and custom domain names.
 func (s *Service) RegisterGateways(e *edge.Edge, rest, httpAPI bool) {
 	if !rest && !httpAPI {
 		return
 	}
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// The @connections API is signed as execute-api, so IAM checks it as that.
+	connections := e.ServiceHTTP("execute-api", http.HandlerFunc(s.serveConnections))
+	route := func(w http.ResponseWriter, r *http.Request) {
+		if httpAPI && isConnectionsPath(r.URL.Path) {
+			connections.ServeHTTP(w, r)
+			return
+		}
 		if httpAPI && s.serveHTTPAPI(w, r) {
 			return
 		}
@@ -45,11 +53,42 @@ func (s *Service) RegisterGateways(e *edge.Edge, rest, httpAPI bool) {
 			return
 		}
 		writeMessage(w, 404, "Not Found")
+	}
+	// A signed request that asks for a fresh response (Cache-Control:
+	// max-age=0) is the one execute-api:InvalidateCache can allow, so it goes
+	// through the edge's caller and signature checks.
+	checked := e.ServiceHTTP("execute-api", http.HandlerFunc(route))
+	signed := func(r *http.Request) bool {
+		return rest && asksToInvalidate(r.Header) && strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256")
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if signed(r) {
+			checked.ServeHTTP(w, r)
+			return
+		}
+		route(w, r)
 	})
 	e.HandleHost(gateway.IsExecuteAPIHost, h)
 	e.HandlePathPrefix(gateway.ExecuteAPIPrefix, h)
 	if rest {
 		e.HandlePath(userPath.MatchString, http.HandlerFunc(s.serveStage))
+	}
+	e.HandleHost(func(host string) bool { _, ok := s.domainOfHost(host); return ok }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := strings.Cut(strings.ToLower(r.Host), ":")
+		name, _ := s.domainOfHost(host)
+		if httpAPI && isConnectionsPath(r.URL.Path) {
+			connections.ServeHTTP(w, r)
+			return
+		}
+		serve := func(w http.ResponseWriter, r *http.Request) { s.serveDomain(w, r, name) }
+		if signed(r) {
+			e.ServiceHTTP("execute-api", http.HandlerFunc(serve)).ServeHTTP(w, r)
+			return
+		}
+		serve(w, r)
+	}))
+	if httpAPI {
+		e.HandlePath(isConnectionsPath, connections)
 	}
 }
 
@@ -62,6 +101,11 @@ func (s *Service) InvokeURL(apiID, region, stage string) string {
 		}
 	}
 	return "http://" + host + "/" + stage
+}
+
+// WebSocketURL is where a WebSocket API's stage accepts connections.
+func (s *Service) WebSocketURL(apiID, region, stage string) string {
+	return "ws" + strings.TrimPrefix(s.InvokeURL(apiID, region, stage), "http")
 }
 
 // snapshot is a deployment, ready to serve from.
@@ -98,6 +142,8 @@ func (s *Service) snapshotFor(st store, loc location, apiID, deploymentID string
 type statusWriter struct {
 	http.ResponseWriter
 	status, bytes int
+	// capture, when set, also keeps the body, for the response cache.
+	capture *bytes.Buffer
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -112,6 +158,9 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.status = 200
 	}
 	w.bytes += len(b)
+	if w.capture != nil {
+		w.capture.Write(b)
+	}
 	return w.ResponseWriter.Write(b)
 }
 
@@ -128,6 +177,10 @@ type invocation struct {
 	snap      *snapshot
 	started   time.Time
 	requestID string
+
+	deployment string // the deployment serving this request: the stage's, or its canary's
+	canary     bool
+	vpce       string // the VPC endpoint the request names
 
 	path       string // the request path after the stage: /pets/1
 	resource   resourceRef
@@ -156,11 +209,12 @@ func (s *Service) serveStage(rw http.ResponseWriter, r *http.Request) {
 	defer s.active.Done()
 	w := &statusWriter{ResponseWriter: rw}
 
-	apiID, region, stageName, path, ok := parseInvoke(r)
+	ep, stageName, path, ok := parseInvoke(r)
 	if !ok {
 		writeMessage(w, 403, "Missing Authentication Token")
 		return
 	}
+	apiID, region := ep.APIID, ep.Region
 	loc, found, err := s.find(apiID)
 	if err != nil {
 		log.Printf("apigateway: look up %s: %v", apiID, err)
@@ -185,11 +239,18 @@ func (s *Service) serveStage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		inv.snap, err = s.snapshotFor(inv.st, loc, apiID, str(inv.stage, "deploymentId"))
+		inv.deployment = str(inv.stage, "deploymentId")
+		if canary := obj(inv.stage, "canarySettings"); str(canary, "deploymentId") != "" && canaryPick(num(canary, "percentTraffic"), s.roll()) {
+			inv.deployment, inv.canary = str(canary, "deploymentId"), true
+		}
+		inv.snap, err = s.snapshotFor(inv.st, loc, apiID, inv.deployment)
 	}
 	if err != nil {
 		log.Printf("apigateway: load stage %s/%s: %v", apiID, stageName, err)
 		writeMessage(w, 500, "Internal server error")
+		return
+	}
+	if !inv.checkEndpoint(ep) {
 		return
 	}
 	defer inv.finish()
@@ -197,21 +258,25 @@ func (s *Service) serveStage(rw http.ResponseWriter, r *http.Request) {
 }
 
 // parseInvoke reads the API, stage and path out of a request in any of the
-// three forms. region is only known from the host form.
-func parseInvoke(r *http.Request) (apiID, region, stage, path string, ok bool) {
+// forms: a custom domain's mapping, the three execute-api URL forms. The
+// endpoint's region is only known from the host form.
+func parseInvoke(r *http.Request) (ep gateway.Endpoint, stage, path string, ok bool) {
+	if t := infoOf(r).target; t != nil {
+		return gateway.Endpoint{APIID: t.apiID}, t.stage, t.path, true
+	}
 	p := r.URL.Path
-	if api, region, remainder, found := gateway.ExecuteAPIPath(r.Host, p); found {
-		stage, rest, _ := strings.Cut(strings.TrimPrefix(remainder, "/"), "/")
-		return api, region, stage, "/" + rest, stage != ""
+	if ep, found := gateway.ExecuteAPIRequest(r.Host, p, r.Header); found {
+		stage, rest, _ := strings.Cut(strings.TrimPrefix(ep.Remainder, "/"), "/")
+		return ep, stage, "/" + rest, stage != ""
 	}
 	if m := userPath.FindStringSubmatch(p); m != nil {
 		rest := m[3]
 		if rest == "" {
 			rest = "/"
 		}
-		return m[1], "", m[2], rest, true
+		return gateway.Endpoint{APIID: m[1]}, m[2], rest, true
 	}
-	return "", "", "", "", false
+	return gateway.Endpoint{}, "", "", false
 }
 
 func writeMessage(w http.ResponseWriter, status int, message string) {
@@ -229,6 +294,9 @@ func (inv *invocation) serve() {
 	}
 	inv.body = body
 	inv.stageVars = strMap(inv.stage, "variables")
+	if inv.canary {
+		maps.Copy(inv.stageVars, strMap(obj(inv.stage, "canarySettings"), "stageVariableOverrides"))
+	}
 	inv.identity = doc{"sourceIp": clientIP(r), "userAgent": r.UserAgent()}
 
 	path := inv.path
@@ -253,7 +321,7 @@ func (inv *invocation) serve() {
 	if !inv.authorize() || !inv.checkKey() || !inv.throttle() || !inv.validate() {
 		return
 	}
-	inv.integrate()
+	inv.integrateCached()
 }
 
 func clientIP(r *http.Request) string {
@@ -482,13 +550,13 @@ func (inv *invocation) contextMap() doc {
 	c := doc{
 		"accountId": inv.loc.account, "apiId": inv.apiID, "stage": inv.stageName, "requestId": inv.requestID,
 		"extendedRequestId": inv.requestID, "resourceId": inv.resource.ID, "resourcePath": inv.resource.Path,
-		"path": "/" + inv.stageName + inv.path, "httpMethod": inv.httpMethod, "protocol": "HTTP/1.1", "domainName": inv.r.Host,
-		"domainPrefix": inv.apiID, "requestTime": now.Format("02/Jan/2006:15:04:05 -0700"), "requestTimeEpoch": float64(now.UnixMilli()),
+		"path": "/" + inv.stageName + inv.path, "httpMethod": inv.httpMethod, "protocol": "HTTP/1.1", "domainName": inv.domainName(),
+		"domainPrefix": inv.domainPrefix(), "requestTime": now.Format("02/Jan/2006:15:04:05 -0700"), "requestTimeEpoch": float64(now.UnixMilli()),
 		"identity": identity, "authorizer": authorizer, "status": float64(inv.w.status),
 		"responseLength": float64(inv.w.bytes), "responseLatency": float64(now.Sub(inv.started).Milliseconds()),
 		"integrationLatency": float64(inv.integTime.Milliseconds()), "integrationStatus": float64(inv.integStatus),
 		"error":        doc{"message": inv.errorMsg, "messageString": strconv.Quote(inv.errorMsg), "responseType": inv.errorType},
-		"deploymentId": str(inv.stage, "deploymentId"),
+		"deploymentId": inv.deployment,
 	}
 	if inv.errorType == "" {
 		c["error"] = doc{"message": "", "messageString": `""`, "responseType": ""}

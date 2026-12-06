@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"gcp-local/pkg/gcp/delivery"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
 	"gcp-local/pkg/gcp/rest"
@@ -96,6 +97,10 @@ CREATE TABLE pubsub_schemas (
 	spec        TEXT NOT NULL,
 	UNIQUE (name, revision_id)
 );
+`, `
+ALTER TABLE pubsub_subscriptions ADD COLUMN last_activity INTEGER;
+CREATE TABLE pubsub_sequence (last_id INTEGER NOT NULL);
+INSERT INTO pubsub_sequence VALUES (0);
 `}
 
 // Defaults the real service fills in when a subscription leaves them unset.
@@ -124,16 +129,22 @@ type Service struct {
 	// PushClient delivers push subscriptions' messages.
 	PushClient *http.Client
 
-	mu         sync.Mutex
-	dbs        map[string]*sql.DB
-	topics     map[string]*pubsubpb.Topic
-	subs       map[string]*pubsubpb.Subscription
-	schemas    map[string][]*pubsubpb.Schema // revisions, oldest first
-	validators map[string]validator          // compiled revisions, by name@revision
-	snaps      map[string]*snapshotMeta
-	filters    map[string]filterFunc
-	lastMsgID  int64
-	changed    chan struct{} // closed and replaced whenever delivery state changes
+	mu            sync.Mutex
+	dbs           map[string]*sql.DB
+	topics        map[string]*pubsubpb.Topic
+	subs          map[string]*pubsubpb.Subscription
+	schemas       map[string][]*pubsubpb.Schema // revisions, oldest first
+	validators    map[string]validator          // compiled revisions, by name@revision
+	snaps         map[string]*snapshotMeta
+	filters       map[string]filterFunc
+	lastMsgID     int64
+	activity      map[string]time.Time
+	streams       map[string]map[*streamLeases]struct{}
+	keys          topicKeys
+	idTokens      delivery.IDTokenSource
+	exportAllowed func(member, permission, resource string) bool
+	bt            Bigtable
+	changed       chan struct{} // closed and replaced whenever delivery state changes
 
 	// afterPush, if set (by tests, under mu), is called under mu once a push
 	// result has been recorded as an ack or a nack.
@@ -171,6 +182,8 @@ func Open(stateDir string, now func() time.Time) (*Service, error) {
 		validators: map[string]validator{},
 		snaps:      map[string]*snapshotMeta{},
 		filters:    map[string]filterFunc{},
+		activity:   map[string]time.Time{},
+		streams:    map[string]map[*streamLeases]struct{}{},
 		changed:    make(chan struct{}),
 		shutdown:   make(chan struct{}),
 		batches:    map[string]*batch{},
@@ -240,6 +253,27 @@ func (s *Service) load(project string) error {
 		}
 		rows.Close()
 	}
+	if _, err := db.Exec(`UPDATE pubsub_subscriptions SET last_activity = ? WHERE last_activity IS NULL`, micros(s.now())); err != nil {
+		return err
+	}
+	activity, err := db.Query(`SELECT name, last_activity FROM pubsub_subscriptions`)
+	if err != nil {
+		return err
+	}
+	for activity.Next() {
+		var name string
+		var at int64
+		if err := activity.Scan(&name, &at); err != nil {
+			activity.Close()
+			return err
+		}
+		s.activity[name] = fromMicros(at)
+	}
+	err = activity.Err()
+	activity.Close()
+	if err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT spec FROM pubsub_schemas ORDER BY id`)
 	if err != nil {
 		return err
@@ -285,7 +319,11 @@ func (s *Service) load(project string) error {
 	if err := db.QueryRow(`SELECT COALESCE(MAX(message_id), 0) FROM pubsub_log`).Scan(&maxLog); err != nil {
 		return err
 	}
-	s.lastMsgID = max(s.lastMsgID, maxID, maxLog)
+	var sequence int64
+	if err := db.QueryRow(`SELECT last_id FROM pubsub_sequence`).Scan(&sequence); err != nil {
+		return err
+	}
+	s.lastMsgID = max(s.lastMsgID, maxID, maxLog, sequence)
 	for _, m := range s.snaps {
 		s.lastMsgID = max(s.lastMsgID, m.maxID)
 	}
@@ -375,6 +413,7 @@ func (s *Service) notifyLocked() {
 func (s *Service) Wake() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_, _ = s.expireSubscriptionsLocked()
 	s.notifyLocked()
 }
 
@@ -427,6 +466,9 @@ func (s *Service) CreateTopic(_ context.Context, t *pubsubpb.Topic) (*pubsubpb.T
 	if _, exists := s.topics[t.Name]; exists {
 		return nil, status.Errorf(codes.AlreadyExists, "Resource already exists in the project (resource=%s).", lastSegment(t.Name))
 	}
+	if err := s.checkTopicKey(t); err != nil {
+		return nil, err
+	}
 	if err := s.checkSchemaSettingsLocked(t); err != nil {
 		return nil, err
 	}
@@ -471,6 +513,11 @@ func (s *Service) UpdateTopic(_ context.Context, r *pubsubpb.UpdateTopicRequest)
 	}
 	if err := validateTopic(next); err != nil {
 		return nil, err
+	}
+	if next.KmsKeyName != cur.KmsKeyName {
+		if err := s.checkTopicKey(next); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.checkSchemaSettingsLocked(next); err != nil {
 		return nil, err
@@ -553,6 +600,9 @@ func paginate(names []string, size int32, token string) ([]string, string, error
 func (s *Service) ListTopicSubscriptions(_ context.Context, r *pubsubpb.ListTopicSubscriptionsRequest) (*pubsubpb.ListTopicSubscriptionsResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	if _, ok := s.topics[r.GetTopic()]; !ok {
 		return nil, topicNotFound(r.GetTopic())
 	}
@@ -618,6 +668,9 @@ func (s *Service) DeleteTopic(_ context.Context, r *pubsubpb.DeleteTopicRequest)
 func (s *Service) DetachSubscription(_ context.Context, r *pubsubpb.DetachSubscriptionRequest) (*pubsubpb.DetachSubscriptionResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	sub, ok := s.subs[r.GetSubscription()]
 	if !ok {
 		return nil, subscriptionNotFound(r.GetSubscription())
@@ -659,6 +712,9 @@ func (s *Service) CreateSubscription(_ context.Context, in *pubsubpb.Subscriptio
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	if _, exists := s.subs[sub.Name]; exists {
 		return nil, status.Errorf(codes.AlreadyExists, "Resource already exists in the project (resource=%s).", lastSegment(sub.Name))
 	}
@@ -674,10 +730,11 @@ func (s *Service) CreateSubscription(_ context.Context, in *pubsubpb.Subscriptio
 		return nil, err
 	}
 	sub.State = pubsubpb.Subscription_ACTIVE
-	if err := s.saveSpec("pubsub_subscriptions", sub.Name, sub); err != nil {
+	if err := s.saveActiveSubscriptionLocked(sub, true); err != nil {
 		return nil, err
 	}
 	s.subs[sub.Name], s.filters[sub.Name] = sub, filter
+	s.notifyLocked()
 	return proto.Clone(sub).(*pubsubpb.Subscription), nil
 }
 
@@ -695,6 +752,9 @@ func fillSubscriptionDefaults(sub *pubsubpb.Subscription) {
 	if dl := sub.DeadLetterPolicy; dl != nil && dl.MaxDeliveryAttempts == 0 {
 		dl.MaxDeliveryAttempts = defaultMaxAttempts
 	}
+	if c := sub.BigtableConfig; c != nil && c.State == pubsubpb.BigtableConfig_STATE_UNSPECIFIED {
+		c.State = pubsubpb.BigtableConfig_ACTIVE
+	}
 	if c := sub.BigqueryConfig; c != nil && c.State == pubsubpb.BigQueryConfig_STATE_UNSPECIFIED {
 		c.State = pubsubpb.BigQueryConfig_ACTIVE
 	}
@@ -704,6 +764,14 @@ func fillSubscriptionDefaults(sub *pubsubpb.Subscription) {
 }
 
 func validateSubscription(sub *pubsubpb.Subscription) error {
+	if ttl := sub.GetExpirationPolicy().GetTtl(); ttl != nil {
+		if ttl.CheckValid() != nil || ttl.AsDuration() < 24*time.Hour {
+			return status.Error(codes.InvalidArgument, "expiration_policy.ttl must be at least 1 day.")
+		}
+		if ttl.AsDuration() < sub.GetMessageRetentionDuration().AsDuration() {
+			return status.Error(codes.InvalidArgument, "expiration_policy.ttl must be at least as long as message_retention_duration.")
+		}
+	}
 	if sub.AckDeadlineSeconds < defaultAckDeadline || sub.AckDeadlineSeconds > maxAckDeadline {
 		return status.Errorf(codes.InvalidArgument, "Invalid ack_deadline_seconds (%d): must be between 10 and 600.", sub.AckDeadlineSeconds)
 	}
@@ -736,6 +804,9 @@ func validateSubscription(sub *pubsubpb.Subscription) error {
 func (s *Service) GetSubscription(_ context.Context, r *pubsubpb.GetSubscriptionRequest) (*pubsubpb.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	sub, ok := s.subs[r.GetSubscription()]
 	if !ok {
 		return nil, subscriptionNotFound(r.GetSubscription())
@@ -746,6 +817,9 @@ func (s *Service) GetSubscription(_ context.Context, r *pubsubpb.GetSubscription
 func (s *Service) UpdateSubscription(_ context.Context, r *pubsubpb.UpdateSubscriptionRequest) (*pubsubpb.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	cur, ok := s.subs[r.GetSubscription().GetName()]
 	if !ok {
 		return nil, subscriptionNotFound(r.GetSubscription().GetName())
@@ -765,7 +839,7 @@ func (s *Service) UpdateSubscription(_ context.Context, r *pubsubpb.UpdateSubscr
 	if err := s.checkExportTopicLocked(next); err != nil {
 		return nil, err
 	}
-	if err := s.saveSpec("pubsub_subscriptions", next.Name, next); err != nil {
+	if err := s.saveActiveSubscriptionLocked(next, false); err != nil {
 		return nil, err
 	}
 	if cur.RetainAckedMessages && !next.RetainAckedMessages {
@@ -789,6 +863,9 @@ func (s *Service) ListSubscriptions(_ context.Context, r *pubsubpb.ListSubscript
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	page, next, err := paginate(s.namesIn(project, "subscriptions", s.subNames()), r.GetPageSize(), r.GetPageToken())
 	if err != nil {
 		return nil, err
@@ -803,27 +880,55 @@ func (s *Service) ListSubscriptions(_ context.Context, r *pubsubpb.ListSubscript
 func (s *Service) DeleteSubscription(_ context.Context, r *pubsubpb.DeleteSubscriptionRequest) (*emptypb.Empty, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	if _, ok := s.subs[r.GetSubscription()]; !ok {
 		return nil, subscriptionNotFound(r.GetSubscription())
 	}
-	if err := s.dropDeliveries(r.GetSubscription()); err != nil {
+	if err := s.deleteSubscriptionLocked(r.GetSubscription()); err != nil {
 		return nil, err
 	}
-	if err := s.deleteSpec("pubsub_subscriptions", r.GetSubscription()); err != nil {
-		return nil, err
-	}
-	if err := s.deletePolicy(r.GetSubscription()); err != nil {
-		return nil, err
-	}
-	delete(s.subs, r.GetSubscription())
-	delete(s.filters, r.GetSubscription())
-	s.notifyLocked() // streams on it end
 	return &emptypb.Empty{}, nil
+}
+
+func (s *Service) deleteSubscriptionLocked(name string) error {
+	db, err := s.db(strings.Split(name, "/")[1])
+	if err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, query := range []string{
+		`DELETE FROM pubsub_deliveries WHERE subscription = ?`,
+		`DELETE FROM pubsub_subscriptions WHERE name = ?`,
+		`DELETE FROM iam_policies WHERE resource = ?`,
+	} {
+		if _, err := tx.Exec(query, name); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	delete(s.subs, name)
+	delete(s.filters, name)
+	delete(s.activity, name)
+	delete(s.streams, name)
+	delete(s.batches, name)
+	s.notifyLocked()
+	return nil
 }
 
 func (s *Service) ModifyPushConfig(_ context.Context, r *pubsubpb.ModifyPushConfigRequest) (*emptypb.Empty, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	sub, ok := s.subs[r.GetSubscription()]
 	if !ok {
 		return nil, subscriptionNotFound(r.GetSubscription())
@@ -834,10 +939,15 @@ func (s *Service) ModifyPushConfig(_ context.Context, r *pubsubpb.ModifyPushConf
 	if isExport(sub) && r.GetPushConfig().GetPushEndpoint() != "" {
 		return nil, status.Errorf(codes.FailedPrecondition, "Subscription %s writes its messages to %s. It can't also push them.", lastSegment(sub.Name), exportKind(sub))
 	}
-	sub.PushConfig = r.GetPushConfig()
-	if err := s.saveSpec("pubsub_subscriptions", sub.Name, sub); err != nil {
+	next := proto.Clone(sub).(*pubsubpb.Subscription)
+	next.PushConfig = r.GetPushConfig()
+	if err := validateSubscription(next); err != nil {
 		return nil, err
 	}
+	if err := s.saveActiveSubscriptionLocked(next, false); err != nil {
+		return nil, err
+	}
+	s.subs[sub.Name] = next
 	s.notifyLocked()
 	return &emptypb.Empty{}, nil
 }

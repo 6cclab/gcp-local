@@ -662,6 +662,9 @@ func putIntegration(s *Service, c protocol.Caller, st store, in doc) (doc, error
 			i[k] = v
 		}
 	}
+	if err := s.checkConnection(st, i); err != nil {
+		return nil, err
+	}
 	if pb := str(i, "passthroughBehavior"); pb != "WHEN_NO_MATCH" && pb != "WHEN_NO_TEMPLATES" && pb != "NEVER" {
 		return nil, badRequest("Invalid passthrough behavior specified: %s.", pb)
 	}
@@ -673,6 +676,30 @@ func putIntegration(s *Service, c protocol.Caller, st store, in doc) (doc, error
 		return nil, err
 	}
 	return clone(i), nil
+}
+
+// checkConnection checks an integration's connection: INTERNET, or a VPC
+// link of the account for an HTTP integration.
+func (s *Service) checkConnection(st store, i doc) error {
+	switch str(i, "connectionType") {
+	case "", "INTERNET":
+		return nil
+	case "VPC_LINK":
+		if t := str(i, "type"); t != "HTTP" && t != "HTTP_PROXY" {
+			return badRequest("Invalid connection type specified: a VPC link works with HTTP and HTTP_PROXY integrations.")
+		}
+		id := str(i, "connectionId")
+		if id == "" {
+			return badRequest("Invalid connection ID specified: a VPC_LINK integration needs the ID of a VPC link.")
+		}
+		if !strings.Contains(id, "$") {
+			if _, err := s.loadVpcLink(st, id); err != nil {
+				return badRequest("Invalid connection ID specified: there is no VPC link %s.", id)
+			}
+		}
+		return nil
+	}
+	return badRequest("Invalid connection type specified: %s. Valid types are INTERNET and VPC_LINK.", str(i, "connectionType"))
 }
 
 func (s *Service) loadIntegration(api, in doc) (doc, doc, error) {

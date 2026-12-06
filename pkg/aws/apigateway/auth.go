@@ -378,13 +378,18 @@ func (inv *invocation) checkKey() bool {
 			continue
 		}
 		inv.identity["apiKey"], inv.identity["apiKeyId"] = value, str(key, "id")
-		switch inv.s.usage.admit(inv.s.now(), id, str(key, "id"), obj(plan, "throttle"), obj(plan, "quota")) {
+		offset := int64(num(obj(plan, "quota"), "offset"))
+		seed := func(window time.Time) int64 { return inv.st.quotaUsed(id, str(key, "id"), window, offset) }
+		switch inv.s.usage.admitSeeded(inv.s.now(), id, str(key, "id"), obj(plan, "throttle"), obj(plan, "quota"), seed) {
 		case usageThrottled:
 			inv.fail("THROTTLED", "")
 			return false
 		case usageOverQuota:
 			inv.fail("QUOTA_EXCEEDED", "")
 			return false
+		}
+		if err := inv.st.addUsage(id, str(key, "id"), inv.s.now()); err != nil {
+			log.Printf("apigateway: count usage of key %s: %v", str(key, "id"), err)
 		}
 		return true
 	}

@@ -1,6 +1,10 @@
 package stack
 
-import "gcp-local/pkg/aws/sfn"
+import (
+	"slices"
+
+	"gcp-local/pkg/aws/sfn"
+)
 
 func init() {
 	register("states", 63, func(s *Stack) error {
@@ -9,6 +13,9 @@ func init() {
 		s.OnClose(svc.Close)
 		s.OnTick(svc)
 		s.Add("states", svc.Table(), svc.Handler(), sfn.TargetPrefix)
+		if !slices.Contains(s.cfg.Disabled, "states") {
+			s.Targets.Register("states", svc)
+		}
 		s.Provide("states", svc)
 		return nil
 	})
