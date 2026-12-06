@@ -110,3 +110,32 @@ func TestAssumeRoleWithMFA(t *testing.T) {
 	session := e.edge.ConfigAs(aws.ToString(issued.AccessKeyId), aws.ToString(issued.SecretAccessKey), aws.ToString(issued.SessionToken))
 	mustOK[*sts.AssumeRoleOutput](t)(e.sts(session).AssumeRole(ctx, &sts.AssumeRoleInput{RoleArn: role.Arn, RoleSessionName: aws.String("from-session")}))
 }
+
+// A device whose clock has drifted further than a code's window is realigned
+// by ResyncMFADevice, with two consecutive codes from the device.
+func TestResyncMFADevice(t *testing.T) {
+	ctx := t.Context()
+	e := openIAM(t, "off", nil)
+	admin := e.iam(e.edge.Config())
+	_, userCfg := e.user(t, "")
+	device := mustOK[*iam.CreateVirtualMFADeviceOutput](t)(admin.CreateVirtualMFADevice(ctx, &iam.CreateVirtualMFADeviceInput{VirtualMFADeviceName: aws.String("phone")})).VirtualMFADevice
+	seed := mustOK[[]byte](t)(base32.StdEncoding.DecodeString(string(device.Base32StringSeed)))
+	at := func(d time.Duration) *string { return aws.String(awslocal.TOTP(seed, e.clock.Now().Add(d))) }
+	serial, user := device.SerialNumber, aws.String("alice")
+	mustOK[*iam.EnableMFADeviceOutput](t)(admin.EnableMFADevice(ctx, &iam.EnableMFADeviceInput{UserName: user, SerialNumber: serial,
+		AuthenticationCode1: at(-30 * time.Second), AuthenticationCode2: at(0)}))
+
+	// The phone is two minutes ahead: its codes are four steps off.
+	ahead := 2 * time.Minute
+	e.clock.Advance(30 * time.Second)
+	tokens := e.sts(userCfg)
+	_, err := tokens.GetSessionToken(ctx, &sts.GetSessionTokenInput{SerialNumber: serial, TokenCode: at(ahead)})
+	wantAPI(t, err, "AccessDenied", "MultiFactorAuthentication failed with invalid MFA one time pass code. ")
+	_, err = admin.ResyncMFADevice(ctx, &iam.ResyncMFADeviceInput{UserName: user, SerialNumber: serial, AuthenticationCode1: at(ahead), AuthenticationCode2: at(ahead)})
+	wantAPI(t, err, "InvalidAuthenticationCode", "")
+	mustOK[*iam.ResyncMFADeviceOutput](t)(admin.ResyncMFADevice(ctx, &iam.ResyncMFADeviceInput{UserName: user, SerialNumber: serial,
+		AuthenticationCode1: at(ahead - 30*time.Second), AuthenticationCode2: at(ahead)}))
+
+	e.clock.Advance(30 * time.Second)
+	mustOK[*sts.GetSessionTokenOutput](t)(tokens.GetSessionToken(ctx, &sts.GetSessionTokenInput{SerialNumber: serial, TokenCode: at(ahead)}))
+}
