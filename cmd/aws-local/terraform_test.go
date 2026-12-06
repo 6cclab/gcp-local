@@ -46,7 +46,16 @@ var awsExamples = []awsExample{
 	},
 }
 
+// iacTestsEnv turns on the IaC acceptance test: real Terraform and OpenTofu
+// providers against every example, which takes minutes. The Acceptance
+// workflow (.github/workflows/acceptance.yml) runs it nightly and on pull
+// requests that change the examples or the Terraform glue.
+const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
+
 func TestIaCAcceptance(t *testing.T) {
+	if os.Getenv(iacTestsEnv) != "1" {
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (15 minutes or more). CI runs them nightly.")
+	}
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel() // separate instances and plugin caches
