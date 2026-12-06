@@ -15,7 +15,7 @@ func childEntry(data document) document {
 	status := asl.String(data, "status")
 	entry := document{
 		"ExecutionArn": data["executionArn"], "Input": data["input"], "InputDetails": document{"Included": true},
-		"Name": data["name"], "RedriveCount": 0, "StartDate": entryTime(data["startDate"]),
+		"Name": data["name"], "RedriveCount": int(asl.Number(data["redriveCount"])), "StartDate": entryTime(data["startDate"]),
 		"StateMachineArn": data["stateMachineArn"], "Status": status,
 	}
 	if _, ok := data["stopDate"]; ok {

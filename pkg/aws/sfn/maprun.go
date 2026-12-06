@@ -48,9 +48,17 @@ type mapRun struct {
 	sizes    []int
 	children []*execution
 	started  []bool
+	todo     []int // the items to start, in order; next is the position in it
 	next     int
 	running  []int
 	items    int
+
+	// A redriven run keeps the children of the run it continues. awaiting
+	// marks those that failed and have not been started again yet. keep holds
+	// what a later redrive needs; it is stored with the run once the run has
+	// ended without succeeding.
+	awaiting []bool
+	keep     document
 
 	maxConcurrency   int
 	toleratedCount   float64
@@ -87,6 +95,12 @@ func (s *Service) startMapRun(e *execution, spec asl.MapRunSpec, now time.Time, 
 	if spec.HasTolerance {
 		m.toleratedCount, m.toleratedPercent = spec.ToleratedCount, spec.ToleratedPercent
 	}
+	if prior := s.redrivableMapRun(d, e, m.machine); prior != nil && m.resume(prior, now) {
+		s.mapRuns[m.arn] = m
+		m.refresh()
+		emit("MapRunRedriven", document{"mapRunArn": m.arn, "redriveCount": m.data["redriveCount"]})
+		return m
+	}
 	m.data = document{
 		"mapRunArn": m.arn, "executionArn": e.data["executionArn"], "stateMachineArn": e.data["stateMachineArn"],
 		"status": "RUNNING", "startDate": numberTime(now),
@@ -103,6 +117,97 @@ func (s *Service) startMapRun(e *execution, spec asl.MapRunSpec, now time.Time, 
 		m.startReader()
 	}
 	return m
+}
+
+// redrivableMapRun finds the Map Run of this Map state that the execution's
+// redrive continues: the latest one that ended without succeeding and was
+// not yet redriven by this redrive.
+func (s *Service) redrivableMapRun(d store, e *execution, machine string) document {
+	redrives := asl.Number(e.data["redriveCount"])
+	if redrives == 0 {
+		return nil
+	}
+	rows, err := d.list("maprun")
+	if err != nil {
+		return nil
+	}
+	var found document
+	for _, row := range rows {
+		if row["executionArn"] != e.data["executionArn"] || row["_state"] != machine || row["status"] == "SUCCEEDED" || row["status"] == "RUNNING" ||
+			asl.Number(row["redriveCount"]) >= redrives || row["_inputs"] == nil {
+			continue
+		}
+		if found == nil || asl.Number(row["startDate"]) >= asl.Number(found["startDate"]) {
+			found = row
+		}
+	}
+	return found
+}
+
+// resume turns m into the continuation of a Map Run that did not succeed: the
+// same ARN and items, the succeeded children kept, and the others to start
+// again. It reports false when the stored run cannot be continued.
+func (m *mapRun) resume(prior document, now time.Time) bool {
+	inputs, _ := prior["_inputs"].([]any)
+	kids, _ := prior["_children"].([]any)
+	sizes, _ := prior["_sizes"].([]any)
+	if len(inputs) == 0 || len(kids) != len(inputs) || len(sizes) != len(inputs) {
+		return false
+	}
+	m.inputs, m.items = inputs, int(asl.Number(prior["_items"]))
+	m.children = make([]*execution, len(inputs))
+	m.started = make([]bool, len(inputs))
+	m.awaiting = make([]bool, len(inputs))
+	m.sizes = make([]int, len(inputs))
+	for index := range inputs {
+		m.sizes[index] = int(asl.Number(sizes[index]))
+		arn, _ := kids[index].(string)
+		if arn != "" {
+			if data, err := m.d.get("execution", arn); err == nil {
+				m.children[index], m.started[index] = &execution{store: m.d, data: data}, true
+				if data["status"] == "SUCCEEDED" {
+					continue
+				}
+				m.awaiting[index] = true
+			}
+		}
+		m.todo = append(m.todo, index)
+	}
+	m.arn, m.id = asl.String(prior, "mapRunArn"), asl.String(prior, "_id")
+	m.keep = document{}
+	m.data = document{}
+	for key, value := range prior {
+		if strings.HasPrefix(key, "_") {
+			m.keep[key] = value
+		} else {
+			m.data[key] = value
+		}
+	}
+	m.data["status"] = "RUNNING"
+	delete(m.data, "stopDate")
+	m.data["redriveCount"] = int(asl.Number(prior["redriveCount"])) + 1
+	m.data["redriveDate"] = numberTime(now)
+	m.phase = "running"
+	return true
+}
+
+// remember stores what a redrive of this run needs. Awaiting children that
+// were never started again stay as the failed children they are.
+func (m *mapRun) remember() {
+	if m.children == nil {
+		return
+	}
+	kids := make([]any, len(m.inputs))
+	sizes := make([]any, len(m.inputs))
+	for index := range m.inputs {
+		kids[index], sizes[index] = "", m.sizes[index]
+		if m.started[index] && m.children[index] != nil {
+			kids[index] = m.children[index].data["executionArn"]
+		}
+	}
+	m.awaiting = nil
+	m.keep = document{"_state": m.machine, "_id": m.id, "_inputs": m.inputs, "_sizes": sizes, "_children": kids, "_items": m.items}
+	m.saved = ""
 }
 
 func (m *mapRun) Cancel() {
@@ -124,6 +229,7 @@ func (m *mapRun) Cancel() {
 	m.data["stopDate"] = numberTime(now)
 	m.emit("MapRunAborted", document{})
 	m.phase = "done"
+	m.remember()
 	m.refresh()
 	delete(m.owner.mapRuns, m.arn)
 }
@@ -359,6 +465,10 @@ func (m *mapRun) prepare(now time.Time) {
 	}
 	m.children = make([]*execution, len(m.inputs))
 	m.started = make([]bool, len(m.inputs))
+	m.todo = make([]int, len(m.inputs))
+	for index := range m.todo {
+		m.todo[index] = index
+	}
 	m.phase = "running"
 }
 
@@ -386,17 +496,18 @@ func (m *mapRun) pollChildren(now time.Time) bool {
 		m.finish(now, &asl.Failure{Error: "States.ExceedToleratedFailureThreshold", Cause: "The Map Run failed because the number of failed items exceeded the tolerated failure threshold."})
 		return true
 	}
-	for len(m.running) < m.limit() && m.next < len(m.inputs) {
-		if err := m.startChild(m.next, now); err != nil {
+	for len(m.running) < m.limit() && m.next < len(m.todo) {
+		index := m.todo[m.next]
+		if err := m.startChild(index, now); err != nil {
 			m.abortRest(now)
 			m.finish(now, asl.FailureFor(err))
 			return true
 		}
-		m.running = append(m.running, m.next)
+		m.running = append(m.running, index)
 		m.next++
 		progressed = true
 	}
-	if len(m.running) == 0 && m.next == len(m.inputs) {
+	if len(m.running) == 0 && m.next == len(m.todo) {
 		m.finish(now, nil)
 		return true
 	}
@@ -412,6 +523,20 @@ func (m *mapRun) exceeded(failed int) bool {
 
 func (m *mapRun) startChild(index int, now time.Time) error {
 	s := m.owner
+	if m.awaiting != nil && m.awaiting[index] {
+		// A failed Standard child is redriven in place. An Express one cannot
+		// be, so it runs again as a new execution.
+		m.awaiting[index] = false
+		old := m.children[index].data
+		if machine, _ := old["_machine"].(document); machine["type"] != "EXPRESS" {
+			child, err := s.revive(m.d, old, now)
+			if err != nil {
+				return err
+			}
+			m.children[index] = child
+			return s.save(child)
+		}
+	}
 	name := s.uuid()
 	kind := m.spec.ExecutionType
 	machine := document{"name": m.machine, "type": kind, "definition": jsonString(m.spec.Processor), "roleArn": m.role, "_baseArn": m.machineArn}
@@ -449,7 +574,7 @@ func (m *mapRun) abortRest(now time.Time) {
 // counts tallies items (or child executions) by state, for DescribeMapRun and
 // the failure threshold.
 func (m *mapRun) counts(executions bool) map[string]int {
-	out := map[string]int{"pending": 0, "running": 0, "succeeded": 0, "failed": 0, "timedOut": 0, "aborted": 0, "total": 0}
+	out := map[string]int{"pending": 0, "pendingRedrive": 0, "running": 0, "succeeded": 0, "failed": 0, "timedOut": 0, "aborted": 0, "total": 0}
 	for index, input := range m.inputs {
 		_ = input
 		weight := m.sizes[index]
@@ -458,6 +583,9 @@ func (m *mapRun) counts(executions bool) map[string]int {
 		}
 		out["total"] += weight
 		switch {
+		case m.awaiting != nil && m.awaiting[index]:
+			out["pendingRedrive"] += weight
+			continue
 		case !m.started[index]:
 			out["pending"] += weight
 			continue
@@ -572,11 +700,13 @@ func (m *mapRun) complete(now time.Time, failure *asl.Failure, value any) {
 	delete(m.owner.mapRuns, m.arn)
 	if failure != nil {
 		m.data["status"] = "FAILED"
+		m.remember()
 		m.result = &asl.Result{Failure: failure}
 		m.emit("MapRunFailed", document{"error": failure.Error, "cause": failure.Cause})
 		return
 	}
 	m.data["status"] = "SUCCEEDED"
+	m.awaiting, m.keep, m.saved = nil, nil, ""
 	m.emit("MapRunSucceeded", document{})
 	m.result = &asl.Result{Value: value}
 }
@@ -589,7 +719,7 @@ func (m *mapRun) refresh() {
 		resultsWritten = itemCounts["succeeded"] + itemCounts["failed"]
 	}
 	for _, counts := range []map[string]int{itemCounts, executionCounts} {
-		counts["resultsWritten"], counts["failuresNotRedrivable"], counts["pendingRedrive"] = resultsWritten, 0, 0
+		counts["resultsWritten"], counts["failuresNotRedrivable"] = resultsWritten, 0
 	}
 	m.data["itemCounts"], m.data["executionCounts"] = itemCounts, executionCounts
 	m.data["maxConcurrency"] = m.maxConcurrency
@@ -599,7 +729,12 @@ func (m *mapRun) refresh() {
 	if snapshot == m.saved {
 		return
 	}
-	if err := m.d.put("maprun", m.arn, m.data); err == nil {
+	stored := m.data
+	if m.keep != nil {
+		stored = maps.Clone(m.data)
+		maps.Copy(stored, m.keep)
+	}
+	if err := m.d.put("maprun", m.arn, stored); err == nil {
 		m.saved = snapshot
 	}
 }
