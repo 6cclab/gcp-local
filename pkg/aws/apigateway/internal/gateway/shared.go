@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"gcp-local/pkg/local"
 	"net"
@@ -40,6 +41,19 @@ func WithDial(ctx context.Context, address, serverName string) context.Context {
 	return context.WithValue(ctx, dialKey{}, dialTarget{address, serverName})
 }
 
+type tlsKey struct{}
+
+type tlsOptions struct {
+	roots    *x509.CertPool
+	insecure bool
+}
+
+// WithTLS sets how a request on a NewLocalClient checks the server's
+// certificate: against roots (the system's when nil), or not at all.
+func WithTLS(ctx context.Context, roots *x509.CertPool, insecure bool) context.Context {
+	return context.WithValue(ctx, tlsKey{}, tlsOptions{roots, insecure})
+}
+
 // NewLocalClient makes the HTTP client integrations use. The rule is checked
 // on the address each connection is made to, after DNS, so a name can't
 // point past it. Redirects aren't followed: the backend's answer is the
@@ -70,9 +84,13 @@ func NewLocalClient() *http.Client {
 				if err != nil {
 					return nil, err
 				}
+				config := &tls.Config{ServerName: name}
+				if o, ok := ctx.Value(tlsKey{}).(tlsOptions); ok {
+					config.RootCAs, config.InsecureSkipVerify = o.roots, o.insecure
+				}
 				ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
-				secure := tls.Client(conn, &tls.Config{ServerName: name})
+				secure := tls.Client(conn, config)
 				if err := secure.HandshakeContext(ctx); err != nil {
 					conn.Close()
 					return nil, err

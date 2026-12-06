@@ -325,6 +325,7 @@ func (inv *invocation) callHTTP(i doc, method, rawURL string, header map[string]
 	}
 	ctx, cancel := context.WithTimeout(inv.r.Context(), timeout)
 	defer cancel()
+	ctx = inv.s.withTLS(ctx, inv.loc.account, i)
 	// A VPC link sends the request to the listener of its load balancer that
 	// takes the URI's port. Without load balancers to resolve, the request
 	// goes to the URI, which the client allows only on private networks.

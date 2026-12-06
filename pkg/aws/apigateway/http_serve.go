@@ -536,7 +536,7 @@ func (inv *httpInvocation) httpProxyIntegration(integration doc) (*upstream, err
 	if method == "" || method == "ANY" {
 		method = input.Method
 	}
-	req, err := http.NewRequestWithContext(dialed(input.Context()), method, target.String(), bytes.NewReader(inv.body))
+	req, err := http.NewRequestWithContext(dialed(inv.s.withTLS(input.Context(), inv.loc.account, integration)), method, target.String(), bytes.NewReader(inv.body))
 	if err != nil {
 		return nil, err
 	}

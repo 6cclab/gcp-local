@@ -15,6 +15,7 @@ package apigateway
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,9 @@ type Options struct {
 	// called: load balancers and Cloud Map. A nil func, or a nil result, sends
 	// the integration to its URI.
 	Targets func() PrivateTargets
+	// TrustedRoots lists CA certificates, besides the system's, that an
+	// account's integrations trust when they call HTTPS targets.
+	TrustedRoots func(account string) []*x509.Certificate
 }
 
 // Service is API Gateway.
