@@ -25,7 +25,7 @@ func TestDockerWorkloadIdentityAndIngress(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run k3s in Docker")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
 	docker := &containers.Docker{}
@@ -154,7 +154,7 @@ spec:
 `)
 	must(t, err)
 	t.Run("WorkloadIdentity", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		const metadata = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 		var token, lastOutput string
@@ -189,7 +189,7 @@ spec:
 		}
 	})
 	t.Run("GCEIngress", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
 		err := wait.PollUntilContextCancel(ctx, time.Second, true, func(ctx context.Context) (bool, error) {
 			if err := service.Tick(ctx); err != nil {

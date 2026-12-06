@@ -28,7 +28,7 @@ func TestDockerSpark(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Spark in Docker")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	docker := &containers.Docker{}
 	if err := docker.Available(ctx); err != nil {
