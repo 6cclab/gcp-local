@@ -24,9 +24,12 @@ func init() {
 				{"google_iam_workload_identity_pool_provider.github", "projects/my-project/locations/global/workloadIdentityPools/ci-pool/providers/github",
 					[]string{"token.actions.githubusercontent.com", "api://ci", "assertion.repository.startsWith"}},
 			},
+			// Pools, not service accounts: other examples leave accounts in
+			// my-project (Compute's default one). Deleted pools are listed
+			// only with showDeleted, as at Google.
 			leftURL: func(base int) string {
-				return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/serviceAccounts", base+portIndex("iam"))
+				return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/global/workloadIdentityPools", base+portIndex("iam"))
 			},
-			listKey: "accounts",
+			listKey: "workloadIdentityPools",
 		})
 }
