@@ -29,42 +29,43 @@ type Provider struct {
 // emulated maps an endpoint setting to the gcp-local service that serves it
 // and the path the provider expects under that service's URL.
 var emulated = map[string]struct{ service, path string }{
-	"storage_custom_endpoint":                {"storage", "/storage/v1/"},
-	"pubsub_custom_endpoint":                 {"pubsub", "/v1/"},
-	"iam2_custom_endpoint":                   {"iam", "/v2/"},
-	"iam_custom_endpoint":                    {"iam", "/v1/"},
-	"iam_beta_custom_endpoint":               {"iam", "/v1/"}, // service accounts, despite the name
-	"secret_manager_custom_endpoint":         {"secretmanager", "/v1/"},
-	"cloudfunctions2_custom_endpoint":        {"functions", "/v2/"},
-	"cloud_run_v2_custom_endpoint":           {"run", "/v2/"},
-	"firestore_custom_endpoint":              {"firestore", "/v1/"},
-	"compute_custom_endpoint":                {"compute", "/compute/v1/"},
-	"cloud_tasks_custom_endpoint":            {"tasks", "/v2/"},
-	"cloud_scheduler_custom_endpoint":        {"scheduler", "/v1/"},
-	"kms_custom_endpoint":                    {"kms", "/v1/"},
-	"artifact_registry_custom_endpoint":      {"artifactregistry", "/v1/"},
-	"eventarc_custom_endpoint":               {"eventarc", "/v1/"},
-	"logging_custom_endpoint":                {"logging", "/v2/"},
-	"monitoring_custom_endpoint":             {"monitoring", "/"},
-	"dns_custom_endpoint":                    {"dns", "/v1/dns/"}, // not /dns/v1/: see pkg/gcp/dns Handler
-	"redis_custom_endpoint":                  {"redis", "/v1/"},
-	"sql_custom_endpoint":                    {"sql", "/sql/v1beta4/"},
-	"vertex_ai_custom_endpoint":              {"vertexai", "/v1/"},
-	"container_custom_endpoint":              {"gke", "/v1/"}, // shared by google and google-beta
-	"dataproc_custom_endpoint":               {"dataproc", "/v1/"},
-	"alloydb_custom_endpoint":                {"alloydb", "/v1/"},
-	"spanner_custom_endpoint":                {"spanner", "/v1/"},
-	"big_query_custom_endpoint":              {"bigquery", "/bigquery/v2/"},
-	"workflows_custom_endpoint":              {"workflows", "/v1/"},
-	"bigtable_custom_endpoint":               {"bigtable", "/v2/"},              // app profiles over REST; instances and tables are gRPC, found through BIGTABLE_EMULATOR_HOST
-	"service_usage_custom_endpoint":          {"gateway", "/service_usage/v1/"}, // mounted on the gateway
-	"cloud_billing_custom_endpoint":          {"gateway", "/cloud_billing/v1/"},
-	"billing_budgets_custom_endpoint":        {"gateway", "/billing_budgets/v1/"},
-	"core_billing_custom_endpoint":           {"gateway", "/core_billing/v1/"},
-	"certificate_manager_custom_endpoint":    {"gateway", "/certificate_manager/v1/"},
-	"vpc_access_custom_endpoint":             {"gateway", "/vpc_access/v1/"},
-	"network_connectivity_custom_endpoint":   {"gateway", "/network_connectivity/v1/"},
-	"network_connectivityv1_custom_endpoint": {"gateway", "/network_connectivityv1/v1/"},
+	"storage_custom_endpoint":                 {"storage", "/storage/v1/"},
+	"pubsub_custom_endpoint":                  {"pubsub", "/v1/"},
+	"iam2_custom_endpoint":                    {"iam", "/v2/"},
+	"iam_custom_endpoint":                     {"iam", "/v1/"},
+	"iam_beta_custom_endpoint":                {"iam", "/v1/"}, // service accounts, despite the name
+	"secret_manager_custom_endpoint":          {"secretmanager", "/v1/"},
+	"secret_manager_regional_custom_endpoint": {"secretmanager", "/v1/"}, // regional secrets: the same service, on regional names
+	"cloudfunctions2_custom_endpoint":         {"functions", "/v2/"},
+	"cloud_run_v2_custom_endpoint":            {"run", "/v2/"},
+	"firestore_custom_endpoint":               {"firestore", "/v1/"},
+	"compute_custom_endpoint":                 {"compute", "/compute/v1/"},
+	"cloud_tasks_custom_endpoint":             {"tasks", "/v2/"},
+	"cloud_scheduler_custom_endpoint":         {"scheduler", "/v1/"},
+	"kms_custom_endpoint":                     {"kms", "/v1/"},
+	"artifact_registry_custom_endpoint":       {"artifactregistry", "/v1/"},
+	"eventarc_custom_endpoint":                {"eventarc", "/v1/"},
+	"logging_custom_endpoint":                 {"logging", "/v2/"},
+	"monitoring_custom_endpoint":              {"monitoring", "/"},
+	"dns_custom_endpoint":                     {"dns", "/v1/dns/"}, // not /dns/v1/: see pkg/gcp/dns Handler
+	"redis_custom_endpoint":                   {"redis", "/v1/"},
+	"sql_custom_endpoint":                     {"sql", "/sql/v1beta4/"},
+	"vertex_ai_custom_endpoint":               {"vertexai", "/v1/"},
+	"container_custom_endpoint":               {"gke", "/v1/"}, // shared by google and google-beta
+	"dataproc_custom_endpoint":                {"dataproc", "/v1/"},
+	"alloydb_custom_endpoint":                 {"alloydb", "/v1/"},
+	"spanner_custom_endpoint":                 {"spanner", "/v1/"},
+	"big_query_custom_endpoint":               {"bigquery", "/bigquery/v2/"},
+	"workflows_custom_endpoint":               {"workflows", "/v1/"},
+	"bigtable_custom_endpoint":                {"bigtable", "/v2/"},              // app profiles over REST; instances and tables are gRPC, found through BIGTABLE_EMULATOR_HOST
+	"service_usage_custom_endpoint":           {"gateway", "/service_usage/v1/"}, // mounted on the gateway
+	"cloud_billing_custom_endpoint":           {"gateway", "/cloud_billing/v1/"},
+	"billing_budgets_custom_endpoint":         {"gateway", "/billing_budgets/v1/"},
+	"core_billing_custom_endpoint":            {"gateway", "/core_billing/v1/"},
+	"certificate_manager_custom_endpoint":     {"gateway", "/certificate_manager/v1/"},
+	"vpc_access_custom_endpoint":              {"gateway", "/vpc_access/v1/"},
+	"network_connectivity_custom_endpoint":    {"gateway", "/network_connectivity/v1/"},
+	"network_connectivityv1_custom_endpoint":  {"gateway", "/network_connectivityv1/v1/"},
 }
 
 // SQLAdminAPIEndpoint is the base endpoint used by connectors and Auth Proxy.

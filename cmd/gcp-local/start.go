@@ -163,6 +163,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Secret Manager state: %w", err)
 	}
 	defer secrets.Close()
+	secrets.SetProjectNumbers(!cfg.SecretManager.ProjectIDs)
+	if cfg.Services["pubsub"].Enabled {
+		secrets.SetPublisher(ps) // notifications to a secret's topics
+	}
+	secrets.Start() // expiry, rotation and scheduled destruction
 	secretsHandler, err := secrets.Handler()
 	if err != nil {
 		return err

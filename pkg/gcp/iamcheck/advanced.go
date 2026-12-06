@@ -38,6 +38,9 @@ func denyPrincipal(p Principal, candidate string) bool {
 	case "principalSet://goog/public:all":
 		return true
 	}
+	if strings.HasPrefix(p.Member, "principal") {
+		return candidate == p.Member || slices.Contains(p.Also, candidate)
+	}
 	kind, subject, _ := strings.Cut(p.Member, ":")
 	switch kind {
 	case "user":

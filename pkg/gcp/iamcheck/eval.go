@@ -7,6 +7,7 @@ package iamcheck
 
 import (
 	"gcp-local/pkg/gcp/iamcondition"
+	"slices"
 	"strings"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -18,6 +19,10 @@ type Principal struct {
 	// "serviceAccount:ci@p.iam.gserviceaccount.com"); empty for an anonymous
 	// caller, one that sent no token.
 	Member string
+	// Also lists the principalSet:// members that include the caller: a
+	// federated identity is in one set for its pool and one for each of its
+	// attributes and groups. Nil for every other caller.
+	Also []string
 	// Admin is gcp-local itself, and Terraform runs started by it: it passes
 	// every check.
 	Admin bool
@@ -33,6 +38,8 @@ func (p Principal) String() string {
 		return "gcp-local"
 	case p.Member == "":
 		return "Anonymous caller"
+	case strings.HasPrefix(p.Member, "principal"):
+		return p.Member
 	}
 	_, id, _ := strings.Cut(p.Member, ":")
 	return id
@@ -98,6 +105,9 @@ func (e Evaluator) matches(p Principal, member string) bool {
 	switch kind {
 	case "user", "serviceAccount":
 		return strings.EqualFold(member, p.Member)
+	case "principal", "principalSet":
+		// Workload identity federation: names are case-sensitive.
+		return member == p.Member || slices.Contains(p.Also, member)
 	case "domain":
 		_, email, _ := strings.Cut(p.Member, ":")
 		return strings.HasSuffix(strings.ToLower(email), "@"+strings.ToLower(id))
