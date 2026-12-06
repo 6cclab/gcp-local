@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 	rpccode "google.golang.org/genproto/googleapis/rpc/code"
@@ -33,6 +34,8 @@ import (
 // Gateway serves the gateway port.
 type Gateway struct {
 	stateDir      string
+	now           func() time.Time
+	hosting       *firebaseHosting
 	mu            sync.Mutex
 	dbs           map[string]*sql.DB
 	mounted       map[string]http.Handler
@@ -91,7 +94,7 @@ func (g *Gateway) MountBilling(h http.Handler, unlink func(string) error) {
 // New returns the gateway. stateDir is where project state lives; project
 // numbers are resolved against the projects found there.
 func New(stateDir string) *Gateway {
-	return &Gateway{stateDir: stateDir, dbs: map[string]*sql.DB{}, mounted: map[string]http.Handler{}}
+	return &Gateway{stateDir: stateDir, now: time.Now, dbs: map[string]*sql.DB{}, mounted: map[string]http.Handler{}}
 }
 
 // Close closes the project databases opened for IAM policies.
@@ -109,6 +112,9 @@ func (g *Gateway) Close() error {
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect || r.URL.Host != "" {
 		refuseProxy(w, r)
+		return
+	}
+	if g.hosting != nil && g.hosting.serve(w, r) {
 		return
 	}
 	api, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
@@ -283,6 +289,10 @@ func (g *Gateway) db(project string) (*sql.DB, error) {
 		return nil, err
 	}
 	if err := iampolicy.Migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrateFirebase(db); err != nil {
 		db.Close()
 		return nil, err
 	}

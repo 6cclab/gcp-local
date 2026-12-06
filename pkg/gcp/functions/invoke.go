@@ -253,6 +253,14 @@ func (s *Service) forwardRecord(w http.ResponseWriter, r *http.Request, n functi
 		http.Error(w, msg, http.StatusServiceUnavailable)
 		return
 	}
+	if rec.fn.Environment == functionspb.Environment_GEN_1 && rec.fn.GetEventTrigger() != nil && header.Get("Ce-Id") != "" {
+		var err error
+		header, body, err = legacyEvent(rec.fn, header, body)
+		if err != nil {
+			http.Error(w, "Invalid background event.", http.StatusBadRequest)
+			return
+		}
+	}
 	src := functionSource(n, rec.fn)
 	req := s.instanceRequest(n, rec)
 	req.Path, req.RawQuery, req.Header, req.Body = path, r.URL.RawQuery, header, body
@@ -348,9 +356,14 @@ func (s *Service) containerEnv(ctx context.Context, n functionName, f *functions
 		env[sv.Key] = string(res.GetPayload().GetData())
 	}
 	env["PORT"] = containers.DefaultPort
-	env["K_SERVICE"] = n.serviceID()
-	env["K_REVISION"] = sc.GetRevision()
-	env["K_CONFIGURATION"] = n.serviceID()
+	if f.Environment == functionspb.Environment_GEN_1 {
+		env["FUNCTION_NAME"] = n.ID
+		env["FUNCTION_REGION"] = n.Location
+	} else {
+		env["K_SERVICE"] = n.serviceID()
+		env["K_REVISION"] = sc.GetRevision()
+		env["K_CONFIGURATION"] = n.serviceID()
+	}
 	env["FUNCTION_TARGET"] = f.GetBuildConfig().GetEntryPoint()
 	env["FUNCTION_SIGNATURE_TYPE"] = signatureType(f)
 	env["GOOGLE_CLOUD_PROJECT"] = n.Project

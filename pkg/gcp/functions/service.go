@@ -12,19 +12,18 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	fnv1 "cloud.google.com/go/functions/apiv1/functionspb"
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
@@ -106,11 +105,13 @@ type Firestore interface {
 }
 
 type Options struct {
-	Invoker     *iamcheck.Guard
-	IDTokens    iamcheck.IDTokenVerifier
-	InternalKey string
-	After       func(time.Duration) <-chan time.Time
-	Metrics     gcplocal.MetricRecorder
+	// RuntimeConfig is snapshotted when a first-generation function deploys.
+	RuntimeConfig func(project string) (map[string]any, error)
+	Invoker       *iamcheck.Guard
+	IDTokens      iamcheck.IDTokenVerifier
+	InternalKey   string
+	After         func(time.Duration) <-chan time.Time
+	Metrics       gcplocal.MetricRecorder
 	// BaseURL is the functions port's URL, which function URLs start with.
 	BaseURL string
 	// StorageURL is the Cloud Storage port's URL, for upload URLs.
@@ -273,11 +274,16 @@ func (s *Service) db(project string) (*sql.DB, error) {
 func (s *Service) Handler() (http.Handler, error) {
 	g := grpc.NewServer()
 	functionspb.RegisterFunctionServiceServer(g, s)
+	v1 := functionsV1{s: s}
+	fnv1.RegisterCloudFunctionsServiceServer(g, v1)
 	longrunningpb.RegisterOperationsServer(g, s)
 	iampb.RegisterIAMPolicyServer(g, s)
 
 	r := &rest.Handler{}
 	if err := r.Register(functionspb.File_google_cloud_functions_v2_functions_proto.Services().ByName("FunctionService"), s); err != nil {
+		return nil, err
+	}
+	if err := r.Register(fnv1.File_google_cloud_functions_v1_functions_proto.Services().ByName("CloudFunctionsService"), v1); err != nil {
 		return nil, err
 	}
 	// Cloud Functions' service config routes operations and IAM under /v2/;
@@ -303,6 +309,22 @@ func (s *Service) Handler() (http.Handler, error) {
 			return nil, err
 		}
 	}
+	for _, route := range []struct {
+		name protoreflect.Name
+		rule *annotations.HttpRule
+		impl any
+	}{
+		{"GetOperation", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/{name=projects/*/locations/*/operations/*}"}}, v1},
+		{"GetIamPolicy", &annotations.HttpRule{Pattern: &annotations.HttpRule_Get{Get: "/v1/{resource=projects/*/locations/*/functions/*}:getIamPolicy"}}, v1},
+	} {
+		desc := iam
+		if route.name == "GetOperation" {
+			desc = ops
+		}
+		if err := r.AddRule(desc.Methods().ByName(route.name), route.rule, route.impl); err != nil {
+			return nil, err
+		}
+	}
 	api := rest.Mux(g, r)
 	if s.opts.WrapAPI != nil {
 		api = s.opts.WrapAPI(api)
@@ -311,12 +333,8 @@ func (s *Service) Handler() (http.Handler, error) {
 		if s.ServeHost(w, req) {
 			return
 		}
-		if strings.HasPrefix(req.URL.Path, "/v2/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc") {
+		if strings.HasPrefix(req.URL.Path, "/v1/") || strings.HasPrefix(req.URL.Path, "/v2/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc") {
 			api.ServeHTTP(w, req)
-			return
-		}
-		if strings.HasPrefix(req.URL.Path, "/v1/") {
-			serveV1(w, req)
 			return
 		}
 		if clean := run.ContainerInvocation(req, s.opts.InternalKey); clean != nil {
@@ -411,7 +429,10 @@ func (s *Service) newOpLocked(db *sql.DB, n functionName, verb string, t functio
 		ApiVersion:    "v2",
 		OperationType: t,
 	}
-	if req != nil {
+	if f, ok := req.(*functionspb.Function); ok && f.Environment == functionspb.Environment_GEN_1 {
+		md.ApiVersion = "v1"
+	}
+	if req != nil && verb != "delete" {
 		if a, err := anypb.New(req); err == nil {
 			md.RequestResource = a
 		}
@@ -466,13 +487,13 @@ func (s *Service) ListFunctions(_ context.Context, r *functionspb.ListFunctionsR
 	if err != nil {
 		return nil, err
 	}
-	// Every function here is 2nd gen, so the one filter tools send
-	// (firebase-tools: environment="GEN_2") matches all or none.
-	none := false
+	var environment functionspb.Environment
 	switch strings.ReplaceAll(r.GetFilter(), " ", "") {
-	case "", `environment="GEN_2"`, "environment=GEN_2":
+	case "":
+	case `environment="GEN_2"`, "environment=GEN_2":
+		environment = functionspb.Environment_GEN_2
 	case `environment="GEN_1"`, "environment=GEN_1":
-		none = true
+		environment = functionspb.Environment_GEN_1
 	default:
 		return nil, status.Error(codes.Unimplemented, `gcp-local only filters ListFunctions by environment="GEN_2" or "GEN_1".`)
 	}
@@ -487,10 +508,10 @@ func (s *Service) ListFunctions(_ context.Context, r *functionspb.ListFunctionsR
 		return nil, err
 	}
 	res := &functionspb.ListFunctionsResponse{}
-	if none {
-		recs = nil
-	}
 	for _, rec := range recs {
+		if environment != functionspb.Environment_ENVIRONMENT_UNSPECIFIED && rec.fn.Environment != environment {
+			continue
+		}
 		if rec.fn.Name > r.GetPageToken() {
 			res.Functions = append(res.Functions, rec.fn)
 		}
@@ -585,6 +606,7 @@ func (s *Service) UpdateFunction(_ context.Context, r *functionspb.UpdateFunctio
 	} else {
 		next = proto.Clone(in).(*functionspb.Function)
 		next.CreateTime = rec.fn.CreateTime
+		next.Environment = rec.fn.Environment
 	}
 	if err := validateFunction(next); err != nil {
 		return nil, err
@@ -625,7 +647,11 @@ func (s *Service) DeleteFunction(_ context.Context, r *functionspb.DeleteFunctio
 	if err := s.saveLocked(db, rec); err != nil {
 		return nil, err
 	}
-	op, err := s.newOpLocked(db, n, "delete", functionspb.OperationType_DELETE_FUNCTION, nil)
+	var deleted proto.Message
+	if rec.fn.Environment == functionspb.Environment_GEN_1 {
+		deleted = rec.fn
+	}
+	op, err := s.newOpLocked(db, n, "delete", functionspb.OperationType_DELETE_FUNCTION, deleted)
 	if err != nil {
 		return nil, err
 	}
@@ -883,24 +909,6 @@ func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermis
 // containerLabels select the function containers of this gcp-local home.
 func (s *Service) containerLabels() map[string]string {
 	return map[string]string{containers.LabelState: s.stateKey, containers.LabelKind: containers.KindFunction}
-}
-
-// v1List is the 1st-gen API's list of a project's functions.
-var v1List = regexp.MustCompile(`^/v1/projects/[^/]+/locations/[^/]+/functions$`)
-
-// serveV1 answers the 1st-gen (v1) API, which gcp-local doesn't emulate:
-// listing finds no functions, so tools that check both generations (as
-// firebase-tools does before a deploy) carry on; anything else is refused.
-// No project ID can be "v1", so this never hides a function's URL.
-func serveV1(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	if r.Method == http.MethodGet && v1List.MatchString(r.URL.Path) {
-		w.Write([]byte("{}\n"))
-		return
-	}
-	w.WriteHeader(http.StatusNotImplemented)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": http.StatusNotImplemented, "status": "UNIMPLEMENTED",
-		"message": "gcp-local emulates Cloud Functions 2nd gen only (the v2 API): " + r.Method + " " + r.URL.Path + " isn't emulated."}})
 }
 
 // Tick removes idle function instances using the shared container pool.

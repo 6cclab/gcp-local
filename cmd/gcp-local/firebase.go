@@ -42,12 +42,17 @@ var firebaseEndpoints = map[string]string{
 	"FIREBASE_CLOUDBILLING_URL":    "gateway/firebase_billing",
 	"FIREBASE_API_URL":             "gateway/firebase",
 	"FIREBASE_TOKEN_URL":           "gateway/oauth_refresh",
+	"FIREBASE_HOSTING_API_URL":     "gateway/firebasehosting",
+	"FIREBASE_FIREBASESTORAGE_URL": "gateway/firebasestorage",
+	"FIREBASE_RTDB_MANAGEMENT_URL": "gateway/firebasedatabase",
+	"FIREBASE_REALTIME_URL":        "gateway/firebase_database_rules/",
+	"FIREBASE_RUNTIMECONFIG_URL":   "gateway/runtimeconfig",
 	"FIREBASE_EXT_URL":             "gateway/firebase_extensions",
 }
 
 // firebaseAPIs are the APIs firebase-tools enables by name to deploy
 // functions: its STANDARD_APIS (src/deploy/functions/prepare.ts), which a
-// function's code can ask for, but Runtime Config, and billing and
+// function's code can ask for, including Runtime Config, billing and
 // extensions. (APIs it names
 // by endpoint are on localhost, which counts as enabled.) It waits 10
 // seconds after enabling each, so they're entered in its cache of enabled
@@ -57,7 +62,7 @@ const runtimeConfigAPI = "runtimeconfig.googleapis.com"
 var firebaseAPIs = []string{"cloudfunctions.googleapis.com", "cloudbuild.googleapis.com",
 	"artifactregistry.googleapis.com", "run.googleapis.com", "eventarc.googleapis.com", "pubsub.googleapis.com",
 	"storage.googleapis.com", "secretmanager.googleapis.com", "cloudscheduler.googleapis.com", "cloudtasks.googleapis.com",
-	"cloudbilling.googleapis.com", "firebaseextensions.googleapis.com"}
+	"cloudbilling.googleapis.com", "firebaseextensions.googleapis.com", runtimeConfigAPI}
 
 func newFirebaseCmd() *cobra.Command {
 	return &cobra.Command{
@@ -70,7 +75,7 @@ emulator token ("owner") to local addresses, never your credentials.
 
   gcp-local firebase deploy --only functions --project my-project
 
-Deploys 2nd gen functions. Calls to any other host are blocked. The CLI's
+Deploys Firebase rules, indexes, Hosting, and functions. Calls to any other host are blocked. The CLI's
 own settings for these runs are kept in ~/.gcp-local/firebase.`,
 		DisableFlagParsing: true,
 		RunE:               runFirebase,
@@ -93,6 +98,10 @@ func runFirebase(cmd *cobra.Command, args []string) error {
 	cfg, err := gcplocal.LoadConfig(configPath)
 	if err != nil {
 		return err
+	}
+
+	if len(args) > 0 && args[0] == "ext:install" {
+		return installFirebaseExtension(cmd.OutOrStdout(), args[1:], rs.URL("gateway"), cfg.DefaultProject)
 	}
 
 	// firebase-tools keeps its sign-in in XDG_CONFIG_HOME/configstore; a
@@ -181,7 +190,11 @@ func firebaseConfig(existing []byte, projects []string, now time.Time) ([]byte, 
 	if cache == nil {
 		cache = map[string]any{}
 	}
+	var numbers []string
 	for _, p := range projects {
+		numbers = append(numbers, gcplocal.ProjectNumber(p))
+	}
+	for _, p := range append(projects, numbers...) {
 		apis, _ := cache[p].(map[string]any)
 		if apis == nil {
 			apis = map[string]any{}
@@ -189,9 +202,6 @@ func firebaseConfig(existing []byte, projects []string, now time.Time) ([]byte, 
 		for _, api := range firebaseAPIs {
 			apis[api] = true
 		}
-		// Runtime Config (functions.config()) isn't emulated. Disabled, the
-		// CLI leaves it alone; enabled, it reads it and stops the deploy.
-		delete(apis, runtimeConfigAPI)
 		cache[p] = apis
 	}
 	conf["apiEnablementCache"] = cache

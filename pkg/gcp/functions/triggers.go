@@ -74,7 +74,7 @@ func decodeTrigger(v string, f *functionspb.Function) triggerState {
 func (s *Service) setTrigger(n functionName, f *functionspb.Function, prev triggerState) (triggerState, error) {
 	ctx := context.WithoutCancel(s.ctx)
 	et := f.GetEventTrigger()
-	if s.eventarc != nil && et != nil {
+	if s.eventarc != nil && et != nil && f.Environment != functionspb.Environment_GEN_1 {
 		return s.setEventarcTrigger(ctx, n, et, prev)
 	}
 	if et != nil && firestore.EventType(et.EventType) {

@@ -1343,22 +1343,22 @@ tried with 15.38.1) with each API origin it reads from the environment (`src/api
 service or a gateway path, the gateway as the proxy for everything else, and `XDG_CONFIG_HOME` at
 `~/.gcp-local/firebase`. The command writes that configstore file on every run: a signed-in account
 (the CLI insists on one), the message of the day marked as just fetched, and the APIs it would enable
-by name marked as enabled in its cache, so it skips a 10-second wait after each (Runtime Config is
-removed from that cache: it isn't emulated, and the CLI only reads it when it's on).
+by name marked as enabled in its cache, including Runtime Config, so it skips the enablement wait.
 
 What firebase-tools needed, found by deploying `examples/gcp/firebase` with `--debug` and fixing each
 failing call:
 
-- The gateway: the Firebase Management API (`/firebase/`: a project, `adminSdkConfig`), an empty
-  Extensions instance list (`/firebase_extensions/`), the refresh-token grant (`/oauth_refresh/`), and
+- The gateway: the Firebase Management API (`/firebase/`: a project, `adminSdkConfig`), persistent
+  Extensions instances (`/firebase_extensions/`), the refresh-token grant (`/oauth_refresh/`), and
   `billingEnabled: true` (no billing account), since it won't deploy functions without the Blaze plan.
 - Service Usage: the CLI names an API by its endpoint's host, so `localhost` counts as enabled;
   v1beta1 `generateServiceIdentity` answers with the agent's email.
 - Functions: IDs follow Google's rule (`onOrder`, `fn_1`). The Cloud Run service, image, container,
   revision, trigger and `K_SERVICE` use the derived service name (lowercase, `_` → `-`), and two
-  functions can't share one. `environment="GEN_2"`/`"GEN_1"` list filters work. The v1 API lists no
-  functions. `name` may be in an update mask, and the Direct VPC mask paths (not in the Go protos yet)
-  are ignored.
+  functions can't share one. The v2 API filters by generation and the v1 API lists first-generation
+  functions. The v1 API deploys through the shared buildpacks path and delivers Pub/Sub, Storage and
+  Firestore events as background events. First-generation deployments snapshot Runtime Config.
+  The v2 update mask accepts `name` and ignores Direct VPC fields absent from the Go protos.
 - Cloud Run: service IAM at the v1 paths. A service Run doesn't hold goes to `Options.Functions`,
   which keeps a function's invoker policy with the function.
 - Cloud Scheduler: the English-like schedules `onSchedule` uses (`every 5 minutes`, `every day
@@ -1366,12 +1366,19 @@ failing call:
 - IAM: firebase-tools sends `Bearer owner` to every `http://` origin (its emulator convention), never
   its sign-in, so the guard takes `owner` as `gcp-local:admin`, and Firebase deploys run as admin.
 
-Tests: each of the above at its package's level; `TestFirebaseDeploy` (`GCP_LOCAL_DOCKER_TESTS=1`,
-with `firebase` and `npm` installed) deploys the example's HTTP, Pub/Sub, scheduled and Firestore
-functions, sets each off, finds its log entry, and redeploys a change.
+- Firebase Rules: Firestore releases apply to the emulator and persist across restarts. Cloud
+  Storage rulesets and releases are stored without evaluation. Realtime Database's management and
+  rules endpoints accept rules deploys. The Realtime Database data service is outside this phase.
+- Firestore indexes and field overrides deploy through the Firestore Admin API.
+- Hosting: sites, versions, verified gzip uploads, channels and releases. The gateway serves
+  `SITE.web.app.localhost` and preview channels. It applies redirects, headers, file and backend
+  rewrites, clean URLs and trailing-slash settings.
+- Extensions: local installs record instance metadata and the Extensions list returns it.
+  Running extensions is outside this phase.
 
-Not emulated: 1st gen functions, Firebase Extensions, Runtime Config, Hosting, and deploys of
-anything but functions (`firestore:rules`, `storage`, `database` were not tried).
+Tests cover Hosting routing and the Google clients for Rules, Hosting, Functions v1 and Runtime Config.
+`TestFirebaseDeploy` uses Docker, firebase-tools and npm to deploy the example, invoke Hosting
+rewrites and functions, and check that Firestore rejects an unauthenticated write.
 
 ### Phase 33: fixes from a real config (BUGS.md, 2026-12-04)
 

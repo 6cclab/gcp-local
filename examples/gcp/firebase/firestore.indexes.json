@@ -1,0 +1,15 @@
+{
+  "indexes": [{
+    "collectionGroup": "users",
+    "queryScope": "COLLECTION",
+    "fields": [
+      { "fieldPath": "name", "order": "ASCENDING" },
+      { "fieldPath": "created", "order": "DESCENDING" }
+    ]
+  }],
+  "fieldOverrides": [{
+    "collectionGroup": "users",
+    "fieldPath": "notes",
+    "indexes": []
+  }]
+}
