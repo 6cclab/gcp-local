@@ -154,6 +154,7 @@ func (s *Service) putLifecycle(w http.ResponseWriter, rq *req, body []byte) erro
 }
 
 func (s *Service) Tick(ctx context.Context) {
+	s.tickAdvanced(ctx)
 	names, err := queryRows(ctx, s.st.db, `SELECT bucket FROM s3_configs WHERE kind = 'lifecycle'`, func(rows *sql.Rows) (string, error) {
 		var name string
 		err := rows.Scan(&name)

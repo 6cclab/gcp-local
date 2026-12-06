@@ -53,7 +53,7 @@ type listBucketsResult struct {
 }
 
 func (s *Service) bucketsOf(rq *req) (*listBucketsResult, error) {
-	rows, err := s.st.db.QueryContext(rq.ctx, `SELECT name, region, created FROM s3_buckets WHERE account = ? AND name LIKE ? || '%' ORDER BY name`,
+	rows, err := s.st.db.QueryContext(rq.ctx, `SELECT name, region, created FROM s3_buckets WHERE account = ? AND kind = '' AND name LIKE ? || '%' ORDER BY name`,
 		rq.caller.Account, rq.q.Get("prefix"))
 	if err != nil {
 		return nil, err
@@ -84,14 +84,21 @@ func (s *Service) listBuckets(w http.ResponseWriter, rq *req) error {
 type createBucketConfiguration struct {
 	LocationConstraint string `xml:"LocationConstraint"`
 	Tags               []tag  `xml:"Tags>Tag"`
+	// Location and Bucket describe a directory bucket.
+	Location struct {
+		Name string `xml:"Name"`
+		Type string `xml:"Type"`
+	} `xml:"Location"`
+	Bucket struct {
+		DataRedundancy string `xml:"DataRedundancy"`
+		Type           string `xml:"Type"`
+	} `xml:"Bucket"`
 }
 
 func (s *Service) createBucket(w http.ResponseWriter, rq *req) error {
-	if !validBucketName(rq.bucket) {
-		return s3Errorf(400, "InvalidBucketName", "The specified bucket is not valid.")
-	}
 	region := rq.caller.Region
 	var tags []tag
+	directory := false
 	data, err := io.ReadAll(io.LimitReader(rq.r.Body, 1<<20))
 	if err != nil {
 		return err
@@ -108,6 +115,15 @@ func (s *Service) createBucket(w http.ResponseWriter, rq *req) error {
 			region = "eu-west-1"
 		}
 		tags = cfg.Tags
+		directory = cfg.Bucket.Type == "Directory"
+		if directory {
+			if err := checkDirectoryBucket(rq.bucket, cfg.Location.Name, cfg.Location.Type, cfg.Bucket.DataRedundancy); err != nil {
+				return err
+			}
+		}
+	}
+	if !directory && !validBucketName(rq.bucket) {
+		return s3Errorf(400, "InvalidBucketName", "The specified bucket is not valid.")
 	}
 	if !awslocal.ValidRegion(region) {
 		return invalidArgument("%q isn't a region.", region)
@@ -121,7 +137,7 @@ func (s *Service) createBucket(w http.ResponseWriter, rq *req) error {
 		if existing.Account != rq.caller.Account {
 			return s3Errorf(409, "BucketAlreadyExists", "The requested bucket name is not available. The bucket namespace is shared by all users of the system. Please select a different name and try again.")
 		}
-		if existing.Region == "us-east-1" && region == "us-east-1" {
+		if existing.Region == "us-east-1" && region == "us-east-1" && !directory {
 			// us-east-1 answers a repeated create of your own bucket with 200.
 			w.Header().Set("Location", "/"+rq.bucket)
 			w.WriteHeader(200)
@@ -134,8 +150,12 @@ func (s *Service) createBucket(w http.ResponseWriter, rq *req) error {
 	if lock {
 		versioning = "Enabled" // object lock needs versioning, and turns it on
 	}
-	if _, err := tx.ExecContext(rq.ctx, `INSERT INTO s3_buckets (name, account, region, created, versioning, object_lock) VALUES (?, ?, ?, ?, ?, ?)`,
-		rq.bucket, rq.caller.Account, region, s.now().UnixMilli(), versioning, lock); err != nil {
+	kind := ""
+	if directory {
+		kind, lock, versioning = "Directory", false, ""
+	}
+	if _, err := tx.ExecContext(rq.ctx, `INSERT INTO s3_buckets (name, account, region, created, versioning, object_lock, kind) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		rq.bucket, rq.caller.Account, region, s.now().UnixMilli(), versioning, lock, kind); err != nil {
 		return err
 	}
 	// New buckets have BucketOwnerEnforced unless the request says otherwise.

@@ -544,6 +544,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		service = "cloudwatch"
 	}
 	principal := service + ".amazonaws.com"
+	if service == "s3" && strings.HasPrefix(source.Resource, "job/") {
+		principal = "batchoperations.s3.amazonaws.com" // S3 Batch Operations jobs
+	}
 	if service == "cloudwatch" && dest.Service == "lambda" {
 		principal = "lambda.alarms.cloudwatch.amazonaws.com"
 	}

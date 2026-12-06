@@ -36,7 +36,14 @@ type Service struct {
 	targets *awslocal.Targets
 	now     func() time.Time
 	table   *protocol.Table
+	pending pendingGets // Object Lambda GETs waiting for WriteGetObjectResponse
+	// dockerHost makes the presigned URLs Object Lambda gives functions name
+	// host.docker.internal for a loopback edge, so a function in a container can reach it.
+	dockerHost bool
 }
+
+// SetDockerCallbacks makes URLs handed to Lambda containers reach the host.
+func (s *Service) SetDockerCallbacks(on bool) { s.dockerHost = on }
 
 // Open opens S3's state. targets carries event notifications; it may be nil.
 func Open(stateDir string, targets *awslocal.Targets, now func() time.Time) (*Service, error) {
@@ -133,7 +140,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	b.WriteString("</Code><Message>")
 	xml.EscapeText(&b, []byte(e.message))
 	b.WriteString("</Message>")
-	for _, k := range []string{"BucketName", "Key", "VersionId", "UploadId", "Condition"} {
+	for _, k := range []string{"BucketName", "Key", "VersionId", "UploadId", "Condition", "StorageClass", "AccessTier"} {
 		if v, ok := e.resource[k]; ok {
 			fmt.Fprintf(&b, "<%s>", k)
 			xml.EscapeText(&b, []byte(v))
@@ -180,7 +187,13 @@ func target(r *http.Request) (bucket, key string) {
 	}
 	host = strings.ToLower(host)
 	vhost := ""
-	if ap := accessPointHost(host); ap != "" {
+	if d := directoryHost(host); d != "" {
+		vhost = d
+	} else if alias := mrapHost(host); alias != "" {
+		vhost = alias
+	} else if olap := objectLambdaHost(host); olap != "" {
+		vhost = olap
+	} else if ap := accessPointHost(host); ap != "" {
 		vhost = ap
 	} else if i := strings.Index(host, ".s3."); i > 0 {
 		vhost = host[:i]
@@ -203,6 +216,9 @@ func target(r *http.Request) (bucket, key string) {
 	if arn, key, ok := accessPointPath(rest); ok {
 		return arn, key
 	}
+	if arn, key, ok := objectLambdaPath(rest); ok {
+		return arn, key
+	}
 	b, k, _ := strings.Cut(rest, "/")
 	return unescape(b), unescape(k)
 }
@@ -221,11 +237,17 @@ func operation(method string, bucket, key string, q url.Values, h http.Header) s
 	has := func(s string) bool { _, ok := q[s]; return ok }
 	if bucket == "" {
 		if method == http.MethodGet {
+			if q.Get("x-id") == "ListDirectoryBuckets" {
+				return "ListDirectoryBuckets"
+			}
 			return "ListBuckets"
 		}
 		return ""
 	}
 	if key == "" {
+		if method == http.MethodGet && has("session") {
+			return "CreateSession"
+		}
 		if has("intelligent-tiering") {
 			switch method {
 			case http.MethodGet:
@@ -376,6 +398,9 @@ func init() {
 		"AbortMultipartUpload":    (*Service).abortMultipartUpload,
 		"ListParts":               (*Service).listParts,
 		"ListMultipartUploads":    (*Service).listMultipartUploads,
+		"RestoreObject":           (*Service).restoreObject,
+		"CreateSession":           (*Service).createSession,
+		"ListDirectoryBuckets":    (*Service).listDirectoryBuckets,
 	}
 	for _, sub := range bucketSubresources {
 		sub := sub
@@ -390,9 +415,23 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveControl(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == "/WriteGetObjectResponse" && r.Header.Get("X-Amz-Request-Token") != "" {
+		s.writeGetObjectResponse(w, r)
+		return
+	}
 	bucket, key := target(r)
 	rq := &req{r: r, ctx: r.Context(), caller: protocol.CallerFrom(r.Context()), bucket: bucket, key: key, q: r.URL.Query()}
 	if err := s.checkPresigned(rq); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if strings.HasPrefix(rq.bucket, "arn:aws:s3-object-lambda:") {
+		if err := s.serveObjectLambda(w, rq, rq.bucket); err != nil {
+			writeError(w, r, err)
+		}
+		return
+	}
+	if err := s.routeMRAP(rq); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -415,6 +454,18 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeError(w, r, s3Errorf(400, "InvalidRequest", "This operation is not supported on an access point."))
 			return
+		}
+	}
+	if isDirectoryBucketName(rq.bucket) {
+		if directoryUnsupported(op) {
+			writeError(w, r, directoryNotImplemented())
+			return
+		}
+		if op == "ListObjectsV2" {
+			if err := checkDirectoryList(rq.q.Get("prefix"), rq.q.Get("delimiter")); err != nil {
+				writeError(w, r, err)
+				return
+			}
 		}
 	}
 	h, ok := handlers[op]

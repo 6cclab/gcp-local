@@ -63,6 +63,13 @@ var aliases = map[string]map[string]string{
 		"HeadObject": "s3:GetObject", "DeleteObjects": "s3:DeleteObject", "CopyObject": "s3:PutObject",
 		"CreateMultipartUpload": "s3:PutObject", "UploadPart": "s3:PutObject", "UploadPartCopy": "s3:PutObject",
 		"CompleteMultipartUpload": "s3:PutObject", "ListParts": "s3:ListMultipartUploadParts",
+		// Directory buckets are authorized by s3express actions.
+		"CreateSession": "s3express:CreateSession", "CreateDirectoryBucket": "s3express:CreateBucket",
+		"DeleteDirectoryBucket": "s3express:DeleteBucket", "ListDirectoryBuckets": "s3express:ListAllMyDirectoryBuckets",
+		"GetDirectoryBucketPolicy": "s3express:GetBucketPolicy", "PutDirectoryBucketPolicy": "s3express:PutBucketPolicy",
+		"DeleteDirectoryBucketPolicy": "s3express:DeleteBucketPolicy",
+		// Object Lambda access points are authorized by s3-object-lambda actions.
+		"ObjectLambdaGetObject": "s3-object-lambda:GetObject", "ObjectLambdaListBucket": "s3-object-lambda:ListBucket",
 		// Bucket subresources whose action names differ from the operation's. S3 checks
 		// a Delete* call against the matching Put* permission.
 		"GetBucketCors": "s3:GetBucketCORS", "PutBucketCors": "s3:PutBucketCORS", "DeleteBucketCors": "s3:PutBucketCORS",

@@ -9,7 +9,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = "https://servicereference.us-east-1.amazonaws.com"
 SERVICES = """cloudwatch cognito-idp cognito-identity dynamodb ecr elasticache events firehose iam
-kinesis kms lambda logs s3 s3express secretsmanager ses sns sqs ssm states sts
+kinesis kms lambda logs s3 s3express s3tables s3-object-lambda secretsmanager ses sns sqs ssm states sts
 apigateway cloudformation rds rds-db route53 ec2 ecs eks elasticloadbalancing autoscaling execute-api scheduler organizations sso sso-directory identitystore account""".split()
 
 def fetch(entry):

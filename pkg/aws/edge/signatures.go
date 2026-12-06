@@ -18,6 +18,12 @@ func (e *Edge) VerifySignatures(clock func() time.Time) {
 func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, issued bool) *signature.Error {
 	q := r.URL.Query()
 	auth := r.Header.Get("Authorization")
+	// SigV4A signatures (Multi-Region Access Points) and directory bucket
+	// session signatures are accepted without checking: aws-local can't verify
+	// ECDSA keys or session secrets it didn't hand out.
+	if strings.HasPrefix(auth, protocol.SigV4A) || q.Get("X-Amz-Algorithm") == protocol.SigV4A || r.Header.Get("X-Amz-S3session-Token") != "" {
+		return nil
+	}
 	signed := strings.HasPrefix(auth, "AWS") || q.Has("X-Amz-Algorithm") || q.Has("X-Amz-Credential") || q.Has("AWSAccessKeyId")
 	if !signed {
 		return nil
