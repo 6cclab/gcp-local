@@ -2,6 +2,7 @@ package apigateway
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gcp-local/pkg/aws/apigateway/internal/gateway"
 	"gcp-local/pkg/aws/awslocal"
@@ -102,6 +104,42 @@ func privateKind(uri string) string {
 		return "cloudmap"
 	}
 	return ""
+}
+
+var (
+	systemRootsOnce sync.Once
+	systemRoots     *x509.CertPool
+)
+
+// trustedRoots is the pool an integration of an account's API checks server
+// certificates against: the system roots and the account's ACM CA, as ACM
+// certificates are publicly trusted in AWS. nil means the system roots.
+func (s *Service) trustedRoots(account string) *x509.CertPool {
+	systemRootsOnce.Do(func() {
+		systemRoots, _ = x509.SystemCertPool()
+		if systemRoots == nil {
+			systemRoots = x509.NewCertPool()
+		}
+	})
+	if s.opts.TrustedRoots == nil {
+		return nil
+	}
+	extra := s.opts.TrustedRoots(account)
+	if len(extra) == 0 {
+		return nil
+	}
+	pool := systemRoots.Clone()
+	for _, c := range extra {
+		pool.AddCert(c)
+	}
+	return pool
+}
+
+// withTLS sets how requests of an account's API check HTTPS targets: against
+// the trusted roots, or not at all when the integration's tlsConfig says so.
+func (s *Service) withTLS(ctx context.Context, account string, integration doc) context.Context {
+	insecure, _ := obj(integration, "tlsConfig")["insecureSkipVerification"].(bool)
+	return gateway.WithTLS(ctx, s.trustedRoots(account), insecure)
 }
 
 func (s *Service) privateTargets() PrivateTargets {

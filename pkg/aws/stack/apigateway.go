@@ -3,6 +3,7 @@ package stack
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 
+	"gcp-local/pkg/aws/acm"
 	"gcp-local/pkg/aws/apigateway"
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/ec2"
@@ -64,6 +66,16 @@ func init() {
 			Edge: func() http.Handler { return s.Edge },
 			// VPC links reach aws-local's load balancers and Cloud Map services.
 			Targets: s.privateTargets,
+			// ACM certificates are publicly trusted in AWS: API Gateway trusts
+			// the account's local ACM CA, which signs them here.
+			TrustedRoots: func(account string) []*x509.Certificate {
+				if a, ok := Lookup[*acm.Service](s, "acm"); ok && s.cfg.Enabled("acm") {
+					if ca, err := a.AuthorityCertificate(account); err == nil && ca != nil {
+						return []*x509.Certificate{ca}
+					}
+				}
+				return nil
+			},
 			// A private API checks the VPC endpoint a request names against EC2.
 			// Without EC2 there is nothing to check against: any endpoint is accepted.
 			VPCEndpoint: func(account, region, id string) (string, bool) {
