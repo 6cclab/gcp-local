@@ -34,3 +34,16 @@ func (d *Docker) RemoveVolumes(ctx context.Context, labels map[string]string) er
 	}
 	return d.run(ctx, nil, append([]string{"volume", "rm", "-f"}, names...)...)
 }
+
+// CreateMemoryVolume creates a tmpfs shared by the containers of one instance.
+func (d *Docker) CreateMemoryVolume(ctx context.Context, name, size string, labels map[string]string) error {
+	opts := "mode=1777"
+	if size != "" {
+		opts += ",size=" + size
+	}
+	args := []string{"volume", "create", "--driver", "local", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", "o=" + opts}
+	for _, key := range SortedKeys(labels) {
+		args = append(args, "--label", key+"="+labels[key])
+	}
+	return d.run(ctx, nil, append(args, name)...)
+}

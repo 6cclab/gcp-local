@@ -66,36 +66,25 @@ func parseServiceName(name string) (serviceName, error) {
 	return serviceName{project, location, p[5]}, nil
 }
 
-// validateService checks what gcp-local can run: one container from an
-// image, configured with environment variables, a port, and a command.
 // connectionName is a Cloud SQL instance's PROJECT:REGION:INSTANCE.
 var connectionName = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]:[a-z]+-[a-z]+[0-9]+:[a-z][a-z0-9-]*$`)
 
-// checkVolumes accepts Cloud SQL volumes, the one kind gcp-local mounts:
-// each Cloud SQL instance's socket, at the path the container mounts it.
 func checkVolumes(vols []*runpb.Volume, mounts []*runpb.VolumeMount) error {
-	cloudSQL := map[string]bool{}
+	names := map[string]bool{}
 	for _, v := range vols {
-		sql := v.GetCloudSqlInstance()
-		if sql == nil {
-			return status.Errorf(codes.Unimplemented, "gcp-local mounts Cloud SQL volumes only; volume %q is another kind.", v.Name)
+		if !serviceIDPattern.MatchString(v.Name) || names[v.Name] || v.VolumeType == nil {
+			return status.Errorf(codes.InvalidArgument, "Invalid volume %q.", v.Name)
 		}
-		for _, inst := range sql.Instances {
+		for _, inst := range v.GetCloudSqlInstance().GetInstances() {
 			if !connectionName.MatchString(inst) {
 				return status.Errorf(codes.InvalidArgument, "Invalid Cloud SQL instance %q in volume %q: use PROJECT:REGION:INSTANCE.", inst, v.Name)
 			}
 		}
-		cloudSQL[v.Name] = true
+		names[v.Name] = true
 	}
-	for i, m := range mounts {
-		if !cloudSQL[m.Name] {
-			return status.Errorf(codes.InvalidArgument, "Volume mount %q doesn't match any volume in the template.", m.Name)
-		}
-		if !strings.HasPrefix(m.MountPath, "/") {
-			return status.Errorf(codes.InvalidArgument, "Volume mount %q needs an absolute mount_path.", m.Name)
-		}
-		if i > 0 {
-			return status.Error(codes.Unimplemented, "gcp-local mounts Cloud SQL sockets at one path per container.")
+	for _, m := range mounts {
+		if !names[m.Name] || !strings.HasPrefix(m.MountPath, "/") {
+			return status.Errorf(codes.InvalidArgument, "Volume mount %q needs a matching volume and an absolute mount_path.", m.Name)
 		}
 	}
 	return nil
@@ -111,21 +100,39 @@ func cloudSQLMounts(stateKey string, mounts []*runpb.VolumeMount) map[string]str
 }
 
 func validateService(s *runpb.Service) error {
-	if s.GetBuildConfig() != nil && s.GetBuildConfig().GetSourceLocation() != "" {
-		return status.Error(codes.Unimplemented, "gcp-local doesn't build Cloud Run services from source. Build the image and deploy that.")
-	}
+
 	t := s.GetTemplate()
 	if t == nil || len(t.Containers) == 0 {
 		return status.Error(codes.InvalidArgument, "The service needs a template with a container.")
 	}
-	if len(t.Containers) > 1 {
-		return status.Error(codes.Unimplemented, "gcp-local runs one container per service; sidecars aren't emulated.")
+	if t.MaxInstanceRequestConcurrency < 0 || t.MaxInstanceRequestConcurrency > 1000 {
+		return status.Error(codes.InvalidArgument, "Maximum instance request concurrency must be between 1 and 1000.")
 	}
-	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
+	minimum, maximum := t.GetScaling().GetMinInstanceCount(), t.GetScaling().GetMaxInstanceCount()
+	if minimum < 0 || maximum < 0 || maximum > 0 && minimum > maximum {
+		return status.Error(codes.InvalidArgument, "Minimum instance count must be between zero and maximum instance count.")
+	}
+	if _, err := startOrder(t.Containers); err != nil {
 		return err
 	}
-	c := t.Containers[0]
-	if c.Image == "" {
+	var ports int
+	for _, c := range t.Containers {
+		ports += len(c.Ports)
+		if err := checkVolumes(t.Volumes, c.VolumeMounts); err != nil {
+			return err
+		}
+		if err := validateContainer(c, c == t.Containers[ingressIndex(t.Containers)] && s.GetBuildConfig().GetSourceLocation() != ""); err != nil {
+			return err
+		}
+	}
+	if ports > 1 || ports == 0 && len(t.Containers) > 1 {
+		return status.Error(codes.InvalidArgument, "Exactly one container must expose the ingress port.")
+	}
+	return validateTraffic(s.Traffic)
+}
+
+func validateContainer(c *runpb.Container, source bool) error {
+	if c.Image == "" && !source {
 		return status.Error(codes.InvalidArgument, "The container needs an image.")
 	}
 	if len(c.Ports) > 1 {
@@ -144,21 +151,13 @@ func validateService(s *runpb.Service) error {
 			return status.Errorf(codes.InvalidArgument, "Environment variable %s needs value_source.secret_key_ref.secret.", e.Name)
 		}
 	}
-	for _, tt := range s.Traffic {
-		latest := tt.Type == runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST
-		if !latest && tt.Percent > 0 {
-			return status.Error(codes.Unimplemented, "gcp-local sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
-		}
-		if latest && tt.Percent != 100 && tt.Percent != 0 {
-			return status.Error(codes.Unimplemented, "gcp-local sends all traffic to the latest revision; splitting traffic between revisions isn't emulated.")
-		}
-	}
+
 	return nil
 }
 
 // containerPort is the port the service's container listens on.
 func containerPort(s *runpb.Service) string {
-	for _, p := range s.GetTemplate().GetContainers()[0].GetPorts() {
+	for _, p := range s.GetTemplate().GetContainers()[ingressIndex(s.Template.Containers)].GetPorts() {
 		if p.ContainerPort > 0 {
 			return strconv.Itoa(int(p.ContainerPort))
 		}
@@ -190,7 +189,8 @@ func parseHost(host string) (serviceName, bool) {
 	if len(p) != 4 || p[3] != "localhost" {
 		return serviceName{}, false
 	}
-	n, err := parseServiceName("projects/" + p[2] + "/locations/" + p[1] + "/services/" + p[0])
+	_, id := splitTarget(p[0])
+	n, err := parseServiceName("projects/" + p[2] + "/locations/" + p[1] + "/services/" + id)
 	return n, err == nil
 }
 
@@ -236,13 +236,15 @@ func fillDefaults(s *runpb.Service, n serviceName, baseURL string, generation in
 	if t.Scaling.MaxInstanceCount == 0 {
 		t.Scaling.MaxInstanceCount = 100
 	}
-	c := t.Containers[0]
-	if c.Resources == nil {
-		c.Resources = &runpb.ResourceRequirements{CpuIdle: true}
+	for _, c := range t.Containers {
+		if c.Resources == nil {
+			c.Resources = &runpb.ResourceRequirements{CpuIdle: true}
+		}
+		if len(c.Resources.Limits) == 0 {
+			c.Resources.Limits = map[string]string{"cpu": "1000m", "memory": "512Mi"}
+		}
 	}
-	if len(c.Resources.Limits) == 0 {
-		c.Resources.Limits = map[string]string{"cpu": "1000m", "memory": "512Mi"}
-	}
+	c := t.Containers[ingressIndex(t.Containers)]
 	if len(c.Ports) == 0 {
 		c.Ports = []*runpb.ContainerPort{{Name: "http1", ContainerPort: 8080}}
 	}
@@ -268,10 +270,7 @@ func markReady(s *runpb.Service, revision string, now time.Time) {
 		{Type: "RoutesReady", State: runpb.Condition_CONDITION_SUCCEEDED, LastTransitionTime: ts},
 		{Type: "ConfigurationsReady", State: runpb.Condition_CONDITION_SUCCEEDED, LastTransitionTime: ts},
 	}
-	s.TrafficStatuses = nil
-	for _, t := range s.Traffic {
-		s.TrafficStatuses = append(s.TrafficStatuses, &runpb.TrafficTargetStatus{Type: t.Type, Revision: t.Revision, Percent: t.Percent, Tag: t.Tag})
-	}
+
 }
 
 // markFailed records a deploy that failed.
@@ -299,7 +298,7 @@ func revisionOf(s *runpb.Service, id string, now time.Time) *runpb.Revision {
 		Labels: t.Labels, Annotations: t.Annotations, CreateTime: ts, UpdateTime: ts,
 		LaunchStage: s.LaunchStage, Service: s.Name, Scaling: t.Scaling,
 		MaxInstanceRequestConcurrency: t.MaxInstanceRequestConcurrency, Timeout: t.Timeout,
-		ServiceAccount: t.ServiceAccount, Containers: t.Containers, ExecutionEnvironment: t.ExecutionEnvironment,
+		Volumes: t.Volumes, VpcAccess: t.VpcAccess, ServiceAccount: t.ServiceAccount, Containers: t.Containers, ExecutionEnvironment: t.ExecutionEnvironment,
 		ObservedGeneration: 1,
 		Conditions:         []*runpb.Condition{{Type: "Ready", State: runpb.Condition_CONDITION_SUCCEEDED, LastTransitionTime: ts}},
 	}

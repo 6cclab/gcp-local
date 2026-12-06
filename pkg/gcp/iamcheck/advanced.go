@@ -15,28 +15,42 @@ import (
 
 // DenyTarget extracts a project and optional policy ID from an IAM v2 name.
 func DenyTarget(name string) (project, id string, ok bool) {
+	attachment, id, ok := DenyAttachment(name)
+	project, isProject := strings.CutPrefix(attachment, "projects/")
+	return project, id, ok && isProject
+}
+
+// DenyAttachment extracts what a deny policy is attached to, as a resource
+// name ("projects/p", "folders/123" or "organizations/9"), and the optional
+// policy ID from an IAM v2 name such as
+// policies/cloudresourcemanager.googleapis.com%2Ffolders%2F123/denypolicies/id.
+func DenyAttachment(name string) (attachment, id string, ok bool) {
 	name, err := url.PathUnescape(name)
 	if err != nil {
 		return "", "", false
 	}
-	name, ok = strings.CutPrefix(name, "policies/cloudresourcemanager.googleapis.com/projects/")
+	name, ok = strings.CutPrefix(name, "policies/cloudresourcemanager.googleapis.com/")
 	if !ok {
 		return "", "", false
 	}
-	project, id, ok = strings.Cut(name, "/denypolicies")
-	if !ok || project == "" || strings.Contains(project, "/") {
+	attachment, id, ok = strings.Cut(name, "/denypolicies")
+	kind, target, _ := strings.Cut(attachment, "/")
+	if !ok || target == "" || strings.Contains(target, "/") || (kind != "projects" && kind != "folders" && kind != "organizations") {
 		return "", "", false
 	}
 	if id != "" {
 		id, ok = strings.CutPrefix(id, "/")
 	}
-	return project, id, ok && !strings.Contains(id, "/")
+	return attachment, id, ok && !strings.Contains(id, "/")
 }
 
 func denyPrincipal(p Principal, candidate string) bool {
 	switch candidate {
 	case "principalSet://goog/public:all":
 		return true
+	}
+	if group, ok := strings.CutPrefix(candidate, "principalSet://goog/group/"); ok {
+		return p.InGroup(group)
 	}
 	kind, subject, _ := strings.Cut(p.Member, ":")
 	switch kind {
@@ -83,6 +97,7 @@ func deniedBy(p Principal, permission string, attrs iamcondition.Attributes, pol
 var resourceTypes = map[string]string{
 	"projects": "Project", "buckets": "Bucket", "objects": "Object",
 	"secrets": "Secret", "versions": "SecretVersion",
+	"folders": "Folder", "organizations": "Organization",
 	"topics": "Topic", "subscriptions": "Subscription", "snapshots": "Snapshot",
 	"keyRings": "KeyRing", "cryptoKeys": "CryptoKey", "cryptoKeyVersions": "CryptoKeyVersion", "importJobs": "ImportJob",
 	"queues": "Queue", "tasks": "Task", "serviceAccounts": "ServiceAccount", "keys": "ServiceAccountKey", "roles": "Role",
@@ -104,7 +119,7 @@ func (g *Guard) attributes(permission, resource string) iamcondition.Attributes 
 			break
 		}
 	}
-	if kind == "Project" {
+	if kind == "Project" || kind == "Folder" || kind == "Organization" {
 		service = "resourcemanager"
 	} else if service == "secretmanager" && len(parts) > 1 {
 		// Secret Manager's condition names use the project number.
@@ -117,14 +132,27 @@ func (g *Guard) attributes(permission, resource string) iamcondition.Attributes 
 	return iamcondition.Attributes{Time: now(), Name: resource, Type: domain + "/" + kind, Service: domain}
 }
 
-func (g *Guard) allowedOn(p Principal, permission, project string, attrs iamcondition.Attributes, policies ...*iampb.Policy) bool {
+// allowedOn reports whether p holds permission under policies. scope is the
+// project ("projects/ID"), folder or organization the resource is in: the
+// deny policies attached to it and to everything above it are checked
+// first, and any one of them denies. "" skips them.
+func (g *Guard) allowedOn(p Principal, permission, scope string, attrs iamcondition.Attributes, policies ...*iampb.Policy) bool {
 	if p.Admin {
 		return true
 	}
-	if g.opts.DenyPolicies != nil && project != "" {
-		denies, err := g.opts.DenyPolicies(project)
-		if err != nil || deniedBy(p, permission, attrs, denies) {
-			return false
+	p = g.withGroups(p)
+	if g.opts.DenyPolicies != nil && scope != "" {
+		attached := []string{scope}
+		if g.opts.Hierarchy != nil {
+			attached = append(attached, g.opts.Hierarchy.Ancestors(scope)...)
+		}
+		for _, name := range attached {
+			// The deny policies of a project are looked up by its ID; those
+			// of a folder or the organization by their name.
+			denies, err := g.opts.DenyPolicies(strings.TrimPrefix(name, "projects/"))
+			if err != nil || deniedBy(p, permission, attrs, denies) {
+				return false
+			}
 		}
 	}
 	return g.evaluator().allowed(p, permission, attrs, policies...)

@@ -34,6 +34,16 @@ type IAMConfig struct {
 	Enforce bool `json:"enforce"`
 }
 
+// OrganizationConfig is the one Google Cloud organization a gcp-local home
+// has. With no ID there is none, and projects stay outside any hierarchy
+// unless they name a folder that exists.
+type OrganizationConfig struct {
+	// ID is the numeric organization ID, as in organizations/ID.
+	ID string `json:"id,omitempty"`
+	// DisplayName is the organization's primary domain, such as example.com.
+	DisplayName string `json:"display_name,omitempty"`
+}
+
 // CloudSQLConfig configures the Cloud SQL connector listener.
 type CloudSQLConfig struct {
 	ConnectorPort    int    `json:"connector_port"`
@@ -67,8 +77,19 @@ type DataprocConfig struct {
 	MaxWorkers int `json:"max_workers"`
 }
 
+// FirestoreConfig configures index checks on Firestore and Datastore queries.
+type FirestoreConfig struct {
+	RequireIndexes *bool `json:"require_indexes,omitempty"`
+}
+
+// IndexesRequired reports whether to check queries against the Admin indexes.
+func (c FirestoreConfig) IndexesRequired() bool {
+	return c.RequireIndexes == nil || *c.RequireIndexes
+}
+
 // Config is the application configuration.
 type Config struct {
+	Firestore      FirestoreConfig          `json:"firestore"`
 	DefaultProject string                   `json:"default_project"`
 	PortBase       int                      `json:"port_base"`
 	StateDir       string                   `json:"state_dir"`
@@ -78,6 +99,7 @@ type Config struct {
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	Compute        ComputeConfig            `json:"compute"`
 	IAM            IAMConfig                `json:"iam"`
+	Organization   OrganizationConfig       `json:"organization"`
 	Dataproc       DataprocConfig           `json:"dataproc"`
 	// Projects holds per-project settings, by project ID.
 	Projects map[string]ProjectConfig `json:"projects,omitempty"`
@@ -149,8 +171,9 @@ type fileConfig struct {
 		ConnectorPort    *int   `json:"connector_port"`
 		ConnectorAddress string `json:"connector_address"`
 	} `json:"cloud_sql"`
-	Compute  *ComputeConfig `json:"compute"`
-	Dataproc *struct {
+	Organization *OrganizationConfig `json:"organization"`
+	Compute      *ComputeConfig      `json:"compute"`
+	Dataproc     *struct {
 		MaxWorkers *int `json:"max_workers"`
 	} `json:"dataproc"`
 	Projects map[string]ProjectConfig `json:"projects"`
@@ -194,6 +217,9 @@ func LoadFile(path string) (*Config, error) {
 	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
+	}
+	if fc.Organization != nil {
+		cfg.Organization = *fc.Organization
 	}
 	if len(fc.VertexAI) != 0 {
 		if err := json.Unmarshal(fc.VertexAI, &cfg.VertexAI); err != nil {
@@ -304,6 +330,14 @@ func (c *Config) Validate() error {
 	if c.GKE.MaxNodesPerPool < 0 {
 		return errors.New("gke.max_nodes_per_pool must be positive")
 	}
+	if o := c.Organization; o.ID != "" || o.DisplayName != "" {
+		if !projectNumberPattern.MatchString(o.ID) {
+			return fmt.Errorf("organization.id %q isn't an organization ID: use up to 18 digits, not starting with 0", o.ID)
+		}
+		if o.DisplayName == "" {
+			return errors.New("organization.display_name is empty: set the organization's domain, such as example.com")
+		}
+	}
 	owner := map[string]string{} // number → project
 	for id, pc := range c.Projects {
 		if err := ValidateProjectID(id); err != nil {
@@ -405,6 +439,11 @@ func ResolveProject(stateDir, idOrNumber string) (string, bool) {
 	}
 	return "", false
 }
+
+// HierarchyProject is the project name the operations of folder and
+// organization policies are filed under, because operation names start
+// with projects/ID. No project has it: it isn't listed.
+const HierarchyProject = "gcp-local-hierarchy"
 
 var projectIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 

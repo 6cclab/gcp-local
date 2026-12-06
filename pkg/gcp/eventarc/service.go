@@ -695,6 +695,8 @@ func (s *Service) Summaries(project string) []TriggerSummary {
 		switch {
 		case src.Bucket != "":
 			sum.Source = "bucket " + src.Bucket
+		case firestore.EntityEventType(src.EventType):
+			sum.Source = "entities " + src.Firestore.Document
 		case firestore.EventType(src.EventType):
 			sum.Source = "documents " + src.Firestore.Document
 		default:

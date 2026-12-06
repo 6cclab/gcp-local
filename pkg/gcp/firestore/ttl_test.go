@@ -2,6 +2,7 @@ package firestore
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,7 +14,9 @@ import (
 func TestTTLSweep(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	e := openWith(t, t.TempDir(), func(o *Options) { o.Now = func() time.Time { return now } })
+	var clock atomic.Int64
+	clock.Store(now.UnixNano())
+	e := openWith(t, t.TempDir(), func(o *Options) { o.Now = func() time.Time { return time.Unix(0, clock.Load()) } })
 	c := e.client("my-project")
 	a := e.adminClient()
 	const group = "projects/my-project/databases/(default)/collectionGroups/sessions"
@@ -95,6 +98,7 @@ func TestTTLSweep(t *testing.T) {
 	// Time passes: the two documents an hour away expire. The clock decides,
 	// not the wall clock.
 	now = now.Add(time.Hour)
+	clock.Store(now.UnixNano())
 	if n, err := e.svc.ExpireDocuments(ctx); err != nil || n != 2 {
 		t.Fatalf("sweep an hour later: %d %v", n, err)
 	}

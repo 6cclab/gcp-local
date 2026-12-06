@@ -72,3 +72,12 @@ func (s *Service) WriteObject(bucket, name, contentType string, r io.Reader) err
 	}
 	return err
 }
+
+// BucketDirectory returns the directory holding a bucket's generation files.
+func (s *Service) BucketDirectory(bucket string) (string, error) {
+	b, err := s.GetBucket(bucket, conditions{})
+	if err != nil {
+		return "", err
+	}
+	return s.bucketDir(b.Project, bucket), nil
+}
