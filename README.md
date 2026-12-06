@@ -632,8 +632,29 @@ gcp-local adds what the emulator lacks:
 
 - A dataset's access list, creation and modification times, and etag, which Terraform reads. A new
   dataset gets BigQuery's default access list (owners, writers and readers of the project).
-- IAM policies on tables, for `google_bigquery_table_iam_*`. They're stored and returned, and checked
-  when [IAM is enforced](#enforcing-iam). Dataset access lists aren't.
+- Table and routine IAM policies, checked when [IAM is enforced](#enforcing-iam). Dataset IAM
+  uses the dataset's access list for storing and returning bindings.
+- Cross-project GoogleSQL reads and joins. gcp-local snapshots each referenced remote table in
+  its owning project and includes the snapshot in the query. Existing project databases stay
+  in place. Expanded cross-project queries have a 1 MB SQL limit.
+- SQL routines and row access policy management. In direct GoogleSQL reads, the predicates
+  from policies that grant the caller access are OR'd together. A table with policies requires a
+  matching grant even for a project owner. With IAM enforcement off, the local caller is
+  `user:gcp-local@localhost`. Use the REST API to manage row access policies.
+- BigQuery Storage Read and Write over gRPC on the BigQuery port. Read sessions take a
+  snapshot, accept a top-level field projection and row restriction, and stream Arrow or
+  Avro with offsets and stream splitting. Proto rows can be appended to default, committed,
+  pending or buffered streams. Read sessions and uncommitted stream state live in memory.
+- Data Transfer, Reservation and Connection over REST and gRPC. Transfer configs and runs,
+  reservations, capacity commitments, assignments, and Cloud SQL, Cloud Resource, and Spark
+  connections persist. Cloud SQL credentials are encrypted at rest. Reservation resources
+  have no effect on query capacity or pricing. Connections store configuration without
+  opening external connections.
+- Scheduled queries run on the service clock, using UTC. The schedule supports intervals
+  such as `every 5 minutes`, weekday and monthly schedules, and daily time windows.
+  `WRITE_APPEND` adds rows. `WRITE_TRUNCATE` replaces the rows of an existing table with a
+  compatible schema. Other data sources store their configurations and record a failed run
+  when due. Transfer notification settings are stored.
 - Load jobs from gcp-local's Cloud Storage (`gs://bucket/file.csv`), and from a file the client
   uploads.
 - `projects.getServiceAccount`, for `google_bigquery_default_service_account`.
@@ -665,13 +686,39 @@ bq, err := bigquery.NewClient(ctx, "my-project",
 	option.WithoutAuthentication())
 ```
 
-For Terraform, `gcp-local terraform` sets `big_query_custom_endpoint`. What isn't emulated:
+To use the Storage Read API from Go, enable it on the REST client above with a separate gRPC
+endpoint, using the same BigQuery port:
 
-- Queries can't read another project's tables: each project's emulator only has its own.
-- Listing routines and row access policies answers 501. The Storage Read and Write APIs, and the
-  Data Transfer, Reservation and Connection APIs, aren't emulated.
-- Writes to a project run one at a time, since the emulator's database doesn't take concurrent
-  writes. Reads run side by side.
+```go
+err = bq.EnableStorageReadClient(ctx,
+    option.WithEndpoint("localhost:9022"),
+    option.WithoutAuthentication(),
+    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+```
+
+In Python, pass a Storage client with an insecure local channel to `to_dataframe`:
+
+```python
+import grpc
+from google.cloud import bigquery_storage_v1
+from google.cloud.bigquery_storage_v1.services.big_query_read.transports import BigQueryReadGrpcTransport
+
+with grpc.insecure_channel("localhost:9022") as channel:
+    transport = BigQueryReadGrpcTransport(channel=channel)
+    reader = bigquery_storage_v1.BigQueryReadClient(transport=transport)
+    table = bq.get_table("my-project.analytics.orders")
+    frame = bq.list_rows(table).to_dataframe(bqstorage_client=reader)
+```
+
+`gcp-local terraform` sets the BigQuery, Data Transfer, Reservation and Connection custom
+endpoints. The [BigQuery example](examples/gcp/terraform/bigquery) creates resources in all
+four APIs.
+
+The GoogleSQL rewrite handles direct table references in `FROM` and `JOIN`, including nested
+queries. It cannot resolve tables hidden behind views, routines, wildcard tables or dynamic SQL,
+or rewrite cross-project write targets. Row access policies are applied on direct GoogleSQL
+reads and Storage Read. Policy predicates and Storage Read restrictions support scalar
+expressions. Writes to each emulator run one at a time.
 
 ## Cloud Tasks
 

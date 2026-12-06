@@ -647,7 +647,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		// The emulators reach Cloud Storage (load and extract jobs) through
 		// BigQuery's own port, which mends CSV loads on the way.
 		env := map[string]string{"STORAGE_EMULATOR_HOST": "http://host.docker.internal:" + strconv.Itoa(cfg.Services["bigquery"].Port)}
-		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}); err != nil {
+		opts := bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}
+		if enforce.on {
+			opts.TransferCaller = enforce.guard.BigQueryTransferCaller
+		}
+		if bqSvc, err = bigquery.Open(cfg.StateDir, opts); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
 		defer func() { closePubSub(); closeLogging(); bqSvc.Close() }()
@@ -1012,6 +1016,27 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}()
 		defer func() { stopWorker(); <-done }()
 	}
+	if bqSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					if err := bqSvc.Tick(worker); err != nil && worker.Err() == nil {
+						fmt.Fprintln(cmd.ErrOrStderr(), "Advance BigQuery transfers:", err)
+					}
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+
 	if cfg.Services["logging"].Enabled {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})
