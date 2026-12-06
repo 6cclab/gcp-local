@@ -16,7 +16,7 @@ import (
 
 	"gcp-local/pkg/aws/awstest"
 	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/containers"
+	"gcp-local/pkg/aws/lambda/lambdatest"
 	"gcp-local/pkg/containers/containerstest"
 )
 
@@ -91,23 +91,21 @@ func TestClientFunctionURLConfigs(t *testing.T) {
 func TestFunctionURLHTTP(t *testing.T) {
 	fake := containerstest.New()
 	events := make(chan map[string]any, 4)
-	fake.Handler = func(c containers.Container) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var event map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-				http.Error(w, err.Error(), 400)
-				return
-			}
-			event["executedVersion"] = c.Env["AWS_LAMBDA_FUNCTION_VERSION"]
-			events <- event
-			if event["rawPath"] == "/fail" {
-				w.Header().Set("Lambda-Runtime-Function-Error-Type", "Unhandled")
-				io.WriteString(w, `{"errorMessage":"private error"}`)
-				return
-			}
-			io.WriteString(w, `{"statusCode":201,"headers":{"x-reply":"yes"},"cookies":["a=1; Path=/","b=2"],"body":"AAE=","isBase64Encoded":true}`)
-		})
-	}
+	// The URL streams its response, so the function runs behind the Runtime API.
+	fake.Handler = lambdatest.Handler(func(inv *lambdatest.Invocation, resp *lambdatest.Response) {
+		var event map[string]any
+		if err := json.Unmarshal(inv.Payload, &event); err != nil {
+			resp.Fail("Runtime.UnmarshalError", err.Error())
+			return
+		}
+		event["executedVersion"] = inv.Env["AWS_LAMBDA_FUNCTION_VERSION"]
+		events <- event
+		if event["rawPath"] == "/fail" {
+			resp.Fail("Error", "private error")
+			return
+		}
+		resp.Reply([]byte(`{"statusCode":201,"headers":{"x-reply":"yes"},"cookies":["a=1; Path=/","b=2"],"body":"AAE=","isBase64Encoded":true}`))
+	})
 	clock := awstest.NewClock()
 	edge, _, _ := setup(t, lambda.Options{Runtime: fake, Now: clock.Now, Random: bytes.NewReader(make([]byte, 32))})
 	const account = "123456789012"
