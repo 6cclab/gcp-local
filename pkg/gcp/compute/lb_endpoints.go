@@ -14,6 +14,9 @@ type lbEndpoint struct {
 	port                      int32
 	capacity                  float64
 	mode                      string
+	external                  bool
+	hybrid                    bool
+	tls                       bool
 }
 
 func (e lbEndpoint) key() string {
@@ -21,6 +24,10 @@ func (e lbEndpoint) key() string {
 }
 
 func (s *Service) vmAddress(ctx context.Context, instance string, port int32) string {
+	return s.vmProtocolAddress(ctx, instance, port, "TCP")
+}
+
+func (s *Service) vmProtocolAddress(ctx context.Context, instance string, port int32, protocol string) string {
 	if port < 1 || port > 65535 {
 		return ""
 	}
@@ -36,10 +43,14 @@ func (s *Service) vmAddress(ctx context.Context, instance string, port int32) st
 	if vm == nil {
 		return ""
 	}
-	if addr, ok := vm.ports.Load(port); ok {
+	key := portString(port)
+	if protocol == "UDP" {
+		key += "/udp"
+	}
+	if addr, ok := vm.ports.Load(key); ok {
 		return addr.(string)
 	}
-	addr, err := runtime.HostPort(ctx, vm.name, portString(port))
+	addr, err := runtime.HostPort(ctx, vm.name, key)
 	host, service, splitErr := net.SplitHostPort(addr)
 	if err != nil || splitErr != nil || !localAddress(host) {
 		return ""
@@ -47,34 +58,41 @@ func (s *Service) vmAddress(ctx context.Context, instance string, port int32) st
 	if p, err := strconv.ParseUint(service, 10, 16); err != nil || p == 0 {
 		return ""
 	}
-	vm.ports.Store(port, addr)
+	vm.ports.Store(key, addr)
 	return addr
 }
 
 func (s *Service) endpoints(ctx context.Context, bs *computepb.BackendService, includeDrained bool) []lbEndpoint {
 	var out []lbEndpoint
 	for _, backend := range bs.Backends {
-		if backend.GetCapacityScaler() <= 0 && !includeDrained {
+		capacity := backendCapacityScaler(backend)
+		if capacity <= 0 && !includeDrained {
 			continue
 		}
 		g, ok := parseRef(backend.GetGroup())
 		if !ok {
 			continue
 		}
-		base := lbEndpoint{group: backend.GetGroup(), capacity: float64(backend.GetCapacityScaler()), mode: backend.GetBalancingMode()}
+		base := lbEndpoint{group: backend.GetGroup(), capacity: capacity, mode: backend.GetBalancingMode()}
 		switch {
 		case g.Collection == "instanceGroups":
 			group, members, err := s.instanceGroup(g.Project, g.Scope, g.Name)
 			if err != nil {
 				continue
 			}
+			var ports []int32
 			for _, named := range group.NamedPorts {
-				if named.GetName() != bs.GetPortName() {
-					continue
+				if named.GetName() == bs.GetPortName() {
+					ports = append(ports, named.GetPort())
 				}
+			}
+			if isPassthroughService(bs) {
+				ports = []int32{0}
+			}
+			for _, port := range ports {
 				for _, instance := range members {
 					ep := base
-					ep.instance, ep.port = instance.GetSelfLink(), named.GetPort()
+					ep.instance, ep.port = instance.GetSelfLink(), port
 					if nics := instance.GetNetworkInterfaces(); len(nics) > 0 {
 						ep.ip = nics[0].GetNetworkIP()
 					}
@@ -82,9 +100,9 @@ func (s *Service) endpoints(ctx context.Context, bs *computepb.BackendService, i
 					out = append(out, ep)
 				}
 			}
-		case g.Collection == "networkEndpointGroups" && strings.HasPrefix(g.Scope, "zones/"):
-			neg, err := s.negs.get(g.Project, g.Scope, g.Name)
-			if err != nil || neg.GetNetworkEndpointType() != "GCE_VM_IP_PORT" {
+		case g.Collection == "networkEndpointGroups":
+			neg, err := s.negs.get(g.Project, negScope(g), g.Name)
+			if err != nil || neg.GetNetworkEndpointType() == "SERVERLESS" {
 				continue
 			}
 			items, err := s.negEndpoints(g)
@@ -96,6 +114,19 @@ func (s *Service) endpoints(ctx context.Context, bs *computepb.BackendService, i
 				ep.instance, ep.ip, ep.port = item.GetInstance(), item.GetIpAddress(), item.GetPort()
 				if ep.instance != "" {
 					ep.addr = s.vmAddress(ctx, ep.instance, ep.port)
+				} else if typ := neg.GetNetworkEndpointType(); typ != "GCE_VM_IP_PORT" {
+					ep.external = true
+					ep.hybrid = typ == "NON_GCP_PRIVATE_IP_PORT"
+					if item.GetFqdn() != "" {
+						ep.ip = item.GetFqdn()
+					}
+					if ep.port == 0 {
+						ep.port = 80
+						if bs.GetProtocol() == "HTTPS" || bs.GetProtocol() == "HTTP2" || bs.GetProtocol() == "SSL" {
+							ep.port = 443
+						}
+					}
+					ep.addr = net.JoinHostPort(ep.ip, portString(ep.port))
 				} else if localAddress(ep.ip) {
 					ep.addr = net.JoinHostPort(ep.ip, portString(ep.port))
 				}
@@ -104,4 +135,15 @@ func (s *Service) endpoints(ctx context.Context, bs *computepb.BackendService, i
 		}
 	}
 	return out
+}
+
+func negScope(g ref) string {
+	if strings.HasPrefix(g.Scope, "zones/") {
+		return g.Scope
+	}
+	return g.region()
+}
+
+func isPassthroughService(bs *computepb.BackendService) bool {
+	return bs.GetRegion() != "" && (bs.GetLoadBalancingScheme() == "INTERNAL" || bs.GetLoadBalancingScheme() == "EXTERNAL")
 }

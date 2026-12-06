@@ -57,7 +57,12 @@ func testPortBase(slot int) int {
 	offset, _ := strconv.Atoi(os.Getenv("TEST_PORT_OFFSET"))
 	// 200 ports a stack: its services from base, its load balancers from
 	// base+100 (lbPortOffset).
-	return 20000 + offset*1000 + slot*200
+	base := 20000 + offset*1000 + slot*200
+	if base+200 > 65535 {
+		// Keep high offsets away from the primary test ranges and the default stack.
+		base = 10000 + (offset%7)*1400 + slot*200
+	}
+	return base
 }
 
 // stack is a gcp-local home and port range for one test.

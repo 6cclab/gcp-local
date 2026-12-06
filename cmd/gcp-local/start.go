@@ -381,7 +381,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
-			Metrics:  recordMetric,
+			Metrics: recordMetric, Identity: idSigner,
 			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
@@ -597,6 +597,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	gw := gateway.New(cfg.StateDir)
+	if lbs != nil {
+		gw.Mount("iap", lbs.IAPHandler())
+	}
 	gw.SetHierarchy(hier)
 	defer gw.Close()
 	bill, err := billing.Open(cfg.StateDir)

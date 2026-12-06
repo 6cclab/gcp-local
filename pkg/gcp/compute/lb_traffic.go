@@ -28,14 +28,20 @@ import (
 )
 
 type lbTraffic struct {
-	mu         sync.Mutex
-	tickMu     sync.Mutex
-	randomMu   sync.Mutex
-	health     map[probeKey]probeState
-	selections map[uint64]*backendSelection
+	cache           map[cdnKey]cdnEntry
+	cacheGeneration uint64
+	mu              sync.Mutex
+	tickMu          sync.Mutex
+	armor           map[armorKey]armorCounter
+	randomMu        sync.Mutex
+	health          map[probeKey]probeState
+	selections      map[uint64]*backendSelection
 }
 
 type backendSelection struct {
+	window  time.Time
+	rates   map[string]int
+	groups  map[string]string
 	current map[string]float64
 	active  map[string]int
 }
@@ -248,9 +254,6 @@ func maglevEndpoint(hash uint64, endpoints []lbEndpoint) int {
 func (s *Service) chooseEndpoint(bs *computepb.BackendService, endpoints []lbEndpoint, affinityKey string) (lbEndpoint, func()) {
 	policy := bs.GetLocalityLbPolicy()
 	index := 0
-	if affinityKey != "" {
-		index = affinityEndpoint(affinityKey, policy, endpoints, bs.GetConsistentHash().GetMinimumRingSize())
-	}
 	s.traffic.mu.Lock()
 	defer s.traffic.mu.Unlock()
 	if s.traffic.selections == nil {
@@ -258,8 +261,16 @@ func (s *Service) chooseEndpoint(bs *computepb.BackendService, endpoints []lbEnd
 	}
 	state := s.traffic.selections[bs.GetId()]
 	if state == nil {
-		state = &backendSelection{current: map[string]float64{}, active: map[string]int{}}
+		state = &backendSelection{current: map[string]float64{}, active: map[string]int{}, rates: map[string]int{}, groups: map[string]string{}}
 		s.traffic.selections[bs.GetId()] = state
+	}
+	state.startWindow(s.opts.Now())
+	endpoints = availableCapacity(endpoints, bs.Backends, state.rates, state.active, state.groups)
+	if len(endpoints) == 0 {
+		return lbEndpoint{}, nil
+	}
+	if affinityKey != "" {
+		index = affinityEndpoint(affinityKey, policy, endpoints, bs.GetConsistentHash().GetMinimumRingSize())
 	}
 	if affinityKey == "" && len(endpoints) > 1 {
 		switch {
@@ -305,6 +316,8 @@ func (s *Service) chooseEndpoint(bs *computepb.BackendService, endpoints []lbEnd
 	ep := endpoints[index]
 	key := ep.key()
 	state.active[key]++
+	state.rates[key]++
+	state.groups[key] = ep.group
 	return ep, func() {
 		s.traffic.mu.Lock()
 		defer s.traffic.mu.Unlock()
@@ -383,10 +396,17 @@ type maskRequestKey struct{}
 
 type maskRequest struct{ host, path string }
 
-func (s *Service) serverlessBackend(bs *computepb.BackendService, req *http.Request) (http.Handler, string) {
+type serverlessTarget struct {
+	handler http.Handler
+	prefix  string
+}
+
+func (s *Service) serverlessBackends(bs *computepb.BackendService, req *http.Request) ([]lbEndpoint, map[string]serverlessTarget) {
+	var endpoints []lbEndpoint
+	targets := map[string]serverlessTarget{}
 	for _, be := range bs.Backends {
 		g, ok := parseRef(be.GetGroup())
-		if !ok || g.Collection != "networkEndpointGroups" || !strings.HasPrefix(g.Scope, "regions/") || be.GetCapacityScaler() == 0 {
+		if !ok || g.Collection != "networkEndpointGroups" || !strings.HasPrefix(g.Scope, "regions/") || backendCapacityScaler(be) == 0 {
 			continue
 		}
 		region := g.region()
@@ -407,10 +427,12 @@ func (s *Service) serverlessBackend(bs *computepb.BackendService, req *http.Requ
 			name = maskedService(mask, source.host, source.path, variable)
 		}
 		if handler != nil && name != "" {
-			return handler, "/" + g.Project + "/" + region + "/" + name
+			ep := lbEndpoint{group: be.GetGroup(), addr: name, mode: be.GetBalancingMode(), capacity: backendCapacityScaler(be)}
+			endpoints = append(endpoints, ep)
+			targets[ep.key()] = serverlessTarget{handler, "/" + g.Project + "/" + region + "/" + name}
 		}
 	}
-	return nil, ""
+	return endpoints, targets
 }
 
 func (s *Service) proxyBackend(w *headerWriter, req *http.Request, bs *computepb.BackendService, d decision) {
@@ -425,20 +447,18 @@ func (s *Service) proxyBackend(w *headerWriter, req *http.Request, bs *computepb
 			return
 		}
 	}
-	handler, prefix := s.serverlessBackend(bs, req)
-	if handler != nil {
-		s.proxyServerless(w, req, handler, prefix, retry, attempts)
-		return
-	}
-	var available, healthy []lbEndpoint
+	available, serverless := s.serverlessBackends(bs, req)
+	healthy := slices.Clone(available)
 	checks := s.checksFor(bs)
 	for _, ep := range s.endpoints(req.Context(), bs, false) {
 		if ep.addr == "" {
 			continue
 		}
-		available = append(available, ep)
 		if s.endpointHealthy(bs, ep, checks) {
 			healthy = append(healthy, ep)
+		}
+		if !ep.hybrid {
+			available = append(available, ep)
 		}
 	}
 	if len(healthy) > 0 {
@@ -452,8 +472,19 @@ func (s *Service) proxyBackend(w *headerWriter, req *http.Request, bs *computepb
 	pool := slices.Clone(available)
 	for i := uint64(0); i < attempts; i++ {
 		ep, done := s.chooseEndpoint(bs, pool, key)
+		if done == nil && len(pool) < len(available) {
+			ep, done = s.chooseEndpoint(bs, available, key)
+		}
+		if done == nil {
+			lbError(w, http.StatusServiceUnavailable, "All load balancer backends are at capacity.")
+			return
+		}
 		again := func() bool {
 			defer done()
+			if target, ok := serverless[ep.key()]; ok {
+				s.proxyServerless(w, req, target.handler, target.prefix, retry, attempts-i)
+				return false
+			}
 			return s.proxyEndpoint(w, req, bs, ep, retry, i+1 < attempts, cookie)
 		}()
 		if !again {

@@ -36,7 +36,11 @@ func (s *Service) checksFor(bs *computepb.BackendService) []*computepb.HealthChe
 	var checks []*computepb.HealthCheck
 	for _, link := range bs.HealthChecks {
 		if r, ok := parseRef(link); ok {
-			if check, err := s.healthChecks.get(r.Project, r.region(), r.Name); err == nil {
+			c := s.healthChecks
+			if r.Collection == "httpHealthChecks" || r.Collection == "httpsHealthChecks" {
+				c = s.classicChecks(r.Collection)
+			}
+			if check, err := c.get(r.Project, r.region(), r.Name); err == nil {
 				checks = append(checks, check)
 			}
 		}
@@ -45,6 +49,7 @@ func (s *Service) checksFor(bs *computepb.BackendService) []*computepb.HealthChe
 }
 
 func healthKey(bs *computepb.BackendService, ep lbEndpoint, check *computepb.HealthCheck) probeKey {
+	ep.addr = ""
 	return probeKey{bs.GetId(), ep.key(), check.GetSelfLink() + fingerprint(check)}
 }
 
@@ -70,11 +75,21 @@ func (s *Service) tickHealth() {
 	}
 	var due []task
 	live := map[probeKey]bool{}
-	for _, project := range projects {
-		services, err := s.backends.list(project, "")
-		if err != nil {
-			continue
+	add := func(bs *computepb.BackendService, endpoints []lbEndpoint, checks []*computepb.HealthCheck) {
+		s.traffic.mu.Lock()
+		defer s.traffic.mu.Unlock()
+		for _, ep := range endpoints {
+			for _, check := range checks {
+				key := healthKey(bs, ep, check)
+				if !live[key] && !now.Before(s.traffic.health[key].next) {
+					due = append(due, task{key, check, ep})
+				}
+				live[key] = true
+			}
 		}
+	}
+	for _, project := range projects {
+		services, _ := s.backends.listAll(project)
 		for _, bs := range services {
 			checks := s.checksFor(bs)
 			if len(checks) == 0 {
@@ -82,20 +97,26 @@ func (s *Service) tickHealth() {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			endpoints := s.endpoints(ctx, bs, true)
-			cancel()
-			s.traffic.mu.Lock()
-			for _, ep := range endpoints {
-				for _, check := range checks {
-					key := healthKey(bs, ep, check)
-					live[key] = true
-					if !now.Before(s.traffic.health[key].next) {
-						due = append(due, task{key, check, ep})
-					}
-				}
+			if isPassthroughService(bs) {
+				endpoints = s.passthroughProbes(ctx, project, bs, endpoints)
 			}
-			s.traffic.mu.Unlock()
+			cancel()
+			add(bs, endpoints, checks)
+		}
+		pools, _ := s.targetPools.listAll(project)
+		for _, pool := range pools {
+			bs := poolBackend(pool)
+			checks := s.checksFor(bs)
+			if len(checks) == 0 {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			endpoints := s.poolProbeEndpoints(ctx, pool)
+			cancel()
+			add(bs, endpoints, checks)
 		}
 	}
+
 	s.traffic.mu.Lock()
 	if s.traffic.health == nil {
 		s.traffic.health = make(map[probeKey]probeState)
@@ -205,7 +226,7 @@ func (s *Service) probe(ctx context.Context, ep lbEndpoint, check *computepb.Hea
 		}
 	}
 	host, _, err := net.SplitHostPort(addr)
-	if err != nil || !localAddress(host) {
+	if err != nil || (!ep.external && !localAddress(host)) {
 		return false
 	}
 	tlsConfig := &tls.Config{InsecureSkipVerify: true} // Google health probes accept backend certificates without validation.
@@ -286,19 +307,28 @@ func (s *Service) probe(ctx context.Context, ep lbEndpoint, check *computepb.Hea
 }
 
 func (x *backendServices) GetHealth(ctx context.Context, r *computepb.GetHealthBackendServiceRequest) (*computepb.BackendServiceGroupHealth, error) {
-	bs, err := x.s.backends.get(r.GetProject(), "", r.GetBackendService())
+	return x.s.backendHealth(ctx, r.GetProject(), "", r.GetBackendService(), r.GetResourceGroupReferenceResource().GetGroup())
+}
+
+func (s *Service) backendHealth(ctx context.Context, project, region, name, groupRef string) (*computepb.BackendServiceGroupHealth, error) {
+	bs, err := s.backends.get(project, region, name)
+
 	if err != nil {
 		return nil, err
 	}
-	group := canonical(r.GetProject(), r.GetResourceGroupReferenceResource().GetGroup())
+	group := canonical(project, groupRef)
 	out := &computepb.BackendServiceGroupHealth{Kind: proto.String("compute#backendServiceGroupHealth")}
-	checks := x.s.checksFor(bs)
-	for _, ep := range x.s.endpoints(ctx, bs, true) {
+	checks := s.checksFor(bs)
+	endpoints := s.endpoints(ctx, bs, true)
+	if isPassthroughService(bs) {
+		endpoints = s.passthroughProbes(ctx, project, bs, endpoints)
+	}
+	for _, ep := range endpoints {
 		if ep.group != group {
 			continue
 		}
 		state := "UNHEALTHY"
-		if x.s.endpointHealthy(bs, ep, checks) {
+		if s.endpointHealthy(bs, ep, checks) {
 			state = "HEALTHY"
 		}
 		item := &computepb.HealthStatus{Port: proto.Int32(ep.port), HealthState: proto.String(state)}
@@ -311,4 +341,77 @@ func (x *backendServices) GetHealth(ctx context.Context, r *computepb.GetHealthB
 		out.HealthStatus = append(out.HealthStatus, item)
 	}
 	return out, nil
+}
+
+func (s *Service) passthroughProbes(ctx context.Context, project string, bs *computepb.BackendService, endpoints []lbEndpoint) []lbEndpoint {
+	rules, err := s.rules.list(project, resourceName(bs.GetRegion()))
+	if err != nil {
+		return nil
+	}
+	var targets []lbEndpoint
+	for _, rule := range rules {
+		if rule.GetBackendService() != bs.GetSelfLink() {
+			continue
+		}
+		s.lbMu.Lock()
+		l := s.listeners[rule.GetSelfLink()]
+		s.lbMu.Unlock()
+		if l == nil {
+			continue
+		}
+		port := forwardingPort(rule, l.port)
+		for _, ep := range endpoints {
+			ep.port, ep.addr = port, s.vmAddress(ctx, ep.instance, port)
+			targets = append(targets, ep)
+		}
+	}
+	return targets
+}
+
+func (s *Service) passthroughHealthy(bs *computepb.BackendService, ep lbEndpoint, checks []*computepb.HealthCheck, port int32) bool {
+	ep.port = port
+	// Forwarding addresses can use a different protocol or port from probes.
+	ep.addr = ""
+	s.traffic.mu.Lock()
+	defer s.traffic.mu.Unlock()
+	for _, check := range checks {
+		key := healthKey(bs, ep, check)
+		if !s.traffic.health[key].healthy {
+			return false
+		}
+	}
+	return true
+}
+
+func poolBackend(pool *computepb.TargetPool) *computepb.BackendService {
+	return &computepb.BackendService{Id: pool.Id, SessionAffinity: pool.SessionAffinity, HealthChecks: pool.HealthChecks}
+}
+
+func (s *Service) poolProbeEndpoints(ctx context.Context, pool *computepb.TargetPool) []lbEndpoint {
+	p, _ := parseRef(pool.GetSelfLink())
+	rules, _ := s.rules.list(p.Project, p.region())
+	var out []lbEndpoint
+	for _, rule := range rules {
+		if rule.GetTarget() != pool.GetSelfLink() {
+			continue
+		}
+		s.lbMu.Lock()
+		listener := s.listeners[rule.GetSelfLink()]
+		s.lbMu.Unlock()
+		if listener == nil {
+			continue
+		}
+		out = append(out, s.poolEndpoints(ctx, pool, forwardingPort(rule, listener.port), "TCP")...)
+	}
+	return out
+}
+
+func (s *Service) poolEndpoints(ctx context.Context, pool *computepb.TargetPool, port int32, protocol string) []lbEndpoint {
+	out := make([]lbEndpoint, 0, len(pool.Instances))
+	for _, instance := range pool.Instances {
+		ep := lbEndpoint{instance: instance, group: pool.GetSelfLink(), port: port, capacity: 1}
+		ep.addr = s.vmProtocolAddress(ctx, instance, port, protocol)
+		out = append(out, ep)
+	}
+	return out
 }

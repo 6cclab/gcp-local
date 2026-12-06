@@ -1354,20 +1354,22 @@ fault injection and request mirroring.
 - Serverless network endpoint groups route to Cloud Run and Cloud Functions. A URL mask such as
   `/<service>` or `<service>.example.com` extracts the service name from the request.
 - Backend buckets serve Cloud Storage objects with their website index and 404 pages.
-- Global backend services can send traffic to named ports on managed and unmanaged VM instance
+- Global and regional backend services can send traffic to named ports on managed and unmanaged VM instance
   groups, and to endpoints in zonal `GCE_VM_IP_PORT` network endpoint groups. VM containers publish
   ports 80, 443, 8080 and 8443 on the host loopback. To publish other ports when a VM starts, set
-  its `gcp-local-publish-ports` metadata to a comma-separated list.
-- HTTP, HTTPS, HTTP/2, TCP, SSL and gRPC health checks run against local and private addresses.
+  its `gcp-local-publish-ports` metadata to a comma-separated list. Use `PORT/udp` for UDP.
+- HTTP, HTTPS, HTTP/2, TCP, SSL and gRPC health checks run on the Compute clock.
   The backend service's `getHealth` reports the state after the configured thresholds. Traffic goes
   to healthy endpoints when available and spreads across reachable endpoints when all are unhealthy.
   Serverless NEGs do not use health checks.
 - Capacity scalers weight endpoint selection. A scaler of zero drains the backend.
   `ROUND_ROBIN`, `LEAST_REQUEST` and `RANDOM` control selection. Client IP, `GCLB` cookies,
   request headers and configured cookies support affinity with ring hash or Maglev. Backend
-  rate and utilization limits, including `max_rate_per_instance`, are stored without enforcement.
+  limits use request counts per second and concurrent requests or connections. Utilization is
+  estimated from in-flight work and healthy endpoint count. Traffic spills to groups with capacity.
+  An HTTP request gets 503 when every candidate is full.
 
-Global HTTPS proxies terminate TLS on their forwarding rule's listed port. They select
+HTTPS proxies terminate TLS on their forwarding rule's listed port. They select
 self-managed certificates or Certificate Manager map entries using SNI and apply the SSL policy's
 minimum TLS version and configurable TLS 1.2 cipher suites. Managed certificates include their
 configured DNS names and the corresponding `.localhost` names. To trust managed certificates,
@@ -1378,16 +1380,41 @@ Self-managed certificates use their own trust chain. Recreate self-managed certi
 before TLS support so gcp-local can store their private keys. HTTP-to-HTTPS redirects for local hostnames
 use the listed TLS port when the matching HTTPS forwarding rule can be identified.
 
-Regional load balancers retain their existing HTTP listener and serverless backend behavior.
-Regional resources must reference resources in the same region. An internal forwarding rule
-requires an active proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) and keeps its
-subnetwork IP while listening on localhost. External rules report `127.0.0.1`. Internet and
-hybrid backends, App Engine, passthrough load balancers, and target TCP, SSL and gRPC proxies
-are outside this implementation. Cloud CDN, Cloud Armor and IAP settings are stored without
-enforcement.
+Regional external and internal Application Load Balancers use the same URL map routing as global
+ones. Regional managed forwarding rules require an active `REGIONAL_MANAGED_PROXY` subnet in the
+rule's VPC and region. Regional internal rules also keep their subnet IP in the Compute API.
+`gcp-local status` lists a host URL and a `host.docker.internal` URL on the same allocated port
+for callers in VM, Cloud Run and GKE containers.
 
-The [VM load balancer Terraform example](examples/gcp/terraform/loadbalancer-vm) configures a
-health check, instance group backend, TLS listener, path template, retries, CORS and cookie affinity.
+TCP and SSL target proxies forward streams to healthy backends. SSL proxies terminate frontend
+TLS, and TCP and SSL proxies support the PROXY v1 header. Regional internal and external
+passthrough rules forward TCP and UDP to instance groups or legacy target pools. The assigned
+listener port maps to the first configured backend port if it falls outside the rule's port list
+or range. `all_ports` preserves the listener port as the backend port. Passthrough uses local
+sockets, so the backend sees the proxy's source address. Client IP, protocol and port affinity
+use the connection's original client tuple. Traffic Director gRPC proxies store their URL map
+references. An xDS server is outside the local implementation.
+
+Internet IP and FQDN NEGs and hybrid IP NEGs reach origins from the host. Hybrid endpoints use
+configured health checks. Cloud Armor enforces priority-ordered source IP and CEL rules on backend
+services and edge policies on backend buckets, including redirect, throttle and rate-based ban.
+The local region code is empty. Preconfigured WAF expressions evaluate false. Adaptive Protection
+and threat intelligence are outside the local implementation.
+
+IAP validates local Google identity tokens against the OAuth client ID, or against the IAP
+resource audience when a client ID is omitted. Backend service IAM grants for
+`roles/iap.httpsResourceAccessor` control access. The origin receives the authenticated user
+headers and a locally signed IAP JWT. A missing or invalid token gets a 401 sign-in response.
+
+Cloud CDN caches eligible backend service and bucket responses in memory. It applies cache key
+settings, cache modes, TTLs, negative caching and signed URL and cookie keys. Hits include
+`Age` and `Cache-Status`. URL map invalidations evict matching entries. Cache coalescing and
+serve-while-stale settings are stored without enforcement. App Engine backends and Media CDN
+are outside the local implementation.
+
+The [Application Load Balancer example](examples/gcp/terraform/loadbalancer) includes Armor,
+CDN and an IAP IAM grant. The [VM example](examples/gcp/terraform/loadbalancer-vm) configures
+global HTTPS, regional internal HTTP, TCP proxy and passthrough listeners.
 
 ## Networks
 

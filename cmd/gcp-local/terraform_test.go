@@ -395,7 +395,7 @@ var examples = []example{
 		afterApply: checkRedis,
 	},
 	{
-		dir: "loadbalancer", files: []string{"main.tf"}, resources: 16, docker: true,
+		dir: "loadbalancer", files: []string{"main.tf"}, resources: 19, docker: true,
 		imports: []importCheck{
 			{"google_compute_url_map.web", "projects/my-project/global/urlMaps/web", []string{`"shop.example.com"`, `"/api/*"`}},
 			{"google_compute_region_network_endpoint_group.api", "projects/my-project/regions/europe-west1/networkEndpointGroups/api", []string{`"SERVERLESS"`, `"api"`}},
@@ -912,6 +912,8 @@ func checkLoadBalancer(t *testing.T, base int, _ func(string) string) {
 		{"web-https", "/", 200, "<h1>Shop</h1>", ""},
 		{"web-https", "/nope", 404, "<h1>Not here</h1>", ""},
 		{"web-https", "/api/", 200, "Congratulations", ""},
+		{"web-https", "/api/blocked", 403, "Cloud Armor", ""},
+		{"web-https", "/private/", 401, "Sign in", ""},
 		{"web-http", "/x?q=1", 301, "", "https://shop.example.com/x?q=1"},
 	} {
 		req, _ := http.NewRequest("GET", lbs[c.lb]+c.path, nil)
