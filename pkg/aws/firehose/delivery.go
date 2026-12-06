@@ -106,6 +106,7 @@ type deliveryBatch struct {
 	Records      []bufferedRecord
 	Failed       []failedRecord
 	Transform    bool
+	Partition    bool
 	Waiting      bool
 	FirstAttempt *int64
 	RequestTime  int64
@@ -113,6 +114,11 @@ type deliveryBatch struct {
 	Attempts     int
 	Delivered    bool
 	Error        string
+	// AckID is the Splunk indexer acknowledgment the batch is waiting for,
+	// and AckDeadline when to give up on it, in milliseconds on the service
+	// clock.
+	AckID       *int64
+	AckDeadline int64
 }
 
 func joinRecords(records []bufferedRecord) []byte {
@@ -179,9 +185,13 @@ func enqueueBatches(ctx context.Context, db *sql.DB, stats bufferStats, r stream
 		return err
 	}
 	for _, dest := range dests {
+		batchRecords, failed := records, []failedRecord(nil)
+		if dest.dynamicPartitioning() {
+			batchRecords, failed = processingOf(dest).splitRecords(records)
+		}
 		batch := deliveryBatch{
 			ID: uuid.NewString(), StreamID: r.ID, Version: r.Version, Dest: dest, Created: now.UnixMilli(),
-			Records: records, Transform: processorOf(dest).arn != "",
+			Records: batchRecords, Failed: failed, Transform: processorOf(dest).arn != "", Partition: dest.dynamicPartitioning(),
 		}
 		payload, err := json.Marshal(batch)
 		if err != nil {
@@ -236,6 +246,13 @@ func (s *Service) runDeliveries(ctx context.Context, db *sql.DB, account string)
 			s.transform(ctx, &job.deliveryBatch, streamARN(job.region, account, job.stream), job.region, processorOf(job.Dest).arn, processorOf(job.Dest).role, str(job.Dest.Config, "RoleARN"))
 			job.Transform = false
 			job.Waiting = true
+			if err := saveDelivery(ctx, db, job); err != nil {
+				return err
+			}
+		}
+		if job.Partition {
+			s.partition(&job.deliveryBatch)
+			job.Partition = false
 			if err := saveDelivery(ctx, db, job); err != nil {
 				return err
 			}
@@ -353,7 +370,7 @@ func (s *Service) runDelivery(ctx context.Context, db *sql.DB, account string, j
 		return true, nil
 	}
 	if cfg := job.Dest.s3Config(); cfg != nil {
-		fail := s.writeS3(ctx, account, job, cfg, str(cfg, "Prefix"), joinRecords(job.Records))
+		fail := s.writeBatch(ctx, account, job, cfg)
 		return fail == nil, fail
 	}
 	if !job.Dest.endpoint() {
@@ -361,7 +378,34 @@ func (s *Service) runDelivery(ctx context.Context, db *sql.DB, account string, j
 	}
 
 	now := s.now().UnixMilli()
-	if !job.Delivered && (job.FirstAttempt == nil || now < *job.FirstAttempt+job.Dest.retryDuration().Milliseconds()) {
+	retry := func(err error) {
+		if job.FirstAttempt == nil {
+			failedAt := now
+			job.FirstAttempt = &failedAt
+		}
+		job.Error = err.Error()
+		job.NextAttempt = s.now().Add(time.Second).UnixMilli()
+	}
+	if job.AckID != nil && !job.Delivered {
+		acked, err := pollSplunkAck(ctx, &job.deliveryBatch)
+		switch {
+		case err == nil && acked:
+			job.Delivered, job.AckID = true, nil
+			if err := saveDelivery(ctx, db, job); err != nil {
+				return false, &failure{failureType, err.Error()}
+			}
+		case now >= job.AckDeadline:
+			// AWS sends the batch again when no acknowledgment arrives in time.
+			job.AckID = nil
+			retry(fmt.Errorf("Splunk HEC didn't acknowledge the batch within %d seconds", int(ackTimeout(job.Dest.Config).Seconds())))
+		default:
+			if err := saveDelivery(ctx, db, job); err != nil {
+				return false, &failure{failureType, err.Error()}
+			}
+			return false, nil
+		}
+	}
+	if !job.Delivered && job.AckID == nil && (job.FirstAttempt == nil || now < *job.FirstAttempt+job.Dest.retryDuration().Milliseconds()) {
 		if now < job.NextAttempt {
 			return false, &failure{failureType, job.Error}
 		}
@@ -370,17 +414,19 @@ func (s *Service) runDelivery(ctx context.Context, db *sql.DB, account string, j
 		}
 		job.Attempts++
 		err := sendEndpoint(ctx, streamARN(job.region, account, job.stream), &job.deliveryBatch)
-		if err != nil {
-			if job.FirstAttempt == nil {
-				failedAt := s.now().UnixMilli()
-				job.FirstAttempt = &failedAt
-			}
-			job.Error = err.Error()
-			job.NextAttempt = s.now().Add(time.Second).UnixMilli()
+		switch {
+		case err != nil:
+			retry(err)
 			if s.now().UnixMilli() < *job.FirstAttempt+job.Dest.retryDuration().Milliseconds() {
 				return false, &failure{failureType, job.Error}
 			}
-		} else {
+		case job.AckID != nil:
+			job.AckDeadline = now + ackTimeout(job.Dest.Config).Milliseconds()
+			if err := saveDelivery(ctx, db, job); err != nil {
+				return false, &failure{failureType, err.Error()}
+			}
+			return false, nil
+		default:
 			job.Delivered = true
 			if err := saveDelivery(ctx, db, job); err != nil {
 				return false, &failure{failureType, err.Error()}
@@ -406,7 +452,7 @@ func (s *Service) runDelivery(ctx context.Context, db *sql.DB, account string, j
 	}
 	switch str(job.Dest.Config, "S3BackupMode") {
 	case "AllData", "AllEvents":
-		if fail := s.writeS3(ctx, account, job, backup, str(backup, "Prefix"), joinRecords(job.Records)); fail != nil {
+		if fail := s.writeS3(ctx, account, job, backup, str(backup, "Prefix"), joinRecords(job.Records), writeOptions{}); fail != nil {
 			return false, fail
 		}
 	}
@@ -453,10 +499,56 @@ func (s *Service) writeFailed(ctx context.Context, account string, job *pendingD
 	} else {
 		prefix = strings.ReplaceAll(prefix, "!{firehose:error-output-type}", kind)
 	}
-	return s.writeS3(ctx, account, job, cfg, prefix, body.Bytes())
+	return s.writeS3(ctx, account, job, cfg, prefix, body.Bytes(), writeOptions{})
 }
 
-func (s *Service) writeS3(ctx context.Context, account string, job *pendingDelivery, cfg object, prefix string, body []byte) *failure {
+// writeBatch writes a batch to its S3 destination: one object, or one per
+// partition when dynamic partitioning is on, converted to Parquet when format
+// conversion is on.
+func (s *Service) writeBatch(ctx context.Context, account string, job *pendingDelivery, cfg object) *failure {
+	prefixes, groups := []string{str(cfg, "Prefix")}, map[string][]bufferedRecord{str(cfg, "Prefix"): job.Records}
+	partitioned := job.Dest.dynamicPartitioning()
+	if partitioned {
+		prefixes, groups = partitionGroups(job.Records)
+	}
+	conversion := conversionOf(job.Dest)
+	for _, prefix := range prefixes {
+		records := groups[prefix]
+		options := writeOptions{partitioned: partitioned}
+		body := joinRecords(records)
+		if conversion.enabled {
+			converted, failed, err := convertRecords(conversion, records)
+			if err != nil {
+				return &failure{failureType, err.Error()}
+			}
+			if len(failed) > 0 {
+				if fail := s.writeFailed(ctx, account, job, cfg, "format-conversion-failed", failed); fail != nil {
+					return fail
+				}
+			}
+			if converted == nil {
+				continue
+			}
+			body, options.raw, options.ext = converted, true, conversion.extension()
+		}
+		if fail := s.writeS3(ctx, account, job, cfg, prefix, body, options); fail != nil {
+			return fail
+		}
+	}
+	return nil
+}
+
+type writeOptions struct {
+	// partitioned says the prefix is already a full custom prefix, so no date
+	// folders are added to it.
+	partitioned bool
+	// raw says the body has its own compression, so CompressionFormat is
+	// ignored.
+	raw bool
+	ext string
+}
+
+func (s *Service) writeS3(ctx context.Context, account string, job *pendingDelivery, cfg object, prefix string, body []byte, options writeOptions) *failure {
 	w := s.objectWriter()
 	if w == nil {
 		return &failure{failureType, "aws-local isn't serving S3 yet, so the records stay buffered until it does."}
@@ -466,7 +558,14 @@ func (s *Service) writeS3(ctx context.Context, account string, job *pendingDeliv
 		return &failure{failureType, fmt.Sprintf("BucketARN %q isn't a bucket ARN like arn:aws:s3:::my-bucket.", str(cfg, "BucketARN"))}
 	}
 	ext := str(cfg, "FileExtension")
-	switch str(cfg, "CompressionFormat") {
+	if ext == "" {
+		ext = options.ext
+	}
+	format := str(cfg, "CompressionFormat")
+	if options.raw {
+		format = ""
+	}
+	switch format {
 	case "", "UNCOMPRESSED":
 	case "GZIP":
 		body = gzipBody(body)
@@ -477,6 +576,9 @@ func (s *Service) writeS3(ctx context.Context, account string, job *pendingDeliv
 		return &failure{failureType, fmt.Sprintf("aws-local can't write %s compression; use UNCOMPRESSED or GZIP.", str(cfg, "CompressionFormat"))}
 	}
 	key := ObjectKey(prefix, job.stream, job.Version, time.UnixMilli(job.Created), job.ID, ext)
+	if options.partitioned {
+		key = PartitionedObjectKey(prefix, job.stream, job.Version, time.UnixMilli(job.Created), job.ID, ext)
+	}
 	s.mu.Lock()
 	targets := s.targets
 	s.mu.Unlock()

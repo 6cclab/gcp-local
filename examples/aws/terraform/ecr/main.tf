@@ -64,6 +64,46 @@ resource "aws_ecr_repository_policy" "app" {
   })
 }
 
+# Images pushed to team/* repositories are copied to us-west-2. The copy's
+# repository is made from the creation template below.
+resource "aws_ecr_replication_configuration" "team" {
+  replication_configuration {
+    rule {
+      destination {
+        region      = "us-west-2"
+        registry_id = "000000000000"
+      }
+
+      repository_filter {
+        filter      = "team"
+        filter_type = "PREFIX_MATCH"
+      }
+    }
+  }
+}
+
+# Settings for repositories ECR makes itself: the repositories of the pull
+# through cache rule below, and replicas under mirror/.
+resource "aws_ecr_repository_creation_template" "mirror" {
+  prefix               = "mirror"
+  description          = "Pull through cache repositories"
+  applied_for          = ["PULL_THROUGH_CACHE", "REPLICATION"]
+  image_tag_mutability = "MUTABLE"
+
+  encryption_configuration {
+    encryption_type = "AES256"
+  }
+
+  resource_tags = {
+    Team = "platform"
+  }
+}
+
+resource "aws_ecr_pull_through_cache_rule" "ecr_public" {
+  ecr_repository_prefix = "mirror"
+  upstream_registry_url = "public.ecr.aws"
+}
+
 data "aws_ecr_authorization_token" "local" {}
 
 output "repository_uri" {

@@ -265,6 +265,13 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("LogStreamName")
 		alias("DestinationName")
 	case "kinesis":
+		// A request names its stream by name or ARN, and the unused one is
+		// an empty string in the decoded input.
+		for _, key := range []string{"StreamName", "ConsumerName"} {
+			if value, ok := fields[key].(string); ok && value == "" {
+				delete(fields, key)
+			}
+		}
 		alias("StreamName", "StreamARN")
 		alias("ConsumerName", "ConsumerARN")
 		alias("ConsumerCreationTimpstamp", "ConsumerARN")

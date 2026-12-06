@@ -119,6 +119,83 @@ resource "aws_kinesis_firehose_delivery_stream" "archive" {
   }
 }
 
+resource "aws_kms_key" "firehose" {
+  description = "Firehose stream encryption"
+}
+
+# Records are split by the customer in each JSON record, converted to Parquet
+# and delivered under one S3 prefix per customer. aws-local has no Glue, so it
+# infers the Parquet columns from the records.
+resource "aws_kinesis_firehose_delivery_stream" "partitioned" {
+  name        = "orders-by-customer"
+  destination = "extended_s3"
+
+  server_side_encryption {
+    enabled  = true
+    key_type = "CUSTOMER_MANAGED_CMK"
+    key_arn  = aws_kms_key.firehose.arn
+  }
+
+  extended_s3_configuration {
+    role_arn            = aws_iam_role.firehose.arn
+    bucket_arn          = "arn:aws:s3:::events-archive"
+    prefix              = "customers/!{partitionKeyFromQuery:customer}/!{timestamp:yyyy-MM-dd}/"
+    error_output_prefix = "errors/!{firehose:error-output-type}/"
+    buffering_size      = 64
+    buffering_interval  = 120
+
+    dynamic_partitioning_configuration {
+      enabled = true
+    }
+
+    processing_configuration {
+      enabled = true
+
+      processors {
+        type = "MetadataExtraction"
+        parameters {
+          parameter_name  = "JsonParsingEngine"
+          parameter_value = "JQ-1.6"
+        }
+        parameters {
+          parameter_name  = "MetadataExtractionQuery"
+          parameter_value = "{customer: .customer_id}"
+        }
+      }
+
+      processors {
+        type = "AppendDelimiterToRecord"
+        parameters {
+          parameter_name  = "Delimiter"
+          parameter_value = "\\n"
+        }
+      }
+    }
+
+    data_format_conversion_configuration {
+      input_format_configuration {
+        deserializer {
+          open_x_json_ser_de {}
+        }
+      }
+
+      output_format_configuration {
+        serializer {
+          parquet_ser_de {
+            compression = "SNAPPY"
+          }
+        }
+      }
+
+      schema_configuration {
+        database_name = "orders"
+        table_name    = "events"
+        role_arn      = aws_iam_role.firehose.arn
+      }
+    }
+  }
+}
+
 # --- EventBridge ---
 
 resource "aws_cloudwatch_event_bus" "orders" {
