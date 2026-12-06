@@ -27,6 +27,7 @@ import (
 	"gcp-local/pkg/aws/sigv4"
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/containers/dbserver"
+	"gcp-local/pkg/local"
 )
 
 type databaseCA struct {
@@ -97,6 +98,10 @@ func (q session) proxy(r *resource, ca *databaseCA, run *server) (*iamProxy, err
 	port := ln.Addr().(*net.TCPAddr).Port
 	p.admin.Store(run.db)
 	region, account, addr := r.Region, q.account, run.addr
+	dbiResource := r.dbResourceID(account)
+	resource := func(user string) string {
+		return "arn:aws:rds-db:" + region + ":" + account + ":dbuser:" + dbiResource + "/" + user
+	}
 	go func() {
 		defer close(p.done)
 		var workers sync.WaitGroup
@@ -110,7 +115,10 @@ func (q session) proxy(r *resource, ca *databaseCA, run *server) (*iamProxy, err
 				defer conn.Close()
 				stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 				defer stop()
-				verify := func(user, token string) bool { return q.Service.verifyToken(port, region, account, user, token) }
+				verify := func(user, token string) bool {
+					key, ok := q.Service.verifyToken(port, region, account, user, token)
+					return ok && q.Service.authorizeConnect(ctx, key, resource(user))
+				}
 				ca.relay(ctx, conn, addr, p.admin.Load(), verify)
 			})
 		}
@@ -118,26 +126,52 @@ func (q session) proxy(r *resource, ca *databaseCA, run *server) (*iamProxy, err
 	return p, nil
 }
 
-func (s *Service) verifyToken(port int, region, account, user, token string) bool {
+// ConnectAuthorizer decides whether the principal behind accessKey may connect
+// to a database as the user that resource (an rds-db dbuser ARN) names.
+type ConnectAuthorizer func(ctx context.Context, accessKey, resource string) error
+
+// SetConnectAuthorizer makes IAM database authentication check rds-db:connect.
+// Without one, a valid token is enough.
+func (s *Service) SetConnectAuthorizer(authorize ConnectAuthorizer) {
+	s.connect.Store(&authorize)
+}
+
+func (s *Service) authorizeConnect(ctx context.Context, accessKey, resource string) bool {
+	authorize := s.connect.Load()
+	return authorize == nil || (*authorize)(ctx, accessKey, resource) == nil
+}
+
+// dbResourceID is the id in the dbuser ARNs of rds-db:connect: DbiResourceId
+// for an instance, DbClusterResourceId for a cluster.
+func (r *resource) dbResourceID(account string) string {
+	if r.Kind == "cluster" {
+		return "cluster-" + local.StateKey(r.arn(account))
+	}
+	return "db-" + local.StateKey(r.arn(account))
+}
+
+// verifyToken checks the signed connect URL a client sends as its password and
+// returns the access key that signed it.
+func (s *Service) verifyToken(port int, region, account, user, token string) (accessKey string, ok bool) {
 	request, err := http.NewRequest(http.MethodGet, "https://"+token, nil)
 	if err != nil || request.URL.User != nil || request.URL.Path != "" && request.URL.Path != "/" || request.URL.Fragment != "" {
-		return false
+		return "", false
 	}
 	host, tokenPort, err := net.SplitHostPort(request.Host)
 	if err != nil || tokenPort != strconv.Itoa(port) || (host != "localhost" && host != "127.0.0.1" && host != "::1") {
-		return false
+		return "", false
 	}
 	query := request.URL.Query()
 	if query.Get("Action") != "connect" || query.Get("DBUser") != user {
-		return false
+		return "", false
 	}
 	expires, err := strconv.Atoi(query.Get("X-Amz-Expires"))
 	if err != nil || expires < 1 || expires > 900 {
-		return false
+		return "", false
 	}
 	scope, ok := protocol.SigningScope(request)
 	if !ok || scope.Region != region || scope.Service != "rds-db" || scope.AccessKey == "" {
-		return false
+		return "", false
 	}
 	credential := sigv4.Credential{Secret: "test"}
 	issuerAccount := awslocal.DefaultAccount
@@ -149,10 +183,10 @@ func (s *Service) verifyToken(port int, region, account, user, token string) boo
 			credential = sigv4.Credential{Secret: issued.Secret, Token: issued.SessionToken, Expires: issued.Expires}
 			issuerAccount = issued.Account
 		} else if len(scope.AccessKey) == 20 && (strings.HasPrefix(scope.AccessKey, "AKIA") || strings.HasPrefix(scope.AccessKey, "ASIA")) {
-			return false
+			return "", false
 		}
 	}
-	return issuerAccount == account && sigv4.Verify(request, "rds-db", credential, s.now()) == nil
+	return scope.AccessKey, issuerAccount == account && sigv4.Verify(request, "rds-db", credential, s.now()) == nil
 }
 
 // readPGMessage reads exactly one startup or password packet so the relay

@@ -37,6 +37,7 @@ const (
 	kindPolicy  = "policy"
 	kindProfile = "instance-profile"
 	kindOIDC    = "oidc-provider"
+	kindMFA     = "mfa-device"
 	kindAccount = "account" // one row: aliases and the password policy
 )
 
@@ -71,6 +72,7 @@ func Open(stateDir string, creds *awslocal.Credentials, now func() time.Time) *S
 	s.registerPolicies()
 	s.registerProfiles()
 	s.registerOIDC()
+	s.registerMFA()
 	s.registerAccount()
 	s.registerSimulation()
 	return s
@@ -123,7 +125,7 @@ type querier interface {
 
 var kindTitles = map[string]string{
 	kindUser: "user", kindGroup: "group", kindRole: "role", kindPolicy: "policy",
-	kindProfile: "instance profile", kindOIDC: "OpenIDConnect provider",
+	kindProfile: "instance profile", kindOIDC: "OpenIDConnect provider", kindMFA: "VirtualMFADevice",
 }
 
 func noSuch(kind, name string) error {

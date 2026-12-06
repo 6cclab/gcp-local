@@ -29,6 +29,7 @@ const TargetPrefix = "AWSStepFunctions"
 type document = asl.Object
 
 type Service struct {
+	metricSink        awslocal.MetricSink
 	taskAuthorization func(context.Context, string, string, string) (context.Context, protocol.Authorizer, error)
 	stateDir          string
 	table             *protocol.Table
@@ -415,3 +416,5 @@ func parseDefinition(raw string) (*asl.Definition, error) {
 	}
 	return nil, problem("InvalidDefinition", "Invalid State Machine Definition: '%s'", strings.Join(messages, ", "))
 }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

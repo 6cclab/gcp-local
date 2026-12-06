@@ -95,6 +95,10 @@ type Options struct {
 	Run Run
 	// Client delivers events; nil means a plain HTTP client.
 	Client *http.Client
+	// WrapAPI wraps the Admin API, which gcp-local guards when it enforces
+	// IAM; the endpoints events are pushed to aren't wrapped. Nil leaves the
+	// API as it is.
+	WrapAPI func(http.Handler) http.Handler
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -163,6 +167,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	api := rest.Mux(g, r)
+	if s.opts.WrapAPI != nil {
+		api = s.opts.WrapAPI(api)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if name, ok := strings.CutPrefix(req.URL.Path, pushPath); ok && req.Method == http.MethodPost {
 			s.serveEvent(w, req, name)
