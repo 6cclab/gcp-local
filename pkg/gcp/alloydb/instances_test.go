@@ -24,7 +24,7 @@ func TestClusterRejects(t *testing.T) {
 		{"bad id", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "Orders"}, codes.InvalidArgument, "Invalid cluster ID"},
 		{"bad parent", &alloydbpb.CreateClusterRequest{Parent: "projects/my-project/locations/Europe_West", ClusterId: "a"}, codes.InvalidArgument, "Invalid parent"},
 		{"every region", &alloydbpb.CreateClusterRequest{Parent: "projects/my-project/locations/-", ClusterId: "a"}, codes.InvalidArgument, "name a region"},
-		{"postgres 13", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_13}}, codes.InvalidArgument, "POSTGRES_14, POSTGRES_15 and POSTGRES_16"},
+		{"unsupported postgres", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{DatabaseVersion: alloydbpb.DatabaseVersion(99)}}, codes.InvalidArgument, "POSTGRES_13, POSTGRES_14, POSTGRES_15, POSTGRES_16, POSTGRES_17 and POSTGRES_18"},
 		{"secondary", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{ClusterType: alloydbpb.Cluster_SECONDARY}}, codes.InvalidArgument, "secondary clusters"},
 		{"backup source", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{Source: &alloydbpb.Cluster_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: "x"}}}}, codes.InvalidArgument, "RestoreCluster"},
 		{"initial user is the admin", &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "a", Cluster: &alloydbpb.Cluster{InitialUser: &alloydbpb.UserPassword{User: "gcp_local_admin"}}}, codes.InvalidArgument, "Invalid initial_user"},
@@ -162,14 +162,14 @@ func TestReadPoolServesThePrimarysData(t *testing.T) {
 
 	primary := e.primary("orders")
 	rp := e.instance("orders", "pool", pool)
-	if rp.State != alloydbpb.Instance_READY || rp.IpAddress != primary.IpAddress || rp.ReadPoolConfig.NodeCount != 2 {
+	if rp.State != alloydbpb.Instance_READY || rp.IpAddress == primary.IpAddress || rp.ReadPoolConfig.NodeCount != 2 {
 		t.Errorf("read pool: %v", rp)
 	}
-	if n := len(e.started()); n != 1 {
-		t.Errorf("a read pool started a server of its own: %d containers", n)
+	if n := len(e.started()); n != 3 {
+		t.Errorf("expected primary and two read-pool containers, got %d", n)
 	}
 	info, err := e.client.GetConnectionInfo(e.ctx, &alloydbpb.GetConnectionInfoRequest{Parent: clusterPath + "/instances/pool"})
-	if err != nil || info.IpAddress != primary.IpAddress {
+	if err != nil || info.IpAddress != rp.IpAddress {
 		t.Errorf("read pool connection info: %v %v", info, err)
 	}
 
@@ -342,14 +342,14 @@ func TestFailoverAndRestartDoNothing(t *testing.T) {
 	if got, err := rs.Wait(ctx); err != nil || got.State != alloydbpb.Instance_READY {
 		t.Errorf("restart: %v %v", got, err)
 	}
-	if n := len(e.started()); n != 1 {
+	if n := len(e.started()); n != 2 {
 		t.Errorf("the server was started %d times: restart and failover keep it", n)
 	}
 	_, err = e.client.FailoverInstance(ctx, &alloydbpb.FailoverInstanceRequest{Name: clusterPath + "/instances/pool"})
 	wantCode(t, err, codes.FailedPrecondition, "applies to the primary")
 	_, err = e.client.RestartInstance(ctx, &alloydbpb.RestartInstanceRequest{Name: clusterPath + "/instances/nope"})
 	wantCode(t, err, codes.NotFound, "nope doesn't exist")
-	if n := len(e.rt.Running()); n != 1 {
+	if n := len(e.rt.Running()); n != 2 {
 		t.Errorf("running containers: %d", n)
 	}
 }

@@ -61,19 +61,7 @@ func (s *Service) caLocked(project, instance string) (*dbserver.CA, error) {
 }
 
 func decodeCA(der, key []byte) (*dbserver.CA, error) {
-	root, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, err
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(key)
-	if err != nil {
-		return nil, err
-	}
-	signer, ok := parsed.(crypto.Signer)
-	if !ok {
-		return nil, errors.New("invalid Cloud SQL CA key")
-	}
-	return &dbserver.CA{Root: root, Key: signer}, nil
+	return dbserver.DecodeCA(der, key)
 }
 
 func (s *Service) replaceCALocked(db *sql.DB, project, instance string) (*dbserver.CA, error) {
@@ -136,19 +124,11 @@ func (s *Service) connectSettings(r *http.Request) (any, error) {
 }
 
 func parsePublicKey(value string) (crypto.PublicKey, error) {
-	block, rest := pem.Decode([]byte(value))
-	if block != nil && len(strings.TrimSpace(string(rest))) == 0 {
-		switch block.Type {
-		case "PUBLIC KEY", "RSA PUBLIC KEY":
-			if key, err := x509.ParsePKIXPublicKey(block.Bytes); err == nil {
-				return key, nil
-			}
-			if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
-				return key, nil
-			}
-		}
+	key, err := dbserver.ParsePublicKey(value)
+	if err != nil {
+		return nil, invalid("Invalid request: publicKey must contain a PEM-encoded public key.")
 	}
-	return nil, invalid("Invalid request: publicKey must contain a PEM-encoded public key.")
+	return key, nil
 }
 
 func (s *Service) ephemeral(r *http.Request) (any, error) {
