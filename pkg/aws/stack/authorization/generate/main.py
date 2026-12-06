@@ -8,9 +8,9 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = "https://servicereference.us-east-1.amazonaws.com"
-SERVICES = """acm cloudwatch cognito-idp cognito-identity dynamodb ecr elasticache events firehose iam
+SERVICES = """cloudwatch cognito-idp cognito-identity dynamodb ecr elasticache events firehose iam
 kinesis kms lambda logs s3 s3express secretsmanager ses sns sqs ssm states sts
-apigateway cloudformation rds rds-db route53 ec2 ecs eks elasticloadbalancing autoscaling""".split()
+apigateway cloudformation rds rds-db route53 ec2 ecs eks elasticloadbalancing autoscaling execute-api scheduler acm""".split()
 
 def fetch(entry):
     with urllib.request.urlopen(entry["url"], timeout=30) as response:

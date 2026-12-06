@@ -150,31 +150,60 @@ func (s *sam) scheduleV2(f *fnContext, name string, p Object) error {
 	if p["ScheduleExpression"] == nil {
 		return eventError(f.id, name, "Missing required property 'ScheduleExpression'.")
 	}
-	if p["DeadLetterConfig"] != nil {
-		return eventError(f.id, name, "aws-local doesn't support DeadLetterConfig.")
-	}
-	roleID := id + "Role"
-	target := Object{"Arn": f.arn, "RoleArn": attr(roleID, "Arn")}
-	for key, to := range map[string]string{"Input": "Input", "RetryPolicy": "RetryPolicy"} {
-		if v := p[key]; v != nil {
-			target[to] = v
+	target := merge(Object{"Arn": f.arn}, pick(p, "Input", "RetryPolicy", "RoleArn"))
+	statements := []any{Object{"Action": "lambda:InvokeFunction", "Effect": "Allow", "Resource": f.arn}}
+	if raw := p["DeadLetterConfig"]; raw != nil {
+		config := obj(raw)
+		arn, kind := config["Arn"], config["Type"]
+		switch {
+		case arn != nil && kind == nil:
+		case arn == nil && kind == "SQS":
+			queueID := id + "Queue"
+			if value := config["QueueLogicalId"]; value != nil {
+				custom, ok := value.(string)
+				if !ok || custom == "" {
+					return eventError(f.id, name, "QueueLogicalId must be a string")
+				}
+				queueID = custom
+			}
+			if err := s.add(queueID, "AWS::SQS::Queue", Object{}, f.attrs); err != nil {
+				return err
+			}
+			arn = attr(queueID, "Arn")
+		default:
+			return eventError(f.id, name, "DeadLetterConfig must specify either Arn or Type: SQS.")
 		}
+		target["DeadLetterConfig"] = Object{"Arn": arn}
+		statements = append(statements, Object{"Action": "sqs:SendMessage", "Effect": "Allow", "Resource": arn})
 	}
-	schedule := Object{"ScheduleExpression": p["ScheduleExpression"], "Target": target, "FlexibleTimeWindow": Object{"Mode": "OFF"}}
-	if v := p["FlexibleTimeWindow"]; v != nil {
-		schedule["FlexibleTimeWindow"] = v
-	}
-	for _, key := range []string{"Name", "Description", "State", "ScheduleExpressionTimezone", "StartDate", "EndDate", "GroupName", "KmsKeyArn"} {
-		if v := p[key]; v != nil {
-			schedule[key] = v
+
+	schedule := merge(
+		Object{"Target": target, "FlexibleTimeWindow": Object{"Mode": "OFF"}},
+		pick(p, "ScheduleExpression", "FlexibleTimeWindow", "Description", "State", "ScheduleExpressionTimezone", "StartDate", "EndDate", "GroupName", "KmsKeyArn"),
+	)
+	if omit, _ := p["OmitName"].(bool); omit {
+		if p["Name"] != nil {
+			return eventError(f.id, name, "Name cannot be set when OmitName is True")
 		}
+	} else if p["Name"] != nil {
+		schedule["Name"] = p["Name"]
+	} else {
+		schedule["Name"] = id
 	}
-	role := Object{"AssumeRolePolicyDocument": lambdaTrust("scheduler.amazonaws.com"), "Policies": []any{Object{
-		"PolicyName": "SchedulerRolePolicy", "PolicyDocument": Object{"Version": "2012-10-17", "Statement": []any{Object{
-			"Action": "lambda:InvokeFunction", "Effect": "Allow", "Resource": f.arn}}},
-	}}}
-	if err := s.add(roleID, "AWS::IAM::Role", role, f.attrs); err != nil {
-		return err
+
+	if target["RoleArn"] == nil {
+		roleID := id + "Role"
+		role := merge(Object{
+			"AssumeRolePolicyDocument": lambdaTrust("scheduler.amazonaws.com"),
+			"Policies": []any{Object{
+				"PolicyName":     "SchedulerRolePolicy",
+				"PolicyDocument": Object{"Version": "2012-10-17", "Statement": statements},
+			}},
+		}, pick(p, "PermissionsBoundary"))
+		if err := s.add(roleID, "AWS::IAM::Role", role, f.attrs); err != nil {
+			return err
+		}
+		target["RoleArn"] = attr(roleID, "Arn")
 	}
 	return s.add(id, "AWS::Scheduler::Schedule", schedule, f.attrs)
 }

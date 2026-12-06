@@ -1,12 +1,4 @@
-// Package ssm emulates the Parameter Store half of AWS Systems Manager
-// (awsJson 1.1, target prefix "AmazonSSM"): String, StringList and
-// SecureString parameters, their version history and labels, hierarchies
-// and tags. SecureString values are sealed at rest (pkg/seal) and, for a
-// custom KeyId, encrypted under that KMS key first. Documents, automation
-// and the rest of SSM aren't emulated.
-//
-// Parameters are regional: one row per region and name holding a JSON record
-// of the parameter and its versions.
+// Package ssm emulates AWS Systems Manager over awsJson 1.1.
 package ssm
 
 import (
@@ -23,9 +15,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/ec2"
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/seal"
 )
@@ -57,10 +51,28 @@ var steps = []string{
 		data TEXT NOT NULL,
 		PRIMARY KEY (region, name)
 	)`,
+	resourceMigration,
 }
 
-// Service is Parameter Store.
+// Service implements Systems Manager.
 type Service struct {
+	stateDir             string
+	automation           map[string]*automationJob
+	automationCall       automationCaller
+	authorizeServiceRole func(context.Context, string) error
+	associationScopes    map[scopeKey]bool
+	mu                   sync.Mutex
+	work                 sync.WaitGroup
+	closed               bool
+	ec2                  *ec2.Service
+	manageAllowed        func(context.Context, ec2.ManagedGuest) bool
+	targets              *awslocal.Targets
+	jobs                 map[string]*commandJob
+	objects              outputWriter
+	logs                 *protocol.Table
+	sessions             map[string]*liveSession
+	endpoint             func() string
+
 	dbs             *awslocal.DBs
 	sealer          *seal.Sealer
 	kms             KMS
@@ -71,7 +83,7 @@ type Service struct {
 
 // Open opens Parameter Store's state. kms resolves custom KeyIds; nil
 // accepts any key id and keeps values under the seal key alone.
-func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (*Service, error) {
+func Open(stateDir string, targets *awslocal.Targets, now func() time.Time, kms KMS) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -79,10 +91,21 @@ func Open(stateDir string, _ *awslocal.Targets, now func() time.Time, kms KMS) (
 	if err != nil {
 		return nil, fmt.Errorf("open the seal key: %w", err)
 	}
-	s := &Service{dbs: awslocal.NewDBs(stateDir, "ssm", steps), sealer: sealer, kms: kms, now: now, table: protocol.NewTable("ssm")}
+	s := &Service{stateDir: stateDir, automation: map[string]*automationJob{}, associationScopes: map[scopeKey]bool{}, targets: targets, jobs: map[string]*commandJob{}, sessions: map[string]*liveSession{}, dbs: awslocal.NewDBs(stateDir, "ssm", steps), sealer: sealer, kms: kms, now: now, table: protocol.NewTable("ssm")}
 	s.registerWrite()
 	s.registerRead()
 	s.registerLabelsAndTags()
+	s.registerDocuments()
+	s.registerCommands()
+	s.registerInventory()
+	s.registerSessions()
+	s.registerAutomation()
+	s.registerAssociations()
+	s.registerActivations()
+	if err := s.restore(); err != nil {
+		_ = s.dbs.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -103,13 +126,56 @@ func (s *Service) public(name, region string) *Parameter {
 }
 
 // Close closes the databases.
-func (s *Service) Close() error { return s.dbs.Close() }
+func (s *Service) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	for _, l := range s.sessions {
+		s.setSessionStatus(l, "Terminated")
+		s.endLiveSession(l, "")
+	}
+	s.closeCommands()
+	s.closeAutomation()
+	s.mu.Unlock()
+	s.work.Wait()
+	return s.dbs.Close()
+}
 
-// Table is Parameter Store's operations.
+func (s *Service) Tick(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	for id, job := range s.jobs {
+		if guests, err := s.managed(job.ctx); err == nil {
+			for i, g := range job.guests {
+				if j := slices.IndexFunc(guests, func(v ec2.ManagedGuest) bool { return v.ID == g.ID }); j >= 0 {
+					job.guests[i] = guests[j]
+				} else {
+					job.guests[i].Online = false
+				}
+			}
+		}
+		s.advanceCommand(id, job)
+	}
+	s.tickSystemsManager(ctx)
+}
+
+// Table is the Systems Manager operation table.
 func (s *Service) Table() *protocol.Table { return s.table }
 
 // Handler serves Systems Manager over awsJson 1.1.
-func (s *Service) Handler() http.Handler { return protocol.JSONHandler(s.table, TargetPrefix, "1.1") }
+func (s *Service) Handler() http.Handler {
+	h := protocol.JSONHandler(s.table, TargetPrefix, "1.1")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		ctx := context.WithValue(r.Context(), sessionEndpointKey{}, scheme+"://"+r.Host)
+		h.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 func ssmerr(code, format string, args ...any) *protocol.Error {
 	return protocol.Errorf(http.StatusBadRequest, code, format, args...)
@@ -949,7 +1015,7 @@ type labelIn struct {
 // emulated.
 func resourceName(c protocol.Caller, rtype, id string) (string, error) {
 	if rtype != "Parameter" {
-		return "", ssmerr("InvalidResourceType", "aws-local emulates tags on Parameter resources only; ResourceType %q isn't one.", rtype)
+		return "", ssmerr("InvalidResourceType", "ResourceType %q does not support tagging in aws-local.", rtype)
 	}
 	if id == "" {
 		return "", ssmerr("InvalidResourceId", "The resource ID isn't valid. Verify that you entered the correct ID and try again.")
@@ -1066,10 +1132,8 @@ func (s *Service) registerLabelsAndTags() {
 		ResourceId   string `json:"ResourceId"`
 		Tags         []Tag  `json:"Tags"`
 	}) (*struct{}, error) {
-		return nil, s.withParam(ctx, in.ResourceType, in.ResourceId, func(r *paramRec) error {
-			tags, err := mergeTags(r.Tags, in.Tags)
-			r.Tags = tags
-			return err
+		return nil, s.changeResourceTags(ctx, in.ResourceType, in.ResourceId, func(tags []Tag) ([]Tag, error) {
+			return mergeTags(tags, in.Tags)
 		})
 	})
 	protocol.Register(t, "RemoveTagsFromResource", func(ctx context.Context, in *struct {
@@ -1077,9 +1141,8 @@ func (s *Service) registerLabelsAndTags() {
 		ResourceId   string   `json:"ResourceId"`
 		TagKeys      []string `json:"TagKeys"`
 	}) (*struct{}, error) {
-		return nil, s.withParam(ctx, in.ResourceType, in.ResourceId, func(r *paramRec) error {
-			r.Tags = slices.DeleteFunc(r.Tags, func(t Tag) bool { return slices.Contains(in.TagKeys, t.Key) })
-			return nil
+		return nil, s.changeResourceTags(ctx, in.ResourceType, in.ResourceId, func(tags []Tag) ([]Tag, error) {
+			return slices.DeleteFunc(tags, func(t Tag) bool { return slices.Contains(in.TagKeys, t.Key) }), nil
 		})
 	})
 	protocol.Register(t, "ListTagsForResource", func(ctx context.Context, in *struct {
@@ -1091,19 +1154,11 @@ func (s *Service) registerLabelsAndTags() {
 		out := &struct {
 			TagList []Tag `json:"TagList"`
 		}{TagList: []Tag{}}
-		db, c, err := s.db(ctx)
+		tags, err := s.resourceTags(ctx, in.ResourceType, in.ResourceId)
 		if err != nil {
 			return nil, err
 		}
-		ref, err := resourceName(c, in.ResourceType, in.ResourceId)
-		if err != nil {
-			return nil, err
-		}
-		r, err := findParam(ctx, db, c.Region, ref)
-		if err != nil {
-			return nil, ssmerr("InvalidResourceId", "The resource ID isn't valid. Verify that you entered the correct ID and try again.")
-		}
-		out.TagList = append(out.TagList, r.Tags...)
+		out.TagList = append(out.TagList, tags...)
 		sort.Slice(out.TagList, func(i, j int) bool { return out.TagList[i].Key < out.TagList[j].Key })
 		return out, nil
 	})

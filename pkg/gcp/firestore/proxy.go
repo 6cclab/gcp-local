@@ -2,6 +2,7 @@ package firestore
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/rest"
 )
 
@@ -59,21 +61,31 @@ func (s *Service) Handler() (http.Handler, error) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(&url.URL{Scheme: "http", Host: pr.In.Context().Value(addrKey{}).(string)})
 			pr.Out.Host = pr.In.Host
-			if auth := emulatorAuth(pr.In.Header.Get("Authorization")); auth != "" {
+			auth := emulatorAuth(pr.In.Header.Get("Authorization"))
+			if serviceAccountEmail(s.opts.Tokens, iamcheck.BearerToken(pr.In)) != "" {
+				auth = "Bearer owner"
+			}
+			if auth != "" {
 				pr.Out.Header.Set("Authorization", auth)
 			}
 		},
 		Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			t := h1
 			if isGRPC(r) {
-				return h2c.RoundTrip(r)
+				t = h2c
 			}
-			return h1.RoundTrip(r)
+			res, err := t.RoundTrip(r)
+			if res != nil {
+				res.Request = r
+			}
+			return res, err
 		}),
 		// A listener cut short when the emulator stops isn't worth a log
 		// line; failed requests go through ErrorHandler.
 		ErrorLog:      log.New(io.Discard, "", 0),
 		FlushInterval: -1, // stream listener and query responses as they come
 		ModifyResponse: func(res *http.Response) error {
+			s.recordWriteResult(res)
 			gcplocal.GRPCTrailersOnly(res)
 			return nil
 		},
@@ -82,6 +94,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		},
 	}
 
+	rules := s.RulesHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if project, id, ok := ParseEventPath(req.URL.Path); ok && req.Method == http.MethodPost {
 			s.serveEvent(w, req, project, id)
@@ -97,6 +110,19 @@ func (s *Service) Handler() (http.Handler, error) {
 			r.ServeHTTP(w, req)
 			return
 		}
+		if project, ok := rulesPath(req.URL.Path); ok && req.Method == http.MethodPut {
+			s.serveRules(w, req, project)
+			return
+		}
+		if strings.HasPrefix(req.URL.Path, "/firebaserules/") {
+			rules.ServeHTTP(w, req)
+			return
+		}
+		queryDB, err := s.checkQuery(req)
+		if err != nil {
+			fail(w, req, err)
+			return
+		}
 		ctx, cancel := context.WithTimeout(req.Context(), startWait)
 		addr, err := s.wait(ctx)
 		cancel()
@@ -104,7 +130,17 @@ func (s *Service) Handler() (http.Handler, error) {
 			fail(w, req, status.Error(codes.Unavailable, err.Error()))
 			return
 		}
-		if db, write := requestDatabase(req); db != "" {
+		db, write := requestDatabase(req)
+		if queryDB != "" {
+			db = queryDB
+		}
+		if write {
+			var writes []documentWrite
+			db, writes = requestWrites(req, db)
+			finish := s.recordWriteIdentity(req, addr, db, writes)
+			defer finish()
+		}
+		if db != "" {
 			s.touch(db, write)
 		}
 		proxy.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), addrKey{}, addr)))
@@ -122,10 +158,13 @@ func isGRPC(r *http.Request) bool {
 // /v1/projects/P/databases/D/documents...
 func isAdminPath(path string) bool {
 	p := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	if len(p) < 3 || p[0] != "v1" || p[1] != "projects" || len(p) < 4 || !strings.HasPrefix(p[3], "databases") {
+	if len(p) < 4 || p[0] != "v1" || p[1] != "projects" {
 		return false
 	}
-	return len(p) <= 5 || !strings.HasPrefix(p[5], "documents")
+	if p[3] == "locations" {
+		return len(p) >= 6 && (p[5] == "backups" || p[5] == "databases:restore")
+	}
+	return strings.HasPrefix(p[3], "databases") && (len(p) <= 5 || !strings.HasPrefix(p[5], "documents"))
 }
 
 // readMethods are the Firestore calls that don't write.
@@ -186,7 +225,28 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Error(w, st.Message(), http.StatusServiceUnavailable)
+	code := http.StatusServiceUnavailable
+	switch st.Code() {
+	case codes.FailedPrecondition, codes.InvalidArgument:
+		code = http.StatusBadRequest
+	case codes.Internal, codes.Unknown:
+		code = http.StatusInternalServerError
+	case codes.AlreadyExists:
+		code = http.StatusConflict
+	case codes.NotFound:
+		code = http.StatusNotFound
+	case codes.Unimplemented:
+		code = http.StatusNotImplemented
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"code": code, "message": st.Message(), "status": map[codes.Code]string{
+			codes.FailedPrecondition: "FAILED_PRECONDITION", codes.InvalidArgument: "INVALID_ARGUMENT",
+			codes.Internal: "INTERNAL", codes.Unknown: "UNKNOWN", codes.Unavailable: "UNAVAILABLE",
+			codes.AlreadyExists: "ALREADY_EXISTS", codes.NotFound: "NOT_FOUND", codes.Unimplemented: "UNIMPLEMENTED",
+		}[st.Code()],
+	}})
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)

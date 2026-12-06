@@ -44,6 +44,12 @@ func startEmulator(t *testing.T, dir string) *emulator {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startEmulatorWith(t, svc)
+}
+
+// startEmulatorWith serves a service and connects a client to it.
+func startEmulatorWith(t *testing.T, svc *Service) *emulator {
+	t.Helper()
 	h, err := svc.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -206,9 +212,14 @@ func TestServiceAccountKeys(t *testing.T) {
 		t.Error("public key returned without asking")
 	}
 
-	list, err := e.client.ListServiceAccountKeys(ctx, &adminpb.ListServiceAccountKeysRequest{Name: sa.Name})
+	list, err := e.client.ListServiceAccountKeys(ctx, &adminpb.ListServiceAccountKeysRequest{Name: sa.Name,
+		KeyTypes: []adminpb.ListServiceAccountKeysRequest_KeyType{adminpb.ListServiceAccountKeysRequest_USER_MANAGED}})
 	if err != nil || len(list.Keys) != 1 {
 		t.Fatalf("list: %v %v", list, err)
+	}
+	// Without key types the account's Google-managed key is listed too.
+	if all, err := e.client.ListServiceAccountKeys(ctx, &adminpb.ListServiceAccountKeysRequest{Name: sa.Name}); err != nil || len(all.Keys) != 2 {
+		t.Fatalf("list all: %v %v", all, err)
 	}
 	if err := e.client.DeleteServiceAccountKey(ctx, &adminpb.DeleteServiceAccountKeyRequest{Name: key.Name}); err != nil {
 		t.Fatal(err)

@@ -31,12 +31,15 @@ const (
 )
 
 func isExport(sub *pubsubpb.Subscription) bool {
-	return sub.BigqueryConfig != nil || sub.CloudStorageConfig != nil
+	return sub.BigqueryConfig != nil || sub.CloudStorageConfig != nil || sub.BigtableConfig != nil
 }
 
 func exportKind(sub *pubsubpb.Subscription) string {
 	if sub.BigqueryConfig != nil {
 		return "BigQuery"
+	}
+	if sub.BigtableConfig != nil {
+		return "Bigtable"
 	}
 	return "Cloud Storage"
 }
@@ -55,8 +58,13 @@ func validateExport(sub *pubsubpb.Subscription) error {
 	if n > 1 {
 		return bad("A subscription can have only one of push_config, bigquery_config, cloud_storage_config and bigtable_config.")
 	}
-	if sub.BigtableConfig != nil {
-		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate Bigtable subscriptions.")
+	if c := sub.BigtableConfig; c != nil {
+		if !bigtableName.MatchString(c.Table) {
+			return bad("bigtable_config.table must be projects/PROJECT/instances/INSTANCE/tables/TABLE.")
+		}
+		if c.GetMessageMapping() != nil {
+			return status.Error(codes.Unimplemented, "gcp-local doesn't emulate Bigtable column family mappings.")
+		}
 	}
 	if sub.EnableExactlyOnceDelivery && isExport(sub) {
 		return bad("Exactly-once delivery works with pull subscriptions only. Turn it off to export to %s.", exportKind(sub))
@@ -234,12 +242,9 @@ func metadataAttributes(m *pubsubpb.PubsubMessage) map[string]string {
 // set, is the topic's schema and decode turns a message into a value of it;
 // otherwise the records are Pub/Sub's own (with metadata when asked).
 func avroFile(subName string, cfg *pubsubpb.CloudStorageConfig_AvroConfig, msgs []*pubsubpb.PubsubMessage, topicSchema avro.Schema, decode func(*pubsubpb.PubsubMessage) (any, error)) ([]byte, error) {
-	schema := avroPlain
-	if cfg.WriteMetadata {
-		schema = avroWithMetadata
-	}
-	if topicSchema != nil {
-		schema = topicSchema.String()
+	schema, err := avroOutputSchema(cfg, topicSchema)
+	if err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
 	enc, err := ocf.NewEncoder(schema, &buf)
@@ -253,16 +258,18 @@ func avroFile(subName string, cfg *pubsubpb.CloudStorageConfig_AvroConfig, msgs 
 			if v, err = decode(m); err != nil {
 				return nil, err
 			}
-		case cfg.WriteMetadata:
-			v = map[string]any{
-				"subscription_name": subName,
-				"message_id":        m.MessageId,
-				"publish_time":      m.PublishTime.AsTime(),
-				"attributes":        metadataAttributes(m),
-				"data":              m.Data,
-			}
 		default:
 			v = map[string]any{"data": m.Data}
+		}
+		if cfg.WriteMetadata {
+			record, ok := v.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("Avro message with metadata must be a record")
+			}
+			record["subscription_name"] = subName
+			record["message_id"] = m.MessageId
+			record["publish_time"] = m.PublishTime.AsTime()
+			record["attributes"] = metadataAttributes(m)
 		}
 		if err := enc.Encode(v); err != nil {
 			return nil, err
@@ -272,6 +279,58 @@ func avroFile(subName string, cfg *pubsubpb.CloudStorageConfig_AvroConfig, msgs 
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func avroOutputSchema(cfg *pubsubpb.CloudStorageConfig_AvroConfig, topicSchema avro.Schema) (string, error) {
+	if topicSchema == nil {
+		if cfg.WriteMetadata {
+			return avroWithMetadata, nil
+		}
+		return avroPlain, nil
+	}
+	raw, err := json.Marshal(topicSchema)
+	if err != nil {
+		return "", err
+	}
+	if cfg.WriteMetadata {
+		return withAvroMetadata(topicSchema, raw)
+	}
+	return string(raw), nil
+}
+
+// withAvroMetadata appends Pub/Sub's fields to the topic's root record.
+func withAvroMetadata(schema avro.Schema, raw []byte) (string, error) {
+	record, ok := schema.(*avro.RecordSchema)
+	if !ok {
+		return "", fmt.Errorf("write_metadata with use_topic_schema requires an Avro record")
+	}
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return "", err
+	}
+	var fields []json.RawMessage
+	if err := json.Unmarshal(spec["fields"], &fields); err != nil {
+		return "", err
+	}
+	metadata := avro.MustParse(avroWithMetadata).(*avro.RecordSchema)
+	for _, field := range metadata.Fields() {
+		if field.Name() == "data" {
+			continue
+		}
+		for _, existing := range record.Fields() {
+			if existing.Name() == field.Name() {
+				return "", fmt.Errorf("topic schema field %q conflicts with Pub/Sub metadata", field.Name())
+			}
+		}
+		rawField, err := json.Marshal(field)
+		if err != nil {
+			return "", err
+		}
+		fields = append(fields, rawField)
+	}
+	spec["fields"], _ = json.Marshal(fields)
+	merged, err := json.Marshal(spec)
+	return string(merged), err
 }
 
 // ---- BigQuery rows ----
