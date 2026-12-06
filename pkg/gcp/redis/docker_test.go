@@ -34,7 +34,7 @@ func TestDockerRealServer(t *testing.T) {
 	})
 
 	start := func() (*Service, *redisapi.CloudRedisClient, func()) {
-		svc, err := Open(dir, Options{Runtime: rt})
+		svc, err := Open(dir, Options{Runtime: rt, AnyPort: true})
 		if err != nil {
 			t.Fatal(err)
 		}

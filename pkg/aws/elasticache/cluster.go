@@ -64,7 +64,33 @@ func (s *Service) configureCluster(ctx context.Context, sc scope, r *resource, n
 			}
 		}
 	}
+	// Nodes learn each other's announced hostname by gossip. Until a node has,
+	// its MOVED redirects name the target "?".
+	for _, n := range nodes {
+		if err := s.waitFor(ctx, n, password, func(out string) bool { return knowsHostnames(out, len(nodes)) }, "CLUSTER", "NODES"); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// knowsHostnames reports whether CLUSTER NODES lists count nodes, each with
+// its announced hostname. The address field reads ip:port@cport,hostname,
+// and Redis 7.2 adds auxiliary fields after the hostname.
+func knowsHostnames(clusterNodes string, count int) bool {
+	seen := 0
+	for _, line := range strings.Split(strings.TrimSpace(clusterNodes), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		_, extra, _ := strings.Cut(fields[1], ",")
+		if hostname, _, _ := strings.Cut(extra, ","); hostname == "" {
+			return false
+		}
+		seen++
+	}
+	return seen == count
 }
 
 func (s *Service) failover(ctx context.Context, sc scope, r *resource) error {

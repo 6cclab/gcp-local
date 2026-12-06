@@ -76,6 +76,10 @@ type Options struct {
 	Client Client
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// AnyPort makes a new basic instance take any free host port rather than
+	// try 6379 first. Docker tests set it: another package's Redis can take
+	// 6379 while an instance restarts, and the restart needs its own port back.
+	AnyPort bool
 	// ReadyTimeout is how long a server may take to answer after it starts;
 	// zero means 2 minutes. PollInterval is how often it's asked; zero
 	// means 200ms.
@@ -424,6 +428,9 @@ func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Inst
 		return s.launchHA(ctx, n, inst, auth)
 	}
 	hostPort := redisPort
+	if s.opts.AnyPort {
+		hostPort = ""
+	}
 	if inst.Port != 0 {
 		hostPort = strconv.Itoa(int(inst.Port))
 	}
