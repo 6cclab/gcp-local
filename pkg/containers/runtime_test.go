@@ -34,6 +34,11 @@ dir="` + dir + `"
 case "$1" in
 rm) touch "$dir/removed-$3"; exit 0 ;;
 port) echo "127.0.0.1:32768"; exit 0 ;;
+network) echo "$*" >> "$dir/network-args"
+  case "$2" in
+  ls) [ -e "$dir/no-networks" ] || printf 'net-a\nnet-b\n'; exit 0 ;;
+  prune) echo "Error response from daemon: a prune operation is already running" >&2; exit 1 ;;
+  esac; exit 0 ;;
 logs) echo "listening"; echo "warning: slow" >&2; exit 0 ;;
 ps) echo "$@" > "$dir/ps-args"
   printf 'gcp-local-fn-k1-p-eu-f\tgcp-local.function=projects/p/locations/eu/functions/f,gcp-local.kind=function,gcp-local.state=k1,other=x\n'
@@ -225,5 +230,28 @@ func TestParseMemory(t *testing.T) {
 		if got := ParseMemory(in); got != want {
 			t.Errorf("ParseMemory(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// The daemon runs one network prune at a time, so RemoveNetworks lists the
+// state's networks and removes them by name.
+func TestRemoveNetworks(t *testing.T) {
+	d, dir := fakeDocker(t)
+	if err := d.RemoveNetworks(context.Background(), "k1"); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "network-args"))
+	want := "network ls --format {{.Name}} --filter label=" + LabelState + "=k1\nnetwork rm net-a net-b\n"
+	if string(args) != want {
+		t.Errorf("docker calls:\n%s\nwant\n%s", args, want)
+	}
+
+	os.Remove(filepath.Join(dir, "network-args"))
+	os.WriteFile(filepath.Join(dir, "no-networks"), nil, 0o644)
+	if err := d.RemoveNetworks(context.Background(), "k1"); err != nil {
+		t.Fatal(err)
+	}
+	if args, _ := os.ReadFile(filepath.Join(dir, "network-args")); strings.Contains(string(args), "network rm") {
+		t.Errorf("removed with no networks listed: %s", args)
 	}
 }
