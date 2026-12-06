@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"errors"
-	"io"
 	"net"
 	"slices"
 	"strings"
@@ -158,20 +157,6 @@ func (s *Service) relayConnector(raw net.Conn) {
 	defer stop()
 	_ = backend.SetDeadline(time.Now().Add(15 * time.Second))
 	s.relayDatabase(client, backend, *target, peer)
-}
-
-func relay(client, backend net.Conn) {
-	_ = client.SetDeadline(time.Time{})
-	_ = backend.SetDeadline(time.Time{})
-	done := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(backend, client)
-		backend.Close()
-		close(done)
-	}()
-	_, _ = io.Copy(client, backend)
-	client.Close()
-	<-done
 }
 
 func isConnectorCertificate(cert *x509.Certificate) bool {

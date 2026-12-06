@@ -451,11 +451,15 @@ var examples = []example{
 		afterApply: checkWorkflows,
 	},
 	{
-		dir: "alloydb", files: []string{"main.tf"}, resources: 4, docker: true,
+		dir: "alloydb", files: []string{"main.tf"}, resources: 8, docker: true,
 		imports: []importCheck{
 			{"google_alloydb_cluster.orders", "projects/my-project/locations/europe-west1/clusters/orders", []string{`"POSTGRES_15"`, `"STANDARD"`, "recovery_window_days = 7"}},
 			{"google_alloydb_instance.primary", "projects/my-project/locations/europe-west1/clusters/orders/instances/orders-primary", []string{`"PRIMARY"`, "cpu_count"}},
 			{"google_alloydb_user.orders_app", "projects/my-project/locations/europe-west1/clusters/orders/users/orders-app", []string{`"ALLOYDB_BUILT_IN"`, `"alloydbsuperuser"`}},
+			{"google_alloydb_instance.readers", "projects/my-project/locations/europe-west1/clusters/orders/instances/orders-readers", []string{`"READ_POOL"`, "node_count"}},
+			{"google_alloydb_cluster.standby", "projects/my-project/locations/europe-west4/clusters/orders-standby", []string{`"SECONDARY"`, "primary_cluster_name"}},
+			{"google_alloydb_instance.standby", "projects/my-project/locations/europe-west4/clusters/orders-standby/instances/orders-secondary", []string{`"SECONDARY"`}},
+			{"google_alloydb_user.iam_app", "projects/my-project/locations/europe-west1/clusters/orders/users/orders-iam@example.com", []string{`"ALLOYDB_IAM_USER"`}},
 			{"google_alloydb_backup.release", "projects/my-project/locations/europe-west1/backups/before-release", []string{`"Taken before the release"`}},
 		},
 		// The apply after the imports writes back what an import can't read:
