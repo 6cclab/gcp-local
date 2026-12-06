@@ -63,6 +63,8 @@ var services = []struct{ name, title, dir, version string }{
 	{"cloudformation", "CloudFormation", "cloudformation", "2010-05-15"},
 	{"apigatewayv2", "API Gateway HTTP APIs", "apigatewayv2", "2018-11-29"},
 	{"route53", "Route 53", "route-53", "2013-04-01"},
+	{"organizations", "Organizations", "organizations", "2016-11-28"},
+	{"sso-admin", "IAM Identity Center", "sso-admin", "2020-07-20"},
 }
 
 // jsonNamed lists the models whose members are sent under another name

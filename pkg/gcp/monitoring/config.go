@@ -74,8 +74,8 @@ func (s *Service) checkPolicyLocked(project string, p *monitoringpb.AlertPolicy)
 			if x.ConditionThreshold.Filter == "" {
 				return status.Errorf(codes.InvalidArgument, "Condition %q needs a filter.", c.DisplayName)
 			}
-			if err := checkFilter("Condition "+c.DisplayName, x.ConditionThreshold.Filter); err != nil {
-				return err
+			if _, err := parseSeriesFilter(x.ConditionThreshold.Filter); err != nil {
+				return status.Errorf(codes.InvalidArgument, "Condition %s: %s", c.DisplayName, status0(err))
 			}
 			if x.ConditionThreshold.Comparison == monitoringpb.ComparisonType_COMPARISON_UNSPECIFIED {
 				return status.Errorf(codes.InvalidArgument, "Condition %q needs a comparison.", c.DisplayName)
@@ -234,12 +234,12 @@ var channelTypes = []struct {
 }{
 	{"email", "Email", []string{"email_address"}},
 	{"sms", "SMS", []string{"number"}},
-	{"slack", "Slack", []string{"channel_name", "auth_token", "team"}},
+	{"slack", "Slack", []string{"channel_name", "auth_token", "team", "url"}},
 	{"pagerduty", "PagerDuty Services", []string{"service_key"}},
 	{"webhook_tokenauth", "Webhooks", []string{"url"}},
 	{"webhook_basicauth", "Basic Auth Webhooks", []string{"url", "username", "password"}},
 	{"pubsub", "Pub/Sub", []string{"topic"}},
-	{"google_chat", "Google Chat", []string{"space"}},
+	{"google_chat", "Google Chat", []string{"space", "url"}},
 }
 
 func channelDescriptor(project string, i int) *monitoringpb.NotificationChannelDescriptor {
@@ -281,7 +281,7 @@ func checkChannel(c *monitoringpb.NotificationChannel) error {
 		if t.typ != c.Type {
 			continue
 		}
-		if c.Labels[t.labels[0]] == "" {
+		if c.Labels[t.labels[0]] == "" && !((t.typ == "slack" || t.typ == "google_chat") && c.Labels["url"] != "") {
 			return status.Errorf(codes.InvalidArgument, "A %s channel needs the label %s.", c.Type, t.labels[0])
 		}
 		for k := range c.Labels {

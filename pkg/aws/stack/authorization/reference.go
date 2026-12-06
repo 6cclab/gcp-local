@@ -30,8 +30,11 @@ var reference = func() map[string]map[string]specification {
 }()
 
 func Action(service, operation string) (string, bool) {
-	if service == "monitoring" {
+	switch service {
+	case "monitoring":
 		service = "cloudwatch"
+	case "sso-admin":
+		service = "sso"
 	}
 	if alternate := aliases[service][operation]; alternate != "" {
 		return alternate, true
@@ -65,6 +68,10 @@ var aliases = map[string]map[string]string{
 		"GetBucketCors": "s3:GetBucketCORS", "PutBucketCors": "s3:PutBucketCORS", "DeleteBucketCors": "s3:PutBucketCORS",
 		"GetBucketEncryption": "s3:GetEncryptionConfiguration", "PutBucketEncryption": "s3:PutEncryptionConfiguration",
 		"DeleteBucketEncryption":                      "s3:PutEncryptionConfiguration",
+		"ListBucketMetricsConfigurations":             "s3:GetMetricsConfiguration",
+		"GetBucketMetricsConfiguration":               "s3:GetMetricsConfiguration",
+		"PutBucketMetricsConfiguration":               "s3:PutMetricsConfiguration",
+		"DeleteBucketMetricsConfiguration":            "s3:PutMetricsConfiguration",
 		"ListBucketIntelligentTieringConfigurations":  "s3:GetIntelligentTieringConfiguration",
 		"GetBucketIntelligentTieringConfiguration":    "s3:GetIntelligentTieringConfiguration",
 		"PutBucketIntelligentTieringConfiguration":    "s3:PutIntelligentTieringConfiguration",

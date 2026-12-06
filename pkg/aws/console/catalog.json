@@ -3024,6 +3024,208 @@
      }
     }
    ]
+  },
+  {
+   "name": "organizations",
+   "title": "Organizations",
+   "types": [
+    {
+     "key": "roots",
+     "name": "roots",
+     "parent": "",
+     "schema": "Root",
+     "items": "Roots",
+     "id": "RootId",
+     "itemId": "Id",
+     "methods": {
+      "list": {
+       "op": "ListRoots",
+       "body": "ListRootsRequest",
+       "output": "ListRootsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "organizational-units",
+     "name": "organizational-units",
+     "parent": "roots",
+     "schema": "OrganizationalUnit",
+     "items": "OrganizationalUnits",
+     "id": "OrganizationalUnitId",
+     "itemId": "Id",
+     "unwrap": "OrganizationalUnit",
+     "methods": {
+      "create": {
+       "op": "CreateOrganizationalUnit",
+       "body": "CreateOrganizationalUnitRequest",
+       "output": "CreateOrganizationalUnitResponse"
+      },
+      "delete": {
+       "op": "DeleteOrganizationalUnit",
+       "body": "DeleteOrganizationalUnitRequest"
+      },
+      "get": {
+       "op": "DescribeOrganizationalUnit",
+       "body": "DescribeOrganizationalUnitRequest",
+       "output": "DescribeOrganizationalUnitResponse"
+      },
+      "list": {
+       "op": "ListOrganizationalUnitsForParent",
+       "body": "ListOrganizationalUnitsForParentRequest",
+       "output": "ListOrganizationalUnitsForParentResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdateOrganizationalUnit",
+       "body": "UpdateOrganizationalUnitRequest",
+       "output": "UpdateOrganizationalUnitResponse"
+      }
+     }
+    },
+    {
+     "key": "accounts",
+     "name": "accounts",
+     "parent": "",
+     "schema": "Account",
+     "items": "Accounts",
+     "id": "AccountId",
+     "itemId": "Id",
+     "unwrap": "Account",
+     "methods": {
+      "create": {
+       "op": "CreateAccount",
+       "body": "CreateAccountRequest",
+       "output": "CreateAccountResponse"
+      },
+      "delete": {
+       "op": "RemoveAccountFromOrganization",
+       "body": "RemoveAccountFromOrganizationRequest"
+      },
+      "get": {
+       "op": "DescribeAccount",
+       "body": "DescribeAccountRequest",
+       "output": "DescribeAccountResponse"
+      },
+      "list": {
+       "op": "ListAccounts",
+       "body": "ListAccountsRequest",
+       "output": "ListAccountsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "policies",
+     "name": "policies",
+     "parent": "",
+     "schema": "Policy",
+     "items": "Policies",
+     "id": "PolicyId",
+     "itemId": "Id",
+     "unwrap": "Policy",
+     "methods": {
+      "create": {
+       "op": "CreatePolicy",
+       "body": "CreatePolicyRequest",
+       "output": "CreatePolicyResponse"
+      },
+      "delete": {
+       "op": "DeletePolicy",
+       "body": "DeletePolicyRequest"
+      },
+      "get": {
+       "op": "DescribePolicy",
+       "body": "DescribePolicyRequest",
+       "output": "DescribePolicyResponse"
+      },
+      "list": {
+       "op": "ListPolicies",
+       "body": "ListPoliciesRequest",
+       "output": "ListPoliciesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken",
+       "defaults": {
+        "Filter": "SERVICE_CONTROL_POLICY"
+       }
+      },
+      "update": {
+       "op": "UpdatePolicy",
+       "body": "UpdatePolicyRequest",
+       "output": "UpdatePolicyResponse"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sso-admin",
+   "title": "IAM Identity Center",
+   "types": [
+    {
+     "key": "instances",
+     "name": "instances",
+     "parent": "",
+     "schema": "DescribeInstanceResponse",
+     "items": "Instances",
+     "id": "InstanceArn",
+     "methods": {
+      "get": {
+       "op": "DescribeInstance",
+       "body": "DescribeInstanceRequest",
+       "output": "DescribeInstanceResponse"
+      },
+      "list": {
+       "op": "ListInstances",
+       "body": "ListInstancesRequest",
+       "output": "ListInstancesResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      }
+     }
+    },
+    {
+     "key": "permission-sets",
+     "name": "permission-sets",
+     "parent": "instances",
+     "schema": "PermissionSet",
+     "items": "PermissionSets",
+     "id": "PermissionSetArn",
+     "unwrap": "PermissionSet",
+     "methods": {
+      "create": {
+       "op": "CreatePermissionSet",
+       "body": "CreatePermissionSetRequest",
+       "output": "CreatePermissionSetResponse"
+      },
+      "delete": {
+       "op": "DeletePermissionSet",
+       "body": "DeletePermissionSetRequest",
+       "output": "DeletePermissionSetResponse"
+      },
+      "get": {
+       "op": "DescribePermissionSet",
+       "body": "DescribePermissionSetRequest",
+       "output": "DescribePermissionSetResponse"
+      },
+      "list": {
+       "op": "ListPermissionSets",
+       "body": "ListPermissionSetsRequest",
+       "output": "ListPermissionSetsResponse",
+       "tokenIn": "NextToken",
+       "tokenOut": "NextToken"
+      },
+      "update": {
+       "op": "UpdatePermissionSet",
+       "body": "UpdatePermissionSetRequest",
+       "output": "UpdatePermissionSetResponse"
+      }
+     }
+    }
+   ]
   }
  ],
  "schemas": {
@@ -38961,6 +39163,564 @@
     ]
    }
   },
+  "organizations": {
+   "Account": {
+    "type": "object",
+    "description": "Contains information about an Amazon Web Services account that is a member of an organization.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the account. For more information about ARNs in Organizations, see ARN Formats Supported by Organizations in the Amazon Web Services Service Authorization Reference."
+     },
+     "Email": {
+      "type": "string",
+      "description": "The email address associated with the Amazon Web Services account. The regex pattern for this parameter is a string of characters that represents a standard internet email address."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The unique identifier (ID) of the account. The regex pattern for an account ID string requires exactly 12 digits."
+     },
+     "JoinedMethod": {
+      "type": "string",
+      "description": "The method by which the account joined the organization.",
+      "enum": [
+       "CREATED",
+       "INVITED"
+      ]
+     },
+     "JoinedTimestamp": {
+      "description": "The date the account became a part of the organization.",
+      "format": "timestamp"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The friendly name of the account. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "Paths": {
+      "type": "array",
+      "description": "The paths in the organization where the account exists.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "State": {
+      "type": "string",
+      "description": "Each state represents a specific phase in the account lifecycle. Use this information to manage account access, automate workflows, or trigger actions based on account state changes. For more information about account states and their implications, see Monitor the state of your Amazon Web Services accounts in the…",
+      "enum": [
+       "ACTIVE",
+       "CLOSED",
+       "PENDING_ACTIVATION",
+       "PENDING_CLOSURE",
+       "SUSPENDED"
+      ]
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the account in the organization. The Status parameter in the Account object will be retired on September 9, 2026. Although both the account State and account Status parameters are currently available in the Organizations APIs ( DescribeAccount, ListAccounts, ListAccountsForParent ), we recommend that you…",
+      "enum": [
+       "ACTIVE",
+       "PENDING_CLOSURE",
+       "SUSPENDED"
+      ]
+     }
+    }
+   },
+   "CreateAccountRequest": {
+    "type": "object",
+    "properties": {
+     "AccountName": {
+      "type": "string",
+      "description": "The friendly name of the member account."
+     },
+     "Email": {
+      "type": "string",
+      "description": "The email address of the owner to assign to the new member account. This email address must not already be associated with another Amazon Web Services account. You must use a valid email address to complete account creation. The rules for a valid email address: The address must be a minimum of 6 and a maximum of 64…"
+     },
+     "IamUserAccessToBilling": {
+      "type": "string",
+      "description": "If set to ALLOW, the new account enables IAM users to access account billing information if they have the required permissions. If set to DENY, only the root user of the new account can access account billing information. For more information, see About IAM access to the Billing and Cost Management console in the…",
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ]
+     },
+     "RoleName": {
+      "type": "string",
+      "description": "The name of an IAM role that Organizations automatically preconfigures in the new member account. This role trusts the management account, allowing users in the management account to assume the role, as permitted by the management account administrator. The role has administrator permissions in the new member account.…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of tags that you want to attach to the newly created account. For each tag in the list, you must specify both a tag key and a value. You can set the value to an empty string, but you can't set it to null. For more information about tagging, see Tagging Organizations resources in the Organizations User Guide. If…",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "AccountName",
+     "Email"
+    ]
+   },
+   "CreateOrganizationalUnitRequest": {
+    "type": "object",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The friendly name to assign to the new OU."
+     },
+     "ParentId": {
+      "type": "string",
+      "description": "ID for the parent root or OU that you want to create the new OU in. The regex pattern for a parent ID string requires one of the following: Root - A string that begins with \"r-\" followed by from 4 to 32 lowercase letters or digits. Organizational unit (OU) - A string that begins with \"ou-\" followed by from 4 to 32…"
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of tags that you want to attach to the newly created OU. For each tag in the list, you must specify both a tag key and a value. You can set the value to an empty string, but you can't set it to null. For more information about tagging, see Tagging Organizations resources in the Organizations User Guide. If any…",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "Name",
+     "ParentId"
+    ]
+   },
+   "CreatePolicyRequest": {
+    "type": "object",
+    "properties": {
+     "Content": {
+      "type": "string",
+      "description": "The policy text content to add to the new policy. The text that you supply must adhere to the rules of the policy type you specify in the Type parameter. The maximum size of a policy document depends on the policy's type. For more information, see Maximum and minimum values in the Organizations User Guide."
+     },
+     "Description": {
+      "type": "string",
+      "description": "An optional description to assign to the policy."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The friendly name to assign to the policy. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "A list of tags that you want to attach to the newly created policy. For each tag in the list, you must specify both a tag key and a value. You can set the value to an empty string, but you can't set it to null. For more information about tagging, see Tagging Organizations resources in the Organizations User Guide. If…",
+      "items": {
+       "$ref": "Tag"
+      }
+     },
+     "Type": {
+      "type": "string",
+      "description": "The type of policy to create. You can specify one of the following values: SERVICE_CONTROL_POLICY RESOURCE_CONTROL_POLICY DECLARATIVE_POLICY_EC2 BACKUP_POLICY TAG_POLICY CHATBOT_POLICY AISERVICES_OPT_OUT_POLICY SECURITYHUB_POLICY UPGRADE_ROLLOUT_POLICY INSPECTOR_POLICY BEDROCK_POLICY S3_POLICY…",
+      "enum": [
+       "AISERVICES_OPT_OUT_POLICY",
+       "BACKUP_POLICY",
+       "BEDROCK_POLICY",
+       "CHATBOT_POLICY",
+       "DECLARATIVE_POLICY_EC2",
+       "GUARDDUTY_POLICY",
+       "INSPECTOR_POLICY",
+       "NETWORK_SECURITY_DIRECTOR_POLICY",
+       "RESOURCE_CONTROL_POLICY",
+       "S3_POLICY",
+       "SECURITYHUB_CSPM_POLICY",
+       "SECURITYHUB_POLICY",
+       "SERVICE_CONTROL_POLICY",
+       "TAG_POLICY",
+       "UPGRADE_ROLLOUT_POLICY"
+      ]
+     }
+    },
+    "required": [
+     "Content",
+     "Description",
+     "Name",
+     "Type"
+    ]
+   },
+   "DeleteOrganizationalUnitRequest": {
+    "type": "object",
+    "properties": {
+     "OrganizationalUnitId": {
+      "type": "string",
+      "description": "ID for the organizational unit that you want to delete. You can get the ID from the ListOrganizationalUnitsForParent operation. The regex pattern for an organizational unit ID string requires \"ou-\" followed by from 4 to 32 lowercase letters or digits (the ID of the root that contains the OU). This string is followed…"
+     }
+    },
+    "required": [
+     "OrganizationalUnitId"
+    ]
+   },
+   "DeletePolicyRequest": {
+    "type": "object",
+    "properties": {
+     "PolicyId": {
+      "type": "string",
+      "description": "ID for the policy that you want to delete. You can get the ID from the ListPolicies or ListPoliciesForTarget operations. The regex pattern for a policy ID string requires \"p-\" followed by from 8 to 128 lowercase or uppercase letters, digits, or the underscore character (_)."
+     }
+    },
+    "required": [
+     "PolicyId"
+    ]
+   },
+   "DescribeAccountRequest": {
+    "type": "object",
+    "properties": {
+     "AccountId": {
+      "type": "string",
+      "description": "The unique identifier (ID) of the Amazon Web Services account that you want information about. You can get the ID from the ListAccounts or ListAccountsForParent operations. The regex pattern for an account ID string requires exactly 12 digits."
+     }
+    },
+    "required": [
+     "AccountId"
+    ]
+   },
+   "DescribeAccountResponse": {
+    "type": "object",
+    "properties": {
+     "Account": {
+      "description": "A structure that contains information about the requested account. The Status parameter in the API response will be retired on September 9, 2026. Although both the account State and account Status parameters are currently available in the Organizations APIs ( DescribeAccount, ListAccounts, ListAccountsForParent ), we…",
+      "$ref": "Account"
+     }
+    }
+   },
+   "DescribeOrganizationalUnitRequest": {
+    "type": "object",
+    "properties": {
+     "OrganizationalUnitId": {
+      "type": "string",
+      "description": "ID for the organizational unit that you want details about. You can get the ID from the ListOrganizationalUnitsForParent operation. The regex pattern for an organizational unit ID string requires \"ou-\" followed by from 4 to 32 lowercase letters or digits (the ID of the root that contains the OU). This string is…"
+     }
+    },
+    "required": [
+     "OrganizationalUnitId"
+    ]
+   },
+   "DescribeOrganizationalUnitResponse": {
+    "type": "object",
+    "properties": {
+     "OrganizationalUnit": {
+      "description": "A structure that contains details about the specified OU.",
+      "$ref": "OrganizationalUnit"
+     }
+    }
+   },
+   "DescribePolicyRequest": {
+    "type": "object",
+    "properties": {
+     "PolicyId": {
+      "type": "string",
+      "description": "ID for the policy that you want details about. You can get the ID from the ListPolicies or ListPoliciesForTarget operations. The regex pattern for a policy ID string requires \"p-\" followed by from 8 to 128 lowercase or uppercase letters, digits, or the underscore character (_)."
+     }
+    },
+    "required": [
+     "PolicyId"
+    ]
+   },
+   "DescribePolicyResponse": {
+    "type": "object",
+    "properties": {
+     "Policy": {
+      "description": "A structure that contains details about the specified policy.",
+      "$ref": "Policy"
+     }
+    }
+   },
+   "ListAccountsRequest": {
+    "type": "object",
+    "properties": {
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return in the response. If more results exist than the specified MaxResults value, a token is included in the response so that you can retrieve the remaining results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The parameter for receiving additional results if you receive a NextToken response in a previous request. A NextToken response indicates that more output is available. Set this parameter to the value of the previous call's NextToken response to indicate where the output should continue from."
+     }
+    }
+   },
+   "ListOrganizationalUnitsForParentRequest": {
+    "type": "object",
+    "properties": {
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return in the response. If more results exist than the specified MaxResults value, a token is included in the response so that you can retrieve the remaining results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The parameter for receiving additional results if you receive a NextToken response in a previous request. A NextToken response indicates that more output is available. Set this parameter to the value of the previous call's NextToken response to indicate where the output should continue from."
+     },
+     "ParentId": {
+      "type": "string",
+      "description": "ID for the root or OU whose child OUs you want to list. The regex pattern for a parent ID string requires one of the following: Root - A string that begins with \"r-\" followed by from 4 to 32 lowercase letters or digits. Organizational unit (OU) - A string that begins with \"ou-\" followed by from 4 to 32 lowercase…"
+     }
+    },
+    "required": [
+     "ParentId"
+    ]
+   },
+   "ListPoliciesRequest": {
+    "type": "object",
+    "properties": {
+     "Filter": {
+      "type": "string",
+      "description": "Specifies the type of policy that you want to include in the response. You must specify one of the following values: SERVICE_CONTROL_POLICY RESOURCE_CONTROL_POLICY DECLARATIVE_POLICY_EC2 BACKUP_POLICY TAG_POLICY CHATBOT_POLICY AISERVICES_OPT_OUT_POLICY SECURITYHUB_POLICY UPGRADE_ROLLOUT_POLICY INSPECTOR_POLICY…",
+      "enum": [
+       "AISERVICES_OPT_OUT_POLICY",
+       "BACKUP_POLICY",
+       "BEDROCK_POLICY",
+       "CHATBOT_POLICY",
+       "DECLARATIVE_POLICY_EC2",
+       "GUARDDUTY_POLICY",
+       "INSPECTOR_POLICY",
+       "NETWORK_SECURITY_DIRECTOR_POLICY",
+       "RESOURCE_CONTROL_POLICY",
+       "S3_POLICY",
+       "SECURITYHUB_CSPM_POLICY",
+       "SECURITYHUB_POLICY",
+       "SERVICE_CONTROL_POLICY",
+       "TAG_POLICY",
+       "UPGRADE_ROLLOUT_POLICY"
+      ]
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return in the response. If more results exist than the specified MaxResults value, a token is included in the response so that you can retrieve the remaining results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The parameter for receiving additional results if you receive a NextToken response in a previous request. A NextToken response indicates that more output is available. Set this parameter to the value of the previous call's NextToken response to indicate where the output should continue from."
+     }
+    },
+    "required": [
+     "Filter"
+    ]
+   },
+   "ListRootsRequest": {
+    "type": "object",
+    "properties": {
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of items to return in the response. If more results exist than the specified MaxResults value, a token is included in the response so that you can retrieve the remaining results."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The parameter for receiving additional results if you receive a NextToken response in a previous request. A NextToken response indicates that more output is available. Set this parameter to the value of the previous call's NextToken response to indicate where the output should continue from."
+     }
+    }
+   },
+   "OrganizationalUnit": {
+    "type": "object",
+    "description": "Contains details about an organizational unit (OU). An OU is a container of Amazon Web Services accounts within a root of an organization. Policies that are attached to an OU apply to all accounts contained in that OU and in any child OUs.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of this OU. For more information about ARNs in Organizations, see ARN Formats Supported by Organizations in the Amazon Web Services Service Authorization Reference."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The unique identifier (ID) associated with this OU. The ID is unique to the organization only. The regex pattern for an organizational unit ID string requires \"ou-\" followed by from 4 to 32 lowercase letters or digits (the ID of the root that contains the OU). This string is followed by a second \"-\" dash and from 8 to…"
+     },
+     "Name": {
+      "type": "string",
+      "description": "The friendly name of this OU. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "Path": {
+      "type": "string",
+      "description": "The path in the organization where this OU exists."
+     }
+    }
+   },
+   "Policy": {
+    "type": "object",
+    "description": "Contains rules to be applied to the affected accounts. Policies can be attached directly to accounts, or to roots and OUs to affect all accounts in those hierarchies.",
+    "properties": {
+     "Content": {
+      "type": "string",
+      "description": "The text content of the policy."
+     },
+     "PolicySummary": {
+      "description": "A structure that contains additional details about the policy.",
+      "$ref": "PolicySummary"
+     }
+    }
+   },
+   "PolicySummary": {
+    "type": "object",
+    "description": "Contains information about a policy, but does not include the content. To see the content of a policy, see DescribePolicy.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the policy. For more information about ARNs in Organizations, see ARN Formats Supported by Organizations in the Amazon Web Services Service Authorization Reference."
+     },
+     "AwsManaged": {
+      "type": "boolean",
+      "description": "A boolean value that indicates whether the specified policy is an Amazon Web Services managed policy. If true, then you can attach the policy to roots, OUs, or accounts, but you cannot edit it."
+     },
+     "Description": {
+      "type": "string",
+      "description": "The description of the policy."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The unique identifier (ID) of the policy. The regex pattern for a policy ID string requires \"p-\" followed by from 8 to 128 lowercase or uppercase letters, digits, or the underscore character (_)."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The friendly name of the policy. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "Type": {
+      "type": "string",
+      "description": "The type of policy.",
+      "enum": [
+       "AISERVICES_OPT_OUT_POLICY",
+       "BACKUP_POLICY",
+       "BEDROCK_POLICY",
+       "CHATBOT_POLICY",
+       "DECLARATIVE_POLICY_EC2",
+       "GUARDDUTY_POLICY",
+       "INSPECTOR_POLICY",
+       "NETWORK_SECURITY_DIRECTOR_POLICY",
+       "RESOURCE_CONTROL_POLICY",
+       "S3_POLICY",
+       "SECURITYHUB_CSPM_POLICY",
+       "SECURITYHUB_POLICY",
+       "SERVICE_CONTROL_POLICY",
+       "TAG_POLICY",
+       "UPGRADE_ROLLOUT_POLICY"
+      ]
+     }
+    }
+   },
+   "PolicyTypeSummary": {
+    "type": "object",
+    "description": "Contains information about a policy type and its status in the associated root.",
+    "properties": {
+     "Status": {
+      "type": "string",
+      "description": "The status of the policy type as it relates to the associated root. To attach a policy of the specified type to a root or to an OU or account in that root, it must be available in the organization and enabled for that root.",
+      "enum": [
+       "ENABLED",
+       "PENDING_DISABLE",
+       "PENDING_ENABLE"
+      ]
+     },
+     "Type": {
+      "type": "string",
+      "description": "The name of the policy type.",
+      "enum": [
+       "AISERVICES_OPT_OUT_POLICY",
+       "BACKUP_POLICY",
+       "BEDROCK_POLICY",
+       "CHATBOT_POLICY",
+       "DECLARATIVE_POLICY_EC2",
+       "GUARDDUTY_POLICY",
+       "INSPECTOR_POLICY",
+       "NETWORK_SECURITY_DIRECTOR_POLICY",
+       "RESOURCE_CONTROL_POLICY",
+       "S3_POLICY",
+       "SECURITYHUB_CSPM_POLICY",
+       "SECURITYHUB_POLICY",
+       "SERVICE_CONTROL_POLICY",
+       "TAG_POLICY",
+       "UPGRADE_ROLLOUT_POLICY"
+      ]
+     }
+    }
+   },
+   "RemoveAccountFromOrganizationRequest": {
+    "type": "object",
+    "properties": {
+     "AccountId": {
+      "type": "string",
+      "description": "ID for the member account that you want to remove from the organization. The regex pattern for an account ID string requires exactly 12 digits."
+     }
+    },
+    "required": [
+     "AccountId"
+    ]
+   },
+   "Root": {
+    "type": "object",
+    "description": "Contains details about a root. A root is a top-level parent node in the hierarchy of an organization that can contain organizational units (OUs) and accounts. The root contains every Amazon Web Services account in the organization.",
+    "properties": {
+     "Arn": {
+      "type": "string",
+      "description": "The Amazon Resource Name (ARN) of the root. For more information about ARNs in Organizations, see ARN Formats Supported by Organizations in the Amazon Web Services Service Authorization Reference."
+     },
+     "Id": {
+      "type": "string",
+      "description": "The unique identifier (ID) for the root. The ID is unique to the organization only. The regex pattern for a root ID string requires \"r-\" followed by from 4 to 32 lowercase letters or digits."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The friendly name of the root. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "PolicyTypes": {
+      "type": "array",
+      "description": "The types of policies that are currently enabled for the root and therefore can be attached to the root or to its OUs or accounts. Even if a policy type is shown as available in the organization, you can separately enable and disable them at the root level by using EnablePolicyType and DisablePolicyType. Use…",
+      "items": {
+       "$ref": "PolicyTypeSummary"
+      }
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "A custom key-value pair associated with a resource within your organization. You can attach tags to any of the following organization resources. Amazon Web Services account Organizational unit (OU) Organization root Policy",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The key identifier, or name, of the tag."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The string value that's associated with the key of the tag. You can set the value of a tag to an empty string, but you can't set the value of a tag to null."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "UpdateOrganizationalUnitRequest": {
+    "type": "object",
+    "properties": {
+     "Name": {
+      "type": "string",
+      "description": "The new name that you want to assign to the OU. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "OrganizationalUnitId": {
+      "type": "string",
+      "description": "ID for the OU that you want to rename. You can get the ID from the ListOrganizationalUnitsForParent operation. The regex pattern for an organizational unit ID string requires \"ou-\" followed by from 4 to 32 lowercase letters or digits (the ID of the root that contains the OU). This string is followed by a second \"-\"…"
+     }
+    },
+    "required": [
+     "OrganizationalUnitId"
+    ]
+   },
+   "UpdatePolicyRequest": {
+    "type": "object",
+    "properties": {
+     "Content": {
+      "type": "string",
+      "description": "If provided, the new content for the policy. The text must be correctly formatted JSON that complies with the syntax for the policy's type. For more information, see SCP syntax in the Organizations User Guide. The maximum size of a policy document depends on the policy's type. For more information, see Maximum and…"
+     },
+     "Description": {
+      "type": "string",
+      "description": "If provided, the new description for the policy."
+     },
+     "Name": {
+      "type": "string",
+      "description": "If provided, the new name for the policy. The regex pattern that is used to validate this parameter is a string of any of the characters in the ASCII character range."
+     },
+     "PolicyId": {
+      "type": "string",
+      "description": "ID for the policy that you want to update. The regex pattern for a policy ID string requires \"p-\" followed by from 8 to 128 lowercase or uppercase letters, digits, or the underscore character (_)."
+     }
+    },
+    "required": [
+     "PolicyId"
+    ]
+   }
+  },
   "rds": {
    "AdditionalStorageVolume": {
     "type": "object",
@@ -48619,6 +49379,375 @@
     "required": [
      "Content",
      "Name"
+    ]
+   }
+  },
+  "sso-admin": {
+   "CreatePermissionSetRequest": {
+    "type": "object",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "The description of the PermissionSet."
+     },
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Identity Center instance under which the operation will be executed. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the PermissionSet."
+     },
+     "RelayState": {
+      "type": "string",
+      "description": "Used to redirect users within the application during the federation authentication process."
+     },
+     "SessionDuration": {
+      "type": "string",
+      "description": "The length of time that the application user sessions are valid in the ISO-8601 standard."
+     },
+     "Tags": {
+      "type": "array",
+      "description": "The tags to attach to the new PermissionSet.",
+      "items": {
+       "$ref": "Tag"
+      }
+     }
+    },
+    "required": [
+     "InstanceArn",
+     "Name"
+    ]
+   },
+   "DeletePermissionSetRequest": {
+    "type": "object",
+    "properties": {
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Identity Center instance under which the operation will be executed. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "PermissionSetArn": {
+      "type": "string",
+      "description": "The ARN of the permission set that should be deleted."
+     }
+    },
+    "required": [
+     "InstanceArn",
+     "PermissionSetArn"
+    ]
+   },
+   "DescribeInstanceRequest": {
+    "type": "object",
+    "properties": {
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the instance of IAM Identity Center under which the operation will run."
+     }
+    },
+    "required": [
+     "InstanceArn"
+    ]
+   },
+   "DescribeInstanceResponse": {
+    "type": "object",
+    "properties": {
+     "CreatedDate": {
+      "description": "The date the instance was created.",
+      "format": "timestamp"
+     },
+     "EncryptionConfigurationDetails": {
+      "description": "Contains the encryption configuration for your IAM Identity Center instance, including the encryption status, KMS key type, and KMS key ARN.",
+      "$ref": "EncryptionConfigurationDetails"
+     },
+     "IdentityStoreArn": {
+      "type": "string",
+      "description": "The ARN of the identity store that is connected to the instance of IAM Identity Center."
+     },
+     "IdentityStoreId": {
+      "type": "string",
+      "description": "The identifier of the identity store that is connected to the instance of IAM Identity Center."
+     },
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the instance of IAM Identity Center under which the operation will run. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "Name": {
+      "type": "string",
+      "description": "Specifies the instance name."
+     },
+     "NetworkConfigurationDetails": {
+      "description": "The network access controls configured for your Identity Center instance, including whether VPC endpoint access is required, and any VPC, IP address range, or application controls applied to instance traffic. Present only after a network configuration has been set on the instance.",
+      "$ref": "NetworkConfigurationInfo"
+     },
+     "OwnerAccountId": {
+      "type": "string",
+      "description": "The identifier of the Amazon Web Services account for which the instance was created."
+     },
+     "PermissionSetsEnabled": {
+      "type": "boolean",
+      "description": "Indicates whether permission sets are enabled for this Identity Center instance."
+     },
+     "PrimaryRegion": {
+      "type": "string",
+      "description": "The primary Region where the IAM Identity Center instance was originally enabled. The primary Region cannot be removed."
+     },
+     "Regions": {
+      "type": "array",
+      "description": "The list of Regions enabled in the IAM Identity Center instance, including Regions with ACTIVE, ADDING, or REMOVING status.",
+      "items": {
+       "$ref": "RegionMetadata"
+      }
+     },
+     "Status": {
+      "type": "string",
+      "description": "The status of the instance.",
+      "enum": [
+       "ACTIVE",
+       "CREATE_FAILED",
+       "CREATE_IN_PROGRESS",
+       "DELETE_IN_PROGRESS"
+      ]
+     },
+     "StatusReason": {
+      "type": "string",
+      "description": "Provides additional context about the current status of the IAM Identity Center instance. This field is particularly useful when an instance is in a non-ACTIVE state, such as CREATE_FAILED. When an instance fails to create or update, this field contains information about the cause, which may include issues with KMS…"
+     }
+    }
+   },
+   "DescribePermissionSetRequest": {
+    "type": "object",
+    "properties": {
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Identity Center instance under which the operation will be executed. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "PermissionSetArn": {
+      "type": "string",
+      "description": "The ARN of the permission set."
+     }
+    },
+    "required": [
+     "InstanceArn",
+     "PermissionSetArn"
+    ]
+   },
+   "DescribePermissionSetResponse": {
+    "type": "object",
+    "properties": {
+     "PermissionSet": {
+      "description": "Describes the level of access on an Amazon Web Services account.",
+      "$ref": "PermissionSet"
+     }
+    }
+   },
+   "EncryptionConfigurationDetails": {
+    "type": "object",
+    "description": "The encryption configuration of your IAM Identity Center instance, including the key type, KMS key ARN, and current encryption status.",
+    "properties": {
+     "EncryptionStatus": {
+      "type": "string",
+      "description": "The current status of encryption configuration.",
+      "enum": [
+       "ENABLED",
+       "UPDATE_FAILED",
+       "UPDATING"
+      ]
+     },
+     "EncryptionStatusReason": {
+      "type": "string",
+      "description": "Provides additional context about the current encryption status. This field is particularly useful when the encryption status is UPDATE_FAILED. When encryption configuration update fails, this field contains information about the cause, which may include KMS key access issues, key not found errors, invalid key…"
+     },
+     "KeyType": {
+      "type": "string",
+      "description": "The type of KMS key used for encryption.",
+      "enum": [
+       "AWS_OWNED_KMS_KEY",
+       "CUSTOMER_MANAGED_KEY"
+      ]
+     },
+     "KmsKeyArn": {
+      "type": "string",
+      "description": "The ARN of the KMS key currently used to encrypt data in your IAM Identity Center instance."
+     }
+    }
+   },
+   "ListInstancesRequest": {
+    "type": "object",
+    "properties": {
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of results to display for the instance."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The pagination token for the list API. Initially the value is null. Use the output of previous API calls to make subsequent calls."
+     },
+     "RegionScope": {
+      "type": "string",
+      "description": "Specifies which Amazon Web Services Regions to list IAM Identity Center instances from. Valid values: CURRENT_REGION - Lists only the instances in the Region that you call this API from. ALL_REGIONS - Lists the instances that the caller owns or that are shared with the caller across all Regions. If you don't specify a…",
+      "enum": [
+       "ALL_REGIONS",
+       "CURRENT_REGION"
+      ]
+     }
+    }
+   },
+   "ListPermissionSetsRequest": {
+    "type": "object",
+    "properties": {
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Identity Center instance under which the operation will be executed. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "MaxResults": {
+      "type": "integer",
+      "description": "The maximum number of results to display for the assignment."
+     },
+     "NextToken": {
+      "type": "string",
+      "description": "The pagination token for the list API. Initially the value is null. Use the output of previous API calls to make subsequent calls."
+     }
+    },
+    "required": [
+     "InstanceArn"
+    ]
+   },
+   "NetworkConfigurationInfo": {
+    "type": "object",
+    "description": "The network access controls for your Identity Center instance. These controls restrict which networks can reach your instance and applications.",
+    "properties": {
+     "AllowSourceIps": {
+      "type": "array",
+      "description": "Allows access from the IPv4 or IPv6 CIDR blocks that you specify, in addition to the VPCs allowed by RestrictSourceVpcs. If you don't specify this value, no additional IP address ranges are allowed.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "ExcludeApplicationArns": {
+      "type": "array",
+      "description": "Exempts the applications that you specify from the network access control, so that access to them is unchanged. You can specify both Amazon Web Services managed applications and customer managed applications, and you can use wildcards. These applications are not restricted by RestrictSourceVpcs or AllowSourceIps. If…",
+      "items": {
+       "type": "string"
+      }
+     },
+     "RestrictSourceVpcs": {
+      "type": "array",
+      "description": "Limits access to the VPC endpoints in the VPCs that you specify. These VPCs must be in your organization, or in the Amazon Web Services account for an account instance. If you don't specify this value, access is allowed from any VPC in your organization or Amazon Web Services account.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "VpceAccessRequired": {
+      "type": "boolean",
+      "description": "Specifies whether access to your Identity Center instance and to applications must originate from a VPC endpoint. When this value is true and no other field is specified, access is allowed from any VPC in your organization, or from any VPC in the Amazon Web Services account for an account instance, and applies to all…"
+     }
+    },
+    "required": [
+     "VpceAccessRequired"
+    ]
+   },
+   "PermissionSet": {
+    "type": "object",
+    "description": "An entity that contains IAM policies.",
+    "properties": {
+     "CreatedDate": {
+      "description": "The date that the permission set was created.",
+      "format": "timestamp"
+     },
+     "Description": {
+      "type": "string",
+      "description": "The description of the PermissionSet."
+     },
+     "Name": {
+      "type": "string",
+      "description": "The name of the permission set."
+     },
+     "PermissionSetArn": {
+      "type": "string",
+      "description": "The ARN of the permission set. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "RelayState": {
+      "type": "string",
+      "description": "Used to redirect users within the application during the federation authentication process."
+     },
+     "SessionDuration": {
+      "type": "string",
+      "description": "The length of time that the application user sessions are valid for in the ISO-8601 standard."
+     }
+    }
+   },
+   "RegionMetadata": {
+    "type": "object",
+    "description": "Contains information about an enabled Region of an IAM Identity Center instance, including the Region name, status, date added, and whether it is the primary Region.",
+    "properties": {
+     "AddedDate": {
+      "description": "The timestamp when the Region was added to the IAM Identity Center instance. For the primary Region, this is the instance creation time.",
+      "format": "timestamp"
+     },
+     "IsPrimaryRegion": {
+      "type": "boolean",
+      "description": "Indicates whether this is the primary Region where the IAM Identity Center instance was originally enabled. The primary Region cannot be removed."
+     },
+     "RegionName": {
+      "type": "string",
+      "description": "The Amazon Web Services Region name."
+     },
+     "Status": {
+      "type": "string",
+      "description": "The current status of the Region. Valid values are ACTIVE (Region is operational), ADDING (Region extension workflow is in progress), or REMOVING (Region removal workflow is in progress).",
+      "enum": [
+       "ACTIVE",
+       "ADDING",
+       "REMOVING"
+      ]
+     }
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "description": "A set of key-value pairs that are used to manage the resource. Tags can only be applied to permission sets and cannot be applied to corresponding roles that IAM Identity Center creates in Amazon Web Services accounts.",
+    "properties": {
+     "Key": {
+      "type": "string",
+      "description": "The key for the tag."
+     },
+     "Value": {
+      "type": "string",
+      "description": "The value of the tag."
+     }
+    },
+    "required": [
+     "Key",
+     "Value"
+    ]
+   },
+   "UpdatePermissionSetRequest": {
+    "type": "object",
+    "properties": {
+     "Description": {
+      "type": "string",
+      "description": "The description of the PermissionSet."
+     },
+     "InstanceArn": {
+      "type": "string",
+      "description": "The ARN of the IAM Identity Center instance under which the operation will be executed. For more information about ARNs, see Amazon Resource Names (ARNs) and Amazon Web Services Service Namespaces in the Amazon Web Services General Reference."
+     },
+     "PermissionSetArn": {
+      "type": "string",
+      "description": "The ARN of the permission set."
+     },
+     "RelayState": {
+      "type": "string",
+      "description": "Used to redirect users within the application during the federation authentication process."
+     },
+     "SessionDuration": {
+      "type": "string",
+      "description": "The length of time that the application user sessions are valid for in the ISO-8601 standard."
+     }
+    },
+    "required": [
+     "InstanceArn",
+     "PermissionSetArn"
     ]
    }
   },

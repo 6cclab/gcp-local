@@ -48,6 +48,7 @@ func init() {
 		"AWS::StepFunctions::StateMachine":     stateMachine(),
 		"AWS::StepFunctions::Activity":         activity(),
 		"AWS::ECR::Repository":                 repository(),
+		"AWS::CloudWatch::AnomalyDetector":     anomalyDetector(),
 		"AWS::CloudWatch::Alarm":               alarm(false),
 		"AWS::CloudWatch::CompositeAlarm":      alarm(true),
 		"AWS::CloudWatch::Dashboard":           dashboard(),

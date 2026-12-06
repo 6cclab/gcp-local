@@ -29,6 +29,7 @@ func (s *Service) Handler() (http.Handler, error) {
 			json.NewEncoder(w).Encode(out)
 		})
 	}
+	s.registerOperations(inst, route)
 	base := func(r *http.Request) string { return "http://" + r.Host }
 
 	route("POST "+inst, func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -294,6 +295,10 @@ func (s *Service) userFrom(r *http.Request, req spec, host, name string) (User, 
 		return User{}, err
 	}
 	if versions[str(row.spec, "databaseVersion")].engine.name == "mysql" {
+		if name == "gcp_local_replication" {
+			return User{}, invalid("The database user name is reserved.")
+		}
+
 		if host == "" {
 			host = "%"
 		}
@@ -388,20 +393,39 @@ func flags(version string) []any {
 		}
 		out = append(out, f)
 	}
-	switch {
-	case strings.HasPrefix(version, "POSTGRES"):
+	if version == "" {
+		var names []string
+		for v := range versions {
+			names = append(names, v)
+		}
+		sort.Strings(names)
+		byName := map[string]spec{}
+		for _, v := range names {
+			for _, item := range flags(v) {
+				f := item.(spec)
+				name := str(f, "name")
+				if prev := byName[name]; prev != nil {
+					prev["appliesTo"] = append(prev["appliesTo"].([]any), v)
+				} else {
+					byName[name] = f
+					out = append(out, f)
+				}
+			}
+		}
+		return out
+	}
+	switch versions[version].engine.name {
+	case "postgres":
 		add("max_connections", "INTEGER", spec{"minValue": "14", "maxValue": "262143", "requiresRestart": true})
 		add("log_min_duration_statement", "INTEGER", spec{"minValue": "-1", "maxValue": "2147483647"})
 		add("work_mem", "INTEGER", spec{"minValue": "64", "maxValue": "2147483647"})
-	case strings.HasPrefix(version, "MYSQL"):
+	case "mysql":
 		add("max_connections", "INTEGER", spec{"minValue": "1", "maxValue": "100000"})
 		add("slow_query_log", "BOOLEAN", nil)
 		add("character_set_server", "STRING", spec{"allowedStringValues": []any{"utf8", "utf8mb4", "latin1"}, "requiresRestart": true})
 	}
-	if strings.HasPrefix(version, "POSTGRES") {
+	if e := versions[version].engine; e == pgEngine || e == mysqlEngine {
 		add("cloudsql.iam_authentication", "BOOLEAN", nil)
-	}
-	if strings.HasPrefix(version, "MYSQL") {
 		add("cloudsql_iam_authentication", "BOOLEAN", nil)
 	}
 	sort.Slice(out, func(i, j int) bool { return str(out[i].(spec), "name") < str(out[j].(spec), "name") })

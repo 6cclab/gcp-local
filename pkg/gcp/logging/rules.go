@@ -41,15 +41,39 @@ const defaultFilter = `NOT LOG_ID("cloudaudit.googleapis.com/activity") AND NOT 
 	`NOT LOG_ID("cloudaudit.googleapis.com/access_transparency") AND NOT LOG_ID("externalaudit.googleapis.com/access_transparency")`
 
 func bucketName(project, location, id string) string {
-	return "projects/" + project + "/locations/" + location + "/buckets/" + id
+	return scopeName(project) + "/locations/" + location + "/buckets/" + id
 }
 
-// parseProject reads projects/P, the only parent gcp-local has.
+// scopeName reconstructs the parent from its storage key.
+func scopeName(key string) string {
+	if strings.Contains(key, "/") {
+		return key
+	}
+	return "projects/" + key
+}
+
+var numericID = regexp.MustCompile(`^[0-9]+$`)
+var billingID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+
+func parseScope(parent string) (string, error) {
+	kind, id, _ := strings.Cut(parent, "/")
+	switch kind {
+	case "projects":
+		return parseProject(parent)
+	case "organizations", "folders":
+		if numericID.MatchString(id) {
+			return parent, nil
+		}
+	case "billingAccounts":
+		if billingID.MatchString(id) {
+			return parent, nil
+		}
+	}
+	return "", status.Errorf(codes.InvalidArgument, "Invalid Logging parent %q.", parent)
+}
+
 func parseProject(parent string) (string, error) {
 	p := strings.Split(parent, "/")
-	if len(p) == 2 && (p[0] == "folders" || p[0] == "organizations" || p[0] == "billingAccounts") {
-		return "", status.Errorf(codes.Unimplemented, "gcp-local keeps logs for projects; %s aren't emulated.", p[0])
-	}
 	if len(p) != 2 || p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid resource %q: use projects/PROJECT_ID.", parent)
 	}
@@ -62,7 +86,11 @@ func parseChild(name, kind string, id *regexp.Regexp) (project, childID string, 
 	if i < 0 {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid name %q: use projects/PROJECT_ID/%s/ID.", name, kind)
 	}
-	project, err = parseProject(name[:i])
+	parse := parseScope
+	if kind == "metrics" {
+		parse = parseProject
+	}
+	project, err = parse(name[:i])
 	if err != nil {
 		return "", "", err
 	}
@@ -85,7 +113,7 @@ func parseLogName(name string) (project, id string, err error) {
 	if i < 0 {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid log name %q: use projects/PROJECT_ID/logs/LOG_ID.", name)
 	}
-	if project, err = parseProject(name[:i]); err != nil {
+	if project, err = parseScope(name[:i]); err != nil {
 		return "", "", err
 	}
 	id, uerr := url.PathUnescape(name[i+len("/logs/"):])
@@ -97,7 +125,7 @@ func parseLogName(name string) (project, id string, err error) {
 
 // logName is the canonical form of a log's name, with the ID encoded.
 func logName(project, id string) string {
-	return "projects/" + project + "/logs/" + strings.ReplaceAll(url.PathEscape(id), "/", "%2F")
+	return scopeName(project) + "/logs/" + strings.ReplaceAll(url.PathEscape(id), "/", "%2F")
 }
 
 // parseBucketName reads projects/P/locations/L/buckets/B.
@@ -106,7 +134,7 @@ func parseBucketName(name string) (project, location, id string, err error) {
 	if len(p) != 6 || p[2] != "locations" || p[4] != "buckets" {
 		return "", "", "", status.Errorf(codes.InvalidArgument, "Invalid bucket name %q: use projects/PROJECT_ID/locations/LOCATION/buckets/BUCKET_ID.", name)
 	}
-	if project, err = parseProject(p[0] + "/" + p[1]); err != nil {
+	if project, err = parseScope(p[0] + "/" + p[1]); err != nil {
 		return "", "", "", err
 	}
 	if !locationPattern.MatchString(p[3]) || !bucketIDPattern.MatchString(p[5]) {
@@ -120,15 +148,14 @@ func parseLocationParent(parent string) (project, location string, err error) {
 	if len(p) != 4 || p[2] != "locations" || !locationPattern.MatchString(p[3]) {
 		return "", "", status.Errorf(codes.InvalidArgument, "Invalid parent %q: use projects/PROJECT_ID/locations/LOCATION.", parent)
 	}
-	project, err = parseProject(p[0] + "/" + p[1])
+	project, err = parseScope(p[0] + "/" + p[1])
 	return project, p[3], err
 }
 
 // destination is where a sink sends entries.
 type destination struct {
-	kind  string // "bucket", "pubsub", "storage", "bigquery"
-	name  string // the bucket's resource name, topic, Cloud Storage bucket or dataset
-	topic string
+	kind string // "bucket", "pubsub", "storage", "bigquery"
+	name string // the bucket's resource name, topic, Cloud Storage bucket or dataset
 }
 
 // parseDestination reads a sink's destination.
@@ -140,7 +167,7 @@ func parseDestination(d string) (destination, error) {
 			return destination{kind: "bucket", name: name}, nil
 		}
 		if _, err := parseProject(name); err == nil {
-			return destination{}, status.Error(codes.Unimplemented, "gcp-local routes to log buckets, Pub/Sub topics and Cloud Storage buckets; sinks to another project aren't emulated.")
+			return destination{kind: "project", name: name}, nil
 		}
 	case strings.HasPrefix(d, "pubsub.googleapis.com/"):
 		topic := strings.TrimPrefix(d, "pubsub.googleapis.com/")
@@ -161,13 +188,20 @@ func parseDestination(d string) (destination, error) {
 		"pubsub.googleapis.com/projects/P/topics/T, storage.googleapis.com/BUCKET or bigquery.googleapis.com/projects/P/datasets/D.", d)
 }
 
+func scopeNumber(key string) string {
+	if _, id, ok := strings.Cut(key, "/"); ok {
+		return id
+	}
+	return gcplocal.ProjectNumber(key)
+}
+
 // writerIdentity is the account a sink writes as: none for a log bucket in
 // its own project, otherwise the project's Logging service agent.
 func writerIdentity(project string, d destination) string {
-	if d.kind == "bucket" && strings.HasPrefix(d.name, "projects/"+project+"/") {
+	if d.kind == "bucket" && strings.HasPrefix(d.name, scopeName(project)+"/") {
 		return ""
 	}
-	return "serviceAccount:service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"
+	return "serviceAccount:service-" + scopeNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"
 }
 
 // storageObjectName is where a Cloud Storage sink writes an entry: one file
@@ -189,4 +223,19 @@ var monitoredResources = []struct{ typ, name string }{
 	{"cloud_tasks_queue", "Cloud Tasks Queue"},
 	{"cloud_scheduler_job", "Cloud Scheduler Job"},
 	{"http_load_balancer", "Cloud HTTP Load Balancer"},
+}
+
+func sinkIdentity(key string, sink *loggingpb.LogSink, unique bool, previous string) string {
+	d, _ := parseDestination(sink.Destination)
+	shared := writerIdentity(key, d)
+	if shared == "" {
+		return ""
+	}
+	if strings.Contains(previous, "@gcp-sa-logging.") && previous != writerIdentity(key, destination{}) {
+		return previous
+	}
+	if !unique {
+		return shared
+	}
+	return "serviceAccount:service-" + scopeNumber(key) + "-" + randomID() + "@gcp-sa-logging.iam.gserviceaccount.com"
 }

@@ -697,9 +697,8 @@ Built:
 - **IaC**: `examples/gcp/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
 
-Not emulated: folders, organizations and billing accounts, sinks to another
-project, CMEK, log analytics links, `CopyLogEntries` and the 7-day soft delete of log buckets. Log
-metric values are read through Cloud Monitoring (Phase 17).
+Phase 43 extends Logging to hierarchy scopes, cross-project routing, copy operations, bucket
+undelete, CMEK validation and analytics. Cloud Monitoring reads the log-based metric values.
 
 ### Phase 17: Cloud Monitoring
 - **Metrics and alerting config** for what clients write and Terraform manages
@@ -741,11 +740,25 @@ incident JSON 1.2; other types are logged. HTTP(S) and TCP uptime checks write `
 `request_latency`. Uptime checks and webhooks reach only this machine (`gcplocal.IsLocalHost`).
 `examples/gcp/terraform/monitoring-alerts`.
 
-Not emulated: SLO computation, MQL and PromQL alert conditions, forecast conditions, delivery for
-email, SMS, Slack, PagerDuty and Google Chat, uptime checks of other hosts and of resource groups,
-Google's own service metrics (`run.googleapis.com/request_count` and the like), MQL
-(`QueryTimeSeries`) and PromQL, metrics scopes (`google_monitoring_monitored_project`), DELTA and
-MONEY custom metrics, and synthetic monitors.
+Built later (wave 3): Monitoring computes request-based and windows-based SLIs from stored
+time series, including Cloud Run basic availability and latency. Health, compliance, budget
+fraction and burn rate are available as time-series selectors, and burn rate can drive a
+threshold alert. Forecast conditions use a linear fit over the condition window. PromQL
+queries, discovery endpoints and alert conditions use the upstream Prometheus engine and an
+adapter for stored numeric samples and distributions. MQL queries return UNIMPLEMENTED and MQL conditions are
+stored without evaluation.
+
+Email, SMS, Slack, PagerDuty and Google Chat payloads go to the notification outbox on the alert
+policy's console page. Slack and Google Chat can also send to local webhooks. Uptime checks
+resolve local group members, Cloud Run, load balancer listeners and private Service Directory
+endpoints declared in the state directory. The shared recorder writes read-only service metrics
+from Run, Functions, Pub/Sub, Tasks, Storage and Load Balancing. Metrics scopes include linked
+projects in time-series reads. Custom DELTA points require non-overlapping intervals. MONEY
+descriptors round-trip and the v3 point schema has no MONEY value field. The Monitoring Terraform
+example covers a burn-rate alert, a PromQL condition and a monitored project.
+
+Not emulated: synthetic monitors, Prometheus scraping, Application Monitoring, App Hub and Service
+Directory management.
 
 ### Phase 18: Cloud DNS
 - **Zones and records** that Terraform applies and re-plans with no drift, and that answer a real
@@ -858,10 +871,9 @@ Built:
   user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
   creates and reads a table, and runs the job.
 
-Not emulated: read replicas, failover, clone, backups and restores, import and export, SQL Server,
-other PostgreSQL and MySQL versions, and changing an instance's database version, charset or
-collation. Tiers, disk size, maintenance windows, insights, CMEK and other settings are stored.
-Instance names can be reused immediately after deletion.
+The Cloud SQL operations phase below extends this initial implementation. Tiers, disk size,
+maintenance windows, Insights and CMEK are stored. Changing a database's charset or collation
+remains unsupported.
 
 Built after Phase 20: the SQL Admin API serves connection metadata, ephemeral certificates, client
 certificate resources and server CA rotation. The shared TLS tunnel accepts Auth Proxy v2 and
@@ -1572,6 +1584,42 @@ Built:
 
 Not done: SAML and X.509 providers exchange nothing (stored only), workforce pools, `delegates` on
 signBlob and signJwt, and permission checks on pool and provider calls. Existing secret state has no expiry or rotation times until the secret is updated.
+
+### Phase 44: Cloud SQL operations
+
+Built: Cloud SQL runs PostgreSQL 12–17 and MySQL 5.7, 8.0 and 8.4 using pinned official
+images. PostgreSQL streaming and MySQL GTID replicas are read-only and can be promoted.
+Regional failover restarts the local container and swaps the advertised zones. Logical dumps
+support current-data clone, on-demand and daily backups with retention, and same-version
+restore. SQL and CSV transfers use local Cloud Storage. Forward major version upgrades use
+dump and restore. The service validates and applies the flags listed by `flags.list`. SQL
+Server 2019 and 2022 support database and login operations on Docker with amd64 execution.
+Deleted names are reserved for seven days unless `cloud_sql.allow_deleted_name_reuse` is
+enabled. Point-in-time clone returns an error. The Cloud SQL Terraform example exercises
+replica creation, backup configuration, server flags and MySQL 8.4.
+
+### Phase 46: Cloud Logging hierarchy, storage and analytics
+
+Built:
+
+- Projects, folders, organizations and billing accounts own Logging resources and settings.
+  Organization and folder sinks can aggregate descendants and intercept matching entries,
+  preserving the source's `_Required` route. The REST API supports `interceptChildren` and
+  `defaultSinkConfig`, which the Logging Go protobuf does not expose. Built-in resources snapshot
+  inherited defaults at first Logging use.
+- Cross-project sinks check destination permissions as their writer identity when IAM enforcement
+  is on. Sinks can forward to another project's router for one hop. Delivery errors appear in the
+  sink owner's logs. Copy operations export filtered entries to the same hourly Cloud Storage
+  layout as sinks. Bucket deletion retains the bucket and name for the seven-day undelete window
+  on the local clock.
+- Logging validates configured CMEK keys and checks the bucket's key on delivery. Entries remain
+  plaintext. Router settings validate keys at configuration time.
+- Project bucket links expose `_AllLogs` as a read-only BigQuery view over a fresh snapshot.
+  The local `queryData` REST endpoint runs GoogleSQL over analytics-enabled buckets and views
+  through the same emulator. Both paths use a subset of the analytics schema and limit expanded
+  SQL to 1 MB. BigQuery exposes only the linked `_AllLogs` view.
+- The Logging Terraform example includes an organization sink, a folder exclusion, a
+  cross-project sink with its IAM grant and a linked dataset.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

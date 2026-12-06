@@ -412,7 +412,7 @@ func TestChannelTypes(t *testing.T) {
 	if err := json.Unmarshal(pub.got[0].Messages[0].Data, &msg); err != nil || msg.Version != "1.2" || msg.Incident["state"] != "open" {
 		t.Fatalf("pubsub message: %s (%v)", pub.got[0].Messages[0].Data, err)
 	}
-	if !e.alertLogHas("gcp-local doesn't send email notifications. It would have notified \"email channel\"") {
+	if !e.alertLogHas("recorded the email notification for \"email channel\"") {
 		t.Fatalf("log: %v", e.alertLog())
 	}
 }
@@ -503,7 +503,7 @@ func TestDisabledAndDeletedPoliciesCloseTheirIncidents(t *testing.T) {
 	}
 }
 
-func TestQueryLanguageConditionsAreSaidToBeUnsupportedOnce(t *testing.T) {
+func TestMQLConditionIsReportedOnce(t *testing.T) {
 	e := newEnv(t)
 	e.policy(&monitoringpb.AlertPolicy{DisplayName: "MQL", Conditions: []*monitoringpb.AlertPolicy_Condition{{DisplayName: "mql",
 		Condition: &monitoringpb.AlertPolicy_Condition_ConditionMonitoringQueryLanguage{ConditionMonitoringQueryLanguage: &monitoringpb.AlertPolicy_Condition_MonitoringQueryLanguageCondition{Query: "fetch gce_instance"}}}}})
@@ -517,7 +517,7 @@ func TestQueryLanguageConditionsAreSaidToBeUnsupportedOnce(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 || len(e.incidents()) != 0 {
+	if n != 1 || len(e.incidents()) != 0 {
 		t.Fatalf("expected each unsupported condition said once, got %d: %v", n, e.alertLog())
 	}
 }

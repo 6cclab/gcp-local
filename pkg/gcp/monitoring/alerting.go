@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/logging"
 )
 
 // Alerting: a loop reads each project's alert policies, judges their
@@ -100,6 +99,9 @@ func (s *Service) Tick() {
 		return
 	}
 	now := s.opts.Now()
+	for _, sample := range s.samplers {
+		s.Record(sample()...)
+	}
 	projects, _ := gcplocal.ListProjects(s.stateDir)
 	for _, p := range projects {
 		s.runUptimeChecks(p, now)
@@ -337,7 +339,7 @@ func (s *Service) evalCondition(project string, p *monitoringpb.AlertPolicy, c *
 	case *monitoringpb.AlertPolicy_Condition_ConditionMonitoringQueryLanguage:
 		err = fmt.Errorf("gcp-local doesn't run Monitoring Query Language conditions. Use a threshold, absence or log match condition")
 	case *monitoringpb.AlertPolicy_Condition_ConditionPrometheusQueryLanguage:
-		err = fmt.Errorf("gcp-local doesn't run PromQL conditions. Use a threshold, absence or log match condition")
+		err = s.evalPrometheus(&o, project, x.ConditionPrometheusQueryLanguage, now)
 	}
 	o.err = err
 	if err != nil {
@@ -355,11 +357,19 @@ func (s *Service) evalThreshold(o *condOutcome, project string, c *monitoringpb.
 	}
 	need := windowPoints(c.Duration.AsDuration(), period)
 	start := now.Add(-time.Duration(need+1) * period)
-	f, err := logging.ParseFilter(c.Filter)
+	f, err := parseSeriesFilter(c.Filter)
 	if err != nil {
 		return err
 	}
-	series, err := s.query(project, c.Filter, f, aggs, start, now)
+	end := now
+	if sloSelector.MatchString(c.Filter) {
+		end = now.Truncate(period)
+	}
+	queryAggs := aggs
+	if c.GetForecastOptions() != nil && len(c.Aggregations) == 0 && !sloSelector.MatchString(c.Filter) {
+		queryAggs = nil
+	}
+	series, err := s.query(project, c.Filter, f, queryAggs, start, end)
 	if err != nil {
 		return err
 	}
@@ -369,7 +379,7 @@ func (s *Service) evalThreshold(o *condOutcome, project string, c *monitoringpb.
 			daggs = c.Aggregations
 		}
 		daggs, _ = conditionAggregations(daggs)
-		df, err := logging.ParseFilter(c.DenominatorFilter)
+		df, err := parseSeriesFilter(c.DenominatorFilter)
 		if err != nil {
 			return err
 		}
@@ -401,14 +411,36 @@ func (s *Service) evalThreshold(o *condOutcome, project string, c *monitoringpb.
 	for _, ts := range series {
 		smp := toSamples(ts)
 		v := judge(smp, now, period, need, bad, c.EvaluationMissingData)
-		if v == noData {
-			continue
-		}
 		var latest sample
 		for _, x := range smp {
 			if x.At.After(latest.At) {
 				latest = x
 			}
+		}
+		if forecast := c.GetForecastOptions(); forecast != nil {
+			windowDuration := c.Duration.AsDuration()
+			if windowDuration <= 0 {
+				windowDuration = period
+			}
+			cutoff := now.Add(-windowDuration)
+			window := make([]sample, 0, len(smp))
+			for _, point := range smp {
+				if !point.At.Before(cutoff) {
+					window = append(window, point)
+				}
+			}
+			value, ok := linearForecast(window, now, forecast.ForecastHorizon.AsDuration())
+			v = noData
+			if ok {
+				v = healthy
+				if bad(value) {
+					v = violated
+				}
+				latest = sample{At: now, Value: value}
+			}
+		}
+		if v == noData {
+			continue
 		}
 		results = append(results, result{ts, v, latest.Value, describe(o.cond.DisplayName, ts, c.Comparison, c.ThresholdValue, latest.Value)})
 	}
@@ -462,7 +494,7 @@ func (o *condOutcome) setTriggered(t *monitoringpb.AlertPolicy_Condition_Trigger
 const absentLookback = 24 * time.Hour
 
 func (s *Service) evalAbsent(o *condOutcome, project string, c *monitoringpb.AlertPolicy_Condition_MetricAbsence, now time.Time) error {
-	f, err := logging.ParseFilter(c.Filter)
+	f, err := parseSeriesFilter(c.Filter)
 	if err != nil {
 		return err
 	}
@@ -649,10 +681,13 @@ func (s *Service) logEvent(project string, sev ltype.LogSeverity, event string, 
 // warnOnce logs a problem with a condition or check the first time it's
 // seen, not on every pass.
 func (s *Service) warnOnce(project, key, message string) {
-	if s.warned[project+"\x00"+key] {
+	s.warnMu.Lock()
+	found := s.warned[project+"\x00"+key]
+	s.warned[project+"\x00"+key] = true
+	s.warnMu.Unlock()
+	if found {
 		return
 	}
-	s.warned[project+"\x00"+key] = true
 	s.logEvent(project, ltype.LogSeverity_ERROR, "evaluation_failed", nil, message)
 }
 

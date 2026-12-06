@@ -35,6 +35,21 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		if operation == "ImportCertificate" || operation == "RequestCertificate" {
 			fields["CertificateId"] = "*"
 		}
+	case "sso":
+		alias("AccountId", "TargetId")
+		if arn, ok := fields["InstanceArn"].(string); ok {
+			fields["InstanceId"] = strings.TrimPrefix(arn, "arn:aws:sso:::instance/")
+		}
+		if arn, ok := fields["PermissionSetArn"].(string); ok {
+			fields["PermissionSetId"] = arn[strings.LastIndex(arn, "/")+1:]
+		}
+		if operation == "CreatePermissionSet" {
+			fields["PermissionSetId"] = "*"
+		}
+	case "organizations":
+		if inputType, ok := fields["PolicyType"].(string); ok && inputType != "" {
+			fields["PolicyType"] = strings.ToLower(inputType)
+		}
 	case "scheduler":
 		switch operation {
 		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":
@@ -157,6 +172,7 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 		}
 	case "ssm":
+		alias("ResourceId", "OpsItemId")
 		alias("DocumentName", "Name")
 		alias("BucketName", "OutputS3BucketName")
 		alias("AssociationId", "AssociationIds")
@@ -243,6 +259,8 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("GroupFriendlyName", "AutoScalingGroupName", "AutoScalingGroupNames")
 		alias("LaunchConfigurationName", "LaunchConfigurationNames")
 	case "cloudwatch":
+		alias("InsightRuleName", "RuleName", "RuleNames")
+		alias("MetricStreamName", "Name", "Names")
 		alias("AlarmName", "AlarmNames", "ResourceARN")
 		alias("DashboardName", "DashboardNames", "ResourceARN")
 	case "states":
@@ -255,6 +273,13 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		alias("LogStreamName")
 		alias("DestinationName")
 	case "kinesis":
+		// A request names its stream by name or ARN, and the unused one is
+		// an empty string in the decoded input.
+		for _, key := range []string{"StreamName", "ConsumerName"} {
+			if value, ok := fields[key].(string); ok && value == "" {
+				delete(fields, key)
+			}
+		}
 		alias("StreamName", "StreamARN")
 		alias("ConsumerName", "ConsumerARN")
 		alias("ConsumerCreationTimpstamp", "ConsumerARN")

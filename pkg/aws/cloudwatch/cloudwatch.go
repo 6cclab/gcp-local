@@ -43,7 +43,9 @@ type Service struct {
 	dbs              *awslocal.DBs
 	table            *protocol.Table
 	targets          *awslocal.Targets
+	logs             awslocal.LogEventReader
 	alarmMu          sync.Mutex
+	streamMu         sync.Mutex
 	tickMu           sync.Mutex
 	lastSweep        time.Time
 	scalingActionsMu sync.Mutex
@@ -119,7 +121,9 @@ func objects[T any](ctx context.Context, db *sql.DB, region, kind string) ([]obj
 	return all, rows.Err()
 }
 
-func getObject[T any](ctx context.Context, db *sql.DB, region, kind, name string) (out T, found bool, err error) {
+func getObject[T any](ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, region, kind, name string) (out T, found bool, err error) {
 	var data []byte
 	err = db.QueryRowContext(ctx, `SELECT data FROM cw_objects WHERE region=? AND kind=? AND name=?`, region, kind, name).Scan(&data)
 	if err == sql.ErrNoRows {

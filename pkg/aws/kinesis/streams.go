@@ -98,8 +98,8 @@ func (s *Service) registerStreams() {
 	streamOp(s, "UpdateStreamMode", refOf[*updateModeInput], true, s.updateMode)
 	streamOp(s, "IncreaseStreamRetentionPeriod", refOf[*retentionInput], true, changeRetention(true))
 	streamOp(s, "DecreaseStreamRetentionPeriod", refOf[*retentionInput], true, changeRetention(false))
-	streamOp(s, "StartStreamEncryption", refOf[*encryptionInput], true, changeEncryption(true))
-	streamOp(s, "StopStreamEncryption", refOf[*encryptionInput], true, changeEncryption(false))
+	streamOp(s, "StartStreamEncryption", refOf[*encryptionInput], true, s.changeEncryption(true))
+	streamOp(s, "StopStreamEncryption", refOf[*encryptionInput], true, s.changeEncryption(false))
 	streamOp(s, "EnableEnhancedMonitoring", refOf[*monitoringInput], true, changeMonitoring(true))
 	streamOp(s, "DisableEnhancedMonitoring", refOf[*monitoringInput], true, changeMonitoring(false))
 	streamOp(s, "UpdateShardCount", refOf[*scaleInput], true, s.scale)
@@ -275,7 +275,9 @@ func (s *Service) cursor(ctx context.Context, token, kind string) (cursor, error
 		return c, err
 	}
 	caller := callerLocation(ctx)
-	if c.Location.Account != caller.Account || c.Location.Region != caller.Region {
+	// A shard iterator can be read from another account that a stream policy
+	// lets in; the edge has checked the policy before the call gets here.
+	if (c.Location.Account != caller.Account && kind != "ShardIterator") || c.Location.Region != caller.Region {
 		return c, invalid("Invalid %s.", kind)
 	}
 	return c, nil

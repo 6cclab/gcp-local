@@ -13,11 +13,13 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/aws/cognito"
+	"gcp-local/pkg/aws/ecr"
 	"gcp-local/pkg/aws/eks"
 	"gcp-local/pkg/aws/iam"
 	"gcp-local/pkg/aws/iam/policy"
 	"gcp-local/pkg/aws/kms"
 	"gcp-local/pkg/aws/lambda"
+	"gcp-local/pkg/aws/organizations"
 	"gcp-local/pkg/aws/protocol"
 	"gcp-local/pkg/aws/sfn"
 	"gcp-local/pkg/aws/stack/authorization"
@@ -51,6 +53,7 @@ func (s *Stack) enableIAM() {
 	Get[*sfn.Service](s, "states").SetTaskAuthorization(a.task)
 	Get[*kms.Service](s, "kms").SetForwardedAuthorization(a.kmsForwarded)
 	Get[*lambda.Service](s, "lambda").SetDestinationTargets(s.Targets)
+	Get[*ecr.Service](s, "ecr").SetReplicationAuthorization(a.ecrReplication)
 	s.Targets.SetAuthorizer(a.delivery)
 }
 
@@ -78,6 +81,16 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 			return a.failure(service, "aws-local doesn't know which IAM action "+service+"."+operation+" needs.")
 		}
 		fields := authorization.InputMap(input)
+		if service == "organizations" || service == "account" {
+			if org, ok := Lookup[*organizations.Service](a.stack, "organizations"); ok {
+				if fields == nil {
+					fields = map[string]any{}
+				}
+				if err := org.AuthorizationFields(ctx, service, fields); err != nil {
+					return a.failure(service, "aws-local couldn't resolve the organization resources.")
+				}
+			}
+		}
 		if service == "ssm" {
 			if err := a.stack.ssmResourceFields(ctx, operation, fields); err != nil {
 				return err
@@ -149,6 +162,9 @@ func (a iamAuthorization) edge(r *http.Request, service string) protocol.Authori
 					}
 				}
 			}
+		}
+		if service == "kinesis" {
+			a.kinesisStream(ctx, fields)
 		}
 		if service == "autoscaling" {
 			if svc, ok := a.stack.services[service].(interface {
@@ -389,6 +405,9 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 				delegation.Principal, delegation.PrincipalARN = "arn:aws:iam::"+req.ResourceAccount+":root", ""
 				delegation.PrincipalType = "Service"
 				delegation.Account = req.ResourceAccount
+				if err := a.organizationContext(ctx, &delegation, &policy.Policies{}); err != nil {
+					return a.failure(service, "aws-local couldn't evaluate the organization policies.")
+				}
 				allowsIAM := req.Account == req.ResourceAccount && policy.Evaluate(delegation, policy.Policies{Resource: []policy.Document{delegated}}).Allowed
 				if req.Root {
 					grants = append(grants, delegated...)
@@ -400,11 +419,14 @@ func (a iamAuthorization) check(ctx context.Context, service string, req policy.
 			policies.Resource = append(policies.Resource, doc)
 		}
 	}
+	if err := a.organizationContext(ctx, &req, &policies); err != nil {
+		return a.failure(service, "aws-local couldn't evaluate the organization policies.")
+	}
 	result := policy.Evaluate(req, policies)
 	if result.Allowed {
 		return nil
 	}
-	if !result.Explicit && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
+	if !result.Explicit && result.Policy != policy.SCP && result.Policy != policy.RCP && arn.Service == "kms" && a.kmsGrantAllows(ctx, req) {
 		return nil
 	}
 	message := "User: " + req.Principal + " is not authorized to perform: " + req.Action + " on resource: " + req.Resource + " " + result.Reason(req.Action)
@@ -432,7 +454,7 @@ func (a iamAuthorization) failure(service, message string) error {
 		status, code = http.StatusBadRequest, "AccessDeniedException"
 	case "sns":
 		code = "AuthorizationError"
-	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "scheduler":
+	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account", "scheduler":
 		code = "AccessDeniedException"
 	}
 	return protocol.Errorf(status, code, "%s", message)
@@ -505,6 +527,16 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 	if action == "" {
 		return a.failure(dest.Service, "aws-local doesn't know which IAM action delivery to "+target+" needs.")
 	}
+	// CloudWatch's service-linked roles authorize its own account's OpsCenter
+	// and Incident Manager alarm actions.
+	if source.Service == "cloudwatch" && strings.HasPrefix(source.Resource, "alarm:") && source.Account != "" &&
+		source.Account == dest.Account && message.RoleARN == "" {
+		if (action == "ssm:CreateOpsItem" && dest.Service == "ssm" && source.Region == dest.Region && strings.HasPrefix(dest.Resource, "opsitem:")) ||
+			(action == "ssm-incidents:StartIncident" && dest.Service == "ssm-incidents" && dest.Region == "" && strings.HasPrefix(dest.Resource, "responseplan/")) {
+			return nil
+		}
+	}
+
 	account := message.SourceAccount
 	if account == "" {
 		account = source.Account
@@ -524,6 +556,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 	principal := service + ".amazonaws.com"
 	if service == "elasticloadbalancing" && dest.Service == "s3" {
 		principal = "logdelivery.elasticloadbalancing.amazonaws.com"
+	}
+	if service == "cloudwatch" && strings.HasPrefix(source.Resource, "metric-stream/") {
+		principal = "streams.metrics.cloudwatch.amazonaws.com"
 	}
 	if service == "cloudwatch" && dest.Service == "lambda" {
 		principal = "lambda.alarms.cloudwatch.amazonaws.com"
