@@ -559,8 +559,8 @@ func TestPathsAndUploads(t *testing.T) {
 	if last := em.got[len(em.got)-1]; !strings.Contains(last, `"sourceFormat":"CSV"`) {
 		t.Errorf("load job reached the emulator as %s", last)
 	}
-	// What the emulator lacks answers as every API gcp-local doesn't emulate.
-	if code, out := f.do("GET", "/bigquery/v2/projects/shop-one/datasets/d/routines", ""); code != http.StatusNotImplemented || !strings.Contains(toJSON(out), "gcp-local doesn't emulate GET") {
+	// Routines are listed only on an existing dataset.
+	if code, out := f.do("GET", "/bigquery/v2/projects/shop-one/datasets/d/routines", ""); code != http.StatusNotFound {
 		t.Errorf("routines: %d %v", code, out)
 	}
 	if code, _ := f.do("GET", "/other", ""); code != http.StatusNotFound {
