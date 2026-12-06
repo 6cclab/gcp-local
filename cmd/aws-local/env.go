@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/local"
 )
 
 func newEnvCmd(configPath *string) *cobra.Command {
@@ -48,7 +47,7 @@ eval "$(aws-local env --unset)" undoes it.`,
 			if up {
 				url = rs.URL(edgeName)
 			}
-			vars, err := envVars(cfg, url)
+			vars, err := awslocal.EnvVars(cfg, url)
 			if err != nil {
 				return err
 			}
@@ -77,24 +76,6 @@ eval "$(aws-local env --unset)" undoes it.`,
 	}
 	cmd.Flags().BoolVar(&unset, "unset", false, "print the commands that remove the variables")
 	return cmd
-}
-
-// envVars are the variables `aws-local env` sets for an edge at url. It
-// refuses a url that would send clients anywhere but this machine.
-func envVars(cfg *awslocal.Config, url string) ([][2]string, error) {
-	if !local.IsLocalURL(url) {
-		return nil, fmt.Errorf("aws-local's address %q isn't on this machine. Refusing to set up clients: they could reach AWS. Check \"listen\" in the config file, then stop aws-local and start it again", url)
-	}
-	return [][2]string{
-		{"AWS_ENDPOINT_URL", url},
-		{"AWS_ACCESS_KEY_ID", "test"},
-		{"AWS_SECRET_ACCESS_KEY", "test"},
-		{"AWS_REGION", cfg.DefaultRegion},
-		{"AWS_DEFAULT_REGION", cfg.DefaultRegion},
-		// The CLI and SDKs would otherwise look for real credentials and
-		// regions in IMDS when nothing else is set.
-		{"AWS_EC2_METADATA_DISABLED", "true"},
-	}, nil
 }
 
 // envWarnings point out variables that send some clients elsewhere: a
@@ -136,13 +117,9 @@ IAM issued. The config file is kept. This can't be undone. Stop aws-local first.
 			if rs, err := readRunState(); err == nil && running(rs) {
 				return fmt.Errorf("aws-local is running (pid %d). Stop it with `aws-local stop`, then reset", rs.PID)
 			}
-			targets := []string{awslocal.AccountsDir(cfg.StateDir), awslocal.GlobalDir(cfg.StateDir)}
-			what := "every account"
-			if account != "" {
-				if !awslocal.ValidAccount(account) {
-					return fmt.Errorf("%q isn't a 12-digit account ID", account)
-				}
-				targets, what = []string{awslocal.AccountDir(cfg.StateDir, account)}, "account "+account
+			targets, what, err := awslocal.ResetTargets(cfg.StateDir, account)
+			if err != nil {
+				return err
 			}
 			var present []string
 			for _, t := range targets {
@@ -157,12 +134,11 @@ IAM issued. The config file is kept. This can't be undone. Stop aws-local first.
 			if !yes {
 				return fmt.Errorf("This deletes the state of %s in %s. Run it again with --yes to go ahead", what, filepath.Clean(cfg.StateDir))
 			}
-			for _, t := range present {
-				if err := os.RemoveAll(t); err != nil {
-					return err
-				}
+			msg, err := awslocal.Reset(cfg.StateDir, account)
+			if err != nil {
+				return err
 			}
-			fmt.Fprintf(out, "Deleted the state of %s.\n", what)
+			fmt.Fprintln(out, msg)
 			return nil
 		},
 	}

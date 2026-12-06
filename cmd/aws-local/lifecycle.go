@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -29,30 +28,16 @@ import (
 )
 
 // edgeName is the run state's one service: every AWS service is on the edge.
-const edgeName = "edge"
+const edgeName = awslocal.EdgeService
 const dnsName = "route53-dns"
 
-func readRunState() (*local.RunState, error) {
-	return local.ReadRunState(awslocal.RunStatePath())
-}
+func readRunState() (*local.RunState, error) { return awslocal.ReadRunState() }
 
 var healthClient = &http.Client{Timeout: time.Second}
 
-// running reports whether rs belongs to a live aws-local: its edge answers
-// health checks with the recorded pid. A pid alone isn't enough, since the
-// OS may have reused it.
-func running(rs *local.RunState) bool {
-	if rs == nil {
-		return false
-	}
-	res, err := healthClient.Get(rs.URL(edgeName) + awslocal.HealthPath)
-	if err != nil {
-		return false
-	}
-	defer res.Body.Close()
-	var h local.Health
-	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil && h.PID == rs.PID
-}
+// running reports whether rs belongs to a live aws-local (see
+// awslocal.Running).
+func running(rs *local.RunState) bool { return awslocal.Running(rs) }
 
 func newStartCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
@@ -99,7 +84,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 		Tables: st.Tables, Outboxes: st.Outboxes(), Services: enabledServices(cfg), URL: st.Endpoint,
 		StateDir: cfg.StateDir, Home: awslocal.Home(), DefaultRegion: cfg.DefaultRegion,
 	}
-	st.Edge.Console(ui.Handler())
+	st.Edge.Console(withMCP(ui.Handler(), configPath))
 
 	sm := local.NewServerManager(awslocal.HealthPath)
 	sm.Register(edgeName, cfg.Addr(), st.Edge)
@@ -130,6 +115,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	fmt.Fprintf(out, "aws-local is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	fmt.Fprintf(out, "  Endpoint  %s    export AWS_ENDPOINT_URL=%s\n", url, url)
 	fmt.Fprintf(out, "  Console   %s%s\n", url, awsconsole.Prefix)
+	fmt.Fprintf(out, "  MCP       %s%s    claude mcp add --transport http local-stack %s%s\n", url, mcpPath, url, mcpPath)
 	if dnsPort != "" {
 		fmt.Fprintf(out, "  DNS       %s\n", rs.URL(dnsName))
 	}

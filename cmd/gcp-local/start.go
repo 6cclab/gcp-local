@@ -84,6 +84,9 @@ func newStartCmd(configPath *string) *cobra.Command {
 // needed it stopped (see admin.go).
 func runUntilStopped(cmd *cobra.Command, configPath string) error {
 	ops := &stackOps{}
+	ctx, stopMCP := context.WithCancel(cmd.Context())
+	defer stopMCP()
+	ops.mcpURL = serveMCP(ctx, cmd.ErrOrStderr(), configPath)
 	for {
 		err := runStart(cmd, configPath, ops)
 		q := ops.take()
@@ -1047,6 +1050,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if bqSvc != nil {
 		bqSvc.SetStorageURL(ui.URLs["storage"])
 	}
+	if ops.mcpURL != "" { // after the console's URLs: it isn't an emulator
+		rs.Services = append(rs.Services, local.RunningService{Name: mcpService, URL: ops.mcpURL})
+	}
 	if err := writeRunState(rs); err != nil {
 		return fmt.Errorf("write %s: %w", runStatePath(), err)
 	}
@@ -1062,6 +1068,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	if gw := rs.URL("gateway"); gw != "" {
 		fmt.Fprintf(out, "\nConsole: %s%s\n", gw, gcpconsole.Prefix)
+	}
+	if ops.mcpURL != "" {
+		fmt.Fprintf(out, "MCP:     %s/mcp    claude mcp add --transport http local-stack %s/mcp\n", ops.mcpURL, ops.mcpURL)
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))

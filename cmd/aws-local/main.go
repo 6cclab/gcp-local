@@ -54,6 +54,7 @@ AWS_ENDPOINT_URL=http://localhost:4566, or eval "$(aws-local env)".`,
 		newResetCmd(&configPath),
 		newTerraformCmd("terraform", "Terraform"),
 		newTerraformCmd("tofu", "OpenTofu"),
+		newMCPCmd(&configPath),
 	)
 	return root
 }

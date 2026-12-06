@@ -1,9 +1,9 @@
 package main
 
-// The MCP server through the SDK's client over an in-memory transport,
-// against a real stack started as `gcp-local start`. What each tool reads
-// is tested where it lives (pkg/console, pkg/gcp/logging, pkg/gcp/snapshot); this
-// checks that the tools are wired to a running stack and answer an agent.
+// The MCP server (pkg/agent) through the SDK's client over an in-memory
+// transport, against a real stack started as `gcp-local start`, with
+// aws-local stopped. The tools' logic is tested in pkg/agent against fake
+// consoles; this checks they're wired to a real gcp-local and answer an agent.
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/gcp/gcplocal"
 )
 
@@ -55,11 +56,12 @@ func TestMCPTools(t *testing.T) {
 	t.Setenv("GCP_LOCAL_HOME", s.home)
 	t.Setenv("GCP_LOCAL_PORT_BASE", strconv.Itoa(s.base))
 	t.Setenv("GCP_LOCAL_DEFAULT_PROJECT", "")
+	t.Setenv(awslocal.EnvHome, t.TempDir()) // aws-local isn't running
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	serverEnd, clientEnd := mcp.NewInMemoryTransports()
-	go newMCPServer(gcplocal.DefaultConfigPath()).Run(ctx, serverEnd)
+	go newMCPServer(gcplocal.DefaultConfigPath(), awslocal.DefaultConfigPath()).Run(ctx, serverEnd)
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientEnd, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +76,7 @@ func TestMCPTools(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	want := "env list_projects project_resources read_logs reset_project snapshot_list snapshot_restore snapshot_save status"
+	want := "env list_scopes read_logs read_outbox reset resources snapshot_list snapshot_restore snapshot_save status"
 	if got := strings.Join(sorted(names), " "); got != want {
 		t.Errorf("tools = %s\nwant    %s", got, want)
 	}
@@ -84,21 +86,37 @@ func TestMCPTools(t *testing.T) {
 		Running        bool   `json:"running"`
 		DefaultProject string `json:"default_project"`
 	}
-	if err := json.Unmarshal([]byte(mustCall(t, cs, "status", nil)), &status); err != nil || status.Running || status.DefaultProject != "test-project" {
+	if err := json.Unmarshal([]byte(mustCall(t, cs, "status", map[string]any{"cloud": "gcp"})), &status); err != nil || status.Running || status.DefaultProject != "test-project" {
 		t.Errorf("status while stopped: %+v %v", status, err)
 	}
-	if out, isErr := callTool(t, cs, "project_resources", nil); !isErr || !strings.Contains(out, "gcp-local isn't running. Start it with `gcp-local start`.") {
-		t.Errorf("project_resources while stopped: isErr=%v %s", isErr, out)
+	if out, isErr := callTool(t, cs, "resources", map[string]any{"cloud": "gcp"}); !isErr || !strings.Contains(out, "gcp-local isn't running. Start it with `gcp-local start`.") {
+		t.Errorf("resources while stopped: isErr=%v %s", isErr, out)
 	}
 
 	s.start()
 	makeBucket(t, s, "agent-bucket")
 
+	// The running stack serves the same tools over HTTP, on port_base + 99,
+	// and the endpoint outlives the restarts its operations make: reset and
+	// restore below go through it.
+	rs, _ := readRunState()
+	if want := "http://localhost:" + strconv.Itoa(s.base+mcpPortOffset); rs.URL(mcpService) != want {
+		t.Fatalf("the run state's MCP endpoint is %q, want %q", rs.URL(mcpService), want)
+	}
+	hs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: rs.URL(mcpService) + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hs.Close()
+	if out := mustCall(t, hs, "status", map[string]any{"cloud": "gcp"}); !strings.Contains(out, `"running": true`) {
+		t.Errorf("status over HTTP: %s", out)
+	}
+
 	var running struct {
 		Running  bool `json:"running"`
 		Services []struct{ Name, URL, Status string }
 	}
-	if err := json.Unmarshal([]byte(mustCall(t, cs, "status", nil)), &running); err != nil || !running.Running || len(running.Services) < 10 {
+	if err := json.Unmarshal([]byte(mustCall(t, cs, "status", map[string]any{"cloud": "gcp"})), &running); err != nil || !running.Running || len(running.Services) < 10 {
 		t.Fatalf("status: %+v %v", running, err)
 	}
 	for _, svc := range running.Services {
@@ -107,21 +125,27 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 
-	if out := mustCall(t, cs, "list_projects", nil); !strings.Contains(out, `"test-project"`) {
-		t.Errorf("list_projects: %s", out)
+	// Both clouds in one status: aws-local isn't running.
+	if out := mustCall(t, cs, "status", nil); !strings.Contains(out, `"start": "aws-local start"`) {
+		t.Errorf("status of both: %s", out)
 	}
-	if out := mustCall(t, cs, "project_resources", map[string]any{"section": "buckets"}); !strings.Contains(out, "agent-bucket") {
-		t.Errorf("project_resources: %s", out)
+	if out := mustCall(t, cs, "list_scopes", nil); !strings.Contains(out, `"test-project"`) || !strings.Contains(out, `"000000000000"`) {
+		t.Errorf("list_scopes: %s", out)
 	}
-	if out, isErr := callTool(t, cs, "project_resources", map[string]any{"section": "nonsense"}); !isErr || !strings.Contains(out, `no section "nonsense"`) {
-		t.Errorf("project_resources with a wrong section: isErr=%v %s", isErr, out)
+	if out := mustCall(t, cs, "resources", map[string]any{"cloud": "gcp", "section": "buckets"}); !strings.Contains(out, "agent-bucket") {
+		t.Errorf("resources: %s", out)
 	}
-	if out, isErr := callTool(t, cs, "project_resources", map[string]any{"project": "NOT A PROJECT"}); !isErr {
+	if out, isErr := callTool(t, cs, "resources", map[string]any{"cloud": "gcp", "section": "nonsense"}); !isErr || !strings.Contains(out, `no section "nonsense"`) {
+		t.Errorf("resources with a wrong section: isErr=%v %s", isErr, out)
+	}
+	if out, isErr := callTool(t, cs, "resources", map[string]any{"cloud": "gcp", "project": "NOT A PROJECT"}); !isErr {
 		t.Errorf("an invalid project was accepted: %s", out)
+	}
+	if out, isErr := callTool(t, cs, "resources", map[string]any{"cloud": "aws"}); !isErr || !strings.Contains(out, "aws-local isn't running. Start it with `aws-local start`.") {
+		t.Errorf("aws resources while aws-local is stopped: isErr=%v %s", isErr, out)
 	}
 
 	// Logs: write two entries through Cloud Logging's API, read one back by filter.
-	rs, _ := readRunState()
 	write := func(severity, msg string) {
 		body := fmt.Sprintf(`{"entries":[{"logName":"projects/test-project/logs/agent","resource":{"type":"global"},"severity":%q,"textPayload":%q}]}`, severity, msg)
 		res, err := http.Post(rs.URL("logging")+"/v2/entries:write", "application/json", strings.NewReader(body))
@@ -135,15 +159,15 @@ func TestMCPTools(t *testing.T) {
 	}
 	write("INFO", "all quiet")
 	write("ERROR", "the payment failed")
-	logs := mustCall(t, cs, "read_logs", map[string]any{"filter": "severity>=ERROR"})
+	logs := mustCall(t, cs, "read_logs", map[string]any{"cloud": "gcp", "filter": "severity>=ERROR"})
 	if !strings.Contains(logs, "the payment failed") || strings.Contains(logs, "all quiet") {
 		t.Errorf("read_logs with a filter: %s", logs)
 	}
-	if all := mustCall(t, cs, "read_logs", map[string]any{"limit": 10}); !strings.Contains(all, "all quiet") || !strings.Contains(all, "the payment failed") {
+	if all := mustCall(t, cs, "read_logs", map[string]any{"cloud": "gcp", "limit": 10}); !strings.Contains(all, "all quiet") || !strings.Contains(all, "the payment failed") {
 		t.Errorf("read_logs: %s", all)
 	}
 
-	env := mustCall(t, cs, "env", nil)
+	env := mustCall(t, cs, "env", map[string]any{"cloud": "gcp"})
 	if !strings.Contains(env, "export STORAGE_EMULATOR_HOST='http://localhost:"+strconv.Itoa(s.base+1)+"'") || !strings.Contains(env, "export CLOUDSDK_CORE_PROJECT='test-project'") {
 		t.Errorf("env:\n%s", env)
 	}
@@ -155,13 +179,13 @@ func TestMCPTools(t *testing.T) {
 	if out := mustCall(t, cs, "snapshot_list", nil); !strings.Contains(out, "agent-base") {
 		t.Errorf("snapshot_list: %s", out)
 	}
-	if out := mustCall(t, cs, "reset_project", map[string]any{"project": "test-project"}); !strings.Contains(out, "Deleted all state for project test-project") {
-		t.Errorf("reset_project: %s", out)
+	if out := mustCall(t, hs, "reset", map[string]any{"cloud": "gcp", "project": "test-project"}); !strings.Contains(out, "Deleted all state for project test-project") {
+		t.Errorf("reset: %s", out)
 	}
 	if bucketExists(t, s, "agent-bucket") {
-		t.Error("the bucket survived reset_project")
+		t.Error("the bucket survived reset")
 	}
-	if out := mustCall(t, cs, "snapshot_restore", map[string]any{"name": "agent-base"}); !strings.Contains(out, "agent-base") {
+	if out := mustCall(t, hs, "snapshot_restore", map[string]any{"name": "agent-base"}); !strings.Contains(out, "agent-base") {
 		t.Errorf("snapshot_restore: %s", out)
 	}
 	if !bucketExists(t, s, "agent-bucket") {

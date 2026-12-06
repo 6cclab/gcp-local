@@ -33,33 +33,23 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/snapshot"
+	"gcp-local/pkg/gcp/stackops"
 )
 
-const adminPrefix = "/_gcp-local/admin/"
+const adminPrefix = stackops.AdminPrefix
 
-// Operation kinds.
+// Operation kinds, and the request and result the caller's side
+// (pkg/gcp/stackops) sends and reads.
 const (
-	opSave    = "save"
-	opRestore = "restore"
-	opReset   = "reset"
+	opSave    = stackops.Save
+	opRestore = stackops.Restore
+	opReset   = stackops.Reset
 )
 
-// opRequest is a requested operation.
-type opRequest struct {
-	Kind    string `json:"kind"`
-	Project string `json:"project,omitempty"`
-	Name    string `json:"name,omitempty"` // the snapshot, for save and restore
-	All     bool   `json:"all,omitempty"`  // reset: every project. Explicit, so a missing project never means this.
-}
-
-// opResult is where an operation stands.
-type opResult struct {
-	ID       int            `json:"id"`
-	State    string         `json:"state"` // pending, done or failed
-	Error    string         `json:"error,omitempty"`
-	Note     string         `json:"note,omitempty"`
-	Snapshot *snapshot.Info `json:"snapshot,omitempty"`
-}
+type (
+	opRequest = stackops.Request
+	opResult  = stackops.Result
+)
 
 // stackOps queues one operation at a time and hands it to the start command's
 // loop, which runs it while the stack is down.
@@ -70,6 +60,7 @@ type stackOps struct {
 	nextID  int
 	pending *queued
 	last    opResult
+	mcpURL  string // the MCP endpoint, which outlives each run (see serveMCP)
 }
 
 type queued struct {
@@ -107,19 +98,6 @@ func (o *stackOps) describe() string {
 		return ""
 	}
 	return o.pending.req.String()
-}
-
-func (r opRequest) String() string {
-	switch r.Kind {
-	case opSave:
-		return "save snapshot " + r.Name
-	case opRestore:
-		return "restore snapshot " + r.Name
-	}
-	if r.All {
-		return "reset every project"
-	}
-	return "reset project " + r.Project
 }
 
 // finish records how an operation ended.
@@ -333,7 +311,7 @@ func runStackOp(ctx context.Context, cfg *gcplocal.Config, req opRequest) (opRes
 		return opResult{}, fmt.Errorf("read %s: %w", runStatePath(), err)
 	}
 	if rs.running() {
-		return liveOp(ctx, rs.URL("gateway"), req)
+		return stackops.Live(ctx, rs.URL("gateway"), req)
 	}
 	if _, err := checkOp(cfg, req); err != nil {
 		return opResult{}, err
@@ -343,79 +321,4 @@ func runStackOp(ctx context.Context, cfg *gcplocal.Config, req opRequest) (opRes
 		return opResult{}, errors.New(res.Error)
 	}
 	return res, nil
-}
-
-// restartGiveUp is how long a caller waits for a restarting stack to answer.
-// It's a backstop: stopping waits for containers to stop.
-const restartGiveUp = 3 * time.Minute
-
-// liveOp asks the running stack to run req, and waits for the restarted
-// stack to report the result.
-func liveOp(ctx context.Context, gatewayURL string, req opRequest) (opResult, error) {
-	if gatewayURL == "" {
-		return opResult{}, errors.New("The gateway isn't running, and the stack's operations go through it.")
-	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	body, _ := json.Marshal(req)
-	httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, gatewayURL+adminPrefix+"ops", strings.NewReader(string(body)))
-	httpReq.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(httpReq)
-	if err != nil {
-		return opResult{}, err
-	}
-	first, err := readAdmin(res)
-	if err != nil {
-		return opResult{}, err
-	}
-	if first.State == "done" { // nothing to stop for
-		return first, nil
-	}
-	downSince := time.Time{}
-	for {
-		select {
-		case <-ctx.Done():
-			return opResult{}, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-		// The ports may have changed with the restart (port_base 0).
-		url := gatewayURL
-		if rs, err := readRunState(); err == nil && rs != nil && rs.URL("gateway") != "" {
-			url = rs.URL("gateway")
-		}
-		st, err := client.Get(url + adminPrefix + "ops/" + strconv.Itoa(first.ID))
-		var got opResult
-		if err == nil {
-			got, err = readAdmin(st)
-		}
-		if err != nil {
-			if downSince.IsZero() {
-				downSince = time.Now()
-			}
-			if time.Since(downSince) > restartGiveUp {
-				return opResult{}, fmt.Errorf("gcp-local didn't come back within %s. Look at the output of `gcp-local start`, then start it again. (%v)", restartGiveUp, err)
-			}
-			continue
-		}
-		downSince = time.Time{}
-		switch got.State {
-		case "done":
-			return got, nil
-		case "failed":
-			return opResult{}, errors.New(got.Error)
-		}
-	}
-}
-
-// readAdmin decodes an admin response, turning an error body into an error.
-func readAdmin(res *http.Response) (opResult, error) {
-	defer res.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	var out opResult // an error body has only the error field
-	if err := json.Unmarshal(data, &out); err != nil {
-		return opResult{}, fmt.Errorf("the gateway answered %d: %.200s", res.StatusCode, data)
-	}
-	if res.StatusCode >= 400 {
-		return opResult{}, errors.New(out.Error)
-	}
-	return out, nil
 }

@@ -588,6 +588,19 @@ aws-local doesn't see which container or VPC a request came from, so a request t
 "through" an endpoint, even from an EC2 instance container in the endpoint's VPC. Gateway and interface
 endpoints are treated the same, and the endpoint isn't checked against the service named in the host.
 
+## Coding agents
+
+```sh
+claude mcp add --transport http local-stack http://localhost:4566/_aws-local/mcp
+```
+
+A running aws-local serves Model Context Protocol tools at `/_aws-local/mcp` on the edge, and
+`aws-local mcp` serves the same ones on stdin and stdout, which works while aws-local is stopped.
+They're the tools gcp-local serves, for both clouds:
+which one runs, accounts and what they hold, CloudWatch Logs, the outbox, `env`, and `reset` (only
+while aws-local is stopped, as `aws-local reset`). The table is in the README's
+[Coding agents](../README.md#coding-agents) section.
+
 ## Reset
 
 ```sh
