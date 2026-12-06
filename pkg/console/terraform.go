@@ -42,9 +42,11 @@ func readTerraformDirs(home string) []string {
 
 // TerraformResource is one resource instance Terraform manages.
 type TerraformResource struct {
-	Address string `json:"address"` // e.g. google_pubsub_topic.orders
-	Dir     string `json:"dir"`     // the configuration directory, with ~ for the home folder
-	Type    string `json:"type"`
+	Address        string          `json:"address"` // e.g. google_pubsub_topic.orders
+	Dir            string          `json:"dir"`     // the configuration directory, with ~ for the home folder
+	Type           string          `json:"type"`
+	Schema         *terraformBlock `json:"schema,omitempty"`
+	SensitivePaths [][]string      `json:"sensitive_paths,omitempty"`
 	// Attributes are the instance's values (nested blocks and maps too, as
 	// the state has them), without the ones Terraform marks sensitive, at any
 	// depth: what the console needs to match a resource and show the HCL
@@ -66,7 +68,7 @@ func ReadTerraform(home, stateFile string) ([]TerraformResource, []error) {
 		}
 		if err == nil {
 			var resources []TerraformResource
-			if resources, err = parseState(tildePath(dir), data); err == nil {
+			if resources, err = parseState(tildePath(dir), data, readTerraformSchemas(dir, stateFile)); err == nil {
 				out = append(out, resources...)
 				continue
 			}
@@ -90,7 +92,7 @@ func tildePath(p string) string {
 
 // parseState reads the managed resources of a state file (format 4, which
 // Terraform and OpenTofu both write).
-func parseState(dir string, data []byte) ([]TerraformResource, error) {
+func parseState(dir string, data []byte, schemas terraformSchemas) ([]TerraformResource, error) {
 	var st struct {
 		Version   int `json:"version"`
 		Resources []struct {
@@ -98,6 +100,7 @@ func parseState(dir string, data []byte) ([]TerraformResource, error) {
 			Mode      string `json:"mode"`
 			Type      string `json:"type"`
 			Name      string `json:"name"`
+			Provider  string `json:"provider"`
 			Instances []struct {
 				IndexKey            any               `json:"index_key"`
 				Attributes          map[string]any    `json:"attributes"`
@@ -116,6 +119,7 @@ func parseState(dir string, data []byte) ([]TerraformResource, error) {
 		if r.Mode != "managed" {
 			continue
 		}
+		schema := schemas.resource(r.Provider, r.Type)
 		for _, inst := range r.Instances {
 			addr := r.Type + "." + r.Name
 			if r.Module != "" {
@@ -133,10 +137,25 @@ func parseState(dir string, data []byte) ([]TerraformResource, error) {
 					attrs[k] = v
 				}
 			}
+			var sensitive [][]string
 			for _, path := range sensitivePaths(inst.SensitiveAttributes) {
 				redact(attrs, path)
+				// Ignore numeric indices when comparing API values. The API can
+				// return a keyed list in a different order from the state.
+				var names []string
+				for _, segment := range path {
+					if name, ok := segment.Value.(string); ok {
+						names = append(names, name)
+					}
+				}
+				if len(names) > 0 {
+					sensitive = append(sensitive, names)
+				}
 			}
-			out = append(out, TerraformResource{Address: addr, Dir: dir, Type: r.Type, Attributes: attrs})
+			if schema != nil {
+				schema.redact(attrs)
+			}
+			out = append(out, TerraformResource{Schema: schema, SensitivePaths: sensitive, Address: addr, Dir: dir, Type: r.Type, Attributes: attrs})
 		}
 	}
 	return out, nil
