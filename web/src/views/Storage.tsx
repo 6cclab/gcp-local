@@ -1,13 +1,16 @@
 // design-studio: local-stack / Console {"screen":"resources"}
 // A bucket's objects: browse by folder, upload, download, delete.
 
-import { CheckIcon, DownloadIcon, FolderIcon, RefreshCwIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { DownloadIcon, FolderIcon, RefreshCwIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { gcp, proxyURL, useFetch } from "../api";
+import { ConfirmDialog } from "@/components/dialogs";
+import { RowCheckbox } from "@/components/row-checkbox";
+import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { sizeText } from "../lib/overview";
 import { clock } from "../lib/logs";
-import { Dialog, Link, navigate, notify } from "../ui";
+import { Link, navigate, notify } from "../ui";
 import { Work } from "./Resources";
 
 interface Obj {
@@ -20,7 +23,7 @@ interface Obj {
 export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) {
   const { project, scope } = useApp();
   const file = useRef<HTMLInputElement>(null);
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const { sel, toggle, clear } = useSelection<string>();
   const [confirm, setConfirm] = useState(false);
   const b = encodeURIComponent(bucket);
   const list = useFetch(
@@ -56,7 +59,7 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
     }
     if (errs.length) notify(errs.join("\n"), true);
     else notify(sel.size === 1 ? `Deleted ${[...sel][0]}.` : `Deleted ${sel.size} objects.`);
-    setSel(new Set());
+    clear();
     list.reload();
   };
   const grid = "14px minmax(0,1fr) 140px 90px 80px 34px";
@@ -122,19 +125,7 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
             const on = sel.has(o.name);
             return (
               <div key={o.name} className={"tr" + (on ? " sel" : "")} style={{ gridTemplateColumns: grid }}>
-                <span
-                  className={"box" + (on ? " on" : "")}
-                  role="checkbox"
-                  aria-checked={on}
-                  onClick={() => setSel((s) => {
-                    const n = new Set(s);
-                    if (on) n.delete(o.name);
-                    else n.add(o.name);
-                    return n;
-                  })}
-                >
-                  {on && <CheckIcon size={11} />}
-                </span>
+                <RowCheckbox checked={on} onToggle={() => toggle(o.name)} label={`Select ${o.name.slice(prefix.length)}`} />
                 <span className="mono ell">{o.name.slice(prefix.length)}</span>
                 <span className="mono faint ell">{o.contentType}</span>
                 <span className="mono num r muted">{sizeText(Number(o.size))}</span>
@@ -150,13 +141,9 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
         </div>
       </section>
       {confirm && (
-        <Dialog title={sel.size === 1 ? `Delete ${[...sel][0]}?` : `Delete ${sel.size} objects?`} onClose={() => setConfirm(false)}>
-          <p>This deletes {[...sel].join(", ")} from {bucket}. It can't be undone, unless the bucket keeps versions.</p>
-          <div className="acts">
-            <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>Delete</button>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={sel.size === 1 ? `Delete ${[...sel][0]}?` : `Delete ${sel.size} objects?`} onConfirm={del} onClose={() => setConfirm(false)}>
+          This deletes {[...sel].join(", ")} from {bucket}. It can't be undone, unless the bucket keeps versions.
+        </ConfirmDialog>
       )}
     </Work>
   );

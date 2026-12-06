@@ -7,13 +7,17 @@ import { DownloadIcon, FolderIcon, PlusIcon, RefreshCwIcon, UploadIcon } from "l
 import { useState } from "react";
 import { gcp, useFetch } from "../api";
 import { JsonField } from "@/components/code-editor";
+import { AppDialog, ConfirmDialog } from "@/components/dialogs";
+import { ImportJsonDialog } from "@/components/import-json-dialog";
 import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { chunks, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields, type FSValue } from "../lib/firestore";
-import { Dialog, Link, navigate, notify } from "../ui";
+import { Link, navigate, notify } from "../ui";
 import { Work } from "./Resources";
 
 interface Doc {
@@ -133,20 +137,29 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
       {!path && <OpenPath go={go} />}
       {importing && <Import root={root} name={name} path={path} onClose={() => setImporting(false)} onDone={() => { setImporting(false); docs.reload(); }} />}
       {creating && (
-        <Dialog title={`Add a document to ${path}`} onClose={() => setCreating(false)}>
-          <label className="field">
-            <span className="label">document id</span>
-            <div className="input mono"><input autoFocus value={id} onChange={(e) => setId(e.target.value)} /></div>
-          </label>
-          <label className="field">
-            <span className="label">fields, as JSON</span>
-            <JsonField label="fields, as JSON" value={body} onChange={setBody} parseErrors />
-          </label>
-          <div className="acts">
-            <button className="btn" onClick={() => setCreating(false)}>Cancel</button>
-            <button className="btn primary" disabled={!id} onClick={create}>Add document</button>
-          </div>
-        </Dialog>
+        <AppDialog
+          title={`Add a document to ${path}`}
+          onClose={() => setCreating(false)}
+          actions={
+            <>
+              <Button onClick={() => setCreating(false)}>Cancel</Button>
+              <Button variant="default" disabled={!id} onClick={create}>
+                Add document
+              </Button>
+            </>
+          }
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="new-document-id">document id</FieldLabel>
+              <Input id="new-document-id" className="font-mono" autoFocus value={id} onChange={(e) => setId(e.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel>fields, as JSON</FieldLabel>
+              <JsonField label="fields, as JSON" value={body} onChange={setBody} parseErrors />
+            </Field>
+          </FieldGroup>
+        </AppDialog>
       )}
     </section>
   );
@@ -173,23 +186,7 @@ async function download(root: string, path: string) {
 /** Writes the documents in a JSON file to a collection, 500 to a commit
  *  (Firestore's limit). Each commit is all or nothing. */
 function Import({ root, name, path, onClose, onDone }: { root: string; name: string; path: string; onClose: () => void; onDone: () => void }) {
-  const [parsed, setParsed] = useState<{ docs: [string, Record<string, unknown>][]; summary: string } | { error: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const choose = async (f: File | null) => {
-    setParsed(null);
-    if (!f) return;
-    try {
-      const json = JSON.parse(await f.text());
-      const docs = importDocs(json, () => newDocId());
-      setParsed({ docs, summary: importSummary(json, docs) });
-    } catch (e) {
-      setParsed({ error: `${f.name} can't be imported: ${(e as Error).message}` });
-    }
-  };
-  const docs = parsed && "docs" in parsed ? parsed.docs : null;
-  const run = async () => {
-    if (!docs) return;
-    setBusy(true);
+  const run = async (docs: [string, Record<string, unknown>][]) => {
     let done = 0;
     try {
       for (const batch of chunks(docs, 500)) {
@@ -202,30 +199,20 @@ function Import({ root, name, path, onClose, onDone }: { root: string; name: str
     } catch (e) {
       notify(done ? `Imported ${done} of ${plural(docs.length)}, then: ${(e as Error).message}` : (e as Error).message, true);
       if (done) onDone();
-    } finally {
-      setBusy(false);
     }
   };
   return (
-    <Dialog title={`Import documents into ${path}`} onClose={onClose}>
-      <p>Choose a JSON file with an object keyed by document ID, or an array of documents to give new IDs.</p>
-      <label className="field">
-        <span className="label">JSON file</span>
-        <Input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
-      </label>
-      {parsed && "error" in parsed && <p className="err">{parsed.error}</p>}
-      {parsed && "docs" in parsed && (
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="chip ok">{plural(parsed.docs.length)}</span>
-          <span className="faint">{parsed.summary}</span>
-        </div>
-      )}
-      <p className="faint">A document with the same ID is replaced. Timestamps and references import as strings.</p>
-      <div className="acts">
-        <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!docs || busy} onClick={run}>{busy ? "Importing…" : docs ? `Import ${plural(docs.length)}` : "Import"}</button>
-      </div>
-    </Dialog>
+    <ImportJsonDialog
+      title={`Import documents into ${path}`}
+      description="Choose a JSON file with an object keyed by document ID, or an array of documents to give new IDs."
+      note="A document with the same ID is replaced. Timestamps and references import as strings."
+      parse={(json) => {
+        const docs = importDocs(json, () => newDocId());
+        return { data: docs, count: plural(docs.length), summary: importSummary(json, docs) };
+      }}
+      run={run}
+      onClose={onClose}
+    />
   );
 }
 
@@ -294,13 +281,9 @@ function Document({ root, path, go }: { root: string; path: string; go: (p: stri
         {subs.data?.length === 0 && <div className="empty">No subcollections.</div>}
       </section>
       {confirm && (
-        <Dialog title={`Delete ${path.split("/").pop()}?`} onClose={() => setConfirm(false)}>
-          <p>This deletes the document <span className="mono">{path}</span>. Its subcollections stay. It can't be undone.</p>
-          <div className="acts">
-            <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>Delete</button>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={`Delete ${path.split("/").pop()}?`} onConfirm={del} onClose={() => setConfirm(false)}>
+          This deletes the document <span className="font-mono">{path}</span>. Its subcollections stay. It can't be undone.
+        </ConfirmDialog>
       )}
     </div>
   );

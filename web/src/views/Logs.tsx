@@ -4,9 +4,10 @@
 import { useState } from "react";
 import { gcp, useFetch } from "../api";
 import { JsonViewer } from "@/components/code-editor";
+import { Segmented } from "@/components/segmented";
 import { useApp } from "../App";
 import { clock, message, source, withSince, type LogEntry } from "../lib/logs";
-import { navigate, Seg } from "../ui";
+import { navigate } from "../ui";
 
 type Range = "15m" | "1h" | "24h";
 const minutes: Record<Range, number> = { "15m": 15, "1h": 60, "24h": 1440 };
@@ -39,7 +40,7 @@ export function Logs({ filter }: { filter: string }) {
           <p>{filter ? "Entries matching the filter" : "Every entry"}, {rangeText[range]}</p>
         </div>
         <div className="spacer"></div>
-        <Seg options={[["15m", "15 min"], ["1h", "1 h"], ["24h", "24 h"]]} value={range} onChange={setRange} />
+        <Segmented label="Time range" options={[["15m", "15 min"], ["1h", "1 h"], ["24h", "24 h"]]} value={range} onChange={setRange} />
       </div>
       <div className="qbar">
         <div className="input mono">

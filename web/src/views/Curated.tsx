@@ -7,6 +7,8 @@ import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon } 
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { JsonField, JsonViewer, SqlField } from "@/components/code-editor";
+import { RowCheckbox } from "@/components/row-checkbox";
+import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
 import type { Params } from "../lib/catalog";
@@ -23,12 +25,12 @@ interface Received {
 /** Pull and ack a pull subscription's messages. */
 export function Messages({ subscription }: { subscription: string }) {
   const [msgs, setMsgs] = useState<Received[] | null>(null);
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const { sel, toggle, clear } = useSelection<string>();
   const pull = async () => {
     try {
       const res = await gcp<{ receivedMessages?: Received[] }>("pubsub", `${subscription}:pull`, "POST", { maxMessages: 20, returnImmediately: true });
       setMsgs(res.receivedMessages ?? []);
-      setSel(new Set());
+      clear();
     } catch (e) {
       notify((e as Error).message, true);
     }
@@ -38,7 +40,7 @@ export function Messages({ subscription }: { subscription: string }) {
       await gcp("pubsub", `${subscription}:acknowledge`, "POST", { ackIds: [...sel] });
       setMsgs((m) => (m ?? []).filter((x) => !sel.has(x.ackId)));
       notify(sel.size === 1 ? "Acked 1 message." : `Acked ${sel.size} messages.`);
-      setSel(new Set());
+      clear();
     } catch (e) {
       notify((e as Error).message, true);
     }
@@ -69,15 +71,10 @@ export function Messages({ subscription }: { subscription: string }) {
               key={m.ackId}
               className={"msg" + (on ? " sel" : "")}
               onClick={() =>
-                setSel((s) => {
-                  const n = new Set(s);
-                  if (on) n.delete(m.ackId);
-                  else n.add(m.ackId);
-                  return n;
-                })
+                toggle(m.ackId)
               }
             >
-              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <CheckIcon size={11} />}</span>
+              <RowCheckbox checked={on} onToggle={() => toggle(m.ackId)} label={`Select message ${m.message.messageId}`} />
               <div style={{ minWidth: 0 }}>
                 <div className="top2">
                   <span>{m.message.messageId}</span>

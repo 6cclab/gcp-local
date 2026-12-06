@@ -35,7 +35,7 @@ test("lists both clouds' projects and accounts, and opens one", async ({ page })
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   // The switcher goes back to the page.
   await page.getByRole("button", { name: "Cloud" }).click();
-  await page.getByRole("menu").getByRole("link", { name: "All projects and accounts" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "All projects and accounts" }).click();
   await expect(page).toHaveURL(/\/_aws-local\/$/);
   await expect(page.getByRole("region", { name: "AWS" })).toContainText("000000000000");
   // The AWS console reads GCP's projects from GCP's console.

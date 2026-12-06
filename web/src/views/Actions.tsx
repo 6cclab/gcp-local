@@ -5,18 +5,21 @@
 // and change table items, invoke a function, put a Firehose record. Each one
 // is a service operation, run as the account and region the console is in.
 
-import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { awsCall, useFetch } from "../api";
 import { JsonField, JsonViewer } from "@/components/code-editor";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/segmented";
+import { RowCheckbox } from "@/components/row-checkbox";
+import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64, type Invoked, type SampleKind, type StreamRecord } from "../lib/actions";
 import type { Params, Type } from "../lib/catalog";
 import type { Obj } from "../lib/edit";
 import { clock } from "../lib/logs";
 import { encodeText } from "../lib/text";
-import { Link, Loading, Seg, notify } from "../ui";
+import { Link, Loading, notify } from "../ui";
 
 /** The types that have an action panel. */
 const withActions = new Set(["s3/buckets", "s3/objects", "sqs/queues", "sns/topics", "secretsmanager/secrets", "ssm/parameters", "dynamodb/tables", "lambda/functions", "firehose/streams", "kinesis/streams"]);
@@ -226,12 +229,12 @@ interface QueueMessage {
 function Receive({ queue }: { queue: string }) {
   const { attempt } = useAws();
   const [msgs, setMsgs] = useState<QueueMessage[] | null>(null);
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const { sel, toggle, clear } = useSelection<string>();
   const receive = async () => {
     const out = await attempt<{ Messages?: QueueMessage[] }>("sqs", "ReceiveMessage", { QueueUrl: queue, MaxNumberOfMessages: 10, VisibilityTimeout: 0, WaitTimeSeconds: 0, MessageSystemAttributeNames: ["All"] });
     if (!out) return;
     setMsgs(out.Messages ?? []);
-    setSel(new Set());
+    clear();
   };
   const remove = async () => {
     const gone = new Set<string>();
@@ -240,7 +243,7 @@ function Receive({ queue }: { queue: string }) {
       if (await attempt("sqs", "DeleteMessage", { QueueUrl: queue, ReceiptHandle: m.ReceiptHandle })) gone.add(m.ReceiptHandle);
     }
     setMsgs((ms) => (ms ?? []).filter((m) => !gone.has(m.ReceiptHandle)));
-    setSel(new Set());
+    clear();
     if (gone.size) notify(gone.size === 1 ? "Deleted 1 message." : `Deleted ${gone.size} messages.`);
   };
   return (
@@ -270,15 +273,10 @@ function Receive({ queue }: { queue: string }) {
               key={m.MessageId}
               className={"msg" + (on ? " sel" : "")}
               onClick={() =>
-                setSel((s) => {
-                  const n = new Set(s);
-                  if (on) n.delete(m.ReceiptHandle);
-                  else n.add(m.ReceiptHandle);
-                  return n;
-                })
+                toggle(m.ReceiptHandle)
               }
             >
-              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <CheckIcon size={11} />}</span>
+              <RowCheckbox checked={on} onToggle={() => toggle(m.ReceiptHandle)} label={`Select message ${m.MessageId}`} />
               <div style={{ minWidth: 0 }}>
                 <div className="top2">
                   <span>{m.MessageId}</span>
@@ -385,11 +383,11 @@ function ParameterValue({ name, type }: { name: string; type: string }) {
 function Items({ table, keySchema }: { table: string; keySchema?: { AttributeName: string }[] }) {
   const { scope, run, attempt } = useAws();
   const items = useFetch(() => run<{ Items?: Obj[]; Count?: number }>("dynamodb", "Scan", { TableName: table, Limit: 25 }), [table, JSON.stringify(scope)]);
-  const [sel, setSel] = useState<Set<number>>(new Set());
+  const { sel, toggle, clear } = useSelection<number>();
   const [draft, setDraft] = useState('{\n  "id": { "S": "1" }\n}');
   const rows = items.data?.Items ?? [];
   const cols = itemColumns(keySchema, rows);
-  useEffect(() => setSel(new Set()), [items.data]);
+  useEffect(clear, [items.data, clear]);
   const add = async () => {
     const parsed = parseObject(draft);
     if (!parsed.value) {
@@ -433,8 +431,8 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
             </div>
           )}
           {rows.map((r, i) => (
-            <div key={i} className={"tr click" + (sel.has(i) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; })}>
-              <span className={"box" + (sel.has(i) ? " on" : "")} role="checkbox" aria-checked={sel.has(i)}>{sel.has(i) && <CheckIcon size={11} />}</span>
+            <div key={i} className={"tr click" + (sel.has(i) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => toggle(i)}>
+              <RowCheckbox checked={sel.has(i)} onToggle={() => toggle(i)} label={`Select item ${i + 1}`} />
               {cols.map((c) => <span key={c} className="mono ell">{dynamoValue(r[c])}</span>)}
             </div>
           ))}
@@ -482,7 +480,7 @@ function InvokeFunction({ name }: { name: string }) {
     if (out) setResult(invokeResult(out));
   };
   return (
-    <Panel title="Invoke" tools={<Seg options={samples} value={kind} onChange={pick} />}>
+    <Panel title="Invoke" tools={<Segmented label="Sample event" options={samples} value={kind} onChange={pick} />}>
       <div className="form scroll">
         <Area label="event" value={event} onChange={(v) => { setEvent(v); setKind("own"); }} json="strict" />
         <button className="btn primary block" disabled={busy} onClick={invoke}>

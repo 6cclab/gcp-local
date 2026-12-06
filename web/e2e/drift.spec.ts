@@ -41,6 +41,6 @@ test("detects API changes to a Terraform subnet by secondary range name", async 
 
   await patch(ranges.map((range) => range.rangeName === "pods" ? { ...range, ipCidrRange: "10.40.0.0/16" } : range));
   await page.getByText("Terraform drift in 1 attribute").click();
-  await expect(page.locator(".diff .rm")).toHaveText(/10\.20\.0\.0\/16/);
-  await expect(page.locator(".diff .add")).toHaveText(/10\.40\.0\.0\/16/);
+  await expect(page.locator("del")).toHaveText(/10\.20\.0\.0\/16/);
+  await expect(page.locator("ins")).toHaveText(/10\.40\.0\.0\/16/);
 });

@@ -24,15 +24,20 @@ export function useLocation(): { pathname: string; search: string } {
   return loc;
 }
 
-export function Link({ to, className, children, title, style }: { to: Route; className?: string; children: ReactNode; title?: string; style?: React.CSSProperties }) {
-  const url = href(to);
-  const click = (e: MouseEvent) => {
+/** A click handler for an in-app link: a plain click routes without a
+ *  reload; a modified one (new tab, new window) is left to the browser. */
+export function routeClick(url: string) {
+  return (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     navigate(url);
   };
+}
+
+export function Link({ to, className, children, title, style }: { to: Route; className?: string; children: ReactNode; title?: string; style?: React.CSSProperties }) {
+  const url = href(to);
   return (
-    <a href={url} className={className} onClick={click} title={title} style={style}>
+    <a href={url} className={className} onClick={routeClick(url)} title={title} style={style}>
       {children}
     </a>
   );
@@ -59,34 +64,6 @@ export function Command({ text }: { text: string }) {
         <CopyIcon size={13} />
       </button>
     </span>
-  );
-}
-
-export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [onClose]);
-  return (
-    <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-label={title}>
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function Seg<T extends string>({ options, value, onChange, full }: { options: [T, string][]; value: T; onChange: (v: T) => void; full?: boolean }) {
-  return (
-    <div className={"seg" + (full ? " full" : "")} role="tablist">
-      {options.map(([v, label]) => (
-        <a key={v} className={v === value ? "on" : ""} role="tab" aria-selected={v === value} onClick={() => onChange(v)}>
-          {label}
-        </a>
-      ))}
-    </div>
   );
 }
 

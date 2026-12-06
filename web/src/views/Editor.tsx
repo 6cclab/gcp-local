@@ -6,7 +6,10 @@
 
 import { CopyIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { AppDialog } from "@/components/dialogs";
+import { HclDiff } from "@/components/hcl-diff";
 import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { fieldAt } from "@/lib/jsonsource";
@@ -15,7 +18,7 @@ import { useApp } from "../App";
 import type { Type } from "../lib/catalog";
 import { changedFields, fieldDocs, validate, type Obj } from "../lib/edit";
 import { drift, hclDiff, type TFResource } from "../lib/terraform";
-import { Dialog, notify } from "../ui";
+import { notify } from "../ui";
 
 export function Editor(props: {
   service: string;
@@ -92,39 +95,38 @@ export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave
     }
   };
   return (
-    <Dialog title={d.drift.length === 1 ? "Save a field Terraform manages?" : "Save fields Terraform manages?"} onClose={onCancel}>
-      <p>
-        <span className="mono">{name}</span> comes from <span className="mono">{tf.address}</span> in <span className="mono">{tf.dir}</span>.{" "}
-        {d.drift.length > 0 && (
-          <>
-            If the configuration sets {fields.map((f, i) => <span key={f}>{i > 0 && ", "}<span className="mono">{f}</span></span>)}, the next terraform apply sets{" "}
-            {d.drift.length === 1 ? "it" : "them"} back
-            {d.drift.length === 1 && typeof d.drift[0].from !== "object" && <> to {JSON.stringify(d.drift[0].from)}</>}.
-          </>
-        )}
-      </p>
-      {d.drift.length > 0 && (
-        <div className="diff">
-          <div className="cap">{tf.address}</div>
-          {hcl.lines.map((l, i) => (
-            <div key={i} className={l.sign === "-" ? "rm" : l.sign === "+" ? "add" : undefined}>
-              {l.sign === " " ? "\u00a0" : l.sign}
-              {l.text}
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="acts">
-        {d.drift.length > 0 && (
-          <button className="btn" onClick={copy}>
-            Copy HCL
-            <CopyIcon />
-          </button>
-        )}
-        <span className="spacer"></span>
-        <button className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" onClick={onSave}>Save anyway</button>
-      </div>
-    </Dialog>
+    <AppDialog
+      title={d.drift.length === 1 ? "Save a field Terraform manages?" : "Save fields Terraform manages?"}
+      onClose={onCancel}
+      description={
+        <>
+          <span className="font-mono">{name}</span> comes from <span className="font-mono">{tf.address}</span> in <span className="font-mono">{tf.dir}</span>.{" "}
+          {d.drift.length > 0 && (
+            <>
+              If the configuration sets {fields.map((f, i) => <span key={f}>{i > 0 && ", "}<span className="font-mono">{f}</span></span>)}, the next terraform apply sets{" "}
+              {d.drift.length === 1 ? "it" : "them"} back
+              {d.drift.length === 1 && typeof d.drift[0].from !== "object" && <> to {JSON.stringify(d.drift[0].from)}</>}.
+            </>
+          )}
+        </>
+      }
+      actions={
+        <>
+          {d.drift.length > 0 && (
+            <Button onClick={copy}>
+              Copy HCL
+              <CopyIcon data-icon="inline-end" />
+            </Button>
+          )}
+          <span className="flex-1" />
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="default" onClick={onSave}>
+            Save anyway
+          </Button>
+        </>
+      }
+    >
+      {d.drift.length > 0 && <HclDiff caption={tf.address} lines={hcl.lines} />}
+    </AppDialog>
   );
 }
