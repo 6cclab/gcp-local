@@ -1,4 +1,4 @@
-// design-studio: local-stack / Console {"screen":"logs"}
+// design-studio: local-stack / Console {"screen":"aws-logs"}
 // CloudWatch Logs: a filter pattern, the events of every log group that match
 // it, and one event's JSON.
 

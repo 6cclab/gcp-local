@@ -226,6 +226,7 @@ function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClo
   );
 }
 
+// design-studio: local-stack / Console {"screen":"rtdb-rules"}
 /** The security rules the emulator holds for a database: what clients and
  *  SDKs are checked against. The console reaches it as owner, so they don't
  *  apply to its own reads and writes. */

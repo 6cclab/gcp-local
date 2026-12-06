@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sync"
 
@@ -18,7 +19,12 @@ type Cloud struct {
 	Running bool   `json:"running"`       // whether its binary is up
 	URL     string `json:"url,omitempty"` // its console, when it's up
 	Command string `json:"command"`       // what starts it
-	Prefix  string `json:"-"`             // where its console is served
+	// Scopes is where its console can open, as that console's own API
+	// lists them: GCP's {"projects", "default"}, AWS's {"accounts",
+	// "defaultAccount", "defaultRegion"}. Absent while it isn't running.
+	Scopes  json.RawMessage `json:"scopes,omitempty"`
+	Prefix  string          `json:"-"` // where its console is served
+	scopes  string          // the console API path that lists them
 	state   func() (*local.RunState, error)
 	service string // the run state's service that serves the console
 	health  string // that service's health path
@@ -27,8 +33,8 @@ type Cloud struct {
 // knownClouds are the two consoles, GCP first.
 func knownClouds() []Cloud {
 	return []Cloud{
-		{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
-		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, state: func() (*local.RunState, error) {
+		{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
+		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, scopes: "accounts", state: func() (*local.RunState, error) {
 			return local.ReadRunState(awslocal.RunStatePath())
 		}, service: "edge", health: awslocal.HealthPath},
 	}
@@ -41,6 +47,9 @@ func knownClouds() []Cloud {
 type Clouds struct {
 	// Self is the cloud this console is for: gcp or aws.
 	Self string
+	// SelfScopes lists this cloud's projects or accounts, in the shape its
+	// console API answers them.
+	SelfScopes func() (any, error)
 	// Known replaces the two clouds' definitions; tests set it.
 	known []Cloud
 }
@@ -58,6 +67,11 @@ func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 		cl.Current = cl.Name == c.Self
 		if cl.Current {
 			cl.Running, cl.URL = true, scheme+"://"+host+cl.Prefix
+			if c.SelfScopes != nil {
+				if v, err := c.SelfScopes(); err == nil {
+					cl.Scopes, _ = json.Marshal(v)
+				}
+			}
 			continue
 		}
 		wg.Add(1)
@@ -73,11 +87,31 @@ func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 			}
 			if h, ok := ProbeHealth(ctx, base+cl.health); ok && h.PID == rs.PID {
 				cl.Running, cl.URL = true, base+cl.Prefix
+				cl.Scopes = fetchScopes(ctx, cl.URL+"api/v1/"+cl.scopes)
 			}
 		}()
 	}
 	wg.Wait()
 	return clouds
+}
+
+// fetchScopes reads another console's list of projects or accounts, or
+// nothing if it doesn't answer with JSON.
+func fetchScopes(ctx context.Context, url string) json.RawMessage {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil
+	}
+	res, err := healthClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var raw json.RawMessage
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&raw) != nil {
+		return nil
+	}
+	return raw
 }
 
 // ServeHTTP writes the list.

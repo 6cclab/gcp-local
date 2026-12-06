@@ -1,4 +1,5 @@
 // design-studio: local-stack / Console {"screen":"editor"}
+// design-studio: local-stack / Console {"screen":"aws-editor"}
 // The generic editor: a resource as JSON, checked against the catalog's
 // schema, with each field's docs beside it; and the warning before saving
 // what Terraform manages.
@@ -174,6 +175,7 @@ export function CodeArea({ label, text, start, onChange, onLine, onSaveKey }: { 
 }
 
 // design-studio: local-stack / Console {"screen":"drift"}
+// design-studio: local-stack / Console {"screen":"aws-drift"}
 /** Before saving a resource Terraform manages: what the next apply puts
  *  back, and the HCL change that would keep the edit. */
 export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave }: { tf: TFResource; name: string; changed: string[]; before: Obj; after: Obj; onCancel: () => void; onSave: () => void }) {

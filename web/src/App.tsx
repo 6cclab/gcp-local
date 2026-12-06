@@ -6,12 +6,12 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
-import { cloudNames, cloudOf, type Cloud, type CloudInfo } from "./lib/cloud";
+import { cloudHome, cloudNames, cloudOf, cloudWhere, type Cloud, type CloudInfo } from "./lib/cloud";
 import { regionOptions } from "./lib/regions";
 import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/routes";
 import { meta, serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
-import { Icon, Link, navigate, useLocation } from "./ui";
+import { Command, Icon, Link, navigate, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
@@ -20,6 +20,7 @@ import { AwsLogs } from "./views/AwsLogs";
 import { Terraform } from "./views/Terraform";
 import { Documents } from "./views/Firestore";
 import { Realtime } from "./views/Realtime";
+import { Picker } from "./views/Picker";
 
 export interface Ctx {
   cloud: Cloud;
@@ -68,9 +69,6 @@ export function App() {
   const fallback = defaultScope(cloud, projects.data, accounts.data);
 
   useEffect(() => {
-    if (route.page === "home" && fallback) navigate({ page: "overview", scope: fallback }, true);
-  }, [route.page, fallback?.cloud === "gcp" ? fallback.project : fallback && `${fallback.account}/${fallback.region}`]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -90,16 +88,24 @@ export function App() {
   );
   const failed = cat.error || projects.error || accounts.error;
   const pid = services.data?.find((s) => s.pid)?.pid;
+  const isHome = route.page === "home";
   const area = route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
   const first = serviceMeta.find((s) => s.group)?.name ?? "";
 
   return (
     <div className="app">
       <div className="logo">
-        <span>
-          <Icon name="layers" size={17} />
-        </span>
+        <Link to={{ page: "home", cloud }} title="All projects and accounts">
+          <span>
+            <Icon name="layers" size={17} />
+          </span>
+        </Link>
       </div>
+      {isHome ? (
+        <header className="top">
+          <span className="hcrumb">Projects and accounts</span>
+        </header>
+      ) : (
       <header className="top">
         <button className="search" onClick={() => setPalette(true)} aria-label="Search services and resource types">
           <Icon name="search" />
@@ -123,6 +129,8 @@ export function App() {
         {scope?.cloud === "gcp" && projects.data && <ProjectPicker project={scope.project} projects={projects.data.projects} route={route} />}
         {scope?.cloud === "aws" && accounts.data && <AwsScopePicker scope={scope} accounts={accounts.data.accounts} route={route} />}
       </header>
+      )}
+      {!isHome && (
       <nav className="rail">
         {scope &&
           (
@@ -138,7 +146,10 @@ export function App() {
             </Link>
           ))}
       </nav>
-      {failed ? (
+      )}
+      {isHome ? (
+        <Picker />
+      ) : failed ? (
         <main className="main">
           <p className="err">The console couldn't reach {cloudNames[cloud].binary}: {failed}</p>
         </main>
@@ -255,39 +266,72 @@ function AwsScopePicker({ scope, accounts, route }: { scope: Extract<Scope, { cl
 }
 
 // design-studio: local-stack / Console {"screen":"clouds"}
+// design-studio: local-stack / Console {"screen":"clouds-on"}
 /** The other cloud's console, one click away. When its binary isn't running
- *  the menu says so and shows what starts it. */
+ *  the menu says so and shows what starts it. The list is read each time the
+ *  menu opens, so a cloud started meanwhile shows up. */
 function CloudPicker({ cloud }: { cloud: Cloud }) {
   const [open, setOpen] = useState(false);
   const clouds = useFetch(() => api<CloudInfo[]>("clouds"), [open]);
   return (
     <div className="pick">
-      <button className="btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Cloud">
+      <button className="btn cloudbtn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Cloud">
+        <span className={`ct ${cloud}`}>
+          <Icon name="cloud" />
+        </span>
         {cloudNames[cloud].title}
         <Icon name="chevrons-up-down" />
       </button>
       {open && (
-        <div className="menu" role="menu">
-          {(clouds.data ?? []).map((c) =>
-            c.current ? (
-              <a key={c.name} role="menuitem" className="on">
-                {c.title}
-              </a>
-            ) : c.running ? (
-              <a key={c.name} role="menuitem" href={c.url}>
-                {c.title}
-              </a>
-            ) : (
-              <div key={c.name} role="menuitem" aria-disabled="true" className="off">
-                <div>{c.title} isn't running.</div>
-                <div className="mono faint">Start it with {c.command}</div>
-              </div>
-            ),
-          )}
+        <div className="menu clouds" role="menu">
+          <div className="mh">Clouds</div>
+          {(clouds.data ?? []).map((c) => (
+            <CloudRow key={c.name} c={c} />
+          ))}
           {clouds.loading && !clouds.data && <div className="faint">Loading…</div>}
           {clouds.error && <div className="err">{clouds.error}</div>}
+          <div className="msep"></div>
+          <Link to={{ page: "home", cloud }} className="mfoot">
+            <Icon name="layout-grid" size={14} />
+            All projects and accounts
+          </Link>
         </div>
       )}
+    </div>
+  );
+}
+
+function CloudRow({ c }: { c: CloudInfo }) {
+  const tile = (
+    <span className={`ct ${c.name}${c.running ? "" : " dim"}`}>
+      <Icon name="cloud" />
+    </span>
+  );
+  if (c.running) {
+    return (
+      <a role="menuitem" className={"cl" + (c.current ? " on" : "")} href={c.current ? undefined : cloudHome(c)} aria-current={c.current || undefined}>
+        {tile}
+        <span className="cx">
+          <span className="cn">{c.title}</span>
+          <span className="cs">{cloudWhere(c)}</span>
+        </span>
+        <span className="end">
+          <Icon name={c.current ? "check" : "arrow-up-right"} size={15} />
+        </span>
+      </a>
+    );
+  }
+  return (
+    <div role="menuitem" aria-disabled="true" className="cl">
+      {tile}
+      <span className="cx">
+        <span className="cn">
+          {c.title}
+          <span className="chip plain">not running</span>
+        </span>
+        <span className="hint">Start it in a terminal, then pick it here.</span>
+        <Command text={c.command} />
+      </span>
     </div>
   );
 }

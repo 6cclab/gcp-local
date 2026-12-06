@@ -3,7 +3,7 @@ import { chunks, docIdProblem, exportDocs, fromFields, importDocs, importSummary
 import { duration, eventCall, httpPath, triggerKind } from "./invoke";
 import { clock, message, resourceFilter, source, topSource, when, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
-import { cloudOf } from "./cloud";
+import { cardMatches, cloudHome, cloudOf, cloudWhere, scopeCards, type CloudInfo } from "./cloud";
 import { awsScope, gcpScope, href, parse, scopeLabel, type Route } from "./routes";
 import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
 import { decodeText, encodeText, parsePairs } from "./text";
@@ -222,6 +222,43 @@ describe("firestore import", () => {
   it("splits writes into runs", () => {
     expect(chunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunks([], 500)).toEqual([]);
+  });
+});
+
+describe("cloud picker", () => {
+  const gcp: CloudInfo = { name: "gcp", title: "GCP", current: true, running: true, url: "http://localhost:9000/_gcp-local/", command: "gcp-local start", scopes: { projects: ["analytics dev", "my-project"], default: "my-project" } };
+  const aws: CloudInfo = { name: "aws", title: "AWS", current: false, running: true, url: "http://localhost:4566/_aws-local/", command: "aws-local start", scopes: { accounts: ["000000000000", "111122223333"], defaultAccount: "000000000000", defaultRegion: "eu-west-1" } };
+  it("makes a card for each project, linking to its overview", () => {
+    expect(scopeCards(gcp)).toEqual([
+      { name: "analytics dev", sub: "project", isDefault: false, href: "http://localhost:9000/_gcp-local/projects/analytics%20dev" },
+      { name: "my-project", sub: "default project", isDefault: true, href: "http://localhost:9000/_gcp-local/projects/my-project" },
+    ]);
+  });
+  it("opens each account in its console's default region", () => {
+    expect(scopeCards(aws).map((c) => [c.sub, c.href])).toEqual([
+      ["default account · eu-west-1", "http://localhost:4566/_aws-local/accounts/000000000000/regions/eu-west-1"],
+      ["eu-west-1", "http://localhost:4566/_aws-local/accounts/111122223333/regions/eu-west-1"],
+    ]);
+  });
+  it("has no cards for a cloud that isn't running, or didn't list its scopes", () => {
+    expect(scopeCards({ ...aws, running: false, url: undefined, scopes: undefined })).toEqual([]);
+    expect(scopeCards({ ...aws, scopes: undefined })).toEqual([]);
+  });
+  it("switches to a cloud's default project or account, else its console", () => {
+    expect(cloudHome(aws)).toBe("http://localhost:4566/_aws-local/accounts/000000000000/regions/eu-west-1");
+    expect(cloudHome(gcp)).toBe("http://localhost:9000/_gcp-local/projects/my-project");
+    expect(cloudHome({ ...aws, scopes: undefined })).toBe("http://localhost:4566/_aws-local/");
+  });
+  it("searches names and what's under them", () => {
+    const [dev, mine] = scopeCards(gcp);
+    expect(cardMatches(dev, "")).toBe(true);
+    expect(cardMatches(dev, " ANALYTICS ")).toBe(true);
+    expect(cardMatches(mine, "default")).toBe(true);
+    expect(cardMatches(dev, "default")).toBe(false);
+  });
+  it("says what runs a cloud and where", () => {
+    expect(cloudWhere(aws)).toBe("aws-local · localhost:4566");
+    expect(cloudWhere({ name: "aws", url: undefined })).toBe("aws-local");
   });
 });
 

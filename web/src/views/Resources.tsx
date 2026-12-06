@@ -1,4 +1,5 @@
 // design-studio: local-stack / Console {"screen":"resources"}
+// design-studio: local-stack / Console {"screen":"aws-resources"}
 // A service's resources: the side list of services, a type's resources
 // from its list call, and creating one (a form for buckets, the editor for
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place

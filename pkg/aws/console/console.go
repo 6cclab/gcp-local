@@ -94,7 +94,7 @@ func (c *Console) serve(w http.ResponseWriter, r *http.Request) {
 	case rest == "services":
 		console.WriteJSON(w, c.health())
 	case rest == "clouds":
-		(&console.Clouds{Self: "aws"}).ServeHTTP(w, r)
+		(&console.Clouds{Self: "aws", SelfScopes: func() (any, error) { return c.accounts() }}).ServeHTTP(w, r)
 	case rest == "accounts":
 		c.serveAccounts(w)
 	case rest == "catalog":
@@ -166,16 +166,26 @@ func (c *Console) health() []console.ServiceHealth {
 }
 
 func (c *Console) serveAccounts(w http.ResponseWriter) {
-	accounts, err := awslocal.ListAccounts(c.StateDir)
+	v, err := c.accounts()
 	if err != nil {
 		console.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	console.WriteJSON(w, v)
+}
+
+// accounts lists the accounts with state, and the default one, which is
+// listed even before it has any.
+func (c *Console) accounts() (map[string]any, error) {
+	accounts, err := awslocal.ListAccounts(c.StateDir)
+	if err != nil {
+		return nil, err
 	}
 	if !console.Contains(accounts, awslocal.DefaultAccount) {
 		accounts = append(accounts, awslocal.DefaultAccount)
 	}
 	sort.Strings(accounts)
-	console.WriteJSON(w, map[string]any{"accounts": accounts, "defaultAccount": awslocal.DefaultAccount, "defaultRegion": c.DefaultRegion})
+	return map[string]any{"accounts": accounts, "defaultAccount": awslocal.DefaultAccount, "defaultRegion": c.DefaultRegion}, nil
 }
 
 // call runs one operation of a service with the request's JSON body as its

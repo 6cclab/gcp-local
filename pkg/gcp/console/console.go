@@ -75,7 +75,7 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rest == "services":
 		console.WriteJSON(w, console.Health(r.Context(), gcplocal.ServiceNames, c.URLs, gcplocal.HealthPath))
 	case rest == "clouds":
-		(&console.Clouds{Self: "gcp"}).ServeHTTP(w, r)
+		(&console.Clouds{Self: "gcp", SelfScopes: func() (any, error) { return c.projects() }}).ServeHTTP(w, r)
 	case rest == "projects":
 		c.serveProjects(w)
 	case rest == "catalog":
@@ -126,16 +126,26 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Console) serveProjects(w http.ResponseWriter) {
-	projects, err := gcplocal.ListProjects(c.StateDir)
+	v, err := c.projects()
 	if err != nil {
 		console.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	console.WriteJSON(w, v)
+}
+
+// projects lists the projects with state, and the default one, which is
+// listed even before it has any.
+func (c *Console) projects() (map[string]any, error) {
+	projects, err := gcplocal.ListProjects(c.StateDir)
+	if err != nil {
+		return nil, err
 	}
 	if !console.Contains(projects, c.DefaultProject) {
 		projects = append(projects, c.DefaultProject)
 		sort.Strings(projects)
 	}
-	console.WriteJSON(w, map[string]any{"projects": projects, "default": c.DefaultProject})
+	return map[string]any{"projects": projects, "default": c.DefaultProject}, nil
 }
 
 var (
