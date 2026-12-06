@@ -94,6 +94,9 @@ func (s *Service) networkBackend(ctx context.Context, l *listener, client net.Ad
 		return lbEndpoint{}, nil, ""
 	}
 	target, _ := parseRef(rule.GetTarget())
+	if target.Collection == "serviceAttachments" {
+		return s.pscBackend(rule, target)
+	}
 	link, proxyHeader := rule.GetBackendService(), ""
 	switch target.Collection {
 	case "targetTcpProxies":

@@ -33,7 +33,7 @@ var viewerRoles = []string{"roles/storage.bucketViewer", "roles/secretmanager.vi
 	"roles/run.viewer", "roles/cloudfunctions.viewer", "roles/datastore.viewer", "roles/spanner.viewer", "roles/bigtable.viewer",
 	"roles/bigquery.dataViewer", "roles/bigquery.metadataViewer", "roles/compute.viewer", "roles/dns.reader", "roles/cloudscheduler.viewer",
 	"roles/artifactregistry.reader", "roles/eventarc.viewer", "roles/logging.viewer", "roles/monitoring.viewer", "roles/redis.viewer",
-	"roles/workflows.viewer", "roles/alloydb.viewer", "roles/dataproc.viewer"}
+	"roles/workflows.viewer", "roles/alloydb.viewer", "roles/dataproc.viewer", "roles/serviceusage.serviceUsageViewer"}
 
 // projectRead are the project permissions every basic role carries.
 var projectRead = []string{"resourcemanager.projects.get", "resourcemanager.projects.list", "resourcemanager.projects.getIamPolicy"}
