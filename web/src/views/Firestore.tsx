@@ -1,10 +1,12 @@
 // Firestore documents: collections, their documents, and one document's
 // fields as plain JSON.
+// design-studio: local-stack / Console {"screen":"documents"}
+// design-studio: local-stack / Console {"screen":"import"}
 
 import { useEffect, useState } from "react";
 import { gcp, useFetch } from "../api";
 import { useApp } from "../App";
-import { fromFields, toFields, type FSValue } from "../lib/firestore";
+import { chunks, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields, type FSValue } from "../lib/firestore";
 import { Dialog, Icon, Link, navigate, useToast } from "../ui";
 import { Work } from "./Resources";
 
@@ -17,6 +19,7 @@ interface Doc {
 export function Documents({ database, path }: { database: string; path: string }) {
   const { project, scope } = useApp();
   const root = `/v1/projects/${encodeURIComponent(project)}/databases/${encodeURIComponent(database)}/documents`;
+  const name = `projects/${project}/databases/${database}/documents`;
   const segs = path.split("/").filter(Boolean);
   const isDoc = segs.length % 2 === 0 && segs.length > 0;
   const go = (p: string) => navigate({ page: "documents", scope, database, path: p });
@@ -39,7 +42,7 @@ export function Documents({ database, path }: { database: string; path: string }
         <div className="spacer"></div>
         <Link to={{ page: "list", scope, service: "firestore", type: "projects.databases", params: {} }} className="btn">Databases</Link>
       </div>
-      {isDoc ? <Document root={root} path={path} go={go} /> : <Collection root={root} path={path} go={go} />}
+      {isDoc ? <Document root={root} path={path} go={go} /> : <Collection root={root} name={name} path={path} go={go} />}
     </Work>
   );
 }
@@ -49,9 +52,10 @@ function enc(path: string) {
 }
 
 /** The collections at the root, or a collection's documents. */
-function Collection({ root, path, go }: { root: string; path: string; go: (p: string) => void }) {
+function Collection({ root, name, path, go }: { root: string; name: string; path: string; go: (p: string) => void }) {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [id, setId] = useState("");
   const [body, setBody] = useState("{\n  \n}");
   const cols = useFetch(() => (path ? Promise.resolve([]) : gcp<{ collectionIds?: string[] }>("firestore", `${root}:listCollectionIds`, "POST", {}).then((r) => r.collectionIds ?? [])), [root, path]);
@@ -71,8 +75,21 @@ function Collection({ root, path, go }: { root: string; path: string; go: (p: st
     <section className="panel" style={{ flex: 1 }}>
       <div className="ph">
         <h2>{path ? "Documents" : "Collections"}</h2>
+        {path && docs.data && <span className="faint mono" style={{ fontSize: 11 }}>{docs.data.length === 300 ? "first 300 documents" : plural(docs.data.length)}</span>}
         <span className="spacer"></span>
         <button className="btn" onClick={() => { cols.reload(); docs.reload(); }} title="Refresh"><Icon name="refresh-cw" /></button>
+        {path && (
+          <button className="btn" onClick={() => download(root, path).catch((e) => toast((e as Error).message, true))} title="Download this collection's documents as JSON">
+            Download JSON
+            <Icon name="download" />
+          </button>
+        )}
+        {path && (
+          <button className="btn" onClick={() => setImporting(true)}>
+            Import JSON
+            <Icon name="upload" />
+          </button>
+        )}
         {path && (
           <button className="btn primary" onClick={() => setCreating(true)}>
             Add document
@@ -87,20 +104,29 @@ function Collection({ root, path, go }: { root: string; path: string; go: (p: st
             <span className="mono">{c}</span>
           </div>
         ))}
+        {path && !!docs.data?.length && (
+          <div className="tr th" style={{ gridTemplateColumns: "minmax(0,180px) minmax(0,1fr) 92px" }}>
+            <span>document id</span>
+            <span>fields</span>
+            <span style={{ textAlign: "right" }}>updated</span>
+          </div>
+        )}
         {(docs.data ?? []).map((d) => {
           const id = d.name.split("/").pop()!;
           return (
-            <div key={d.name} className="tr click" style={{ gridTemplateColumns: "minmax(0,220px) minmax(0,1fr)" }} onClick={() => go(`${path}/${id}`)}>
+            <div key={d.name} className="tr click" style={{ gridTemplateColumns: "minmax(0,180px) minmax(0,1fr) 92px" }} onClick={() => go(`${path}/${id}`)}>
               <span className="mono ell">{id}</span>
               <span className="mono faint ell">{JSON.stringify(fromFields(d.fields ?? {}))}</span>
+              <span className="mono faint" style={{ fontSize: 11, textAlign: "right" }}>{d.updateTime && new Date(d.updateTime).toLocaleTimeString()}</span>
             </div>
           );
         })}
         {!path && cols.data?.length === 0 && <div className="empty">No collections yet. Write a document with a client library, or open a collection by its path.</div>}
-        {path && docs.data?.length === 0 && <div className="empty">No documents in {path}.</div>}
+        {path && docs.data?.length === 0 && <div className="empty">No documents in {path}. Add one, or import a JSON file.</div>}
         {(cols.error || docs.error) && <div className="empty err">{cols.error || docs.error}</div>}
       </div>
       {!path && <OpenPath go={go} />}
+      {importing && <Import root={root} name={name} path={path} onClose={() => setImporting(false)} onDone={() => { setImporting(false); docs.reload(); }} />}
       {creating && (
         <Dialog title={`Add a document to ${path}`} onClose={() => setCreating(false)}>
           <label className="field">
@@ -118,6 +144,84 @@ function Collection({ root, path, go }: { root: string; path: string; go: (p: st
         </Dialog>
       )}
     </section>
+  );
+}
+
+/** Saves every document in a collection (not its subcollections) as one
+ *  JSON file keyed by document ID. */
+async function download(root: string, path: string) {
+  const all: Doc[] = [];
+  let token = "";
+  do {
+    const r = await gcp<{ documents?: Doc[]; nextPageToken?: string }>("firestore", `${root}/${enc(path)}?pageSize=300${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+    all.push(...(r.documents ?? []));
+    token = r.nextPageToken ?? "";
+  } while (token);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(exportDocs(all), null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${path.replaceAll("/", "-")}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Writes the documents in a JSON file to a collection, 500 to a commit
+ *  (Firestore's limit). Each commit is all or nothing. */
+function Import({ root, name, path, onClose, onDone }: { root: string; name: string; path: string; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [parsed, setParsed] = useState<{ docs: [string, Record<string, unknown>][]; summary: string } | { error: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const choose = async (f: File | null) => {
+    setParsed(null);
+    if (!f) return;
+    try {
+      const json = JSON.parse(await f.text());
+      const docs = importDocs(json, () => newDocId());
+      setParsed({ docs, summary: importSummary(json, docs) });
+    } catch (e) {
+      setParsed({ error: `${f.name} can't be imported: ${(e as Error).message}` });
+    }
+  };
+  const docs = parsed && "docs" in parsed ? parsed.docs : null;
+  const run = async () => {
+    if (!docs) return;
+    setBusy(true);
+    let done = 0;
+    try {
+      for (const batch of chunks(docs, 500)) {
+        const writes = batch.map(([id, fields]) => ({ update: { name: `${name}/${path}/${id}`, fields: toFields(fields) } }));
+        await gcp("firestore", `${root}:commit`, "POST", { writes });
+        done += batch.length;
+      }
+      toast(`Imported ${plural(done)} into ${path}.`);
+      onDone();
+    } catch (e) {
+      toast(done ? `Imported ${done} of ${plural(docs.length)}, then: ${(e as Error).message}` : (e as Error).message, true);
+      if (done) onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Import documents into ${path}`} onClose={onClose}>
+      <p>Choose a JSON file with an object keyed by document ID, or an array of documents to give new IDs.</p>
+      <label className="field">
+        <span className="label">JSON file</span>
+        <input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+      </label>
+      {parsed && "error" in parsed && <p className="err">{parsed.error}</p>}
+      {parsed && "docs" in parsed && (
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <span className="chip ok">{plural(parsed.docs.length)}</span>
+          <span className="faint">{parsed.summary}</span>
+        </div>
+      )}
+      <p className="faint">A document with the same ID is replaced. Timestamps and references import as strings.</p>
+      <div className="acts">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!docs || busy} onClick={run}>{busy ? "Importing…" : docs ? `Import ${plural(docs.length)}` : "Import"}</button>
+      </div>
+    </Dialog>
   );
 }
 

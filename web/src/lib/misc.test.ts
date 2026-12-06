@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromFields, toFields } from "./firestore";
+import { chunks, docIdProblem, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields } from "./firestore";
 import { duration, eventCall, httpPath, triggerKind } from "./invoke";
 import { clock, message, resourceFilter, source, topSource, when, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
@@ -171,6 +171,53 @@ describe("firestore values", () => {
     expect(fields.x).toEqual({ doubleValue: 1.5 });
     expect(fromFields(fields)).toEqual({ n: 3, x: 1.5, s: "a", b: true, z: null, list: [1, "two"], m: { k: "v" } });
     expect(fromFields({ t: { timestampValue: "2026-12-04T00:00:00Z" }, g: { geoPointValue: { latitude: 1, longitude: 2 } } })).toEqual({ t: "2026-12-04T00:00:00Z", g: { latitude: 1, longitude: 2 } });
+  });
+});
+
+describe("firestore import", () => {
+  const ids = () => { let n = 0; return () => `new${++n}`; };
+  it("reads an object keyed by document ID", () => {
+    expect(importDocs({ a: { n: 1 }, b: {} }, ids())).toEqual([["a", { n: 1 }], ["b", {}]]);
+  });
+  it("gives an array's documents new IDs", () => {
+    expect(importDocs([{ n: 1 }, { n: 2 }], ids())).toEqual([["new1", { n: 1 }], ["new2", { n: 2 }]]);
+  });
+  it("says what's wrong with a file it can't import", () => {
+    expect(() => importDocs("x", ids())).toThrow("an object keyed by document ID, or an array");
+    expect(() => importDocs(null, ids())).toThrow("an object keyed by document ID, or an array");
+    expect(() => importDocs([], ids())).toThrow("no documents");
+    expect(() => importDocs({ a: [1] }, ids())).toThrow('Document "a" isn\'t a JSON object.');
+    expect(() => importDocs([{}, 3], ids())).toThrow("Item 2 isn't a JSON object.");
+    expect(() => importDocs({ "a/b": {} }, ids())).toThrow("can't contain a slash");
+  });
+  it("checks document IDs", () => {
+    expect(docIdProblem("order-1")).toBe("");
+    expect(docIdProblem("")).toMatch("empty");
+    expect(docIdProblem("..")).toMatch("isn't allowed");
+    expect(docIdProblem("__name__")).toMatch("reserved");
+    expect(docIdProblem("_x_")).toBe("");
+  });
+  it("exports the shape it imports", () => {
+    const docs = [{ name: "projects/p/databases/(default)/documents/orders/1041", fields: toFields({ n: 3, m: { k: "v" } }) }, { name: "projects/p/databases/(default)/documents/orders/1042" }];
+    const out = exportDocs(docs);
+    expect(out).toEqual({ "1041": { n: 3, m: { k: "v" } }, "1042": {} });
+    expect(importDocs(out, ids())).toEqual([["1041", { n: 3, m: { k: "v" } }], ["1042", {}]]);
+  });
+  it("makes 20-character IDs from the alphabet", () => {
+    expect(newDocId((n) => new Uint8Array(n).map((_, i) => i))).toBe("ABCDEFGHIJKLMNOPQRST");
+    expect(newDocId()).toMatch(/^[A-Za-z0-9]{20}$/);
+  });
+  it("sums up a file for the dialog", () => {
+    const obj = { "1041": {}, "1052": {} };
+    expect(importSummary(obj, importDocs(obj, ids()))).toBe("keyed by ID, 1041 to 1052");
+    expect(importSummary({ a: {} }, [["a", {}]])).toBe("keyed by ID: a");
+    expect(importSummary([{}], [["new1", {}]])).toBe("given new IDs");
+    expect(plural(1)).toBe("1 document");
+    expect(plural(12)).toBe("12 documents");
+  });
+  it("splits writes into runs", () => {
+    expect(chunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chunks([], 500)).toEqual([]);
   });
 });
 

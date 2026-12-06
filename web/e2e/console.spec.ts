@@ -76,6 +76,26 @@ test("creates a bucket and uploads an object to it", async ({ page }) => {
   expect(await (await page.request.get(new URL(href!, url("/")).toString())).text()).toBe("hello from the console");
 });
 
+test("imports a JSON file into a collection and downloads it back", async ({ page }) => {
+  const collection = `e2e-orders-${test.info().repeatEachIndex}`;
+  const file = { "1041": { total: 12.5, items: 2, paid: true, tags: ["gift"], ship: { city: "Lisbon" } }, "1042": { total: 3, items: 1, paid: false, tags: [], ship: {} } };
+  await page.goto(url(`/projects/my-project/firestore/documents?path=${collection}`));
+  await page.getByRole("button", { name: "Import JSON" }).click();
+  await page.getByLabel("JSON file to import").setInputFiles({ name: "orders.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(page.getByRole("dialog")).toContainText("keyed by ID, 1041 to 1042");
+  await page.getByRole("dialog").getByRole("button", { name: "Import 2 documents" }).click();
+  await expect(page.getByRole("status")).toHaveText(`Imported 2 documents into ${collection}.`);
+  await expect(page.locator(".tr", { hasText: "1041" })).toContainText('"city":"Lisbon"');
+  const doc = await gcp(page, "firestore", `/v1/projects/my-project/databases/(default)/documents/${collection}/1042`);
+  expect(doc.fields.total).toEqual({ integerValue: "3" });
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download JSON" }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe(`${collection}.json`);
+  const { readFile } = await import("node:fs/promises");
+  expect(JSON.parse(await readFile((await saved.path())!, "utf8"))).toEqual(file);
+});
+
 test("invokes a function and shows the call's log entry", async ({ page }) => {
   await page.goto(url("/projects/my-project/functions"));
   await page.locator(".tr", { hasText: "record-order" }).click();
