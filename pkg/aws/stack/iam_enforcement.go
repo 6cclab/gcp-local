@@ -491,7 +491,7 @@ func (a iamAuthorization) failure(service, message string) error {
 		status, code = http.StatusBadRequest, "AccessDeniedException"
 	case "sns":
 		code = "AuthorizationError"
-	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account", "scheduler", "servicediscovery":
+	case "lambda", "secretsmanager", "events", "firehose", "kinesis", "states", "cognito-idp", "cognito-identity", "organizations", "sso-admin", "identitystore", "account", "scheduler", "s3tables", "servicediscovery":
 		code = "AccessDeniedException"
 	}
 	return protocol.Errorf(status, code, "%s", message)
@@ -598,6 +598,9 @@ func (a iamAuthorization) delivery(ctx context.Context, target string, message a
 		service = "cloudwatch"
 	}
 	principal := service + ".amazonaws.com"
+	if service == "s3" && strings.HasPrefix(source.Resource, "job/") {
+		principal = "batchoperations.s3.amazonaws.com" // S3 Batch Operations jobs
+	}
 	if service == "elasticloadbalancing" && dest.Service == "s3" {
 		principal = "logdelivery.elasticloadbalancing.amazonaws.com"
 	}

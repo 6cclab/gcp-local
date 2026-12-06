@@ -65,6 +65,7 @@ var services = []struct{ name, title, dir, version string }{
 	{"route53", "Route 53", "route-53", "2013-04-01"},
 	{"organizations", "Organizations", "organizations", "2016-11-28"},
 	{"sso-admin", "IAM Identity Center", "sso-admin", "2020-07-20"},
+	{"s3tables", "S3 Tables", "s3tables", "2018-05-10"},
 	{"servicediscovery", "Cloud Map", "servicediscovery", "2017-03-14"},
 }
 

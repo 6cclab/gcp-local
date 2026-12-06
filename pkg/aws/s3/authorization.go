@@ -68,6 +68,15 @@ func authorizeRequest(op string, rq *req) error {
 		return nil
 	}
 	in := rq.authorizationFields(rq.key, rq.q.Get("versionId"))
+	if isDirectoryBucketName(rq.bucket) {
+		// A session covers what it reads and writes: IAM checks the bucket's
+		// s3express actions, not the object operations.
+		delete(in, "Bucket")
+		delete(in, "Key")
+		delete(in, "VersionId")
+		in["ResourceArn"] = awslocal.MakeARN("s3express", rq.caller.Region, rq.caller.Account, "bucket/"+rq.bucket)
+		return protocol.Authorize(rq.ctx, directoryOperation(op), in)
+	}
 	if err := protocol.Authorize(rq.ctx, op, in); err != nil {
 		return err
 	}

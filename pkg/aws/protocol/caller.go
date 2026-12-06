@@ -14,13 +14,16 @@ type Scope struct {
 	Service   string
 }
 
+// SigV4A is the algorithm name of Signature Version 4A.
+const SigV4A = "AWS4-ECDSA-P256-SHA256"
+
 // SigningScope reads the credential scope from the Authorization header
 // ("AWS4-HMAC-SHA256 Credential=AKID/20261204/us-east-1/sqs/aws4_request,
 // ...") or, for a presigned URL, the X-Amz-Credential query parameter. ok is
 // false for an unsigned request.
 func SigningScope(r *http.Request) (Scope, bool) {
 	cred := ""
-	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "AWS4-HMAC-SHA256") {
+	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "AWS4-HMAC-SHA256") || strings.HasPrefix(auth, SigV4A) {
 		_, rest, found := strings.Cut(auth, "Credential=")
 		if found {
 			cred, _, _ = strings.Cut(rest, ",")
@@ -34,6 +37,11 @@ func SigningScope(r *http.Request) (Scope, bool) {
 		cred = r.URL.Query().Get("X-Amz-Credential")
 	}
 	parts := strings.Split(strings.TrimSpace(cred), "/")
+	// SigV4A, which Multi-Region Access Points need, signs for every Region:
+	// its credential scope has no Region (KEY/DATE/SERVICE/aws4_request).
+	if len(parts) == 4 && parts[3] == "aws4_request" {
+		return Scope{AccessKey: parts[0], Service: parts[2]}, true
+	}
 	if len(parts) != 5 || parts[4] != "aws4_request" {
 		return Scope{}, false
 	}

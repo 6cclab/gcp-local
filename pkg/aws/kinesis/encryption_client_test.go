@@ -111,4 +111,3 @@ func TestStreamEncryptionUsesTheKey(t *testing.T) {
 		t.Errorf("put after stopping encryption = %s", put.EncryptionType)
 	}
 }
-

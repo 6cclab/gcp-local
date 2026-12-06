@@ -18,6 +18,13 @@ func (e *Edge) VerifySignatures(clock func() time.Time) {
 func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, issued bool) *signature.Error {
 	q := r.URL.Query()
 	auth := r.Header.Get("Authorization")
+	// aws-local can't check SigV4A signatures (Multi-Region Access Points) or
+	// directory bucket session signatures. Accepting them unchecked would let
+	// any request through as any access key, so they're refused while
+	// signatures are checked.
+	if strings.HasPrefix(auth, protocol.SigV4A) || q.Get("X-Amz-Algorithm") == protocol.SigV4A || r.Header.Get("X-Amz-S3session-Token") != "" {
+		return &signature.Error{Code: "AccessDenied", Message: "aws-local can't check SigV4A or S3 Express session signatures, so it refuses them while signature checking is on. Turn signature checking off to use Multi-Region Access Points and directory buckets."}
+	}
 	signed := strings.HasPrefix(auth, "AWS") || q.Has("X-Amz-Algorithm") || q.Has("X-Amz-Credential") || q.Has("AWSAccessKeyId")
 	if !signed {
 		return nil
@@ -31,7 +38,12 @@ func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, iss
 		}
 		return &signature.Error{Code: "InvalidClientTokenId", Message: "The security token included in the request is invalid."}
 	}
-	return signature.Verify(r, signingName(service), credential, e.signatureClock())
+	name := signingName(service)
+	// S3 also answers to the names directory buckets and Object Lambda sign with.
+	if scope, ok := protocol.SigningScope(r); ok && service == "s3" && (scope.Service == "s3express" || scope.Service == "s3-object-lambda") {
+		name = scope.Service
+	}
+	return signature.Verify(r, name, credential, e.signatureClock())
 }
 
 // signingName is the service name clients sign a routed service's requests
