@@ -119,6 +119,20 @@ var routes = []route{
 	{"GET", "/usageplans/{usagePlanId}/keys/{keyId}", "GetUsagePlanKey", 200},
 	{"DELETE", "/usageplans/{usagePlanId}/keys/{keyId}", "DeleteUsagePlanKey", 202},
 
+	{"GET", "/usageplans/{usagePlanId}/usage", "GetUsage", 200},
+
+	{"POST", "/vpclinks", "CreateVpcLink", 202},
+	{"GET", "/vpclinks", "GetVpcLinks", 200},
+	{"GET", "/vpclinks/{vpcLinkId}", "GetVpcLink", 200},
+	{"PATCH", "/vpclinks/{vpcLinkId}", "UpdateVpcLink", 200},
+	{"DELETE", "/vpclinks/{vpcLinkId}", "DeleteVpcLink", 202},
+
+	{"POST", "/clientcertificates", "GenerateClientCertificate", 201},
+	{"GET", "/clientcertificates", "GetClientCertificates", 200},
+	{"GET", "/clientcertificates/{clientCertificateId}", "GetClientCertificate", 200},
+	{"PATCH", "/clientcertificates/{clientCertificateId}", "UpdateClientCertificate", 200},
+	{"DELETE", "/clientcertificates/{clientCertificateId}", "DeleteClientCertificate", 202},
+
 	{"POST", "/domainnames", "CreateDomainName", 201},
 	{"GET", "/domainnames", "GetDomainNames", 200},
 	{"GET", "/domainnames/{domainName}", "GetDomainName", 200},
@@ -248,7 +262,7 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 	}
 	out := *result.(*doc)
 	w.Header().Set("X-Amzn-Requestid", protocol.RequestID())
-	if rt.op == "GetExport" {
+	if rt.op == "GetExport" || rt.op == "GetSdk" {
 		w.Header().Set("Content-Type", str(out, "contentType"))
 		if cd := str(out, "contentDisposition"); cd != "" {
 			w.Header().Set("Content-Disposition", cd)
@@ -257,7 +271,7 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, str(out, "body"))
 		return
 	}
-	if rt.status == 202 || rt.status == 204 {
+	if (rt.status == 202 || rt.status == 204) && len(out) == 0 {
 		w.WriteHeader(rt.status)
 		return
 	}

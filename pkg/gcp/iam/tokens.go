@@ -42,6 +42,13 @@ func (s *Service) Account(name string) (string, bool) {
 	defer s.mu.Unlock()
 	_, sa, err := s.findAccount(name)
 	if err != nil {
+		// A deleted account that can still be restored keeps its name, so
+		// the check on an undelete finds where its policies would be.
+		if ref, perr := parseAccountName(name); perr == nil && ref.ID != "" {
+			if _, sa, ok := s.findDeleted(ref); ok {
+				return "projects/" + sa.ProjectId + "/serviceAccounts/" + sa.Email, true
+			}
+		}
 		return "", false
 	}
 	return "projects/" + sa.ProjectId + "/serviceAccounts/" + sa.Email, true
@@ -163,17 +170,31 @@ func (s *Service) TokenHandler(tokens *iamcheck.Tokens) http.Handler {
 	})
 }
 
-// CredentialsHandler serves the IAM Credentials API's generateAccessToken:
-// POST /v1/projects/-/serviceAccounts/EMAIL:generateAccessToken. The caller
-// needs iam.serviceAccounts.getAccessToken on the account (the Service
-// Account Token Creator role).
+// credentialVerbs are the IAM Credentials API methods gcp-local serves, with
+// the permission each needs on the service account.
+var credentialVerbs = map[string]string{
+	"generateAccessToken": "iam.serviceAccounts.getAccessToken",
+	"signBlob":            "iam.serviceAccounts.signBlob",
+	"signJwt":             "iam.serviceAccounts.signJwt",
+	"generateIdToken":     "iam.serviceAccounts.getOpenIdToken",
+}
+
+// CredentialsHandler serves the IAM Credentials API: generateAccessToken,
+// generateIdToken, signBlob and signJwt, as POST /v1/projects/-/serviceAccounts/EMAIL:VERB.
+// The caller needs the method's permission on the account (the Service
+// Account Token Creator role). A nil guard checks nothing.
 func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Guard) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name, verb, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/"), ":")
+		path := strings.TrimPrefix(r.URL.Path, "/v1/")
+		var name, verb string
+		if i := strings.LastIndex(path, ":"); i >= 0 {
+			name, verb = path[:i], path[i+1:]
+		}
+		permission, known := credentialVerbs[verb]
 		idToken := verb == "generateIdToken"
-		if r.Method != http.MethodPost || !ok || !idToken && verb != "generateAccessToken" || !strings.Contains(name, "/serviceAccounts/") {
+		if r.Method != http.MethodPost || !known || !strings.Contains(name, "/serviceAccounts/") {
 			writeJSON(w, http.StatusNotImplemented, errBody(http.StatusNotImplemented, "UNIMPLEMENTED",
-				"gcp-local's IAM Credentials API supports generateAccessToken and generateIdToken."))
+				"gcp-local's IAM Credentials API does POST /v1/projects/-/serviceAccounts/EMAIL:generateAccessToken, :generateIdToken, :signBlob and :signJwt only."))
 			return
 		}
 		if unescaped, err := url.PathUnescape(name); err == nil {
@@ -185,15 +206,15 @@ func (s *Service) CredentialsHandler(tokens *iamcheck.Tokens, guard *iamcheck.Gu
 			return
 		}
 		if guard != nil {
-			permission := "iam.serviceAccounts.getAccessToken"
-			if idToken {
-				permission = "iam.serviceAccounts.getOpenIdToken"
-			}
 			if e := guard.CheckHTTP(r, permission, canonical, []string{"serviceAccounts"}); e != nil {
 				code, st := e.HTTPStatus()
 				writeJSON(w, code, errBody(code, st, e.Error()))
 				return
 			}
+		}
+		if verb == "signBlob" || verb == "signJwt" {
+			s.serveSign(w, r, verb, canonical)
+			return
 		}
 		email := canonical[strings.LastIndex(canonical, "/")+1:]
 		if idToken {

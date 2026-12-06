@@ -210,7 +210,7 @@ removes the file afterwards. Calls to other hosts are blocked, except during `in
 
 [`examples/gcp/terraform`](examples/gcp/terraform) has configs for each service:
 [Cloud Storage](examples/gcp/terraform/storage), [Pub/Sub](examples/gcp/terraform/pubsub),
-[IAM and Secret Manager](examples/gcp/terraform/iam), [functions](examples/gcp/terraform/functions),
+[IAM and Secret Manager](examples/gcp/terraform/iam), [secret rotation, expiry and regional secrets](examples/gcp/terraform/secretmanager), [workload identity federation](examples/gcp/terraform/iam-federation), [functions](examples/gcp/terraform/functions),
 [Cloud Run](examples/gcp/terraform/run), [Firestore](examples/gcp/terraform/firestore), a
 [load balancer](examples/gcp/terraform/loadbalancer), an [internal load balancer](examples/gcp/terraform/internal-lb),
 a [VPC network](examples/gcp/terraform/network), [Certificate Manager, VPC Access and Network Connectivity](examples/gcp/terraform/network-apis), a
@@ -287,7 +287,21 @@ and bulk restore.
 
 Publishers and subscribers use gRPC (`PUBSUB_EMULATOR_HOST`) or REST on one port. Pull, streaming pull
 and push work, with ack deadlines, retry backoff, dead-letter topics, subscription filters and
-ordering keys. Three things are added to that:
+ordering keys. Push subscriptions with an `oidc_token` send a locally signed bearer token for
+the configured service account. The audience defaults to the push endpoint, and the gateway serves
+the verification keys at `/oauth2/v3/certs`.
+
+Subscriptions expire after 31 days without activity by default. Set `expiration_policy.ttl` to
+change that interval, or send an empty expiration policy to keep a subscription indefinitely.
+Open streaming pulls keep a subscription active. Pulls, acknowledgments, successful deliveries,
+seeks and subscription updates reset the timer on the service clock.
+
+A topic's `kms_key_name` must refer to an existing Cloud KMS encryption key with an enabled
+primary version. Publishes fail with `FAILED_PRECONDITION` if that primary version is unavailable.
+This checks key usability. Message bytes use the emulator's usual storage.
+With `message_storage_policy.enforce_in_transit`, publishes through a recognized regional or
+locational endpoint host outside `allowed_persistence_regions` fail with `FAILED_PRECONDITION`.
+The emulator treats global and local endpoint hosts as having an unknown region and allows them.
 
 - **Snapshots and seek.** `CreateSnapshot`, `GetSnapshot`, `ListSnapshots`, `UpdateSnapshot` (labels and
   expire time), `DeleteSnapshot`, `ListTopicSnapshots` and `Seek`. A snapshot keeps the messages the
@@ -314,8 +328,8 @@ ordering keys. Three things are added to that:
   `FAILED_PRECONDITION` with an `ErrorInfo` detail naming each failed ack ID
   (`PERMANENT_FAILURE_INVALID_ACK_ID`), which is how a client library's `AckWithResult` learns an ack
   didn't count. It works with pull subscriptions only, as in Google Cloud: a push endpoint is refused.
-  Acks sent on the streaming-pull stream itself get no confirmation. The Go client acks with unary
-  calls, which do.
+  Acks and deadline changes sent over streaming pull get per-ID confirmations on the same stream.
+  The Go client uses the unary calls.
 
 Topics and subscriptions can be in different projects, as when `shop-dev` publishes and `shop-prod`
 subscribes: a subscription names a topic in any project, and so can its dead-letter policy. The
@@ -325,8 +339,8 @@ project's subscriptions. IAM grants on either side (such as the subscriber's ser
 publisher's topic) are checked when [IAM is enforced](#enforcing-iam), and only stored otherwise. [`examples/gcp/terraform/pubsub-cross-project`](examples/gcp/terraform/pubsub-cross-project)
 sets one up.
 
-**BigQuery and Cloud Storage subscriptions.** A subscription with `bigquery_config` or
-`cloud_storage_config` writes its messages to a table or to objects instead of waiting to be pulled.
+**Export subscriptions.** A subscription with `bigquery_config`, `cloud_storage_config` or
+`bigtable_config` writes its messages to the configured destination.
 
 - **BigQuery** needs the `bigquery` service (Docker), and the table must exist. Without a schema option
   each row has a `data` column (STRING, BYTES or JSON); `write_metadata` adds `subscription_name`,
@@ -338,18 +352,29 @@ sets one up.
   (5 minutes by default), `max_bytes` or `max_messages`, whichever comes first; an open batch is
   written when gcp-local stops. Objects are named `<filename_prefix><datetime>_<random><filename_suffix>`,
   with `filename_datetime_format` (default `YYYY-MM-DDThh:mm:ss+00:00`). Text files hold one message per
-  line. Avro files hold Pub/Sub's message records (with metadata when `write_metadata` is set), or the
-  topic's Avro schema with `use_topic_schema`.
+  line. Avro files hold Pub/Sub message records or, with `use_topic_schema`, records from the topic's
+  Avro or Protocol Buffers schema. `write_metadata` adds the subscription, message ID, publish time
+  and attributes to the output record. For protobuf, nested messages become records, repeated fields
+  become arrays, maps use string keys, and unsigned 64-bit integers use decimal strings.
+- **Bigtable** needs the `bigtable` service (Docker) and an existing table with a `data` column
+  family. Each row uses the message ID as its key. The payload uses an empty qualifier in `data`,
+  and cells use the publish timestamp at Bigtable's millisecond precision. Enable `write_metadata`
+  to add the subscription name, message ID, publish time and attributes under `pubsub_metadata`.
+  A named app profile must use single-cluster routing.
+- With IAM enforcement on, an explicit BigQuery or Cloud Storage `service_account_email` needs
+  `bigquery.tables.updateData` on the table or `storage.objects.create` on the bucket. A denied write
+  leaves messages queued and reports `PERMISSION_DENIED` until delivery succeeds.
 - A message is acknowledged once it's written. If the table or bucket is missing, or the table can't
   take it, it stays in the subscription and is retried with the retry policy's backoff, and the
   config's `state` says why (`NOT_FOUND`, `SCHEMA_MISMATCH`) until a write works again. If gcp-local is
   killed mid-batch, that batch is delivered again, so an object can hold duplicates.
 - Pull, streaming pull and push on an export subscription are refused with `FAILED_PRECONDITION`.
 
-[`examples/gcp/terraform/pubsub-export`](examples/gcp/terraform/pubsub-export) sets up both. Not emulated:
-Bigtable subscriptions, `service_account_email` (ignored), change data capture, `PERMISSION_DENIED` and
-location-restriction states, and checking that the table or bucket exists when the subscription is
-created.
+[`examples/gcp/terraform/pubsub-export`](examples/gcp/terraform/pubsub-export) configures BigQuery
+and Cloud Storage subscriptions. [`examples/gcp/terraform/pubsub`](examples/gcp/terraform/pubsub)
+includes a Bigtable subscription, authenticated push, expiration and topic policies. The emulator
+stores Bigtable's custom service account setting. Change data capture, custom Bigtable column family
+mappings and location-restriction states are outside the implemented export behavior.
 
 Guesses, not checked against Google: the refusal code for pulling an export subscription, the
 `attributes` column being a JSON string, the default datetime format, the
@@ -428,8 +453,23 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
 - Data that lasts. Each database is saved under `~/.gcp-local/projects/PROJECT/firestore` a few
   seconds after a write and when gcp-local stops, and loaded when the emulator starts. If
   gcp-local is killed, the last few seconds of writes are lost.
-- The Firestore Admin API, for Terraform: databases, indexes and field settings (TTL included) are
-  stored and returned. Queries run without indexes, and any database ID works without being created.
+- The Firestore Admin API manages default and named databases, composite indexes, and field
+  settings. A newly created index becomes `READY` after one second on the service clock.
+  `RunQuery` and `RunAggregationQuery` return `FAILED_PRECONDITION` with a creation link
+  when the required index is missing or still building. Single-field index overrides apply to
+  queries. Set `"firestore": {"require_indexes": false}` in `config.json` to opt out of these
+  checks on both Firestore and Datastore. They are enabled by default. [Firestore index types](https://firebase.google.com/docs/firestore/query-data/index-overview)
+- Daily and weekly backup schedules run on the service clock at midnight UTC, with weekly schedules
+  running on the selected weekday. Backups expire after their configured retention period. Restore
+  creates a database with the backup's documents and index settings. Reapply TTL policies and
+  security rules to the restored database as needed. [Firestore backups](https://docs.cloud.google.com/firestore/native/docs/backups)
+- `ExportDocuments` and `ImportDocuments` run as long-running operations against local
+  `gs://bucket/prefix` paths and accept collection IDs. Imports accept the prefix or its
+  `.overall_export_metadata` object. Exports use the pinned emulator's file format. Use them for
+  transfers between local databases. Byte compatibility with managed Google Cloud exports has
+  not been verified.
+- Point-in-time recovery and CMEK settings round-trip through the Admin API. Local data uses the
+  emulator's current state and storage.
 - TTL policies delete. A field with a TTL policy (`google_firestore_field` with `ttl_config`) marks
   its documents for deletion once the field's timestamp has passed. gcp-local sweeps every minute
   (Google takes up to 24 hours) and deletes them through the emulator, so delete triggers fire.
@@ -438,8 +478,11 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
 
 Server client libraries, gcloud and Terraform get admin access. A request with a Firebase ID token
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
-them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
-`{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+them with `PUT http://localhost:9007/emulator/v1/projects/PROJECT/databases/DATABASE:securityRules`
+and the body `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`. The
+project-level endpoint also works for `(default)`. The `firebaserules` API on the gateway accepts
+rulesets and `cloud.firestore` releases, with `cloud.firestore/DATABASE` for a named database.
+gcp-local persists accepted rules and reloads them when the emulator starts.
 
 ### Triggers
 
@@ -462,9 +505,12 @@ the emulator.
 - Retries wait 10 seconds, then longer each time up to 10 minutes, for up to 24 hours. They're kept in
   memory, so a restart of gcp-local drops events still waiting.
 
-Not emulated: Datastore mode triggers, and the auth context of `.withAuthContext` events (the emulator
-doesn't send one). A trigger removed from a running emulator stays registered there until it restarts,
-and its events are dropped. Databases other than `(default)` haven't been tried.
+`.withAuthContext` events include `authtype` and, when known, `authid` from the write.
+gcp-local recognizes its service account credentials and unsigned Firebase Auth emulator ID tokens
+for the event's project. Events without a matching credential use `authtype=unknown`. Firestore
+registers triggers for each database by name. A trigger removed from a running emulator stays
+registered there until it restarts, and gcp-local drops its events. MongoDB compatibility is out
+of scope.
 
 ## Spanner
 
@@ -513,10 +559,21 @@ Terraform, since the provider reaches instances and tables over gRPC.
 Datastore is Google's Firestore emulator in Datastore mode, run in Docker, so entities, queries and
 transactions behave as the emulator does. It starts with the first request. Use
 `DATASTORE_EMULATOR_HOST=localhost:9021` with Google's client libraries; REST works on the same port.
-Each project's data is saved under `~/.gcp-local/projects/PROJECT/datastore` a few seconds after a
-write and when gcp-local stops, and loaded when the emulator starts. If gcp-local is killed, the
-last few seconds of writes are lost. The Datastore Admin API (indexes, managed exports) isn't
-emulated, and neither are named databases other than the default one.
+The default and named databases are saved separately under
+`~/.gcp-local/projects/PROJECT/datastore` a few seconds after a write and when gcp-local stops.
+If gcp-local is killed, the last few seconds of writes are lost.
+
+- The Datastore Admin API manages composite indexes and exports or imports entities to local
+  Cloud Storage. Entity filters select kinds and namespaces. The project-level Admin methods
+  address the default database.
+- The Firestore Admin API manages named `DATASTORE_MODE` databases, their indexes, backups,
+  schedules, and managed exports and imports. Query and aggregation checks use ready composite
+  indexes from the relevant Admin API. [Datastore indexes](https://docs.cloud.google.com/datastore/docs/concepts/indexes)
+- Functions and Eventarc accept `google.cloud.datastore.entity.v1.created`, `updated`, `deleted`,
+  and `written` with a `database` filter. Add an optional `namespace` or `entity` filter
+  such as `Order/{id}` with `match-path-pattern`. Events for successful commits carry protobuf
+  `EntityEventData` with the old and new values and the changed property names, when applicable.
+  [Datastore entity triggers](https://docs.cloud.google.com/datastore/docs/extend-with-functions-2nd-gen)
 
 ## BigQuery
 
@@ -1381,6 +1438,75 @@ Terraform sees no drift:
 and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
 balancers: a target HTTPS proxy still serves plain HTTP.
 
+## Secret Manager
+
+Secrets and versions work as in Secret Manager, over gRPC and REST on port 9005. Beyond the basics:
+
+- **Regional secrets** (`projects/P/locations/L/secrets/S`) are served by the same port, so a client or
+  Terraform's `secret_manager_regional_custom_endpoint` pointed at it works. A regional secret has no
+  replication policy; its ID is a separate namespace from global secrets'.
+- **Project numbers**: names the API returns carry the project number
+  (`projects/123456789012/secrets/s`), as Google's do. Requests take the ID or the number. To get IDs
+  back, set `"secret_manager": {"project_ids": true}` in the config file. With `iam.enforce`, policies are
+  matched on either form.
+- **Notifications**: a secret with `topics` publishes to them in gcp-local's Pub/Sub (when it runs):
+  `SECRET_CREATE`, `SECRET_UPDATE`, `SECRET_DELETE` (with `deleteType` `REQUESTED` or `EXPIRATION`),
+  `SECRET_VERSION_ADD`, `_ENABLE`, `_DISABLE`, `_DESTROY` and `_DESTROY_SCHEDULED`, and `SECRET_ROTATE`.
+  Attributes are Google's: `eventType`, `dataFormat` (`JSON_API_V1`), `secretId`, `timestamp`, and
+  `versionId` on version events. The data is the JSON of the secret or version. A topic that doesn't
+  exist is skipped without an error.
+- **Rotation**: at `rotation.next_rotation_time` the secret publishes `SECRET_ROTATE`, then
+  `next_rotation_time` moves to the next whole `rotation_period` after now. With no period the rotation
+  happens once and `rotation` is cleared. Rotation needs a topic, and a period of at least an hour.
+- **Expiry**: a secret is deleted at `expire_time` (or `ttl` after creation or update).
+- **Delayed destruction**: with `version_destroy_ttl` (at least 24 hours), destroying a version
+  disables it and sets `scheduled_destroy_time`; the version is destroyed then. Enabling it first
+  cancels the destruction. (Google's API has no `DESTROY_SCHEDULED` state: the version reads `DISABLED`.)
+- **List filters** on secrets and versions use Google's syntax: `name:`, `labels.k=v`, `create_time>`,
+  `state:(ENABLED OR DISABLED)`, `NOT`, `-`, `AND`, `OR` (binding tighter than `AND`), parentheses, and
+  `field:*` for "is set". There are no regular expressions, as in the REST API. With a filter,
+  `total_size` is 0, as in Google's.
+
+Everything timed runs on the service clock once a second (`Tick` in tests). Secret CMEK is stored
+without checking the key.
+
+## Service account keys, signing and workload identity federation
+
+- **Google-managed keys**: each service account has an RSA key pair gcp-local keeps, listed by
+  `keys.list` as `SYSTEM_MANAGED` (it can't be deleted or disabled and never rotates). Its public half
+  is served by the gateway where Google serves it, so verifiers work with a certs URL pointed at the
+  gateway: `/service_accounts/v1/jwk/EMAIL`, `/service_accounts/v1/metadata/x509/EMAIL` and
+  `/robot/v1/metadata/x509/EMAIL`. Keys uploaded or made by `keys.create` are served too, until disabled.
+- **IAM Credentials** on the gateway (`/iam_credentials/v1/projects/-/serviceAccounts/EMAIL:VERB`, also
+  without enforcement): `generateAccessToken`, `signBlob` and `signJwt`. The last two sign with the
+  account's system-managed key (RS256), so `signJwt` output checks out against the JWK above. They need
+  `iam.serviceAccounts.signBlob` and `signJwt` when IAM is enforced (the Token Creator role). Delegation
+  chains (`delegates`) answer 501.
+- **Key upload** (`keys.upload`) takes an RSA public key in a PEM X.509 certificate. A JWT signed with the
+  private half is accepted as the account.
+- **Undelete**: deleting a service account keeps it for 30 days on the IAM clock. `serviceAccounts.undelete`
+  takes its unique ID and restores the email and ID, not its keys or policy. The email can be reused
+  meanwhile; then undelete fails with `ALREADY_EXISTS`.
+- **Workload identity federation**: workload identity pools and providers
+  (`projects/N/locations/global/workloadIdentityPools/...`, on the IAM port, so Terraform's
+  `iam_beta_custom_endpoint` reaches them). OIDC providers (issuer and allowed audiences, with the issuer's
+  keys from `jwks_json` or fetched from its `/.well-known/openid-configuration` over HTTP, local and private
+  addresses included) and AWS providers (account ID) exchange tokens. SAML and X.509 providers are stored
+  without evaluation. Attribute mappings and attribute conditions are CEL on `assertion`, `google` and
+  `attribute`, with `extract` and the string functions. Deleted pools and providers can be undeleted for
+  30 days. Pool and provider calls aren't permission-checked.
+- **Token exchange**: the gateway serves `POST /sts/v1/token` (RFC 8693). Point a credential
+  configuration's `token_url` at it. An OIDC token is verified against the provider, mapped, checked
+  against the condition and exchanged for an access token that is the principal
+  `principal://iam.googleapis.com/projects/N/locations/global/workloadIdentityPools/POOL/subject/SUBJECT`,
+  and so a member of `principalSet://.../POOL/*`, `/group/G` and `/attribute.NAME/VALUE`. Policies can name
+  any of these, and with `roles/iam.workloadIdentityUser` on a service account the token can call
+  `generateAccessToken` for it.
+- **AWS identities**: gcp-local never calls AWS. It sends the signed `GetCallerIdentity` request to the
+  address in `AWS_ENDPOINT_URL_STS` or `AWS_ENDPOINT_URL` (aws-local's) and uses that answer, so aws-local
+  checks the signature. With neither set, AWS exchanges are refused. An address under `amazonaws.com` is
+  refused too.
+
 ## Enforcing IAM
 
 By default gcp-local stores IAM policies and never checks them. To test that your bindings are right,
@@ -1444,13 +1570,16 @@ match `resource.name` with `startsWith`, `endsWith` or `extract`, and check `res
 `api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', [])` contains the roles whose grants
 the request changes. Resource tags are unavailable, so `matchTag` and `matchTagId` return false.
 
-IAM v2 deny policies attach to projects. Matching deny rules take precedence over allow bindings and
-honor principal and permission exceptions. User and service account principals and the public
-principal set are evaluated. Other principal sets are stored without evaluation. Denial conditions
+IAM v2 deny policies attach to projects, folders and the organization (see
+[Organization, folders and groups](#organization-folders-and-groups)), and the ones along a resource's
+chain all apply. Matching deny rules take precedence over allow bindings and
+honor principal and permission exceptions. User and service account principals, the public
+principal set and `principalSet://goog/group/EMAIL` are evaluated. Other principal sets are stored
+without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: groups, organization and folder policies, and `actAs`. Predefined roles are generated
+Not emulated: `actAs`. Predefined roles are generated
 from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
@@ -1458,6 +1587,53 @@ management and project changes. `testIamPermissions` applies the same allow, con
 checks. With enforcement off, it returns all requested permissions. Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked.
+
+## Organization, folders and groups
+
+gcp-local can have one organization, with folders under it, projects in the folders, and Cloud
+Identity groups as IAM principals. Set the organization in the config file:
+
+```json
+{ "organization": { "id": "123456789012", "display_name": "example.com" } }
+```
+
+Without it there's no organization: folders can't be created, and a project's `parent` is stored as
+sent, as before. The gateway (port 9000) serves:
+
+- **Organizations** (Resource Manager v1 and v3): `get`, `search` (`domain:example.com`,
+  `directoryCustomerId:...`), and the IAM policy methods. `google_organization` works.
+- **Folders** (v2 and v3): create under the organization or another folder (up to 10 levels deep),
+  `get`, `list`, `search`, `patch` of the display name, `move`, `delete`, `undelete`, and the IAM policy
+  methods. Create, move, delete and undelete are operations that are done when they return. Display names
+  are unique among siblings, 3 to 30 characters. A folder with a folder or an active project in it
+  can't be deleted. Deleting is soft: the folder becomes `DELETE_REQUESTED` and `undelete` brings it back.
+  gcp-local never purges it.
+- **Projects**: create (v1 `parent: {"type": "folder", "id": "123"}`, v3 `parent: "folders/123"`) and v3
+  `move`, `projects.search` and `list` by `parent`, v1 `list` with `parent.type` and `parent.id` filters,
+  and v1 `getAncestry`. The parent is kept in the project's metadata. An update that doesn't name
+  the parent keeps it. With an organization set, a parent that doesn't exist is refused.
+- **Cloud Identity groups** (`cloudidentity.googleapis.com/v1`; the Terraform setting is
+  `cloud_identity_custom_endpoint`): groups keyed by email, with memberships whose members are users,
+  service accounts or other groups. `google_cloud_identity_group` and
+  `google_cloud_identity_group_membership` work. Group search beyond `parent`, role changes and
+  transitive membership searches aren't emulated, and the API isn't checked against IAM policies:
+  Google gates it with Workspace admin roles.
+
+Policies inherit as in Google Cloud. With [IAM enforcement](#enforcing-iam) on, a caller holds a
+permission on a resource when a binding on the resource, its project, any folder above it or the
+organization gives it, so a role granted on a folder reaches every project below it and none outside.
+A `group:EMAIL` member matches a caller in the group directly or through nested groups. Deny policies
+on any of those levels are checked first, and conditions work at every level. `testIamPermissions` on a
+project counts the inherited grants. Folder and organization methods need `resourcemanager.folders.*`
+or `resourcemanager.organizations.*` (`get`, `list`, `create`, `update`, `move`, `delete`,
+`undelete`, `getIamPolicy`, `setIamPolicy`); creating a project under a parent needs
+`resourcemanager.projects.create` on it, and moving one needs `resourcemanager.projects.move` on the
+project and `resourcemanager.projects.create` on the destination.
+
+Not emulated: organization policies (constraints), tags and tag bindings, liens, VPC Service
+Controls, Essential Contacts and billing account hierarchy. The
+[hierarchy example](examples/gcp/terraform/hierarchy/) applies, plans, imports and destroys folders,
+a project in them, a group with a member, and folder and organization grants.
 
 ## Commands
 
@@ -1534,7 +1710,8 @@ run `gcp-local start` first. Its tools:
 
 gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
 hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
-a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+a service agent's, or a `project_number` variable. `organization` gives the home an organization
+(see [Organization, folders and groups](#organization-folders-and-groups)). Set a project's number before you use the project: whatever
 already has the old number in it, such as a default account gcp-local created, keeps it until
 `gcp-local reset --project my-project`.
 

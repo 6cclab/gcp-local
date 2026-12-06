@@ -9,10 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gcp-local/pkg/gcp/delivery"
@@ -21,6 +21,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -39,7 +40,7 @@ func newLeaseID(messageID int64) string {
 
 // ---- Publish ----
 
-func (s *Service) Publish(_ context.Context, r *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error) {
+func (s *Service) Publish(ctx context.Context, r *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error) {
 	if len(r.GetMessages()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "The request contains no messages.")
 	}
@@ -63,6 +64,9 @@ func (s *Service) Publish(_ context.Context, r *pubsubpb.PublishRequest) (*pubsu
 	topic, ok := s.topics[r.GetTopic()]
 	if !ok {
 		return nil, topicNotFound(r.GetTopic())
+	}
+	if err := checkPublishRegion(ctx, topic.GetMessageStoragePolicy()); err != nil {
+		return nil, err
 	}
 	msgs, err := s.validatePublishLocked(topic, r.GetMessages())
 	if err != nil {
@@ -88,7 +92,23 @@ func messageSize(m *pubsubpb.PubsubMessage) int {
 // attached subscription whose filter it passes (Pub/Sub acknowledges filtered
 // messages for you, so they're never stored). Callers hold s.mu.
 func (s *Service) publishLocked(topic string, msgs []*pubsubpb.PubsubMessage) ([]string, error) {
+	if err := s.checkTopicKey(s.topics[topic]); err != nil {
+		return nil, err
+	}
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, err
+	}
 	now := s.now()
+	db, err := s.db(strings.Split(topic, "/")[1])
+	if err != nil {
+		return nil, err
+	}
+	firstID := s.lastMsgID + 1
+	lastID := s.lastMsgID + int64(len(msgs))
+	if _, err := db.Exec(`UPDATE pubsub_sequence SET last_id = ?`, lastID); err != nil {
+		return nil, err
+	}
+	s.lastMsgID = lastID
 	ids := make([]string, len(msgs))
 	type row struct {
 		id    int64
@@ -97,13 +117,13 @@ func (s *Service) publishLocked(topic string, msgs []*pubsubpb.PubsubMessage) ([
 	}
 	rows := make([]row, len(msgs))
 	for i, m := range msgs {
-		s.lastMsgID++
+		id := firstID + int64(i)
 		attrs, err := json.Marshal(nonNilMap(m.GetAttributes()))
 		if err != nil {
 			return nil, err
 		}
-		rows[i] = row{s.lastMsgID, attrs, m}
-		ids[i] = strconv.FormatInt(s.lastMsgID, 10)
+		rows[i] = row{id, attrs, m}
+		ids[i] = strconv.FormatInt(id, 10)
 	}
 	if err := s.expireSnapshotsLocked(); err != nil {
 		return nil, err
@@ -213,7 +233,12 @@ func (s *Service) leaseLocked(sub *pubsubpb.Subscription, max int, deadline time
 	rows.Close()
 
 	if len(deadLetter) > 0 {
-		if err := s.forwardDeadLettersLocked(db, sub, deadLetter); err != nil {
+		if err := s.forwardDeadLettersLocked(db, sub, deadLetter); status.Code(err) == codes.FailedPrecondition {
+			retry := now.Add(10 * time.Second)
+			if next.IsZero() || retry.Before(next) {
+				next = retry
+			}
+		} else if err != nil {
 			return nil, time.Time{}, err
 		}
 	}
@@ -271,9 +296,6 @@ func (s *Service) forwardDeadLettersLocked(db *sql.DB, sub *pubsubpb.Subscriptio
 			return err
 		}
 		msgs = append(msgs, m)
-		if _, err := db.Exec(`DELETE FROM pubsub_deliveries WHERE subscription = ? AND message_id = ?`, sub.Name, id); err != nil {
-			return err
-		}
 	}
 	if _, ok := s.topics[topic]; ok {
 		if _, err := s.publishLocked(topic, msgs); err != nil {
@@ -281,6 +303,11 @@ func (s *Service) forwardDeadLettersLocked(db *sql.DB, sub *pubsubpb.Subscriptio
 		}
 	}
 	// A deleted dead-letter topic drops the messages, as Pub/Sub does.
+	for _, id := range ids {
+		if _, err := db.Exec(`DELETE FROM pubsub_deliveries WHERE subscription = ? AND message_id = ?`, sub.Name, id); err != nil {
+			return err
+		}
+	}
 	s.notifyLocked()
 	return nil
 }
@@ -288,6 +315,9 @@ func (s *Service) forwardDeadLettersLocked(db *sql.DB, sub *pubsubpb.Subscriptio
 // ---- Ack, nack, deadlines ----
 
 func (s *Service) subForDelivery(name string) (*pubsubpb.Subscription, *sql.DB, error) {
+	if _, err := s.expireSubscriptionsLocked(); err != nil {
+		return nil, nil, err
+	}
 	sub, ok := s.subs[name]
 	if !ok {
 		return nil, nil, subscriptionNotFound(name)
@@ -351,7 +381,9 @@ func (f *ackFailures) add(id string) {
 // leaseValidLocked reports whether ackID is a live lease on sub: it names a
 // message the subscription still holds out for delivery, and its deadline
 // hasn't passed. Callers hold s.mu.
-func (s *Service) leaseValidLocked(db *sql.DB, subName, ackID string, now time.Time) (bool, error) {
+func (s *Service) leaseValidLocked(db interface {
+	QueryRow(string, ...any) *sql.Row
+}, subName, ackID string, now time.Time) (bool, error) {
 	var deadline int64
 	err := db.QueryRow(`SELECT deadline FROM pubsub_deliveries WHERE subscription = ? AND lease_id = ? AND acked_at = 0`, subName, ackID).Scan(&deadline)
 	if err == sql.ErrNoRows {
@@ -370,11 +402,17 @@ func (s *Service) ackLocked(subName string, ackIDs []string) (ackFailures, error
 	if err != nil {
 		return nil, err
 	}
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now := s.now()
+	var activity bool
 	var failed ackFailures
 	for _, id := range ackIDs {
 		if sub.EnableExactlyOnceDelivery {
-			ok, err := s.leaseValidLocked(db, subName, id, now)
+			ok, err := s.leaseValidLocked(tx, subName, id, now)
 			if err != nil {
 				return nil, err
 			}
@@ -386,15 +424,32 @@ func (s *Service) ackLocked(subName string, ackIDs []string) (ackFailures, error
 		if id == "" {
 			continue // unleased messages have an empty lease_id
 		}
+		var result sql.Result
 		if sub.RetainAckedMessages {
-			_, err = db.Exec(`UPDATE pubsub_deliveries SET acked_at = ?, lease_id = '', deadline = 0 WHERE subscription = ? AND lease_id = ? AND acked_at = 0`,
+			result, err = tx.Exec(`UPDATE pubsub_deliveries SET acked_at = ?, lease_id = '', deadline = 0 WHERE subscription = ? AND lease_id = ? AND acked_at = 0`,
 				micros(now), subName, id)
 		} else {
-			_, err = db.Exec(`DELETE FROM pubsub_deliveries WHERE subscription = ? AND lease_id = ?`, subName, id)
+			result, err = tx.Exec(`DELETE FROM pubsub_deliveries WHERE subscription = ? AND lease_id = ?`, subName, id)
 		}
 		if err != nil {
 			return nil, err
 		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		activity = activity || count > 0
+	}
+	if activity {
+		if _, err := tx.Exec(`UPDATE pubsub_subscriptions SET last_activity = ? WHERE name = ?`, micros(now), subName); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if activity {
+		s.activity[subName] = now
 	}
 	s.notifyLocked() // an ack can unblock the next message with the same ordering key
 	return failed, nil
@@ -477,6 +532,7 @@ func (s *Service) Pull(ctx context.Context, r *pubsubpb.PullRequest) (*pubsubpb.
 	defer cancel()
 	giveUp := time.NewTimer(s.PullWait)
 	defer giveUp.Stop()
+	first := true
 	for {
 		s.mu.Lock()
 		sub, _, err := s.subForDelivery(r.GetSubscription())
@@ -484,6 +540,10 @@ func (s *Service) Pull(ctx context.Context, r *pubsubpb.PullRequest) (*pubsubpb.
 		var next time.Time
 		if err == nil && isExport(sub) {
 			err = exportPullError(sub)
+		}
+		if err == nil && first {
+			err = s.touchSubscriptionLocked(sub.Name)
+			first = false
 		}
 		if err == nil {
 			msgs, next, err = s.leaseLocked(sub, int(r.GetMaxMessages()), time.Duration(sub.AckDeadlineSeconds)*time.Second)
@@ -528,13 +588,10 @@ func waitForChange(ctx context.Context, changed <-chan struct{}, giveUp <-chan t
 
 // streamLeases tracks the messages a stream has out, for its flow control.
 type streamLeases struct {
-	mu       sync.Mutex
 	deadline map[string]time.Time
 }
 
 func (l *streamLeases) live(now time.Time) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	n := 0
 	for id, d := range l.deadline {
 		if d.After(now) {
@@ -547,14 +604,10 @@ func (l *streamLeases) live(now time.Time) int {
 }
 
 func (l *streamLeases) set(id string, d time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.deadline[id] = d
 }
 
 func (l *streamLeases) remove(id string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	delete(l.deadline, id)
 }
 
@@ -573,80 +626,62 @@ func (s *Service) StreamingPull(stream pubsubpb.Subscriber_StreamingPullServer) 
 		maxOutstanding = 1000
 	}
 	leases := &streamLeases{deadline: map[string]time.Time{}}
+	defer s.endStream(subName, leases)
 
 	ctx, cancel := s.untilShutdown(stream.Context())
 	defer cancel()
-	recvErr := make(chan error, 1)
-	handle := func(req *pubsubpb.StreamingPullRequest) error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if len(req.GetAckIds()) > 0 {
-			// Acks over the stream don't report failures, which is allowed: the
-			// confirmations Pub/Sub sends on exactly-once streams aren't guaranteed.
-			if _, err := s.ackLocked(subName, req.GetAckIds()); err != nil {
-				return err
-			}
-			for _, id := range req.GetAckIds() {
-				leases.remove(id)
-			}
-		}
-		ids, secs := req.GetModifyDeadlineAckIds(), req.GetModifyDeadlineSeconds()
-		if len(ids) != len(secs) {
-			return status.Error(codes.InvalidArgument, "modify_deadline_ack_ids and modify_deadline_seconds must have the same length.")
-		}
-		for i, id := range ids {
-			if secs[i] < 0 || secs[i] > maxAckDeadline {
-				return status.Errorf(codes.InvalidArgument, "Invalid modify_deadline_seconds (%d): must be between 0 and 600.", secs[i])
-			}
-			if _, err := s.modifyLocked(subName, []string{id}, secs[i], false); err != nil {
-				return err
-			}
-			if secs[i] == 0 {
-				leases.remove(id)
-			} else {
-				leases.set(id, s.now().Add(time.Duration(secs[i])*time.Second))
-			}
-		}
-		if d := req.GetStreamAckDeadlineSeconds(); d >= defaultAckDeadline && d <= maxAckDeadline {
-			ackDeadline = d // only read under s.mu below
-		}
-		return nil
+	type incoming struct {
+		request *pubsubpb.StreamingPullRequest
+		err     error
 	}
-	if err := handle(first); err != nil {
-		return err
-	}
+	requests := make(chan incoming)
 	go func() {
 		for {
 			req, err := stream.Recv()
-			if err == nil {
-				err = handle(req)
+			select {
+			case requests <- incoming{req, err}:
+			case <-ctx.Done():
+				return
 			}
 			if err != nil {
-				recvErr <- err
-				cancel()
 				return
 			}
 		}
 	}()
 
+	req := first
 	for {
+		if req != nil {
+			response, err := s.handleStreamRequest(subName, req, leases, &ackDeadline, req == first)
+			if err != nil {
+				return err
+			}
+			if response != nil {
+				if err := stream.Send(response); err != nil {
+					return err
+				}
+			}
+			req = nil
+		}
 		s.mu.Lock()
 		sub, _, err := s.subForDelivery(subName)
-		var msgs []*pubsubpb.ReceivedMessage
-		var next time.Time
-		now := s.now()
+		if _, ok := s.streams[subName][leases]; err == nil && !ok {
+			err = subscriptionNotFound(subName)
+		}
 		if err == nil && isExport(sub) {
 			err = exportPullError(sub)
 		}
+		var msgs []*pubsubpb.ReceivedMessage
+		var next time.Time
+		now := s.now()
 		deadline := time.Duration(ackDeadline) * time.Second
 		if err == nil {
-			if room := maxOutstanding - leases.live(now); room > 0 {
-				msgs, next, err = s.leaseLocked(sub, min(room, 100), deadline)
-			}
+			room := maxOutstanding - leases.live(now)
+			msgs, next, err = s.leaseLocked(sub, min(max(room, 0), 100), deadline)
 		}
+		changed := s.changed
 		ordered := err == nil && sub.EnableMessageOrdering
 		exactlyOnce := err == nil && sub.EnableExactlyOnceDelivery
-		changed := s.changed
 		s.mu.Unlock()
 		if err != nil {
 			return err
@@ -663,22 +698,142 @@ func (s *Service) StreamingPull(stream pubsubpb.Subscriber_StreamingPullServer) 
 			}
 			continue
 		}
-		if !waitForChange(ctx, changed, nil, next, now) {
-			select {
-			case err := <-recvErr:
-				if err == io.EOF {
-					return nil
-				}
-				return err
-			default:
-				if s.shuttingDown() {
-					// Clients reconnect on UNAVAILABLE.
-					return status.Error(codes.Unavailable, "gcp-local is shutting down.")
-				}
-				return ctx.Err()
+		var timer *time.Timer
+		var ready <-chan time.Time
+		if !next.IsZero() {
+			timer = time.NewTimer(max(next.Sub(now), time.Millisecond))
+			ready = timer.C
+		}
+		var readErr error
+		select {
+		case item := <-requests:
+			req, readErr = item.request, item.err
+		case <-changed:
+		case <-ready:
+		case <-ctx.Done():
+			readErr = ctx.Err()
+			if s.shuttingDown() {
+				readErr = status.Error(codes.Unavailable, "gcp-local is shutting down.")
 			}
 		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
 	}
+}
+
+func (s *Service) handleStreamRequest(name string, req *pubsubpb.StreamingPullRequest, leases *streamLeases, deadline *int32, first bool) (*pubsubpb.StreamingPullResponse, error) {
+	ids, secs := req.GetModifyDeadlineAckIds(), req.GetModifyDeadlineSeconds()
+	if len(ids) != len(secs) {
+		return nil, status.Error(codes.InvalidArgument, "modify_deadline_ack_ids and modify_deadline_seconds must have the same length.")
+	}
+	for _, seconds := range secs {
+		if seconds < 0 || seconds > maxAckDeadline {
+			return nil, status.Errorf(codes.InvalidArgument, "Invalid modify_deadline_seconds (%d): must be between 0 and 600.", seconds)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub, db, err := s.subForDelivery(name)
+	if err != nil {
+		return nil, err
+	}
+	if isExport(sub) {
+		return nil, exportPullError(sub)
+	}
+	if first {
+		if err := s.touchSubscriptionLocked(name); err != nil {
+			return nil, err
+		}
+		if s.streams[name] == nil {
+			s.streams[name] = map[*streamLeases]struct{}{}
+		}
+		s.streams[name][leases] = struct{}{}
+	} else if _, ok := s.streams[name][leases]; !ok {
+		return nil, subscriptionNotFound(name)
+	}
+	response := &pubsubpb.StreamingPullResponse{}
+	if acks := req.GetAckIds(); len(acks) > 0 {
+		confirm := &pubsubpb.StreamingPullResponse_AcknowledgeConfirmation{}
+		for _, id := range acks {
+			var unordered bool
+			var err error
+			if sub.EnableExactlyOnceDelivery && sub.EnableMessageOrdering {
+				unordered, err = ackOutOfOrder(db, name, id, s.now())
+			}
+			if unordered {
+				confirm.UnorderedAckIds = append(confirm.UnorderedAckIds, id)
+				continue
+			}
+			var failed ackFailures
+			if err == nil {
+				failed, err = s.ackLocked(name, []string{id})
+			}
+			switch {
+			case err != nil && sub.EnableExactlyOnceDelivery && status.Code(err) == codes.Unknown:
+				confirm.TemporaryFailedAckIds = append(confirm.TemporaryFailedAckIds, id)
+			case err != nil:
+				return nil, err
+			case failed[id] == invalidAckID:
+				confirm.InvalidAckIds = append(confirm.InvalidAckIds, id)
+				leases.remove(id)
+			default:
+				confirm.AckIds = append(confirm.AckIds, id)
+				leases.remove(id)
+			}
+		}
+		response.AcknowledgeConfirmation = confirm
+	}
+	if len(ids) > 0 {
+		confirm := &pubsubpb.StreamingPullResponse_ModifyAckDeadlineConfirmation{}
+		for i, id := range ids {
+			failed, err := s.modifyLocked(name, []string{id}, secs[i], false)
+			switch {
+			case err != nil && sub.EnableExactlyOnceDelivery && status.Code(err) == codes.Unknown:
+				confirm.TemporaryFailedAckIds = append(confirm.TemporaryFailedAckIds, id)
+			case err != nil:
+				return nil, err
+			case failed[id] == invalidAckID:
+				confirm.InvalidAckIds = append(confirm.InvalidAckIds, id)
+				leases.remove(id)
+			default:
+				confirm.AckIds = append(confirm.AckIds, id)
+				if secs[i] == 0 {
+					leases.remove(id)
+				} else if _, ok := leases.deadline[id]; ok {
+					leases.set(id, s.now().Add(time.Duration(secs[i])*time.Second))
+				}
+			}
+		}
+		response.ModifyAckDeadlineConfirmation = confirm
+	}
+	if d := req.GetStreamAckDeadlineSeconds(); d >= defaultAckDeadline && d <= maxAckDeadline {
+		*deadline = d
+	}
+	if sub.EnableExactlyOnceDelivery && (response.AcknowledgeConfirmation != nil || response.ModifyAckDeadlineConfirmation != nil) {
+		return response, nil
+	}
+	return nil, nil
+}
+
+// ackOutOfOrder detects a live lease with an earlier unacknowledged message
+// for the same key, including leases handed out before ordering was enabled.
+func ackOutOfOrder(db *sql.DB, name, id string, now time.Time) (bool, error) {
+	var unordered bool
+	err := db.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM pubsub_deliveries AS current JOIN pubsub_deliveries AS earlier
+		ON earlier.subscription = current.subscription AND earlier.ordering_key = current.ordering_key
+		WHERE current.subscription = ? AND current.lease_id = ? AND current.deadline > ?
+		AND current.acked_at = 0 AND current.ordering_key != ''
+		AND earlier.message_id < current.message_id AND earlier.acked_at = 0
+	)`, name, id, micros(now)).Scan(&unordered)
+	return unordered, err
 }
 
 // ---- Push ----
@@ -697,8 +852,14 @@ func (s *Service) pushLoop(ctx context.Context) {
 		var next time.Time
 		s.mu.Lock()
 		now := s.now()
+		next, err := s.expireSubscriptionsLocked()
+		if err != nil {
+			log.Printf("pubsub: expire subscriptions: %v", err)
+			next = now.Add(time.Second)
+		}
 		for _, sub := range s.subs {
-			if sub.GetPushConfig().GetPushEndpoint() == "" || sub.Detached {
+			push := sub.GetPushConfig()
+			if push.GetPushEndpoint() == "" || sub.Detached || (push.GetOidcToken() != nil && s.idTokens == nil) {
 				continue
 			}
 			msgs, nr, err := s.leaseLocked(sub, 10, time.Duration(sub.AckDeadlineSeconds)*time.Second)
@@ -709,7 +870,7 @@ func (s *Service) pushLoop(ctx context.Context) {
 				next = nr
 			}
 			if len(msgs) > 0 {
-				jobs = append(jobs, job{sub, msgs})
+				jobs = append(jobs, job{proto.Clone(sub).(*pubsubpb.Subscription), msgs})
 			}
 		}
 		changed := s.changed
@@ -783,12 +944,16 @@ func (s *Service) push(ctx context.Context, sub *pubsubpb.Subscription, m *pubsu
 		return false
 	}
 	req.Header.Set("Content-Type", contentType)
-	if token := cfg.GetOidcToken(); token != nil {
-		audience := token.Audience
+	if oidc := cfg.GetOidcToken(); oidc != nil {
+		audience := oidc.GetAudience()
 		if audience == "" {
-			audience = cfg.PushEndpoint
+			audience = cfg.GetPushEndpoint()
 		}
-		req.Header.Set("Authorization", "Bearer "+delivery.IDToken(token.ServiceAccountEmail, audience, s.now()))
+		s.mu.Lock()
+		tokens := s.idTokens
+		s.mu.Unlock()
+		// Without a signer (tests), the token is unsigned, as for Tasks.
+		req.Header.Set("Authorization", "Bearer "+delivery.MakeIDToken(tokens, oidc.GetServiceAccountEmail(), audience, s.now()))
 	}
 	res, err := s.PushClient.Do(req)
 	if err != nil {

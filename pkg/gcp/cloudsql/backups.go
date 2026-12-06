@@ -216,6 +216,23 @@ func (s *Service) removeBackupLocked(db *sql.DB, project string, id int64) error
 
 // Tick schedules at most one automated backup per instance in the current
 // daily window and applies retention to successful automated backups.
+// expiredBackups returns the IDs of the backups past the retention count:
+// items are newest first, and once retained successful backups have been
+// seen, every older one goes, whatever its status.
+func expiredBackups(items []spec, retained int64) []int64 {
+	var success int64
+	var out []int64
+	for _, item := range items {
+		if str(item, "status") == "SUCCESSFUL" {
+			success++
+		}
+		if success > retained {
+			out = append(out, valueInt(item["id"]))
+		}
+	}
+	return out
+}
+
 func (s *Service) Tick() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -258,15 +275,9 @@ func (s *Service) Tick() error {
 			if retained < 1 {
 				retained = 7
 			}
-			var success int64
-			for _, item := range items {
-				if str(item, "status") == "SUCCESSFUL" {
-					success++
-				}
-				if success > retained {
-					if err := s.removeBackupLocked(db, project, valueInt(item["id"])); err != nil {
-						return err
-					}
+			for _, id := range expiredBackups(items, retained) {
+				if err := s.removeBackupLocked(db, project, id); err != nil {
+					return err
 				}
 			}
 			if len(items) == 0 || str(items[0], "windowStartTime") != timestamp(window) {
