@@ -27,6 +27,11 @@ const (
 	EnvSQLConnectorPort = "GCP_LOCAL_SQL_CONNECTOR_PORT"
 )
 
+// ServiceUsageConfig controls project API enablement checks.
+type ServiceUsageConfig struct {
+	Enforce bool `json:"enforce"`
+}
+
 // IAMConfig holds the IAM settings.
 type IAMConfig struct {
 	// Enforce makes the services that support it check callers against the
@@ -97,7 +102,12 @@ func (c FirestoreConfig) IndexesRequired() bool {
 }
 
 // Config is the application configuration.
+type BillingConfig struct {
+	ExportDataset string `json:"export_dataset,omitempty"`
+}
+
 type Config struct {
+	Billing        BillingConfig            `json:"billing"`
 	Firestore      FirestoreConfig          `json:"firestore"`
 	DefaultProject string                   `json:"default_project"`
 	PortBase       int                      `json:"port_base"`
@@ -108,6 +118,7 @@ type Config struct {
 	CloudSQL       CloudSQLConfig           `json:"cloud_sql"`
 	DNS            DNSConfig                `json:"dns"`
 	Compute        ComputeConfig            `json:"compute"`
+	ServiceUsage   ServiceUsageConfig       `json:"service_usage"`
 	IAM            IAMConfig                `json:"iam"`
 	SecretManager  SecretManagerConfig      `json:"secret_manager"`
 	Organization   OrganizationConfig       `json:"organization"`
@@ -175,11 +186,13 @@ func DefaultConfig() *Config {
 // fileConfig mirrors Config with pointer fields, so a field missing from the file
 // can be told apart from one set to its zero value.
 type fileConfig struct {
+	Billing        BillingConfig                `json:"billing"`
 	DefaultProject *string                      `json:"default_project"`
 	PortBase       *int                         `json:"port_base"`
 	StateDir       *string                      `json:"state_dir"`
 	Services       map[string]fileServiceConfig `json:"services"`
 	GKE            *GKEConfig                   `json:"gke"`
+	ServiceUsage   *ServiceUsageConfig          `json:"service_usage"`
 	IAM            *struct {
 		Enforce *bool `json:"enforce"`
 	} `json:"iam"`
@@ -233,6 +246,9 @@ func LoadFile(path string) (*Config, error) {
 		cfg.PortBase = *fc.PortBase
 		cfg.applyPortBase()
 	}
+	if fc.ServiceUsage != nil {
+		cfg.ServiceUsage = *fc.ServiceUsage
+	}
 	if fc.IAM != nil && fc.IAM.Enforce != nil {
 		cfg.IAM.Enforce = *fc.IAM.Enforce
 	}
@@ -250,6 +266,7 @@ func LoadFile(path string) (*Config, error) {
 	if fc.GKE != nil && fc.GKE.MaxNodesPerPool != 0 {
 		cfg.GKE = *fc.GKE
 	}
+	cfg.Billing = fc.Billing
 	if fc.CloudSQL != nil {
 		if fc.CloudSQL.ConnectorPort != nil {
 			cfg.CloudSQL.ConnectorPort = *fc.CloudSQL.ConnectorPort

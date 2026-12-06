@@ -1,5 +1,5 @@
 {
- "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,cloudfunctions,firestore,spanner,bigtable,compute,dns,cloudscheduler,artifactregistry,eventarc,logging,monitoring,redis,workflows,alloydb,dataproc}",
+ "source": "https://cloud.google.com/iam/docs/roles-permissions/{storage,secretmanager,cloudkms,cloudtasks,iam,pubsub,resourcemanager,container,cloudsql,run,bigquery,cloudfunctions,firestore,spanner,bigtable,compute,dns,cloudscheduler,artifactregistry,eventarc,logging,monitoring,redis,workflows,alloydb,dataproc,serviceusage}",
  "fetched": "2026-12-06",
  "roles": {
   "roles/alloydb.admin": [
@@ -18726,6 +18726,29 @@
   "roles/stackdriver.viewer": [
    "resourcemanager.projects.get",
    "resourcemanager.projects.list"
+  ],
+  "roles/serviceusage.serviceUsageAdmin": [
+   "serviceusage.operations.get",
+   "serviceusage.quotas.get",
+   "serviceusage.quotas.update",
+   "serviceusage.services.disable",
+   "serviceusage.services.enable",
+   "serviceusage.services.get",
+   "serviceusage.services.list",
+   "serviceusage.services.use"
+  ],
+  "roles/serviceusage.serviceUsageConsumer": [
+   "serviceusage.operations.get",
+   "serviceusage.quotas.get",
+   "serviceusage.services.get",
+   "serviceusage.services.list",
+   "serviceusage.services.use"
+  ],
+  "roles/serviceusage.serviceUsageViewer": [
+   "serviceusage.operations.get",
+   "serviceusage.quotas.get",
+   "serviceusage.services.get",
+   "serviceusage.services.list"
   ],
   "roles/storage.admin": [
    "cloudkms.keyHandles.*",

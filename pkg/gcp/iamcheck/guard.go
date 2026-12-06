@@ -32,6 +32,10 @@ import (
 
 // Options configures a Guard.
 type Options struct {
+	// ServiceEnabled checks whether a project enabled an API. Nil leaves
+	// Service Usage enforcement off.
+	ServiceEnabled func(project, service string) (bool, error)
+	SkipIAM        bool
 	// StateDir is where project databases (and their IAM policies) live.
 	StateDir      string
 	Now           func() time.Time
@@ -323,8 +327,11 @@ func (g *Guard) CheckHTTP(r *http.Request, permission, resource string, collecti
 
 // Authorize implements rest.Authorizer, and checks gRPC requests too.
 func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Message) error {
+	if err := g.checkService(ctx, fullMethod, in); err != nil {
+		return err
+	}
 	p := PrincipalFrom(ctx)
-	if p.Admin {
+	if p.Admin || g.opts.SkipIAM {
 		return nil
 	}
 	mt, ok := lookup(fullMethod)
@@ -389,6 +396,9 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 			return e.GRPC()
 		}
 	}
+	if e := g.checkSharedVPCUse(p, in); e != nil {
+		return e
+	}
 	if e := g.checkActAs(ctx, p, fullMethod, in); e != nil {
 		return e.GRPC()
 	}
@@ -409,19 +419,23 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 // WrapStorage guards Cloud Storage, whose JSON and XML routes are written
 // by hand, so storageRoute maps them to permissions.
 func (g *Guard) WrapStorage(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkStorage, "")
+	return g.wrap(next, g.checkStorage, "storage")
 }
 
 // wrap is Wrap with a check for the REST routes that aren't proto-based,
 // and the permission prefix of the API behind it (apiHintKey), for the IAM
 // policy methods several APIs share.
-func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Error, hint string) http.Handler {
+func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) error, hint string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isGRPC := r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc")
-		p, err := g.Principal(r)
-		if err != nil {
-			writeDenied(w, err.(*Error), isGRPC)
-			return
+		p := Principal{Admin: true}
+		if !g.opts.SkipIAM {
+			var err error
+			p, err = g.Principal(r)
+			if err != nil {
+				writeDenied(w, err.(*Error), isGRPC)
+				return
+			}
 		}
 		ctx := rest.WithAuthorizer(iampolicy.WithTester(WithPrincipal(r.Context(), p), g), g)
 		if hint != "" {
@@ -431,12 +445,12 @@ func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Er
 		switch {
 		case isGRPC:
 			if e := g.checkGRPC(w, r, p); e != nil {
-				writeDenied(w, e, true)
+				writeRequestStatus(w, e, true)
 				return
 			}
 		case check != nil:
 			if e := check(p, r); e != nil {
-				writeDenied(w, e, false)
+				writeRequestStatus(w, e, false)
 				return
 			}
 		}
@@ -448,14 +462,14 @@ func (g *Guard) wrap(next http.Handler, check func(Principal, *http.Request) *Er
 const maxGRPCMessage = 64 << 20
 
 // checkGRPC reads the request's first message, checks it, and puts it back.
-func (g *Guard) checkGRPC(w http.ResponseWriter, r *http.Request, p Principal) *Error {
-	if p.Admin {
+func (g *Guard) checkGRPC(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if p.Admin && g.opts.ServiceEnabled == nil {
 		return nil
 	}
 	service, method, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	full := service + "." + method
 	var in proto.Message
-	if _, ok := lookup(full); ok {
+	if _, ok := lookup(full); ok || g.opts.ServiceEnabled != nil {
 		desc, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service))
 		sd, isService := desc.(protoreflect.ServiceDescriptor)
 		if err != nil || !isService || sd.Methods().ByName(protoreflect.Name(method)) == nil {
@@ -485,7 +499,10 @@ func (g *Guard) checkGRPC(w http.ResponseWriter, r *http.Request, p Principal) *
 		r.Body = readCloser{io.MultiReader(bytes.NewReader(buf), r.Body), r.Body}
 	}
 	if err := g.Authorize(r.Context(), full, in); err != nil {
-		st, _ := status.FromError(err)
+		st := status.Convert(err)
+		if len(st.Details()) > 0 {
+			return err
+		}
 		return &Error{Unauthenticated: st.Code() == codes.Unauthenticated, Principal: p, message: st.Message()}
 	}
 	return nil
@@ -497,12 +514,26 @@ type readCloser struct {
 }
 
 // checkStorage checks a Cloud Storage request.
-func (g *Guard) checkStorage(p Principal, r *http.Request) *Error {
-	if p.Admin || g.opts.Bucket == nil {
+func (g *Guard) checkStorage(p Principal, r *http.Request) error {
+	if (p.Admin && g.opts.ServiceEnabled == nil) || g.opts.Bucket == nil {
 		return nil
 	}
 	checks, covered := storageRoute(r)
 	if !covered {
+		return nil
+	}
+	if g.opts.ServiceEnabled != nil {
+		for _, c := range checks {
+			project := c.project
+			if c.bucket != "" {
+				project, _, _ = g.opts.Bucket(c.bucket)
+			}
+			if err := g.checkServiceResource("storage", "projects/"+project); err != nil {
+				return err
+			}
+		}
+	}
+	if p.Admin {
 		return nil
 	}
 	if len(checks) == 0 && p.Anonymous() {

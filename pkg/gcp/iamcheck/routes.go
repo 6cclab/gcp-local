@@ -24,7 +24,7 @@ type routeCheck struct {
 
 // WrapDNS guards Cloud DNS.
 func (g *Guard) WrapDNS(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkPaths(func(r *http.Request, _ []byte) ([]routeCheck, bool) { return dnsRoute(r) }), "")
+	return g.wrap(next, g.checkPaths("dns", func(r *http.Request, _ []byte) ([]routeCheck, bool) { return dnsRoute(r) }), "")
 }
 
 // WrapBigQuery guards BigQuery's REST API. A request that isn't the
@@ -33,14 +33,14 @@ func (g *Guard) WrapBigQuery(next http.Handler) http.Handler {
 	return g.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := PrincipalFrom(r.Context())
 		next.ServeHTTP(w, r.WithContext(bqauth.WithCaller(r.Context(), g.bigQueryCaller(p))))
-	}), g.checkPaths(bigqueryRoute), "")
+	}), g.checkPaths("bigquery", bigqueryRoute), "")
 }
 
 // checkPaths turns a route function into a check: covered says the request
 // is one the guard maps; a covered request with no checks needs a caller.
-func (g *Guard) checkPaths(route func(r *http.Request, body []byte) ([]routeCheck, bool)) func(Principal, *http.Request) *Error {
-	return func(p Principal, r *http.Request) *Error {
-		if p.Admin {
+func (g *Guard) checkPaths(service string, route func(r *http.Request, body []byte) ([]routeCheck, bool)) func(Principal, *http.Request) error {
+	return func(p Principal, r *http.Request) error {
+		if p.Admin && g.opts.ServiceEnabled == nil {
 			return nil
 		}
 		var body []byte
@@ -56,6 +56,16 @@ func (g *Guard) checkPaths(route func(r *http.Request, body []byte) ([]routeChec
 		}
 		checks, covered := route(r, body)
 		if !covered {
+			return nil
+		}
+		if g.opts.ServiceEnabled != nil && service != "serviceusage" {
+			for _, c := range checks {
+				if err := g.checkServiceResource(service, c.resource); err != nil {
+					return err
+				}
+			}
+		}
+		if p.Admin {
 			return nil
 		}
 		if len(checks) == 0 && p.Anonymous() {
@@ -443,6 +453,29 @@ func queryTables(project, defaultDataset, sql string) []tableRef {
 		}
 	}
 	return out
+}
+
+// WrapServiceUsage checks the Service Usage beta REST endpoints. The v1 API
+// uses the protobuf method table.
+func (g *Guard) WrapServiceUsage(next http.Handler) http.Handler {
+	return g.wrap(next, g.checkPaths("serviceusage", func(r *http.Request, _ []byte) ([]routeCheck, bool) {
+		p := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		if len(p) < 5 || !strings.HasPrefix(p[0], "v1") || p[1] != "projects" || p[3] != "services" {
+			return nil, false
+		}
+		resource := "projects/" + p[2]
+		if strings.HasSuffix(r.URL.Path, ":generateServiceIdentity") {
+			return []routeCheck{{perm: "serviceusage.services.enable", resource: resource}}, true
+		}
+		if len(p) < 6 || p[5] != "consumerQuotaMetrics" {
+			return nil, false
+		}
+		permission := "serviceusage.quotas.get"
+		if r.Method != http.MethodGet {
+			permission = "serviceusage.quotas.update"
+		}
+		return []routeCheck{{perm: permission, resource: resource}}, true
+	}), "serviceusage")
 }
 
 func (g *Guard) bigQueryCaller(p Principal) bqauth.Caller {

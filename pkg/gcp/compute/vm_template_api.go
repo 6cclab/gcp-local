@@ -63,8 +63,8 @@ func (x autoscalers) List(_ context.Context, r *computepb.ListAutoscalersRequest
 func (x autoscalers) Delete(_ context.Context, r *computepb.DeleteAutoscalerRequest) (*computepb.Operation, error) {
 	return x.s.vm.autoscalers.delete(r.GetProject(), zoneScope(r.GetZone()), r.GetAutoscaler())
 }
-func (x autoscalers) Patch(_ context.Context, r *computepb.PatchAutoscalerRequest) (*computepb.Operation, error) {
-	return x.s.vm.autoscalers.update(r.GetProject(), zoneScope(r.GetZone()), r.GetAutoscaler(), r.GetAutoscalerResource(), true)
+func (x autoscalers) Patch(ctx context.Context, r *computepb.PatchAutoscalerRequest) (*computepb.Operation, error) {
+	return x.s.vm.autoscalers.patch(ctx, r.GetProject(), zoneScope(r.GetZone()), r.GetAutoscaler(), r.GetAutoscalerResource())
 }
 func (x autoscalers) Update(_ context.Context, r *computepb.UpdateAutoscalerRequest) (*computepb.Operation, error) {
 	return x.s.vm.autoscalers.update(r.GetProject(), zoneScope(r.GetZone()), r.GetAutoscaler(), r.GetAutoscalerResource(), false)
@@ -88,8 +88,8 @@ func (x regionAutoscalers) List(_ context.Context, r *computepb.ListRegionAutosc
 func (x regionAutoscalers) Delete(_ context.Context, r *computepb.DeleteRegionAutoscalerRequest) (*computepb.Operation, error) {
 	return x.s.vm.autoscalers.delete(r.GetProject(), r.GetRegion(), r.GetAutoscaler())
 }
-func (x regionAutoscalers) Patch(_ context.Context, r *computepb.PatchRegionAutoscalerRequest) (*computepb.Operation, error) {
-	return x.s.vm.autoscalers.update(r.GetProject(), r.GetRegion(), r.GetAutoscaler(), r.GetAutoscalerResource(), true)
+func (x regionAutoscalers) Patch(ctx context.Context, r *computepb.PatchRegionAutoscalerRequest) (*computepb.Operation, error) {
+	return x.s.vm.autoscalers.patch(ctx, r.GetProject(), r.GetRegion(), r.GetAutoscaler(), r.GetAutoscalerResource())
 }
 func (x regionAutoscalers) Update(_ context.Context, r *computepb.UpdateRegionAutoscalerRequest) (*computepb.Operation, error) {
 	return x.s.vm.autoscalers.update(r.GetProject(), r.GetRegion(), r.GetAutoscaler(), r.GetAutoscalerResource(), false)

@@ -190,9 +190,66 @@ Linking a project to an unknown account creates an open account named `Billing a
 IDs must have three groups of six uppercase hexadecimal digits separated by hyphens. A malformed
 resource name returns `400 INVALID_ARGUMENT`. An unlinked project reports billing disabled.
 
-Billing account policies and budget notification settings are stored and returned. Local spend is
-zero, so gcp-local doesn't evaluate budgets or send their notifications. The catalog lists a fixed
-set of Compute Engine and Cloud Storage SKUs. Billing export and cost data aren't emulated.
+### Estimated spend and local test charges
+
+The Cloud Billing console page shows recorded gross USD spend by project and service. While the
+stack is running, billing samples linked projects on the service clock every minute and records
+usage intervals and estimated costs in SQLite. Estimates use fixed USD list prices from the
+local Billing Catalog and differ from Google's billing. They cover Compute Engine vCPU and
+memory hours by machine type, Cloud Storage stored GiB-months by sampled storage class
+(730 hours per month), Cloud Run CPU and memory seconds for sampled service instances, and
+Cloud SQL runnable instance hours at one fixed rate. Sampling can miss short-lived resources,
+capacity changes between samples and time while the emulator is stopped. Cloud Run jobs and
+worker pools, VM disks, network traffic, Storage operations and other services have no estimates.
+
+`POST /_gcp-local/billing/usage` is a gcp-local-only endpoint for tests and demos. It returns
+204 and adds a charge. Use the catalog IDs or your own service and SKU identifiers.
+
+```sh
+curl -X POST http://localhost:9000/_gcp-local/billing/usage \
+  -H 'Content-Type: application/json' \
+  -d '{"project":"my-project","service":"6F81-5844-456A","sku":"0000-0000-0001","cost":51}'
+```
+
+Optional fields include `amount`, `labels`, `credits` (a map from credit type to negative USD
+amount), and RFC 3339 `start` and `end`. Omitted times record a point charge at the current
+service time. Charges use the project's linked billing account or the default account if
+unlinked. Set `billingAccount` to charge a different existing account.
+`GET /_gcp-local/billing/spend` returns the same all-time gross totals as the console.
+
+### Budget updates
+
+Budgets filter by projects, services, subaccounts, labels, credit treatment and known resource
+ancestors. The local REST extension `budgetFilter.skus` accepts SKU IDs or
+`services/SERVICE/skus/SKU` names. Usage that spans period boundaries is prorated by time.
+Month, quarter, year and custom-date boundaries use Pacific time. A previous-period budget uses
+that full period's filtered spend. The forecast projects spend linearly by multiplying accrued
+spend by the ratio of total period time to elapsed period time.
+
+Budget updates publish at the first service tick after each six-hour UTC boundary. Each update
+contains the current cost and the highest configured actual and forecast thresholds reached, when
+applicable. Under IAM enforcement, grant `roles/pubsub.publisher` on the destination topic to
+`serviceAccount:billing-budget-alert@system.gserviceaccount.com`. Default IAM recipient settings
+and Monitoring channels are stored. Email delivery is out of scope.
+[Notification format](https://docs.cloud.google.com/billing/docs/how-to/budgets-programmatic-notifications) ·
+[Publisher identity](https://docs.cloud.google.com/organization-policy/restrict-domains)
+
+### BigQuery billing export
+
+Enable BigQuery, create a dataset in the emulator, and set the following in the gcp-local JSON
+config. This setting is local to gcp-local.
+
+```json
+{"billing":{"export_dataset":"projects/my-project/datasets/billing"}}
+```
+
+On service ticks, billing publishes recorded usage in batches to
+`gcp_billing_export_v1_<ACCOUNT>`, replacing account ID hyphens with underscores. The first export
+to a dataset includes existing records. The schema includes `billing_account_id`, `project`
+(ID and number), `service` and `sku` (ID and description), `usage` (amount and unit in usage and
+pricing units), `cost`, `cost_type`, `currency`, `currency_conversion_rate`, `invoice.month`,
+`labels` (key and value), `credits` (type and amount), and usage start, usage end and export
+timestamps. Export retries use stable insert IDs. [Standard usage cost schema](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage)
 
 ## Terraform and OpenTofu
 
@@ -1732,13 +1789,49 @@ global HTTPS, regional internal HTTP, TCP proxy and passthrough listeners.
 
 ## Networks
 
-VPC networks, subnetworks, firewall rules, routers with Cloud NAT, routes, peerings and reserved
-addresses are stored, so a config that builds a network applies and destroys as it does in Google
-Cloud, with the same rules: a network can't be deleted while a subnetwork, rule or address uses it,
-and a peering is `ACTIVE` once both networks have one. Nothing carries traffic. An internal address
-gets the next free IP in its subnetwork; an external one is `127.0.0.1`. Regions and zones are
-Google Cloud's, and the default service accounts Google creates in every project (Compute Engine's
-and App Engine's) exist without being created.
+Compute stores VPC networks, routes, addresses, peerings, firewalls and Cloud Routers with
+NAT and BGP configuration. A new auto-mode network gets one subnetwork per available region
+using [Google's published ranges](https://cloud.google.com/vpc/docs/subnets#ip-ranges).
+Switching to custom mode keeps the subnetworks. Legacy networks use a single IPv4 range.
+Subnetwork creation, updates and range expansion check primary and secondary ranges against
+the local VPC and exchanged peering ranges. REST PATCH accepts empty arrays and null to clear
+fields.
+
+Google's Compute clients can read effective firewall rules for a network or VM interface.
+Hierarchical firewall policies are evaluated from the organization down through folders.
+Global and regional network policies follow the VPC's classic firewall enforcement setting.
+Firewall rule evaluation here determines the rules and their order for the API response.
+
+HA VPN, classic and external gateways, tunnels, Interconnects and VLAN attachments are
+stored. HA VPN gateways get two interface addresses. A tunnel reports `ESTABLISHED` when a
+matching local HA VPN tunnel peers back. Interconnect attachments expose their provisioning state
+and partner pairing key. VPN, Interconnect, VPC routes, NAT and firewall settings do not
+configure packet routing or filtering between containers.
+
+A Shared VPC service project can create VMs on its host project's subnetworks.
+With IAM enforcement enabled, VM creation requires `compute.subnetworks.use` on the host
+subnetwork. Private Service Connect stores service attachments and endpoints, including Google
+APIs bundles. Accepted service-attachment endpoints can relay TCP connections to the producer's
+local internal load-balancer listener. Google APIs bundles and UDP PSC endpoints store their
+configuration only. The [network Terraform example](examples/gcp/terraform/network) exercises
+these control-plane resources alongside the existing VPC and peering configuration.
+
+### Service Usage
+
+The gateway serves Service Usage at `/service_usage/v1/` and consumer quotas at
+`/service_usage/v1beta1/`. Service lists include the local API catalog, common Google APIs,
+and each project's recorded service states. Projects start with Google's documented default
+services. Enabling a service also enables its modeled dependencies. Disabling a service with
+enabled dependents requires `disableDependentServices` and disables those dependents as well.
+The API accepts `checkIfServiceHasUsage` without checking recent activity.
+
+Consumer quota overrides are persisted and reflected in the quota metrics and limits API.
+They do not rate-limit local requests. The [IAM Terraform example](examples/gcp/terraform/iam)
+includes service enablement and a consumer quota override.
+
+Set `"service_usage": {"enforce": true}` in the config to check project API state on supported
+REST and gRPC request paths. Requests to a disabled service return `403 SERVICE_DISABLED`
+with Google-style `ErrorInfo`. The setting defaults to false and is independent of IAM enforcement.
 
 ### Certificates, VPC Access connectors and service connection policies
 
@@ -1846,13 +1939,13 @@ service's, the project's for everything):
 - **Checked**: Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks, IAM, Cloud Run (the Admin
   API; invoking a service is checked as before), Cloud Run functions, Cloud Scheduler, Workflows,
   Eventarc, Memorystore for Redis, AlloyDB, Dataproc, GKE, Cloud Logging, Cloud Monitoring, Artifact
-  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Cloud DNS, BigQuery,
+  Registry (the API; the Docker registry has its own sign-in), Compute Engine, Service Usage, Cloud DNS, BigQuery,
   Firestore, Datastore, Spanner and Bigtable, including the data planes: documents and entities,
   sessions and queries, rows, and BigQuery jobs with the tables they read and write.
 - **Not checked**: the Cloud SQL Admin API (its connectors are checked as before), Cloud Run's v1
   endpoints (domain mappings, Knative services) and its source builds, the
   Firestore emulator's own endpoints (rules, event delivery), Cloud Billing, Certificate Manager,
-  Service Usage, VPC Access, Network Connectivity, Vertex AI and the console.
+  VPC Access, Network Connectivity, Vertex AI and the console.
 
 **Where the permissions come from.** Google names a method's permission from its service, the kind of
 resource and the verb: `google.cloud.run.v2.Services.GetService` needs `run.services.get`, `RunJob` needs

@@ -48,6 +48,12 @@ resource "google_pubsub_topic" "budget" {
   name = "budget-notifications"
 }
 
+resource "google_pubsub_topic_iam_member" "budget_publisher" {
+  topic  = google_pubsub_topic.budget.name
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+}
+
 resource "google_billing_budget" "monthly" {
   billing_account = data.google_billing_account.local.id
   display_name    = "Team monthly budget"
@@ -60,7 +66,12 @@ resource "google_billing_budget" "monthly" {
   }
 
   threshold_rules {
-    threshold_percent = 0.8
+    threshold_percent = 0.5
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  threshold_rules {
+    threshold_percent = 0.9
     spend_basis       = "CURRENT_SPEND"
   }
 

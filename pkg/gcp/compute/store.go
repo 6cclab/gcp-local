@@ -193,6 +193,13 @@ type resourceWriter interface {
 
 // ---- Storage ----
 
+func (c collection[T]) database(project string) (*sql.DB, error) {
+	if c.name == hierarchyFirewallStore {
+		return c.s.hierarchicalFirewallDB()
+	}
+	return c.s.db(project)
+}
+
 func (c collection[T]) load(db resourceReader, scope, name string) (T, bool, error) {
 	var spec string
 	err := db.QueryRow(`SELECT spec FROM compute_resources WHERE collection = ? AND scope = ? AND name = ?`, c.name, scope, name).Scan(&spec)
@@ -230,7 +237,7 @@ func (c collection[T]) get(project, region, name string) (T, error) {
 	}
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return zero, err
 	}
@@ -247,7 +254,7 @@ func (c collection[T]) list(project, region string) ([]T, error) {
 	}
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +264,7 @@ func (c collection[T]) list(project, region string) ([]T, error) {
 func (c collection[T]) listAll(project string) ([]T, error) {
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +311,7 @@ func (c collection[T]) insert(project, region string, in T) (*computepb.Operatio
 	scope := scopeOf(region)
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +344,7 @@ func (c collection[T]) change(project, region, name, opType string, fn func(res 
 	scope := scopeOf(region)
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +431,7 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 	scope := scopeOf(region)
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
-	db, err := c.s.db(project)
+	db, err := c.database(project)
 	if err != nil {
 		return nil, err
 	}
@@ -436,6 +443,9 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 		return nil, notFound(project, scope, c.name, name)
 	}
 	link := strField(res, "self_link")
+	if policy, ok := any(res).(*computepb.FirewallPolicy); ok && len(policy.Associations) != 0 {
+		return nil, status.Error(codes.FailedPrecondition, "Remove the firewall policy associations before deleting it.")
+	}
 	if user, err := c.s.userOfLocked(db, link); err != nil {
 		return nil, err
 	} else if user != "" {
@@ -454,6 +464,8 @@ func (c collection[T]) delete(project, region, name string) (*computepb.Operatio
 var refFields = map[string]bool{
 	"target": true, "default_service": true, "service": true, "backend_service": true, "group": true,
 	"url_map": true, "ssl_certificates": true, "ssl_policy": true, "health_checks": true, "security_policy": true, "edge_security_policy": true, "backup_pool": true,
+	"vpn_gateway": true, "target_vpn_gateway": true, "peer_gcp_gateway": true, "peer_external_gateway": true,
+	"router": true, "interconnect_attachment": true, "linked_vpn_tunnel": true, "linked_interconnect_attachment": true, "interconnect": true, "target_service": true, "nat_subnets": true, "attachment_target": true,
 	"network": true, "subnetwork": true, "instance_template": true,
 }
 
@@ -489,7 +501,14 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 // managed lists the collections gcp-local stores, whose references it
 // can check.
 var managed = map[string]bool{
-	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
+	"interconnects":           true,
+	"serviceAttachments":      true,
+	"interconnectAttachments": true,
+	"vpnTunnels":              true,
+	"externalVpnGateways":     true,
+	"targetVpnGateways":       true,
+	"vpnGateways":             true,
+	"addresses":               true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
 	"targetTcpProxies": true, "targetSslProxies": true, "targetGrpcProxies": true, "targetPools": true, "securityPolicies": true,
 	"urlMaps": true, "backendServices": true, "backendBuckets": true, "networkEndpointGroups": true, "sslCertificates": true,
 	"healthChecks": true, "httpHealthChecks": true, "httpsHealthChecks": true, "sslPolicies": true, "instanceGroups": true,
@@ -530,6 +549,10 @@ func (s *Service) checkRefsLocked(project string, m proto.Message) error {
 
 // userOfLocked returns a resource in the project that references link, or "".
 func (s *Service) userOfLocked(db *sql.DB, link string) (string, error) {
+	return s.userOfExceptLocked(db, link, nil)
+}
+
+func (s *Service) userOfExceptLocked(db *sql.DB, link string, ignored map[string]bool) (string, error) {
 	rows, err := db.Query(`SELECT collection, spec FROM compute_resources`)
 	if err != nil {
 		return "", err
@@ -549,8 +572,8 @@ func (s *Service) userOfLocked(db *sql.DB, link string) (string, error) {
 		}
 		used := false
 		walkRefs(m.ProtoReflect(), func(get func() string, _ func(string)) { used = used || get() == link })
-		if used {
-			return strField(m, "self_link"), nil
+		if user := strField(m, "self_link"); used && !ignored[user] {
+			return user, nil
 		}
 	}
 	return "", rows.Err()
@@ -559,6 +582,22 @@ func (s *Service) userOfLocked(db *sql.DB, link string) (string, error) {
 // newOf makes an empty resource of a collection.
 func newOf(coll string) (proto.Message, bool) {
 	switch coll {
+	case "interconnects":
+		return &computepb.Interconnect{}, true
+	case "firewallPolicies":
+		return &computepb.FirewallPolicy{}, true
+	case "serviceAttachments":
+		return &computepb.ServiceAttachment{}, true
+	case "interconnectAttachments":
+		return &computepb.InterconnectAttachment{}, true
+	case "vpnTunnels":
+		return &computepb.VpnTunnel{}, true
+	case "externalVpnGateways":
+		return &computepb.ExternalVpnGateway{}, true
+	case "targetVpnGateways":
+		return &computepb.TargetVpnGateway{}, true
+	case "vpnGateways":
+		return &computepb.VpnGateway{}, true
 	case "addresses":
 		return &computepb.Address{}, true
 	case "instances":
@@ -619,6 +658,9 @@ func (s *Service) opLocked(db resourceWriter, project, region, opType, target st
 		SelfLink: proto.String(selfLink(project, scope, "operations", name)),
 	}
 	setResourceScope(project, scope, op)
+	if project == hierarchyFirewallStore {
+		op.SelfLink = proto.String(linkPrefix + "locations/global/operations/" + name)
+	}
 	data, err := protojson.Marshal(op)
 	if err != nil {
 		return nil, err
