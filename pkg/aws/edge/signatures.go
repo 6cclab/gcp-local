@@ -37,7 +37,12 @@ func (e *Edge) verify(r *http.Request, service string, id awslocal.Identity, iss
 		}
 		return &signature.Error{Code: "InvalidClientTokenId", Message: "The security token included in the request is invalid."}
 	}
-	return signature.Verify(r, signingName(service), credential, e.signatureClock())
+	name := signingName(service)
+	// S3 also answers to the names directory buckets and Object Lambda sign with.
+	if scope, ok := protocol.SigningScope(r); ok && service == "s3" && (scope.Service == "s3express" || scope.Service == "s3-object-lambda") {
+		name = scope.Service
+	}
+	return signature.Verify(r, name, credential, e.signatureClock())
 }
 
 // signingName is the service name clients sign a routed service's requests
