@@ -5,11 +5,13 @@ package compute
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"regexp"
 	"strings"
@@ -25,6 +27,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	"gcp-local/pkg/gcp/certmanager"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/rest"
 	"gcp-local/pkg/local"
@@ -52,7 +55,7 @@ CREATE TABLE compute_ports (
 	forwarding_rule TEXT PRIMARY KEY,
 	port            INTEGER NOT NULL
 );
-`, vmSchema}
+`, vmSchema, negEndpointsMigration}
 
 // Backends are the gcp-local services a load balancer sends requests to.
 // Each serves its resources at /{project}/{region}/{name}/..., and Cloud
@@ -72,15 +75,21 @@ type Options struct {
 	// PortBase is the first port load balancers take; 0 means any free port.
 	PortBase int
 	// Now is the clock; nil means time.Now.
-	Now func() time.Time
+	Now            func() time.Time
+	Random         func(int) int
+	Sleep          func(context.Context, time.Duration) error
+	CertificateMap func(link, host string) ([]certmanager.TLSMaterial, error)
 }
 
 // Service serves the Compute API and manages VM containers and load balancers.
 type Service struct {
-	opts     Options
-	stateDir string
-	vm       vmState
-	seq      atomic.Uint64
+	opts         Options
+	stateDir     string
+	vm           vmState
+	seq          atomic.Uint64
+	certMu       sync.Mutex
+	managedCerts map[string]*tls.Certificate
+	traffic      lbTraffic
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB
@@ -111,13 +120,19 @@ type Service struct {
 
 // Open opens the service and starts the load balancers stored in stateDir.
 func Open(stateDir string, opts Options) (*Service, error) {
+	if opts.Random == nil {
+		opts.Random = rand.IntN
+	}
+	if opts.Sleep == nil {
+		opts.Sleep = sleepRequest
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
 	if opts.ListenHost == "" {
 		opts.ListenHost = "127.0.0.1"
 	}
-	s := &Service{opts: opts, stateDir: stateDir, dbs: map[string]*sql.DB{}, listeners: map[string]*listener{}}
+	s := &Service{opts: opts, stateDir: stateDir, dbs: map[string]*sql.DB{}, listeners: map[string]*listener{}, managedCerts: map[string]*tls.Certificate{}}
 	s.addresses = collection[*computepb.Address]{s, "addresses", "compute#address", "address", func() *computepb.Address { return &computepb.Address{} }, prepareAddress}
 	s.rules = collection[*computepb.ForwardingRule]{s, "forwardingRules", "compute#forwardingRule", "forwarding rule", func() *computepb.ForwardingRule { return &computepb.ForwardingRule{} }, s.prepareRule}
 	s.httpProxies = collection[*computepb.TargetHttpProxy]{s, "targetHttpProxies", "compute#targetHttpProxy", "target HTTP proxy", func() *computepb.TargetHttpProxy { return &computepb.TargetHttpProxy{} }, prepareHTTPProxy}
@@ -161,6 +176,8 @@ func Open(stateDir string, opts Options) (*Service, error) {
 
 // Close stops the load balancers and closes the databases.
 func (s *Service) Close() error {
+	s.traffic.tickMu.Lock()
+	defer s.traffic.tickMu.Unlock()
 	s.closeVMs()
 	s.lbMu.Lock()
 	for _, l := range s.listeners {
@@ -208,7 +225,7 @@ func (s *Service) Handler() (http.Handler, error) {
 		"GlobalAddresses": &globalAddresses{s: s}, "GlobalForwardingRules": &globalRules{s: s},
 		"TargetHttpProxies": &httpProxies{s: s}, "TargetHttpsProxies": &httpsProxies{s: s},
 		"UrlMaps": &urlMaps{s: s}, "BackendServices": &backendServices{s: s}, "BackendBuckets": &backendBuckets{s: s},
-		"RegionNetworkEndpointGroups": &regionNEGs{s: s}, "SslCertificates": &sslCertificates{s: s},
+		"NetworkEndpointGroups": &zonalNEGs{s: s}, "RegionNetworkEndpointGroups": &regionNEGs{s: s}, "SslCertificates": &sslCertificates{s: s},
 		"GlobalOperations": &globalOperations{s: s}, "RegionOperations": &regionOperations{s: s},
 		"Networks": &networks{s: s}, "Subnetworks": &subnetworks{s: s}, "Firewalls": &firewalls{s: s},
 		"Routers": &routers{s: s}, "Routes": &routes{s: s}, "Addresses": &addresses{s: s},
@@ -410,8 +427,20 @@ func prepareURLMap(_, scope string, m *computepb.UrlMap) error {
 						return status.Errorf(codes.InvalidArgument, "Invalid regex_match %q: %v.", mr.GetRegexMatch(), err)
 					}
 				}
+				rewrite := rr.GetRouteAction().GetUrlRewrite().GetPathTemplateRewrite()
 				if mr.PathTemplateMatch != nil {
-					return status.Error(codes.Unimplemented, "gcp-local doesn't match path templates (path_template_match) in route rules.")
+					if scope != "global" {
+						return status.Error(codes.Unimplemented, "Path template matches are supported on global URL maps.")
+					}
+					re, err := pathTemplate(mr.GetPathTemplateMatch())
+					if err == nil {
+						err = validateTemplateRewrite(re, rewrite)
+					}
+					if err != nil {
+						return status.Error(codes.InvalidArgument, err.Error())
+					}
+				} else if rewrite != "" {
+					return status.Error(codes.InvalidArgument, "A path template rewrite requires a path template match.")
 				}
 			}
 		}
@@ -440,13 +469,16 @@ func prepareBackendService(project, scope string, b *computepb.BackendService) e
 	}
 	for _, be := range b.Backends {
 		g, ok := parseRef(be.GetGroup())
-		if ok && g.Collection != "networkEndpointGroups" {
-			return status.Errorf(codes.Unimplemented, "gcp-local's backend services take serverless network endpoint groups, not %s.", g.Collection)
+		if !ok || (g.Collection != "networkEndpointGroups" && g.Collection != "instanceGroups") {
+			return status.Error(codes.InvalidArgument, "A backend must reference an instance group or network endpoint group.")
 		}
-		if scope != "global" && (!ok || g.Scope != scope || g.Project != project) {
+		if scope != "global" && g.Collection != "networkEndpointGroups" {
+			return status.Error(codes.Unimplemented, "Regional backend services take serverless network endpoint groups.")
+		}
+		if scope != "global" && (g.Scope != scope || g.Project != project) {
 			return status.Error(codes.InvalidArgument, "Use a regional serverless network endpoint group in the same project. For a regional backend service, use a group in the same region.")
 		}
-		if len(b.HealthChecks) != 0 {
+		if g.Collection == "networkEndpointGroups" && strings.HasPrefix(g.Scope, "regions/") && len(b.HealthChecks) != 0 {
 			return status.Error(codes.InvalidArgument, "Backend services with serverless NEG backends must not have a health check.")
 		}
 		def(&be.BalancingMode, "UTILIZATION")
@@ -465,17 +497,21 @@ func prepareBackendBucket(_, _ string, b *computepb.BackendBucket) error {
 }
 
 func prepareNEG(_, scope string, n *computepb.NetworkEndpointGroup) error {
-	if !strings.HasPrefix(scope, "regions/") {
-		return status.Error(codes.Unimplemented, "gcp-local emulates regional serverless network endpoint groups only.")
+	if strings.HasPrefix(scope, "zones/") {
+		def(&n.NetworkEndpointType, "GCE_VM_IP_PORT")
+		if n.Size == nil {
+			n.Size = proto.Int32(0)
+		}
+		return nil
 	}
 	def(&n.NetworkEndpointType, "SERVERLESS")
 	switch {
 	case n.GetNetworkEndpointType() != "SERVERLESS":
 		return status.Errorf(codes.Unimplemented, "gcp-local routes to serverless network endpoint groups (Cloud Run, functions), not %s.", n.GetNetworkEndpointType())
-	case n.CloudRun != nil && n.CloudRun.GetService() != "":
-	case n.CloudFunction != nil && n.CloudFunction.GetFunction() != "":
+	case n.CloudRun != nil && (n.CloudRun.GetService() != "" || n.CloudRun.GetUrlMask() != ""):
+	case n.CloudFunction != nil && (n.CloudFunction.GetFunction() != "" || n.CloudFunction.GetUrlMask() != ""):
 	case n.CloudRun != nil || n.CloudFunction != nil:
-		return status.Error(codes.Unimplemented, "gcp-local routes serverless network endpoint groups to a named Cloud Run service or function, not by URL mask.")
+		return status.Error(codes.InvalidArgument, "A serverless network endpoint group needs a service name or URL mask.")
 	case n.AppEngine != nil:
 		return status.Error(codes.Unimplemented, "gcp-local doesn't emulate App Engine.")
 	default:
@@ -511,7 +547,11 @@ func prepareCert(_, scope string, c *computepb.SslCertificate) error {
 		}
 		c.ExpireTime = proto.String(cert.NotAfter.Format(timeFormat))
 		c.SubjectAlternativeNames = cert.DNSNames
-		c.PrivateKey = nil // Compute never returns it
+		if scope != "global" {
+			c.PrivateKey = nil
+		} else if _, err := tls.X509KeyPair([]byte(c.GetCertificate()), []byte(c.GetPrivateKey())); err != nil {
+			return status.Errorf(codes.InvalidArgument, "Invalid SSL certificate or private key: %v.", err)
+		}
 	default:
 		return status.Error(codes.InvalidArgument, "The SSL certificate needs a certificate and private key, or managed domains.")
 	}
@@ -631,6 +671,12 @@ func (x *httpsProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapTarget
 func (x *httpsProxies) SetSslCertificates(_ context.Context, r *computepb.SetSslCertificatesTargetHttpsProxyRequest) (*computepb.Operation, error) {
 	return x.s.tlsProxies.change(r.GetProject(), "", r.GetTargetHttpsProxy(), "setSslCertificates", func(p *computepb.TargetHttpsProxy) error {
 		p.SslCertificates = r.GetTargetHttpsProxiesSetSslCertificatesRequestResource().GetSslCertificates()
+		return nil
+	})
+}
+func (x *httpsProxies) SetCertificateMap(_ context.Context, r *computepb.SetCertificateMapTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.change(r.GetProject(), "", r.GetTargetHttpsProxy(), "setCertificateMap", func(p *computepb.TargetHttpsProxy) error {
+		p.CertificateMap = proto.String(r.GetTargetHttpsProxiesSetCertificateMapRequestResource().GetCertificateMap())
 		return nil
 	})
 }
@@ -757,10 +803,17 @@ func (x *sslCertificates) Insert(_ context.Context, r *computepb.InsertSslCertif
 	return x.s.certs.insert(r.GetProject(), "", r.GetSslCertificateResource())
 }
 func (x *sslCertificates) Get(_ context.Context, r *computepb.GetSslCertificateRequest) (*computepb.SslCertificate, error) {
-	return x.s.certs.get(r.GetProject(), "", r.GetSslCertificate())
+	cert, err := x.s.certs.get(r.GetProject(), "", r.GetSslCertificate())
+	if cert != nil {
+		cert.PrivateKey = nil
+	}
+	return cert, err
 }
 func (x *sslCertificates) List(_ context.Context, r *computepb.ListSslCertificatesRequest) (*computepb.SslCertificateList, error) {
 	items, err := x.s.certs.list(r.GetProject(), "")
+	for _, cert := range items {
+		cert.PrivateKey = nil
+	}
 	return &computepb.SslCertificateList{Kind: proto.String("compute#sslCertificateList"), Items: items}, err
 }
 func (x *sslCertificates) Delete(_ context.Context, r *computepb.DeleteSslCertificateRequest) (*computepb.Operation, error) {

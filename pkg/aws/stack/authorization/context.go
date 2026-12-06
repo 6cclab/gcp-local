@@ -7,21 +7,31 @@ import (
 )
 
 var conditionFields = map[string]string{
-	"organizations:PolicyType":      "PolicyType",
-	"account:AlternateContactTypes": "AlternateContactType",
-	"cloudwatch:namespace":          "Namespace",
-	"iam:PolicyARN":                 "PolicyArn",
-	"iam:PermissionsBoundary":       "PermissionsBoundary",
-	"kms:KeySpec":                   "KeySpec",
-	"kms:KeyUsage":                  "KeyUsage",
-	"kms:KeyOrigin":                 "Origin",
-	"kms:EncryptionAlgorithm":       "EncryptionAlgorithm",
-	"kms:SigningAlgorithm":          "SigningAlgorithm",
-	"kms:MessageType":               "MessageType",
-	"kms:MacAlgorithm":              "MacAlgorithm",
-	"ssm:Overwrite":                 "Overwrite",
-	"ssm:Recursive":                 "Recursive",
-	"ssm:WithDecryption":            "WithDecryption",
+	"cloudwatch:namespace":                  "Namespace",
+	"iam:PolicyARN":                         "PolicyArn",
+	"iam:PermissionsBoundary":               "PermissionsBoundary",
+	"kms:KeySpec":                           "KeySpec",
+	"kms:KeyUsage":                          "KeyUsage",
+	"kms:KeyOrigin":                         "Origin",
+	"kms:EncryptionAlgorithm":               "EncryptionAlgorithm",
+	"kms:SigningAlgorithm":                  "SigningAlgorithm",
+	"kms:MessageType":                       "MessageType",
+	"kms:MacAlgorithm":                      "MacAlgorithm",
+	"elasticloadbalancing:ListenerProtocol": "Protocol",
+	"elasticloadbalancing:SecurityPolicy":   "SslPolicy",
+	"elasticloadbalancing:Scheme":           "Scheme",
+	"elasticloadbalancing:SecurityGroup":    "SecurityGroups",
+	"elasticloadbalancing:Subnet":           "Subnets",
+	"ssm:Overwrite":                         "Overwrite",
+	"ssm:Recursive":                         "Recursive",
+	"ssm:WithDecryption":                    "WithDecryption",
+	"autoscaling:MinSize":                   "MinSize",
+	"autoscaling:MaxSize":                   "MaxSize",
+	"autoscaling:LaunchConfigurationName":   "LaunchConfigurationName",
+	"autoscaling:LoadBalancerNames":         "LoadBalancerNames",
+	"autoscaling:TargetGroupARNs":           "TargetGroupARNs",
+	"organizations:PolicyType":              "PolicyType",
+	"account:AlternateContactTypes":         "AlternateContactType",
 }
 
 // ConditionInputs supplies modeled request parameters for condition keys
@@ -29,6 +39,22 @@ var conditionFields = map[string]string{
 func ConditionInputs(action string, fields map[string]any, context map[string][]string) {
 	if strings.HasPrefix(action, "route53:") {
 		route53Conditions(action, fields, context)
+	}
+	if strings.HasPrefix(action, "autoscaling:") {
+		if zones, ok := fields["VPCZoneIdentifier"].(string); ok {
+			context["autoscaling:VPCZoneIdentifiers"] = strings.Split(zones, ",")
+		}
+		template, _ := fields["LaunchTemplate"].(map[string]any)
+		if mixed, ok := fields["MixedInstancesPolicy"].(map[string]any); ok {
+			if launch, ok := mixed["LaunchTemplate"].(map[string]any); ok {
+				template, _ = launch["LaunchTemplateSpecification"].(map[string]any)
+			}
+		}
+		if template != nil {
+			version, _ := template["Version"].(string)
+			number, err := strconv.Atoi(version)
+			context["autoscaling:LaunchTemplateVersionSpecified"] = []string{strconv.FormatBool(err == nil && number > 0)}
+		}
 	}
 	for _, key := range Conditions(action) {
 		field, ok := conditionFields[key]

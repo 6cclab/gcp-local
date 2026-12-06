@@ -90,7 +90,7 @@ var aliases = map[string]map[string]string{
 		"DeleteBucketPublicAccessBlock":       "s3:PutBucketPublicAccessBlock",
 		"DeleteBucketTagging":                 "s3:PutBucketTagging",
 	},
-	"lambda": {"Invoke": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
+	"lambda": {"Invoke": "lambda:InvokeFunction", "InvokeWithResponseStream": "lambda:InvokeFunction", "GetLayerVersionByArn": "lambda:GetLayerVersion"},
 }
 
 func InputMap(in any) map[string]any {
@@ -127,6 +127,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 					continue
 				}
 			}
+			if service == "elasticloadbalancing" && name == "CreateLoadBalancer" {
+				suffix := ":loadbalancer/app/"
+				if fields["Type"] == "network" {
+					suffix = ":loadbalancer/net/"
+				}
+				if !strings.Contains(template, suffix) {
+					continue
+				}
+			}
 			if !strings.HasPrefix(template, "arn:") {
 				continue
 			}
@@ -136,10 +145,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 			}
 			params := placeholder.FindAllStringSubmatch(template, -1)
 			// A supplied ARN carries owner, region and resource type.
+			resolved := false
 			for _, value := range append(append(append(stringsFrom(fields["ResourceArn"]), stringsFrom(fields["resourceArn"])...), stringsFrom(fields["ARN"])...), stringsFrom(fields["Arn"])...) {
 				if fits(template, value) {
 					result = append(result, value)
+					resolved = true
 				}
+			}
+			if service == "autoscaling" && resolved {
+				continue
 			}
 			for _, param := range params {
 				for _, text := range stringsFrom(fields[param[1]]) {
@@ -161,6 +175,10 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 				case "Account":
 					if len(values) == 0 {
 						values = []string{caller.Account}
+					}
+				case "GroupId", "LaunchConfigurationId":
+					if service == "autoscaling" && len(values) == 0 {
+						values = []string{"*"}
 					}
 				case "Id":
 					// A stack's ARN ends in an ID no request carries: a call

@@ -299,31 +299,29 @@ Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is 
 - **Services** — `google_cloud_run_v2_service` deploys a user's image, as Cloud Run does
 
 Built:
-- **Cloud Run Admin API v2** (gRPC and REST on port 9006): services (create, get, list, update,
-  delete, all as long-running operations, `validate_only` included), revisions (get, list), IAM
-  policies on services (stored, not checked), and operations (get, list, wait) under `/v2/`.
-- **Deploying**: the image is pulled (a local image is used as is), so a missing image fails the
-  deploy, as in Cloud Run. A template change makes a revision named like `web-00002-abc`; other
-  changes (labels, say) don't. An update while a deploy runs is refused. Defaults Cloud Run fills in
-  come back the same (port 8080, 1 CPU and 512Mi, a 300s timeout, the compute service account, all
-  traffic to the latest revision), so a plan after apply shows no changes.
-- **Running**: one container per service, started by its first request, with the image's own
-  platform, the template's port, command, arguments and environment variables, and secret variables
-  read from Secret Manager. The container also gets `K_SERVICE`, `K_REVISION`, `K_CONFIGURATION`,
-  `GOOGLE_CLOUD_PROJECT` and the emulator variables. Requests reach it at
-  `/PROJECT/REGION/SERVICE/…` and at the root of `SERVICE.REGION.PROJECT.localhost`, with the
-  template's timeout.
-- **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
-  proxy) moved to `pkg/containers`, and long-running operations to `pkg/gcp/lro`. Every container is
-  labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
-  killed stack left behind.
-- **IaC**: `examples/gcp/terraform/run`: a service with a service account, a plain and a secret
-  environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
+- **Cloud Run Admin API**: v2 REST and gRPC on port 9006 for services, revisions, operations, and
+  service IAM policies. The v1 API serves domain mappings and the service deployment paths used by
+  gcloud. The revision delete operation removes revisions that are eligible for deletion.
+- **Revisions and serving**: an image or template change creates a revision. Local images are used
+  as-is and other images are pulled. Requests reach the service by path or `*.localhost` host.
+  Traffic weights select immutable revisions, and tagged URLs can reach revisions at 0%. The API
+  reports resolved traffic statuses.
+- **Instances**: sidecars share the ingress container's network namespace. Dependency order and
+  startup probes gate readiness. Liveness probes replace unhealthy instances. The shared HTTP
+  container pool honors request concurrency and maximum instances, keeps revision minimums warm,
+  queues at capacity, and stops spare instances when idle.
+- **Volumes**: in-memory empty directories, Secret Manager files, Cloud Storage bucket directories,
+  and Cloud SQL sockets. Cloud Storage writes go directly to generation files. An NFS mount fails
+  startup with a specific error. VPC access and Direct VPC egress are stored without a data plane.
+- **Access**: invoker IAM consumes gcp-local-issued ID tokens. Internal ingress distinguishes
+  local service callers and the local load balancer. Domain mapping status includes DNS records.
+- **Source builds**: staged Dockerfile archives build in Docker and push to local Artifact Registry.
+  Cloud Run serves build submission and the Cloud Build status polling used for that flow.
+- **IaC**: `examples/gcp/terraform/run` covers service IAM, sidecars, volumes, probes, scaling, a
+  tagged traffic split after a second deployment, and a domain mapping.
 
-Not emulated: more than one container per service (sidecars), volumes other than Cloud SQL's, traffic splits and tags that
-take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappings, scaling (one
-container serves every request; instance counts and concurrency are stored only), probes, VPC
-access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
+Cloud Run jobs are implemented separately. Worker pools, GPUs, and Cloud Run for Anthos are
+outside the emulator.
 
 ### Phase 7: Firestore
 - **Firestore** — documents, queries, transactions and listeners, for client libraries and IaC
@@ -395,11 +393,19 @@ Built:
 - **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
-Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
-active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
-groups, App Engine, path template matches and rewrites, regional and internal load balancers,
-target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
-retries, fault injection, mirroring, CORS policies and session affinity.
+Built (global external load balancer extension): HTTPS forwarding rules terminate TLS with SNI,
+self-managed certificates, managed certificates issued by the local CA (`lb-ca.pem` in the state
+directory), Certificate Manager maps and SSL policies. VM instance groups and zonal
+`GCE_VM_IP_PORT` endpoints receive traffic over published ports. Health checks run on Compute's tick
+and backend service `getHealth` reports their state. Traffic excludes unhealthy endpoints while
+healthy endpoints are available. Serverless NEG URL masks, path templates, retries, CORS, cookie
+and header affinity, client IP affinity, fault injection and mirroring are implemented. The
+`loadbalancer-vm` Terraform example covers the global Compute resources.
+
+Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
+backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
+this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
+without enforcement.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -457,15 +463,39 @@ Built:
   body without one; Cloud Tasks' headers (`User-Agent: Google-Cloud-Tasks`, `X-CloudTasks-QueueName`,
   `TaskName`, `TaskRetryCount`, `TaskExecutionCount`, `TaskETA`, `TaskPreviousResponse`,
   `TaskRetryReason`); the queue's HTTP target overrides (URI, method, headers, tokens); and for OIDC,
-  an ID token with Google's claims (audience defaulting to the URL), not signed by Google.
-- **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks.
+  an ID token with Google's claims (audience defaulting to the URL), signed (see Signed OIDC tokens).
+- **Names**: a finished or deleted task's name stays taken for an hour, as in Cloud Tasks. A deleted
+  queue's name stays taken for seven days, on the service clock (`FAILED_PRECONDITION`, as Cloud Tasks
+  answers); the wait survives a restart.
+- **Signed OIDC tokens** (`pkg/gcp/oidc`, shared with Cloud Scheduler): one RSA key gcp-local keeps as
+  `oidc.key` in the state directory signs every task and job ID token (RS256, `iss`
+  `https://accounts.google.com`, Google's claims). The gateway serves its public half as a JWKS at
+  `/oauth2/v3/certs`, the path Google's libraries read. Google's Go validator
+  (`google.golang.org/api/idtoken`) takes no certs-URL option: its URL is fixed, so point its HTTP
+  client at the gateway (a transport that rewrites the host; the tests do). `Signer.VerifyOIDC(token,
+  audience)` checks a token in-process, for Cloud Run services and functions that check invokers.
+  One key signs for every service account (Google signs with its own keys, not per account); a token
+  from before `oidc.key` was deleted stops verifying. Eventarc's tokens are still unsigned.
+- **Batch operations**: `BatchCreateTasks` and `BatchDeleteTasks` return operations that are done when
+  the request returns (`projects/P/locations/L/operations/ID`, readable through the Operations API,
+  gRPC and REST). Each request is tried on its own: metadata lists failures by position
+  (`PARTIALLY_SUCCEEDED`), and when all fail the operation ends with the first error. `request_id` is
+  accepted and not used to deduplicate.
+- **Task log**: a queue with `stackdriver_logging_config.sampling_ratio` writes an `attemptDispatchLog`
+  entry when an attempt is sent and an `attemptResponseLog` entry when it ends (status, retry time) to
+  `cloudtasks.googleapis.com/task_operations_log` in Cloud Logging, resource `cloud_tasks_queue`,
+  with the `google.cloud.tasks.logging.v1.TaskActivityLog` payload. An attempt is logged when a roll
+  (injectable) is under the ratio; 1 logs all, 0 none. Written only when Cloud Logging runs.
+- **CMEK**: `GetCmekConfig` and `UpdateCmekConfig` on `projects/P/locations/L/cmekConfig`. The key must
+  exist in gcp-local's Cloud KMS and be an encryption key with an enabled primary version
+  (`kms.Service.CheckKey`); an empty key turns CMEK off. Stored and returned, not applied: stored
+  tasks aren't encrypted with it.
 - **IaC**: `examples/gcp/terraform/tasks`: a queue with rate limits, a retry policy and logging, and an
   enqueuer IAM member. Its acceptance check sends a task to gcp-local's Cloud Storage upload URL
   and waits for the object.
 
-Not emulated: App Engine tasks and routing, the seven-day wait before a deleted queue's name can be
-reused (it's free at once), signed OIDC tokens, `BatchCreateTasks` and `BatchDeleteTasks`, CMEK, and
-task logging.
+Not emulated: App Engine tasks and routing, encrypting stored tasks with the CMEK key (the config is
+stored and the key checked), and deduplicating batches by `request_id`.
 
 ### Phase 11: Cloud Scheduler
 - **Cron jobs** — HTTP and Pub/Sub targets on a schedule
@@ -478,16 +508,28 @@ Built:
 - **Scheduling**: unix-cron (five fields, names, ranges, lists, steps; day of month and day of week
   match either, as in cron) through `robfig/cron`, in the job's IANA time zone (`time/tzdata` is
   embedded). One loop runs due jobs on an injected clock; a paused job skips its runs; `RunJob` runs
-  any job now. Runs missed while gcp-local is stopped are skipped.
+  any job now. Runs missed while gcp-local is stopped are skipped: Google doesn't catch up either
+  (its schedule docs describe one exception, re-enabling the Cloud Scheduler API itself, where a job
+  that failed to run in the interim runs at once; gcp-local has no such state). Decided on the docs,
+  not on a running service.
+- **App Engine cron.yaml syntax** (`pkg/gcp/scheduler/legacy.go`), every form the App Engine
+  reference lists: `every N minutes|mins|hours`, with `from HH:MM to HH:MM` or `synchronized`;
+  `every day HH:MM`, `every monday,friday HH:MM`; ordinals with weekdays (`1st,3rd tuesday`,
+  `2nd,third wednesday of month 09:00`, `1st mon,wednesday,thu of sep,oct,nov 17:00`); and day lists
+  (`1,8,15,22 of month 09:00`, `1 of jan,april,july,oct 00:00`). Times default to 00:00; ordinals
+  are `1st` to `5th` or `first` to `fifth`. Unix-cron is tried first. An interval counts from the
+  start of the day (or its `from` time), so one that doesn't divide the day restarts at midnight;
+  Google's unsynchronized intervals count from the last run, which gcp-local doesn't.
+  The schedule is stored as written.
 - **Targets**: Pub/Sub, published in-process to gcp-local's Pub/Sub; HTTP, with
   `User-Agent: Google-Cloud-Scheduler`, `X-CloudScheduler`, `X-CloudScheduler-JobName`,
   `X-CloudScheduler-ScheduleTime`, and an OIDC or OAuth token. Retries follow the documented backoff
   (shared with Cloud Tasks in `pkg/gcp/delivery`) and never run into the next scheduled run.
+  OIDC tokens are signed with gcp-local's key, as for Cloud Tasks (see Phase 10).
 - **IaC**: `examples/gcp/terraform/scheduler`: a Pub/Sub job in a time zone, an HTTP job with an OIDC
-  token and retries, and a paused job.
+  token and retries, a paused job, and a job on the `2nd monday of month 09:00` schedule.
 
-Not emulated: App Engine targets, the legacy App Engine schedule syntax (`every 5 minutes`), and
-catching up on runs missed while gcp-local was stopped.
+Not emulated: App Engine targets, and catching up on missed runs (Google doesn't do it either).
 
 ### Phase 12: Cloud KMS
 - **Keys** with real cryptography, for envelope encryption, signing and MACs
@@ -502,16 +544,47 @@ Built:
   decrypt finds it after rotation), RSA-PSS and PKCS#1 signing (2048 to 4096), EC P-256/P-384 and
   Ed25519 signing, RSA-OAEP decryption (SHA-1/256/512), HMAC (SHA-1/224/256/384/512). CRC32C
   checksums are checked and returned as Cloud KMS does.
+- **Raw encryption**: keys with purpose `RAW_ENCRYPT_DECRYPT` and `AES_128_GCM`, `AES_256_GCM`,
+  `AES_128_CBC`, `AES_256_CBC`, `AES_128_CTR`, `AES_256_CTR`; `RawEncrypt` and `RawDecrypt` return
+  and take the bare AES output plus the IV (12 bytes for GCM, 16 for CBC and CTR; made when not
+  given), so another AES implementation decrypts it. GCM takes additional data and a 12 to 16 byte
+  tag (default 16, appended to the ciphertext); CBC has no padding, so the plaintext must be a
+  multiple of 16 bytes.
+- **Post-quantum signing** (`pq.go`, Cloudflare CIRCL v1.6.5, BSD-3-Clause): `PQ_SIGN_ML_DSA_44`,
+  `_65`, `_87` and `PQ_SIGN_SLH_DSA_SHA2_128S`. `AsymmetricSign` signs `data` (not a digest, empty
+  context); `GetPublicKey` returns the raw NIST encoding in `public_key` with format `NIST_PQC`, no
+  PEM. Not built: the `_EXTERNAL_MU` variants and `PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256`.
+- **Import jobs** (`importjob.go`): `CreateImportJob`, `GetImportJob`, `ListImportJobs` with the RSA
+  methods (`RSA_OAEP_3072_SHA1_AES_256`, `RSA_OAEP_4096_SHA1_AES_256`, the SHA-256 forms, and direct
+  `RSA_OAEP_3072_SHA256`, `RSA_OAEP_4096_SHA256`), SOFTWARE and HSM. A job is `ACTIVE` at once with an
+  RSA wrapping key (PEM; the private half sealed) and expires three days later, on the service clock
+  (`EXPIRED`, key dropped). `ImportCryptoKeyVersion` unwraps (RSA-OAEP, then AES-KWP, RFC 5649, for
+  the AES methods), checks the material fits the algorithm (key length, PKCS #8 type and size), and
+  adds an enabled version with `import_job` and `import_time`; a symmetric key's first version
+  becomes primary. Import-only keys need `skip_initial_version_creation`. Not built: the HPKE methods
+  (ML-KEM, X-Wing), importing into an existing version (`crypto_key_version`), post-quantum imports.
+  `DELETE` on an import job answers 404, as Google does, so Terraform's destroy goes through.
+- **Autokey** (`autokey.go`): `AutokeyAdmin` (`GetAutokeyConfig`, `UpdateAutokeyConfig`,
+  `ShowEffectiveAutokeyConfig`) on `folders/F/autokeyConfig` and `projects/P/autokeyConfig`, and
+  `Autokey` (`CreateKeyHandle`, `GetKeyHandle`, `ListKeyHandles` with a `resource_type_selector`
+  filter). A project's own config wins, then its folder's (the project's folder is read from the
+  Resource Manager parent kept in its state). `CreateKeyHandle` is an operation, done when it
+  returns: it creates the key ring `autokey` in the handle's location of the key project, and in it an
+  HSM `GOOGLE_SYMMETRIC_ENCRYPTION` key named after the handle with a one-year rotation. Not built:
+  granting the resource's service agent access to the key, and IAM checks on the Autokey methods under
+  `iam.enforce`.
 - **Time**: on an injected clock, versions scheduled for destruction are destroyed (material erased)
   once `destroy_scheduled_duration` passes, and keys with a `rotation_period` rotate, both applied
   when a key is next read.
 - **Storage**: key material sealed with AES-256-GCM under `kms.key` in the state directory
   (`pkg/seal`, shared with Secret Manager).
 - **IaC**: `examples/gcp/terraform/kms`: a rotating key, a signing key, an IAM binding and
-  `google_kms_secret_ciphertext`.
+  `google_kms_secret_ciphertext`, plus a raw AES-GCM key, an import job with an import-only key, and
+  an Autokey config with a key handle for a project in a folder.
 
-Not emulated: import jobs, raw and post-quantum algorithms, EXTERNAL protection levels, key handles
-and Autokey. Ciphertexts aren't compatible with Google's.
+Not emulated: EXTERNAL and EXTERNAL_VPC protection levels (they need an external key manager; the
+level is rejected on create), the items listed under import jobs, post-quantum signing and Autokey
+above. Ciphertexts aren't compatible with Google's.
 
 ### Phase 13: Artifact Registry
 - **Repositories** and a Docker registry, so images built locally deploy to Cloud Run; the package
@@ -792,13 +865,22 @@ Built:
   user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
   creates and reads a table, and runs the job.
 
-Not emulated: Cloud SQL connectors, the Auth Proxy and `connectSettings` / `generateEphemeralCert`
-(port 3307, TLS), SSL certificates, read replicas, failover, clone, backups and restores, import and
-export, SQL Server, other PostgreSQL and MySQL versions, changing `databaseVersion` of an instance,
-IAM and Cloud IAM group users, `PRIVATE` networking (a private-only instance still listens on
-127.0.0.1), tiers, disk size, flags, maintenance windows, insights and the other settings (stored and
-returned, not applied), changing a database's charset or collation, and CMEK. Instance names can be
-reused straight after a delete, where Cloud SQL keeps a deleted name for a week.
+Not emulated: read replicas, failover, clone, backups and restores, import and export, SQL Server,
+other PostgreSQL and MySQL versions, and changing an instance's database version, charset or
+collation. Tiers, disk size, maintenance windows, insights, CMEK and other settings are stored.
+Instance names can be reused immediately after deletion.
+
+Built after Phase 20: the SQL Admin API serves connection metadata, ephemeral certificates, client
+certificate resources and server CA rotation. The shared TLS tunnel accepts Auth Proxy v2 and
+Cloud SQL connector traffic, routes by SNI or client CA, and forwards the database protocol.
+Use the Admin API root at `http://localhost:9018/` with `--sqladmin-api-endpoint` or
+`WithAdminAPIEndpoint`. The tunnel port defaults to 3307. Native database TLS supports the
+`ENCRYPTED_ONLY` and `TRUSTED_CLIENT_CERTIFICATE_REQUIRED` modes. The tunnel checks local IAM
+tokens for IAM users and service accounts when the instance flag is enabled. Group users and PSC
+settings are stored. Private network attachments allocate an address from the Compute VPC peering
+range. Private-only instances publish no database port and connect through the tunnel or the
+Cloud Run socket. The Terraform SQL example includes a client certificate and IAM user.
+
 
 ### Phase 21: Cloud Spanner
 - **Spanner** through Google's emulator (`gcr.io/cloud-spanner-emulator/emulator`), with what Terraform
@@ -1223,7 +1305,7 @@ operations and checks deny rules before evaluating allow bindings. User and serv
 principals and the public principal set are evaluated. The Terraform `iam-advanced` example
 applies, plans, imports and destroys all three resources.
 
-Not emulated: groups, organization and folder hierarchy, VPC
+Not emulated: VPC
 Service Controls, `actAs`, the dead-letter publishing identity, Workflows connectors calling as the
 workflow's service account, and enforcement on other services. Roles:
 `pkg/gcp/iamcheck/roles.json`, generated by `pkg/gcp/iamcheck/genroles` from
@@ -1361,7 +1443,8 @@ runs the startup script, with per-instance metadata and IAM access tokens availa
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
 also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
 metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+readback. The global load balancer extension adds VM workload ports and instance group traffic.
+SSH is outside this phase.
 
 The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
 REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata
@@ -1391,6 +1474,42 @@ and workflow template CRUD persist their definitions. Workflow instantiation ret
 “not emulated.” Machine, disk, network, retry and graceful decommission settings are
 stored. The Terraform example covers cluster creation, a PySpark job, a SQL batch and
 an autoscaling policy.
+
+### Phase 39: Resource hierarchy and groups
+
+Built: one organization per home (config `organization: {id, display_name}`; none by default, which
+keeps projects' `parent` stored as sent), folders under it, and Cloud Identity groups. `pkg/gcp/hierarchy`
+keeps them in `<state>/hierarchy/` (organization and folder IAM policies, folders, groups, memberships,
+operations) and serves them on the gateway: Resource Manager organizations (v1, v3), folders (v2, v3:
+create, get, list, search, patch, move, soft delete as `DELETE_REQUESTED`, undelete, IAM; 10 levels, unique
+sibling names, delete only when empty) and Cloud Identity v1 groups and memberships. Projects
+(`pkg/gcp/gateway/projects.go`) take a `parent` on create (v1 `{type, id}` and v3 `folders/N`; stored in
+the v1 shape in the project's metadata, where Autokey reads it), and get `projects.move`, v3 and v1
+search and list by parent, and `getAncestry`. The folders' operations are stored and done when returned;
+Cloud Identity's carry no name, because the Terraform provider takes a group's ID from it when it has one.
+
+IAM evaluation changes only what `iamcheck` gathers: `Options.Hierarchy` (an interface the store
+implements) gives a resource's ancestors and a caller's groups. A resource's policies are its own, its
+project's, then each folder's and the organization's, nearest first; deny policies along the same chain
+are checked before allow; conditions run at every level. `group:EMAIL` members match the caller's
+groups, direct or nested (`hierarchy.Closure`), and `principalSet://goog/group/EMAIL` works in deny
+rules. `Principal` keeps its groups in a string so it stays comparable. Folder and organization methods
+check `resourcemanager.folders.*` and `resourcemanager.organizations.*` (roles.json regenerated with those
+prefixes); IAM v2 deny policies attach to folders and the organization, kept in the hierarchy database
+under ids prefixed with the attachment, with their operations filed under
+`gcplocal.HierarchyProject`. Lookup order and locking: the gateway never calls the store while holding
+its own lock; the store calls the gateway (`Projects`) without holding its own for project parents.
+Tests: pure-function tests of the chain, nested groups and policy gathering; enforcement through Cloud
+Storage with Google's client (grant on a folder reaches the project below and not one outside, an
+organization deny policy, nested group grants, conditions); Google's Go clients for Resource Manager
+v1 and v3 and Cloud Identity against the gateway; the Terraform `hierarchy` example (folders, nested
+folder, a project in it, folder and organization IAM members, a group and a membership) applies, plans
+clean, imports and destroys.
+
+Not emulated: VPC Service Controls, organization policies (constraints; not even stored), tags and
+tag bindings, Essential Contacts, billing account hierarchy, purging of deleted
+folders after 30 days, Cloud Identity group search beyond `parent`, transitive membership search and
+`modifyMembershipRoles`, access control on the Cloud Identity API.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

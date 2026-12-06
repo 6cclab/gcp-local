@@ -88,7 +88,8 @@ State: /Users/you/.gcp-local
 | 9015 | Cloud Monitoring (gRPC and REST) | endpoint option |
 | 9016 | Cloud DNS (REST), and a DNS server on the same port number over UDP | endpoint option; `dig @localhost -p 9016 www.example.com` |
 | 9017 | Memorystore for Redis (gRPC and REST); each instance listens on its own port | endpoint option; the instance's `host` and `port` |
-| 9018 | Cloud SQL Admin API (v1beta4). Each instance's database server listens on its own port, shown in the console | endpoint option |
+| 9018 | Cloud SQL Admin API (v1beta4). Public instances publish their database ports, shown in the console | endpoint option |
+| 3307 | Cloud SQL connector TLS tunnel | Cloud SQL connectors and Auth Proxy v2 |
 | 9019 | Cloud Spanner (Google's emulator, with instance updates and IAM added; gRPC and REST) | `SPANNER_EMULATOR_HOST` |
 | 9020 | Cloud Bigtable (Google's emulator for data and tables, and the Instance Admin API) | `BIGTABLE_EMULATOR_HOST` |
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
@@ -372,20 +373,51 @@ Google Cloud.
 
 ## Cloud Run services
 
-Deploying a service pulls its image into Docker; an image you built locally is used as it is, so it
-doesn't have to be pushed anywhere. The service's first request starts a container, with the port,
-command, arguments and environment variables from its template. Secret variables are read from
-Secret Manager when the container starts. A change to the template makes a new revision, and the
-next request starts a container for it.
+Deploying a service pulls its images into Docker or uses images already present locally. Changing
+its template creates a revision. Each instance runs the ingress container and its sidecars in a
+shared network namespace. The containers can reach one another over `localhost`. Startup runs in
+`depends_on` order and waits for configured HTTP, TCP, or gRPC startup probes before routing requests.
+A failed startup probe fails the deploy. Repeated liveness probe failures replace the instance.
 
-Each service has two URLs, both in its `urls`:
+Each service has two URLs in `urls`:
 
-- `http://localhost:9006/PROJECT/REGION/SERVICE/…`, its `uri`. The app sees the path after the
-  service name.
-- `http://SERVICE.REGION.PROJECT.localhost:9006/…`, for apps that need to own the whole path, such
-  as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
+- `http://localhost:9006/PROJECT/REGION/SERVICE/…` strips the service prefix before proxying.
+- `http://SERVICE.REGION.PROJECT.localhost:9006/…` sends the entire path to the container.
 
-Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+Cloud Run distributes untagged requests by the configured revision percentages. A tag reaches its
+revision even at 0%. Use `TAG---SERVICE` in either URL form. A domain mapping serves requests whose
+`Host` is the mapped domain or `DOMAIN.localhost`. The v1 API returns the DNS records in the mapping's
+status. Domain verification and certificate provisioning are outside the emulator.
+
+Set revision concurrency, minimum instances, and maximum instances in `template`. Minimum instances
+start during deployment. Spare instances stop after 15 minutes idle. At capacity, requests queue for
+at least 10 seconds or 3.5 times the average startup time, whichever is longer. A saturated revision
+returns 429 when its queue times out. A request that times out waiting for an instance to start can
+return 500.
+
+Volume support includes per-instance in-memory `emptyDir` with an optional size limit, Secret
+Manager files with version paths and modes, and Cloud SQL sockets. Cloud Storage mounts expose the
+bucket's local generation files and respect read-only mode. Writes go straight to the emulator's files
+and bypass Storage API metadata and notifications. gcp-local stores the NFS configuration and fails
+the deploy with a mount error. VPC access and Direct VPC egress are stored without a network data plane.
+
+When IAM enforcement is enabled, a local identity token must have the service URL or a configured
+custom audience and identify a principal with `run.routes.invoke`. Public `allUsers` bindings and
+`invoker_iam_disabled` allow unauthenticated calls. Internal ingress accepts requests from the local
+delivery services. Managed containers can use `GCP_LOCAL_RUN_INTERNAL_URL/PROJECT/REGION/SERVICE/…`
+as their internal address. The internal-and-load-balancing setting also accepts gcp-local's load
+balancers.
+
+With the gcloud endpoints set by `eval "$(gcp-local env)"`, run
+`gcloud run deploy SERVICE --source . --region REGION` from a directory containing a Dockerfile.
+gcloud uploads the source to local Cloud Storage, submits the build, and polls its Cloud Build
+operation. The emulator builds with Docker and pushes the image to local Artifact Registry.
+The v2 service API also accepts `buildConfig.sourceLocation` for a staged ZIP or tar.gz containing
+a Dockerfile. Buildpack builds depend on the local Docker buildpack runtime and builder image.
+
+The [Terraform example](examples/gcp/terraform/run) creates a service and a domain mapping. After
+the initial apply, run `gcp-local terraform apply -var=revision=web-next -var=previous_revision=web-initial`
+to deploy a second revision and split traffic evenly. Pass the same variables to the next plan.
 
 ## Firestore
 
@@ -544,7 +576,11 @@ service or function in gcp-local, or any app you run locally. Queues apply their
 concurrency and retry policy as Cloud Tasks does: a task that doesn't get a 2xx answer is retried
 with backoff, and dropped once it's out of attempts. Requests carry Cloud Tasks' headers
 (`X-CloudTasks-TaskName`, `X-CloudTasks-TaskRetryCount` and the rest). A task with an OIDC token gets
-a token with Google's claims, but it isn't signed by Google: skip verifying it locally. A queue's
+a token with Google's claims, signed with a key gcp-local keeps (`oidc.key` in the state directory).
+Its public key is a JWKS at `http://localhost:9000/oauth2/v3/certs` on the gateway port, the path
+Google's libraries read from `www.googleapis.com`; point your verifier's certs URL or HTTP client at
+it. Google's Go `idtoken` validator has no certs-URL option, so give it an HTTP client that sends
+`www.googleapis.com` to the gateway. A queue's
 URI override can send every task to a local URL, so a task created for a `*.run.app` URL reaches
 your local service. Waiting tasks survive a restart.
 
@@ -552,15 +588,25 @@ Point the client at `localhost:9009`, over gRPC without TLS (Go:
 `option.WithEndpoint("localhost:9009")`, `option.WithoutAuthentication()` and insecure transport
 credentials) or REST at `http://localhost:9009/v2/`. App Engine tasks aren't emulated.
 
+Also built: `BatchCreateTasks` and `BatchDeleteTasks` (each request is tried on its own, and the
+operation's metadata lists the ones that failed); a deleted queue's name stays taken for seven days,
+as in Cloud Tasks; a queue with `stackdriver_logging_config.sampling_ratio` writes its attempts to
+Cloud Logging (`cloudtasks.googleapis.com/task_operations_log`); and `UpdateCmekConfig` checks that
+its Cloud KMS key exists and can encrypt. The CMEK key is stored and checked, but stored tasks aren't
+encrypted with it.
+
 ## Cloud Scheduler
 
 Jobs run on their schedule in their time zone, while gcp-local runs. Schedules are unix-cron, or
-the English-like forms Firebase's `onSchedule` uses: `every 5 minutes`, `every 2 hours`,
-`every day 02:00` and `every monday,friday 09:00` (intervals run on the clock). A Pub/Sub job
+the App Engine cron.yaml syntax: `every 5 minutes`, `every 1 hours from 08:00 to 16:00`,
+`every 2 hours synchronized`, `every day 02:00`, `every monday,friday 09:00`,
+`2nd,third wednesday of month 09:00`, `1st mon,wed of sep,oct,nov 17:00` and `1,8,15,22 of month 09:00`
+(intervals count from the start of the day, or from their `from` time). A Pub/Sub job
 publishes to the topic in gcp-local; an HTTP job calls its URL from your machine, with Cloud
-Scheduler's headers and, if it has one, an OIDC token (not signed by Google, as with Cloud Tasks).
+Scheduler's headers and, if it has one, an OIDC token signed with gcp-local's key (see Cloud Tasks
+for where to read its public key).
 Failed attempts are retried as the job's retry policy says, never past its next run. Runs missed
-while gcp-local was stopped are skipped. To run a job now, use `RunJob`
+while gcp-local was stopped are skipped, as Google skips them. To run a job now, use `RunJob`
 (`POST http://localhost:9010/v1/projects/P/locations/L/jobs/J:run`).
 
 ## Cloud Run jobs
@@ -779,15 +825,62 @@ Databases and users are made inside the server, so they work as they would in Cl
 the user's name and password, create tables. `root_password` is the password of `postgres` (or MySQL's
 `root`). Data lives under the state directory and is there again when gcp-local restarts.
 
-Connect to the instance's address, `127.0.0.1`, and its port. A new server takes its engine's usual
+For a public instance, connect to `127.0.0.1` and the instance port. A new server takes its engine's usual
 port (5432 or 3306) if that's free, and any free port if not, and keeps the port it got. The port is
 in the console and in the instance's `gcpLocalPort` field (`GET
-/sql/v1beta4/projects/PROJECT/instances/NAME`). There is no TLS, and the Cloud SQL connectors and the
-Auth Proxy don't work: connect to the host and port directly.
+/sql/v1beta4/projects/PROJECT/instances/NAME`).
 
 ```
 psql "host=127.0.0.1 port=5432 user=app dbname=orders"
 ```
+
+Cloud SQL Auth Proxy v2 uses the Admin API and opens an authenticated TLS tunnel on port 3307.
+For a local stack using the default ports, run:
+
+```sh
+cloud-sql-proxy --sqladmin-api-endpoint http://localhost:9018/ \
+  --token gcp-local:admin --port 15432 my-project:europe-west1:orders-db
+psql "host=127.0.0.1 port=15432 user=orders-app dbname=orders"
+```
+
+For Go, pass `cloudsqlconn.WithAdminAPIEndpoint("http://localhost:9018/")` and a local OAuth
+token source via `cloudsqlconn.WithTokenSource`. Set `sqladmin_api_endpoint` in Python,
+`sqlAdminAPIEndpoint` in Node.js, or `cloudSqlAdminRootUrl` in Java to the Admin API root.
+The Terraform provider uses `sql_custom_endpoint` with the `/sql/v1beta4/` suffix. The Terraform
+wrapper also exports `CSQL_PROXY_SQLADMIN_API_ENDPOINT` for Auth Proxy subprocesses.
+Use local credentials and disable any connector telemetry exports to Google Cloud.
+
+Set `cloud_sql.connector_port` in `config.json` or `GCP_LOCAL_SQL_CONNECTOR_PORT` to change the
+tunnel port. Clients default to 3307.
+With a different port, use Go's `WithDialFunc` to redirect the connection or forward port 3307
+in the client's network namespace. For a proxy in Docker Desktop, set `cloud_sql.connector_address`
+to `host.docker.internal` and point its Admin API endpoint at that host. The SQL service's `listen`
+setting controls the bind address of both listeners.
+
+Set `settings.ipConfiguration.sslMode` to `ENCRYPTED_ONLY` to require native TLS on the database's
+published port, or `TRUSTED_CLIENT_CERTIFICATE_REQUIRED` to also require a certificate signed by the
+instance CA. Create a client certificate via `sslCerts.insert` or `google_sql_ssl_cert`. Save its key
+from the creation response. Fetch the current CA from `listServerCas`. Rotating the CA restarts the
+server and clients must fetch the new CA and obtain replacement client certificates.
+
+Enable `cloudsql.iam_authentication=on` (or `cloudsql_iam_authentication=on` for MySQL) and create a
+`CLOUD_IAM_USER` or `CLOUD_IAM_SERVICE_ACCOUNT` database user for IAM login through the TLS tunnel.
+PostgreSQL uses the
+full user email or the service account email without `.gserviceaccount.com`. For MySQL, create the
+account with its full email and connect with the part before `@`. Use `--auto-iam-authn` with `--token` and `--login-token` in the proxy, or use Go's
+`WithIAMAuthN` and `WithIAMAuthNTokenSources`. For example, use
+`gcp-local:user:orders-dev@example.com` as the login token for the example's IAM user.
+With IAM enforcement enabled, the caller needs `cloudsql.instances.connect` and the login identity
+needs both `cloudsql.instances.connect` and `cloudsql.instances.login`. IAM group users are stored
+without group membership or login support.
+
+When a private network is set, the instance gets a private IP from that network's global
+`VPC_PEERING` allocation. With `ipv4Enabled: false`, the database container has only loopback networking and Docker publishes
+no database port. The
+allocated IP appears in the instance API as metadata. The local host does not route packets to that
+VPC address. Select `--private-ip` in the proxy or `WithPrivateIP()` in Go. The connector API returns
+the local tunnel address as the `PRIVATE` endpoint. The Cloud Run socket remains available on
+private-only instances. Private Service Connect settings are stored.
 
 Cloud Run services and jobs connect as they do in Google Cloud: declare a `cloud_sql_instance`
 volume, mount it (usually at `/cloudsql`), and connect to the instance's socket under it,
@@ -811,7 +904,7 @@ containers {
 }
 ```
 
-Tiers, disk size, flags, backups, maintenance windows and the like are stored and returned, so a
+Tiers, disk size, flags other than IAM authentication, backups, maintenance windows and the like are stored and returned, so a
 re-plan shows no drift, but they don't change the server. Instance settings are applied as Cloud SQL
 applies them: `settingsVersion` goes up with each change, and an update that names a stale one fails.
 Deleting an instance removes its data. On Linux, Docker may leave files in an instance's data
@@ -1103,6 +1196,23 @@ Cloud KMS, key rings and keys can't be deleted: destroying a version schedules i
 is erased when the key's `destroy_scheduled_duration` (30 days unless set) has passed. Keys with a
 `rotation_period` rotate on schedule.
 
+- **Raw encryption**: `RAW_ENCRYPT_DECRYPT` keys with `AES_128_GCM`, `AES_256_GCM`, `AES_128_CBC`,
+  `AES_256_CBC`, `AES_128_CTR` and `AES_256_CTR`. `RawEncrypt` returns the bare AES output and the
+  IV, so any AES library decrypts it with the key.
+- **Post-quantum signing**: `PQ_SIGN_ML_DSA_44`, `_65`, `_87` and `PQ_SIGN_SLH_DSA_SHA2_128S`.
+  `AsymmetricSign` takes the data, and `GetPublicKey` returns the raw NIST encoding (`NIST_PQC`),
+  not PEM. The `_EXTERNAL_MU` and hash SLH-DSA variants aren't built.
+- **Import jobs**: the RSA methods (`RSA_OAEP_3072_SHA1_AES_256` and the other RSA-AES forms, and
+  direct `RSA_OAEP_3072_SHA256` and `RSA_OAEP_4096_SHA256`). Wrap your key material with the job's
+  public key, then `ImportCryptoKeyVersion` adds it as a version; the job expires three days after
+  it's made. The HPKE methods (ML-KEM, X-Wing) aren't built.
+- **Autokey**: `AutokeyConfig` on folders and projects, and key handles. `CreateKeyHandle` makes
+  the key ring `autokey` in the key project and an HSM key named after the handle. A project in a
+  folder uses the folder's config unless it has its own. gcp-local doesn't give the resource's
+  service agent access to the key: grant it yourself.
+- **EXTERNAL and EXTERNAL_VPC protection levels** aren't emulated (they need an external key
+  manager): creating such a key fails.
+
 ## Compute Engine VMs
 
 The Compute API on port 9008 serves instances, zonal and regional persistent disks, images,
@@ -1152,34 +1262,48 @@ gcp-local stores them, along with SSL certificates, SSL policies and health chec
 forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
 restarts. `gcp-local status` and the console list them.
 
-Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
-with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
+The URL map supports host rules, longest-match path rules, and priority-ordered route rules.
+Matches can use headers, query parameters and path templates such as `/{shop=*}/items/{item=**}`.
+Actions include weighted splits, redirects, host and path rewrites, header changes, retries, CORS,
+fault injection and request mirroring.
 
-- A backend service with a serverless network endpoint group sends the request to its Cloud Run
-  service or function, with the path unchanged.
-- A backend bucket serves the bucket's objects, with its website settings: the main page for a path
-  ending in `/`, and the 404 page for a missing object.
+- Serverless network endpoint groups route to Cloud Run and Cloud Functions. A URL mask such as
+  `/<service>` or `<service>.example.com` extracts the service name from the request.
+- Backend buckets serve Cloud Storage objects with their website index and 404 pages.
+- Global backend services can send traffic to named ports on managed and unmanaged VM instance
+  groups, and to endpoints in zonal `GCE_VM_IP_PORT` network endpoint groups. VM containers publish
+  ports 80, 443, 8080 and 8443 on the host loopback. To publish other ports when a VM starts, set
+  its `gcp-local-publish-ports` metadata to a comma-separated list.
+- HTTP, HTTPS, HTTP/2, TCP, SSL and gRPC health checks run against local and private addresses.
+  The backend service's `getHealth` reports the state after the configured thresholds. Traffic goes
+  to healthy endpoints when available and spreads across reachable endpoints when all are unhealthy.
+  Serverless NEGs do not use health checks.
+- Capacity scalers weight endpoint selection. A scaler of zero drains the backend.
+  `ROUND_ROBIN`, `LEAST_REQUEST` and `RANDOM` control selection. Client IP, `GCLB` cookies,
+  request headers and configured cookies support affinity with ring hash or Maglev. Backend
+  rate and utilization limits, including `max_rate_per_instance`, are stored without enforcement.
 
-Google's rules apply where a config can get them wrong: a regional proxy, URL map, certificate,
-SSL policy or backend must be in the same region; an internal forwarding rule needs an active
-proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) in its region and network, and gets the
-next free IP in its subnetwork; a backend service with serverless backends can't have health checks;
-and a resource another one uses can't be deleted. An SSL policy's `enabledFeatures` are its
-profile's cipher suites, from Google's table.
+Global HTTPS proxies terminate TLS on their forwarding rule's listed port. They select
+self-managed certificates or Certificate Manager map entries using SNI and apply the SSL policy's
+minimum TLS version and configurable TLS 1.2 cipher suites. Managed certificates include their
+configured DNS names and the corresponding `.localhost` names. To trust managed certificates,
+add `lb-ca.pem` from the gcp-local state directory to your client's trust store. The file is created
+on the first managed TLS handshake. For example, if your DNS name is `shop.example.com`, use
+`curl --cacert <state-dir>/lb-ca.pem https://shop.example.com.localhost:9101/` once the CA is available.
+Self-managed certificates use their own trust chain. Recreate self-managed certificates added
+before TLS support so gcp-local can store their private keys. HTTP-to-HTTPS redirects for local hostnames
+use the listed TLS port when the matching HTTPS forwarding rule can be identified.
 
-Some things work differently on your machine:
+Regional load balancers retain their existing HTTP listener and serverless backend behavior.
+Regional resources must reference resources in the same region. An internal forwarding rule
+requires an active proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) and keeps its
+subnetwork IP while listening on localhost. External rules report `127.0.0.1`. Internet and
+hybrid backends, App Engine, passthrough load balancers, and target TCP, SSL and gRPC proxies
+are outside this implementation. Cloud CDN, Cloud Armor and IAP settings are stored without
+enforcement.
 
-- An external address or forwarding rule has the IP `127.0.0.1`. An internal rule keeps its
-  subnetwork IP, but you reach it on its localhost port.
-- Host rules match the `Host` header. A host rule for `shop.example.com` also matches
-  `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
-  without editing `/etc/hosts`.
-- HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
-  there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
-- Only serverless network endpoint groups and buckets can receive backend traffic. Cloud CDN,
-  Cloud Armor and IAP settings are stored but do nothing, health checks aren't
-  run, and SSL policies don't change anything, since there's no TLS.
-- Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
+The [VM load balancer Terraform example](examples/gcp/terraform/loadbalancer-vm) configures a
+health check, instance group backend, TLS listener, path template, retries, CORS and cookie affinity.
 
 ## Networks
 
@@ -1275,13 +1399,16 @@ match `resource.name` with `startsWith`, `endsWith` or `extract`, and check `res
 `api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', [])` contains the roles whose grants
 the request changes. Resource tags are unavailable, so `matchTag` and `matchTagId` return false.
 
-IAM v2 deny policies attach to projects. Matching deny rules take precedence over allow bindings and
-honor principal and permission exceptions. User and service account principals and the public
-principal set are evaluated. Other principal sets are stored without evaluation. Denial conditions
+IAM v2 deny policies attach to projects, folders and the organization (see
+[Organization, folders and groups](#organization-folders-and-groups)), and the ones along a resource's
+chain all apply. Matching deny rules take precedence over allow bindings and
+honor principal and permission exceptions. User and service account principals, the public
+principal set and `principalSet://goog/group/EMAIL` are evaluated. Other principal sets are stored
+without evaluation. Denial conditions
 support resource tag functions. Terraform manages custom roles, conditional bindings and deny
 policies in the [iam-advanced example](examples/gcp/terraform/iam-advanced/).
 
-Not emulated: groups, organization and folder policies, and `actAs`. Predefined roles are generated
+Not emulated: `actAs`. Predefined roles are generated
 from Google's role reference (`go run ./pkg/gcp/iamcheck/genroles` refreshes the catalog).
 `roles/owner` grants every local permission, `roles/viewer` grants the service viewer permissions
 and project reads, and `roles/editor` also grants service writes except IAM policy changes, role
@@ -1289,6 +1416,53 @@ management and project changes. `testIamPermissions` applies the same allow, con
 checks. With enforcement off, it returns all requested permissions. Dead letters are
 forwarded without an identity, so the Pub/Sub service agent's grant on a dead-letter topic isn't
 checked.
+
+## Organization, folders and groups
+
+gcp-local can have one organization, with folders under it, projects in the folders, and Cloud
+Identity groups as IAM principals. Set the organization in the config file:
+
+```json
+{ "organization": { "id": "123456789012", "display_name": "example.com" } }
+```
+
+Without it there's no organization: folders can't be created, and a project's `parent` is stored as
+sent, as before. The gateway (port 9000) serves:
+
+- **Organizations** (Resource Manager v1 and v3): `get`, `search` (`domain:example.com`,
+  `directoryCustomerId:...`), and the IAM policy methods. `google_organization` works.
+- **Folders** (v2 and v3): create under the organization or another folder (up to 10 levels deep),
+  `get`, `list`, `search`, `patch` of the display name, `move`, `delete`, `undelete`, and the IAM policy
+  methods. Create, move, delete and undelete are operations that are done when they return. Display names
+  are unique among siblings, 3 to 30 characters. A folder with a folder or an active project in it
+  can't be deleted. Deleting is soft: the folder becomes `DELETE_REQUESTED` and `undelete` brings it back.
+  gcp-local never purges it.
+- **Projects**: create (v1 `parent: {"type": "folder", "id": "123"}`, v3 `parent: "folders/123"`) and v3
+  `move`, `projects.search` and `list` by `parent`, v1 `list` with `parent.type` and `parent.id` filters,
+  and v1 `getAncestry`. The parent is kept in the project's metadata. An update that doesn't name
+  the parent keeps it. With an organization set, a parent that doesn't exist is refused.
+- **Cloud Identity groups** (`cloudidentity.googleapis.com/v1`; the Terraform setting is
+  `cloud_identity_custom_endpoint`): groups keyed by email, with memberships whose members are users,
+  service accounts or other groups. `google_cloud_identity_group` and
+  `google_cloud_identity_group_membership` work. Group search beyond `parent`, role changes and
+  transitive membership searches aren't emulated, and the API isn't checked against IAM policies:
+  Google gates it with Workspace admin roles.
+
+Policies inherit as in Google Cloud. With [IAM enforcement](#enforcing-iam) on, a caller holds a
+permission on a resource when a binding on the resource, its project, any folder above it or the
+organization gives it, so a role granted on a folder reaches every project below it and none outside.
+A `group:EMAIL` member matches a caller in the group directly or through nested groups. Deny policies
+on any of those levels are checked first, and conditions work at every level. `testIamPermissions` on a
+project counts the inherited grants. Folder and organization methods need `resourcemanager.folders.*`
+or `resourcemanager.organizations.*` (`get`, `list`, `create`, `update`, `move`, `delete`,
+`undelete`, `getIamPolicy`, `setIamPolicy`); creating a project under a parent needs
+`resourcemanager.projects.create` on it, and moving one needs `resourcemanager.projects.move` on the
+project and `resourcemanager.projects.create` on the destination.
+
+Not emulated: organization policies (constraints), tags and tag bindings, liens, VPC Service
+Controls, Essential Contacts and billing account hierarchy. The
+[hierarchy example](examples/gcp/terraform/hierarchy/) applies, plans, imports and destroys folders,
+a project in them, a group with a member, and folder and organization grants.
 
 ## Commands
 
@@ -1365,7 +1539,8 @@ run `gcp-local start` first. Its tools:
 
 gcp-local makes up a project's number from its ID. `projects` sets the real one, for a config that
 hardcodes it: in a default service account's email (`371272199218-compute@developer.gserviceaccount.com`),
-a service agent's, or a `project_number` variable. Set it before you use the project: whatever
+a service agent's, or a `project_number` variable. `organization` gives the home an organization
+(see [Organization, folders and groups](#organization-folders-and-groups)). Set a project's number before you use the project: whatever
 already has the old number in it, such as a default account gcp-local created, keeps it until
 `gcp-local reset --project my-project`.
 

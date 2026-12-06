@@ -11,6 +11,7 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -79,6 +81,9 @@ type example struct {
 	docker bool
 	// disableVMContainers runs Compute VM resources without starting Docker workloads.
 	disableVMContainers bool
+	// config is written to the stack's config.json before it starts (merged
+	// with the other examples' config, by top-level key).
+	config map[string]any
 	// afterApply checks what the example built, once apply has finished.
 	afterApply func(t *testing.T, base int, output func(name string) string)
 	// afterRestart, when set, runs after the stack is stopped and started
@@ -93,6 +98,8 @@ type example struct {
 
 // importCheck removes addr from state and imports it again by id; shows must
 // then appear in `state show`.
+// importCheck imports addr by id and checks the imported state shows each
+// string. An id or shown string of the form output.NAME is that output's value.
 type importCheck struct {
 	addr, id string
 	shows    []string
@@ -320,20 +327,6 @@ var examples = []example{
 		},
 		listKey:    "metrics",
 		afterApply: checkLogging,
-	},
-	{
-		dir: "sql", files: []string{"main.tf"}, resources: 7, docker: true,
-		imports: []importCheck{
-			{"google_sql_database_instance.orders", "my-project/orders-db", []string{`"POSTGRES_16"`, `"db-f1-micro"`}},
-			{"google_sql_database.orders", "my-project/orders-db/orders", []string{`"orders"`}},
-			{"google_sql_user.orders_app", "my-project/orders-db/orders-app", []string{`"orders-app"`}},
-		},
-		applyAfterImport: true,
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/sql/v1beta4/projects/my-project/instances", sqlBase(base))
-		},
-		listKey:    "items",
-		afterApply: checkSQL,
 	},
 	{
 		dir: "monitoring", files: []string{"main.tf"}, resources: 11,
@@ -917,7 +910,7 @@ func checkLoadBalancer(t *testing.T, base int, _ func(string) string) {
 	if len(lbs) != 2 {
 		t.Fatalf("load balancers: %v", list)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: "shop.example.com"}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, c := range []struct {
 		lb, path   string
 		code       int
@@ -1402,8 +1395,19 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 			t.Cleanup(func() { s.runErr("reset", "--yes") })
 		}
 	}
+	config := map[string]any{}
 	if slices.ContainsFunc(active, func(ex example) bool { return ex.disableVMContainers }) {
-		if err := os.WriteFile(filepath.Join(s.home, "config.json"), []byte(`{"compute":{"vm_containers":"off"}}`), 0o600); err != nil {
+		config["compute"] = map[string]any{"vm_containers": "off"}
+	}
+	for _, ex := range active {
+		maps.Copy(config, ex.config)
+	}
+	if len(config) > 0 {
+		data, err := json.Marshal(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.home, "config.json"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1454,6 +1458,9 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 				}
 				out = mustTF("state", "show", im.addr)
 				for _, want := range im.shows {
+					if name, ok := strings.CutPrefix(want, "output."); ok {
+						want = output(name)
+					}
 					if !strings.Contains(out, want) {
 						t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
 					}

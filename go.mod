@@ -11,6 +11,7 @@ require (
 	cloud.google.com/go/bigtable v1.58.2
 	cloud.google.com/go/billing v1.28.1
 	cloud.google.com/go/certificatemanager v1.17.1
+	cloud.google.com/go/cloudsqlconn v1.18.1
 	cloud.google.com/go/cloudtasks v1.21.1
 	cloud.google.com/go/compute v1.76.0
 	cloud.google.com/go/container v1.56.1
@@ -108,16 +109,22 @@ require (
 	k8s.io/client-go v0.37.3
 )
 
+require github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
+
 require (
 	github.com/aws/aws-sdk-go-v2/service/account v1.42.14
+	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.3
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.3
+	github.com/aws/aws-sdk-go-v2/service/eks v1.106.0
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
+	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
 	github.com/aws/aws-sdk-go-v2/service/identitystore v1.50.4
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.8
 	github.com/blues/jsonata-go v1.5.4
+	github.com/cloudflare/circl v1.6.5
 )
 
 require (
@@ -220,7 +227,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/exp v0.0.0-20260112195511-716be5621a96 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.63.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
@@ -235,5 +242,5 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
-	sigs.k8s.io/yaml v1.6.0 // indirect
+	sigs.k8s.io/yaml v1.6.0
 )

@@ -21,6 +21,7 @@ import (
 
 type awsExample struct {
 	dir       string
+	docker    bool
 	env       func(*testing.T) []string
 	resources int
 	imports   []importCheck
@@ -125,6 +126,9 @@ func copyDir(t *testing.T, src, dst string) {
 }
 
 func acceptance(t *testing.T, tool string, ex awsExample) {
+	if ex.docker && os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker-backed acceptance tests")
+	}
 	var env []string
 	if ex.env != nil {
 		env = ex.env(t)

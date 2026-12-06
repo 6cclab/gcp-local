@@ -3,11 +3,11 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"gcp-local/pkg/local"
 	"net"
 	"net/http"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -32,19 +32,9 @@ func AllowedIP(ip net.IP) bool {
 // point past it. Redirects aren't followed: the backend's answer is the
 // response.
 func NewLocalClient() *http.Client {
-	dialer := &net.Dialer{
-		Timeout: 10 * time.Second,
-		Control: func(network, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			if ip := net.ParseIP(host); ip == nil || !AllowedIP(ip) {
-				return &NetworkRuleError{host: host, ip: host}
-			}
-			return nil
-		},
-	}
+	dialer := local.PrivateDialer(10*time.Second, AllowedIP, func(host string) error {
+		return &NetworkRuleError{host: host, ip: host}
+	})
 	return &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

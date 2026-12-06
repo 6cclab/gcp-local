@@ -38,14 +38,16 @@ CREATE TABLE cw_entities (region TEXT NOT NULL, namespace TEXT NOT NULL, ts INTE
 `}
 
 type Service struct {
-	state     string
-	now       func() time.Time
-	dbs       *awslocal.DBs
-	table     *protocol.Table
-	targets   *awslocal.Targets
-	alarmMu   sync.Mutex
-	tickMu    sync.Mutex
-	lastSweep time.Time
+	state            string
+	now              func() time.Time
+	dbs              *awslocal.DBs
+	table            *protocol.Table
+	targets          *awslocal.Targets
+	alarmMu          sync.Mutex
+	tickMu           sync.Mutex
+	lastSweep        time.Time
+	scalingActionsMu sync.Mutex
+	scalingActions   map[string]time.Time
 }
 
 func Open(stateDir string, now func() time.Time) *Service {

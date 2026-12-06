@@ -58,7 +58,7 @@ func TestCheckJob(t *testing.T) {
 		t.Errorf("partial policy: %v %v", j.RetryConfig, err)
 	}
 	bad := []*schedulerpb.Job{
-		{Schedule: "every 7 minutes", Target: http().Target}, // English-like, but cron can't say it
+		{Schedule: "every 0 minutes", Target: http().Target},
 		{Schedule: "* * * * *", TimeZone: "Mars/Olympus", Target: http().Target},
 		{Schedule: "@every 1m", Target: http().Target}, // descriptors aren't Cloud Scheduler's
 		{Schedule: "* * * * *"},
@@ -103,36 +103,64 @@ func TestRetryAt(t *testing.T) {
 	}
 }
 
-func TestEnglishSchedules(t *testing.T) {
-	for spec, want := range map[string]string{
-		"every 5 minutes":            "*/5 * * * *",
-		"every 1 mins":               "*/1 * * * *",
-		"every 2 hours synchronized": "0 */2 * * *",
-		"every day 02:00":            "0 2 * * *",
-		"Every Day  9:30":            "30 9 * * *",
-		"every monday 09:00":         "0 9 * * 1",
-		"every mon, friday 17:45":    "45 17 * * 1,5",
+func TestLegacySchedules(t *testing.T) {
+	utc := time.UTC
+	at := func(y int, m time.Month, d, h, mi int) time.Time { return time.Date(y, m, d, h, mi, 0, 0, utc) }
+	from := at(2026, 12, 4, 12, 0) // a Friday
+	for _, c := range []struct {
+		spec string
+		want time.Time
+	}{
+		{"every 5 minutes", at(2026, 12, 4, 12, 5)},
+		{"every 1 mins", at(2026, 12, 4, 12, 1)},
+		{"every 2 hours synchronized", at(2026, 12, 4, 14, 0)},
+		{"every 5 minutes from 13:00 to 14:00", at(2026, 12, 4, 13, 0)},
+		{"every 1 hours from 08:00 to 16:00", at(2026, 12, 4, 13, 0)},
+		{"every day 02:00", at(2026, 12, 5, 2, 0)},
+		{"Every Day  9:30", at(2026, 12, 5, 9, 30)},
+		{"every monday 09:00", at(2026, 12, 7, 9, 0)},
+		{"every mon, friday 17:45", at(2026, 12, 4, 17, 45)},
+		{"1st,3rd tuesday", at(2026, 12, 15, 0, 0)}, // Dec 1 is past
+		{"2nd,third wednesday of month 09:00", at(2026, 12, 9, 9, 0)},
+		{"2nd monday,thu", at(2026, 12, 10, 0, 0)},
+		{"2nd wednesday of march 17:00", at(2027, 3, 10, 17, 0)},
+		{"1st,second mon,wed,fri of may 10:00", at(2027, 5, 3, 10, 0)},
+		{"1st mon,wednesday,thu of sep,oct,nov 17:00", at(2027, 9, 1, 17, 0)},
+		{"1st monday of sep,oct,nov 09:00", at(2027, 9, 6, 9, 0)},
+		{"1,8,15,22 of month 09:00", at(2026, 12, 8, 9, 0)},
+		{"1 of jan,april,july,oct 00:00", at(2027, 1, 1, 0, 0)},
+		{"5th friday of month", at(2027, 1, 29, 0, 0)},
 	} {
-		if got, ok := groc(spec); !ok || got != want {
-			t.Errorf("%q: %q %v, want %q", spec, got, ok, want)
+		sched, loc, err := schedule(c.spec, "")
+		if err != nil {
+			t.Errorf("%q: %v", c.spec, err)
+			continue
+		}
+		if got := sched.Next(from.In(loc)); !got.Equal(c.want) {
+			t.Errorf("%q: next %v, want %v", c.spec, got, c.want)
 		}
 	}
-	for _, spec := range []string{"every 7 minutes", "every 5 hours", "every 0 minutes", "every funday 09:00",
-		"every day 24:00", "2nd monday of month 09:00", "every 5 minutes from 10:00 to 14:00"} {
-		if got, ok := groc(spec); ok {
-			t.Errorf("%q: %q, want refused", spec, got)
+	// An interval that doesn't divide the day restarts at midnight.
+	sched, _, _ := schedule("every 7 minutes", "")
+	if got := sched.Next(at(2026, 12, 4, 23, 55)); !got.Equal(at(2026, 12, 5, 0, 0)) {
+		t.Errorf("every 7 minutes after 23:55: %v", got)
+	}
+	if got := sched.Next(at(2026, 12, 4, 12, 0)); !got.Equal(at(2026, 12, 4, 12, 1)) {
+		t.Errorf("every 7 minutes after 12:00: %v", got)
+	}
+	for _, spec := range []string{"every 0 minutes", "every funday 09:00", "every day 24:00", "2nd funday of month",
+		"every 5 minutes from 14:00 to 10:00", "1st of month", "monday 09:00", "32 of month", "1 of smarch", "every 2nd"} {
+		if _, _, err := schedule(spec, ""); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%q: %v, want refused", spec, err)
 		}
 	}
-	// A job keeps its schedule as written and runs on the cron it means.
+	// In the job's time zone.
 	sched, loc, err := schedule("every day 02:00", "Europe/Lisbon")
 	if err != nil {
 		t.Fatal(err)
 	}
-	from := time.Date(2026, 12, 4, 12, 0, 0, 0, loc)
-	if next := sched.Next(from); !next.Equal(time.Date(2026, 12, 5, 2, 0, 0, 0, loc)) {
+	lisbon := time.Date(2026, 12, 4, 12, 0, 0, 0, loc)
+	if next := sched.Next(lisbon); !next.Equal(time.Date(2026, 12, 5, 2, 0, 0, 0, loc)) {
 		t.Errorf("next: %v", next)
-	}
-	if _, _, err := schedule("every 7 minutes", ""); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("refused: %v", err)
 	}
 }

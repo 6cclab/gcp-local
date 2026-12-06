@@ -36,6 +36,7 @@ var emulated = map[string]struct{ service, path string }{
 	"iam_beta_custom_endpoint":               {"iam", "/v1/"}, // service accounts, despite the name
 	"secret_manager_custom_endpoint":         {"secretmanager", "/v1/"},
 	"cloudfunctions2_custom_endpoint":        {"functions", "/v2/"},
+	"cloud_run_custom_endpoint":              {"run", "/"},
 	"cloud_run_v2_custom_endpoint":           {"run", "/v2/"},
 	"firestore_custom_endpoint":              {"firestore", "/v1/"},
 	"compute_custom_endpoint":                {"compute", "/compute/v1/"},
@@ -65,6 +66,16 @@ var emulated = map[string]struct{ service, path string }{
 	"vpc_access_custom_endpoint":             {"gateway", "/vpc_access/v1/"},
 	"network_connectivity_custom_endpoint":   {"gateway", "/network_connectivity/v1/"},
 	"network_connectivityv1_custom_endpoint": {"gateway", "/network_connectivityv1/v1/"},
+}
+
+// SQLAdminAPIEndpoint is the base endpoint used by connectors and Auth Proxy.
+// Their generated clients include sql/v1beta4 in the request path.
+func SQLAdminAPIEndpoint(services map[string]string) string {
+	base := services[emulated["sql_custom_endpoint"].service]
+	if base == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/"
 }
 
 // GoogleProviders reads the Google providers (hashicorp/google and

@@ -4,6 +4,13 @@ package authorization
 func PassedRoles(service, operation string, fields map[string]any) (string, []string) {
 	var values []string
 	switch service {
+	case "autoscaling":
+		switch operation {
+		case "CreateAutoScalingGroup", "UpdateAutoScalingGroup":
+			values = append(stringsFrom(fields["ServiceLinkedRoleARN"]), nestedRoles(fields["LifecycleHookSpecificationList"])...)
+		case "PutLifecycleHook":
+			values = stringsFrom(fields["RoleARN"])
+		}
 	case "ecs":
 		source := fields
 		if operation == "RunTask" || operation == "StartTask" {

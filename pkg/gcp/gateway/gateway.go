@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/hierarchy"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/iampolicy"
 )
@@ -38,12 +39,29 @@ type Gateway struct {
 	guard         *iamcheck.Guard
 	billing       http.Handler
 	unlinkProject func(string) error
+	hier          *hierarchy.Handler
 }
 
 // SetGuard makes the gateway check callers of the project IAM policy calls
 // (getIamPolicy and setIamPolicy) against the project's policy: IAM
 // enforcement. Without it nothing is checked.
-func (g *Gateway) SetGuard(guard *iamcheck.Guard) { g.guard = guard }
+func (g *Gateway) SetGuard(guard *iamcheck.Guard) {
+	g.guard = guard
+	if g.hier != nil && guard != nil {
+		g.hier.Guard = guard
+	}
+}
+
+// SetHierarchy serves organizations, folders and Cloud Identity groups from
+// the store, and puts projects in them: a project's parent is kept in its
+// metadata, where the store looks it up.
+func (g *Gateway) SetHierarchy(store *hierarchy.Store) {
+	g.hier = &hierarchy.Handler{Store: store}
+	store.SetProjects(projectView{g})
+	if g.guard != nil {
+		g.hier.Guard = g.guard
+	}
+}
 
 // Mount serves an API at /<api>/, the path `gcp-local terraform` points
 // its endpoint setting at, with the /<api> prefix removed: an API small
@@ -104,12 +122,31 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if g.hier != nil && strings.Contains(api, "resource_manager") {
+		if strings.HasSuffix(api, "3") {
+			// The provider's v3 settings end in /v1/ whatever the call.
+			_, after, _ := strings.Cut(rest, "/")
+			rest = "v3/" + after
+		}
+		if g.hier.ServeResourceManager(w, r, rest) {
+			return
+		}
+	}
+	if g.hier != nil && api == "cloud_identity" && g.hier.ServeIdentity(w, r, rest) {
+		return
+	}
 	if strings.Contains(api, "resource_manager") && g.serveProjectRequest(w, r, api, rest) {
 		return
 	}
 	if api == "v1" && g.billing != nil && isBillingPath(rest) {
 		g.billing.ServeHTTP(w, r)
 		return
+	}
+	if g.hier != nil && versionSegment.MatchString(api) {
+		// Google's own clients call the APIs without a prefix.
+		if g.hier.ServeResourceManager(w, r, api+"/"+rest) || g.hier.ServeIdentity(w, r, api+"/"+rest) {
+			return
+		}
 	}
 	setting := "unknown endpoint setting"
 	if api != "" && !versionSegment.MatchString(api) {

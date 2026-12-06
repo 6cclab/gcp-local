@@ -92,31 +92,37 @@ func (t *Tokens) Issue(serviceAccountEmail string, lifetime time.Duration) (stri
 
 // Resolve returns who a bearer token stands for. "" is anonymous.
 func (t *Tokens) Resolve(token string) (Principal, error) {
+	p, _, err := t.ResolveWithExpiry(token)
+	return p, err
+}
+
+// ResolveWithExpiry also returns the expiration of an issued access token.
+func (t *Tokens) ResolveWithExpiry(token string) (Principal, time.Time, error) {
 	switch {
 	case token == "":
-		return Principal{}, nil
+		return Principal{}, time.Time{}, nil
 	case token == AdminToken || token == OwnerToken:
-		return Principal{Admin: true}, nil
+		return Principal{Admin: true}, time.Time{}, nil
 	case strings.HasPrefix(token, issuedPrefix):
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		it, ok := t.issued[token]
 		if !ok || !t.now().Before(it.expires) {
 			delete(t.issued, token)
-			return Principal{}, ErrBadToken
+			return Principal{}, time.Time{}, ErrBadToken
 		}
-		return Principal{Member: it.member}, nil
+		return Principal{Member: it.member}, it.expires, nil
 	case strings.HasPrefix(token, shortcutPrefix):
 		kind, email, _ := strings.Cut(strings.TrimPrefix(token, shortcutPrefix), ":")
 		if (kind == "user" || kind == "serviceAccount") && strings.Contains(email, "@") {
-			return Principal{Member: kind + ":" + email}, nil
+			return Principal{Member: kind + ":" + email}, time.Time{}, nil
 		}
 	case strings.Count(token, ".") == 2 && t.VerifyJWT != nil:
 		if email, err := t.VerifyJWT(token); err == nil {
-			return Principal{Member: "serviceAccount:" + email}, nil
+			return Principal{Member: "serviceAccount:" + email}, time.Time{}, nil
 		}
 	}
-	return Principal{}, ErrBadToken
+	return Principal{}, time.Time{}, ErrBadToken
 }
 
 // Internal returns a copy of c whose requests to the given host:port

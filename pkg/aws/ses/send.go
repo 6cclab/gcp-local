@@ -3,7 +3,6 @@ package ses
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -80,6 +79,24 @@ func (s *Service) send(d dataStore, m outgoing, notFound string) (string, error)
 			return "", err
 		}
 	}
+	rest := notFound == "NotFoundException"
+	if cfg.sendingPaused() {
+		code := "ConfigurationSetSendingPausedException"
+		if rest {
+			code = "SendingPausedException"
+		}
+		return "", protocol.Errorf(400, code, "Sending is disabled for the configuration set %s.", cfg.Name)
+	}
+	account, err := s.accountSettings(d)
+	if err != nil {
+		return "", err
+	}
+	if err := s.checkSandbox(d, account, m.to); err != nil {
+		return "", err
+	}
+	if err := s.checkQuota(d, account, len(m.to), rest); err != nil {
+		return "", err
+	}
 	id, now := protocol.RequestID(), s.now().UTC()
 	attrs := map[string]string{}
 	for _, tag := range m.tags {
@@ -94,7 +111,20 @@ func (s *Service) send(d dataStore, m outgoing, notFound string) (string, error)
 	} else if m.html != "" {
 		attrs["HtmlBody"] = m.html
 	}
+	reasons := cfg.suppressedReasons(account)
+	outcomes := make([]outcome, 0, len(m.to))
 	for _, to := range m.to {
+		suppressed := false
+		if address, err := mail.ParseAddress(to); err == nil {
+			if suppressed, err = isSuppressed(d, address.Address, reasons); err != nil {
+				return "", err
+			}
+		}
+		outcomes = append(outcomes, classify(to, suppressed))
+		// SES doesn't send to a suppressed address, so it has no outbox entry.
+		if suppressed {
+			continue
+		}
 		if err := s.Record(d.ctx, d.tx, d.caller.Region, awslocal.OutboxMessage{
 			Kind: "email", ID: id, Time: now, Source: m.source, Destination: to,
 			Subject: m.subject, Body: body, Raw: m.raw, Attributes: attrs,
@@ -102,10 +132,8 @@ func (s *Service) send(d dataStore, m outgoing, notFound string) (string, error)
 			return "", err
 		}
 	}
-	if len(cfg.Destinations) > 0 {
-		if err := s.enqueueEvents(d, cfg, m, id, now); err != nil {
-			return "", err
-		}
+	if err := s.publishEvents(d, cfg, i, m, id, now, outcomes); err != nil {
+		return "", err
 	}
 	return id, nil
 }
@@ -145,7 +173,11 @@ func (s *Service) registerQuerySend() {
 	})
 	protocol.Register(s.query, "SendBulkTemplatedEmail", s.sendBulk)
 	queryOp(s, "GetSendQuota", func(d dataStore, _ *struct{}, out *GetSendQuotaResponse) error {
-		out.Max24HourSend, out.MaxSendRate = 200, 1
+		account, err := s.accountSettings(d)
+		if err != nil {
+			return err
+		}
+		out.Max24HourSend, out.MaxSendRate = s.sendLimits(account.production)
 		count, err := s.sentLast24(d)
 		out.SentLast24Hours = float64(count)
 		return err
@@ -153,7 +185,7 @@ func (s *Service) registerQuerySend() {
 	queryOp(s, "GetSendStatistics", func(d dataStore, _ *struct{}, out *GetSendStatisticsResponse) error {
 		const interval = 15 * time.Minute
 		rows, err := d.tx.QueryContext(d.ctx, `SELECT (time / ?) * ?, COUNT(*)
-			FROM ses_outbox WHERE region = ? AND time >= ? GROUP BY 1 ORDER BY 1`,
+			FROM ses_outbox WHERE region = ? AND kind = 'email' AND time >= ? GROUP BY 1 ORDER BY 1`,
 			interval.Nanoseconds(), interval.Nanoseconds(), d.caller.Region, s.now().Add(-14*24*time.Hour).UnixNano())
 		if err != nil {
 			return err
@@ -172,7 +204,7 @@ func (s *Service) registerQuerySend() {
 
 func (s *Service) sentLast24(d dataStore) (int64, error) {
 	var sent int64
-	err := d.tx.QueryRowContext(d.ctx, `SELECT COUNT(*) FROM ses_outbox WHERE region = ? AND time >= ?`,
+	err := d.tx.QueryRowContext(d.ctx, `SELECT COUNT(*) FROM ses_outbox WHERE region = ? AND kind = 'email' AND time >= ?`,
 		d.caller.Region, s.now().Add(-24*time.Hour).UnixNano()).Scan(&sent)
 	return sent, err
 }
@@ -273,62 +305,6 @@ const eventSchema = `CREATE TABLE ses_events (
 	id INTEGER PRIMARY KEY AUTOINCREMENT, arn TEXT NOT NULL, body BLOB NOT NULL,
 	source TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL
 )`
-
-func (s *Service) enqueueEvents(d dataStore, cfg configuration, m outgoing, id string, now time.Time) error {
-	tags := map[string][]string{}
-	for _, t := range m.tags {
-		tags[t.Name] = []string{t.Value}
-	}
-	if cfg.Name != "" {
-		tags["ses:configuration-set"] = []string{cfg.Name}
-	}
-	stamp := now.Format(time.RFC3339Nano)
-	sender, err := mail.ParseAddress(m.source)
-	if err != nil {
-		return err
-	}
-	source := awslocal.MakeARN("ses", d.caller.Region, d.caller.Account, "identity/"+sender.Address)
-	mail := document{"timestamp": stamp, "source": m.source, "sourceArn": source, "sendingAccountId": d.caller.Account,
-		"messageId": id, "destination": m.to, "headersTruncated": false,
-		"headers":       []document{{"name": "From", "value": m.source}, {"name": "To", "value": strings.Join(m.to, ", ")}, {"name": "Subject", "value": m.subject}},
-		"commonHeaders": document{"from": []string{m.source}, "to": m.to, "subject": m.subject, "messageId": id}, "tags": tags}
-	for _, kind := range []string{"Send", "Delivery"} {
-		detail := document{"eventType": kind, "mail": mail}
-		detailType := "Email Sent"
-		if kind == "Delivery" {
-			detailType = "Email Delivered"
-			detail["delivery"] = document{"timestamp": stamp, "processingTimeMillis": 0, "recipients": m.to, "smtpResponse": "250 OK"}
-		} else {
-			detail["send"] = document{}
-		}
-		for _, dest := range cfg.Destinations {
-			if !truthy(dest.Options["Enabled"]) || !dest.matches(kind) {
-				continue
-			}
-			for _, target := range []struct{ key, field string }{
-				{"SnsDestination", "TopicArn"}, {"KinesisFirehoseDestination", "DeliveryStreamArn"}, {"EventBridgeDestination", "EventBusArn"},
-			} {
-				arn := stringField(object(dest.Options[target.key]), target.field)
-				if arn == "" {
-					continue
-				}
-				var payload any = detail
-				if target.key == "EventBridgeDestination" {
-					payload = document{"source": "aws.ses", "detail-type": detailType, "detail": detail,
-						"account": d.caller.Account, "region": d.caller.Region, "time": stamp, "resources": []string{source}}
-				}
-				body, err := json.Marshal(payload)
-				if err != nil {
-					return err
-				}
-				if _, err := d.tx.ExecContext(d.ctx, `INSERT INTO ses_events(arn,body,source,due) VALUES (?,?,?,?)`, arn, body, source, now.UnixMilli()); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
 
 func (s *Service) Tick(ctx context.Context) {
 	accounts, err := awslocal.ListAccounts(s.stateDir)
