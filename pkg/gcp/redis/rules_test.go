@@ -146,7 +146,7 @@ func TestPrepareRejects(t *testing.T) {
 		{"memory above 300", &redispb.Instance{MemorySizeGb: 301}, codes.InvalidArgument, "memory_size_gb"},
 		{"unknown version", &redispb.Instance{MemorySizeGb: 1, RedisVersion: "REDIS_9_0"}, codes.InvalidArgument, "REDIS_7_2"},
 		{"unknown tier", &redispb.Instance{MemorySizeGb: 1, Tier: 9}, codes.InvalidArgument, "tier"},
-		{"TLS", &redispb.Instance{MemorySizeGb: 1, TransitEncryptionMode: redispb.Instance_SERVER_AUTHENTICATION}, codes.Unimplemented, "TLS"},
+		{"TLS", &redispb.Instance{MemorySizeGb: 1, RedisVersion: "REDIS_5_0", TransitEncryptionMode: redispb.Instance_SERVER_AUTHENTICATION}, codes.InvalidArgument, "In-transit encryption"},
 		{"read replicas on basic", &redispb.Instance{MemorySizeGb: 1, ReadReplicasMode: on}, codes.InvalidArgument, "STANDARD_HA"},
 		{"replica count on basic", &redispb.Instance{MemorySizeGb: 1, ReplicaCount: 2}, codes.InvalidArgument, "STANDARD_HA"},
 		{"replica count without read replicas", &redispb.Instance{MemorySizeGb: 1, Tier: ha, ReplicaCount: 3}, codes.InvalidArgument, "READ_REPLICAS_ENABLED"},

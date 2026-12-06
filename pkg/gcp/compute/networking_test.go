@@ -101,6 +101,21 @@ func TestSubnetworksAndAddresses(t *testing.T) {
 		t.Fatal("unreserved peering range was accepted")
 	}
 
+	for _, check := range []struct {
+		network, rangeName string
+		private, ok        bool
+	}{
+		{"global/networks/main", "", false, true},
+		{"global/networks/missing", "", false, false},
+		{"global/networks/main", "psa", true, true},
+		{"global/networks/main", "missing", true, false},
+	} {
+		err := e.svc.CheckServiceNetwork(project, check.network, check.rangeName, check.private)
+		if (err == nil) != check.ok {
+			t.Errorf("network validation for %+v: %v", check, err)
+		}
+	}
+
 	// The network can't go while a subnetwork or address uses it.
 	if code, out := e.call("DELETE", "global/networks/main", ""); code != 400 || !strings.Contains(out["error"].(map[string]any)["message"].(string), "already being used") {
 		t.Errorf("deleting a network in use: %d %v", code, out)

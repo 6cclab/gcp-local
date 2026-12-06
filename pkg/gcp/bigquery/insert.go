@@ -82,6 +82,10 @@ func (s *Service) TableColumns(ctx context.Context, table string) ([]Column, err
 // InsertRows adds rows to an existing table ("project.dataset.table"). Every
 // row goes in, or an error says why not.
 func (s *Service) InsertRows(ctx context.Context, table string, rows []map[string]any) error {
+	return s.insertRows(ctx, table, rows, 500)
+}
+
+func (s *Service) insertRows(ctx context.Context, table string, rows []map[string]any, batchSize int) error {
 	project, path, err := tablePath(table)
 	if err != nil {
 		return err
@@ -100,7 +104,7 @@ func (s *Service) InsertRows(ctx context.Context, table string, rows []map[strin
 	raw, _ := json.Marshal(cols)
 	json.Unmarshal(raw, &fields)
 	for len(rows) > 0 {
-		n := min(len(rows), 500)
+		n := min(len(rows), batchSize)
 		var body struct {
 			Rows []map[string]any `json:"rows"`
 		}

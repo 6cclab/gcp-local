@@ -15,6 +15,7 @@ import (
 
 	"gcp-local/pkg/gcp/alloydb"
 	"gcp-local/pkg/gcp/artifactregistry"
+	"gcp-local/pkg/gcp/bigquery"
 	"gcp-local/pkg/gcp/bigtable"
 	"gcp-local/pkg/gcp/compute"
 	"gcp-local/pkg/gcp/dataproc"
@@ -46,6 +47,10 @@ func openServices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
+	bq, err := bigquery.Open(dir, bigquery.Options{})
+	check(err)
+	t.Cleanup(func() { bq.Close() })
 
 	rs, err := run.Open(dir, run.Options{})
 	check(err)

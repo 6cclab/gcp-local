@@ -109,7 +109,7 @@ func openStore(stateDir string) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := local.Migrate(db, "s3", steps); err != nil {
+	if err := local.Migrate(db, "s3", append(steps[:len(steps):len(steps)], advancedSteps...)); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -192,13 +192,14 @@ type bucket struct {
 	Created    time.Time
 	Versioning string // "", "Enabled" or "Suspended"
 	ObjectLock bool
+	Directory  bool // an Express One Zone directory bucket
 }
 
 func (s *store) bucket(ctx context.Context, q querier, name string) (*bucket, error) {
 	var b bucket
 	var created int64
-	err := q.QueryRowContext(ctx, `SELECT name, account, region, created, versioning, object_lock FROM s3_buckets WHERE name = ?`, name).
-		Scan(&b.Name, &b.Account, &b.Region, &created, &b.Versioning, &b.ObjectLock)
+	err := q.QueryRowContext(ctx, `SELECT name, account, region, created, versioning, object_lock, kind = 'Directory' FROM s3_buckets WHERE name = ?`, name).
+		Scan(&b.Name, &b.Account, &b.Region, &created, &b.Versioning, &b.ObjectLock, &b.Directory)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, noSuchBucket(name)
 	}
@@ -312,6 +313,9 @@ func (s *store) getObject(ctx context.Context, q querier, bucketName, key, versi
 // replaces the previous null version, whose blob is returned for removal
 // once the transaction commits.
 func (s *store) putVersion(ctx context.Context, tx *sql.Tx, b *bucket, o *object) (oldBlobs []string, err error) {
+	if b.Directory && !o.DeleteMarker {
+		o.StorageClass = directoryStorageClass
+	}
 	if b.Versioning == "Enabled" {
 		o.VersionID = newVersionID()
 	} else {

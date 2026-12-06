@@ -826,43 +826,35 @@ addresses and upstream target ranking are outside the local emulator.
   connect to
 
 Built:
-- **Memorystore for Redis API v1** (gRPC and REST on port 9017, operations under `/v1/`): create, get,
-  list (a region, or `-` for all), update with a mask (display name, labels, memory size,
-  `redis_configs`, replica settings, persistence config, AUTH on or off, maintenance policy),
-  delete, `GetInstanceAuthString`, upgrade, failover.
-- **Servers**: each instance runs `redis:<version>` in Docker (`REDIS_3_2` to `REDIS_7_2`, default
-  `REDIS_7_2`), with `--requirepass` when `auth_enabled` (the AUTH string is a UUID, kept apart from
-  the instance), data under the state directory, and the published port (6379 first, any free one if that's taken, then
-  kept across restarts and upgrades) reported as `port` with
-  `host` = `gcp-local.localhost`: the host resolves `*.localhost` to loopback, and every
-  container gcp-local runs maps the name to the host (`--add-host ...:host-gateway`).
-- **Persistence** as in Memorystore: none by default (a restarted server starts empty); RDB
-  snapshots at the configured period (`CONFIG SET save`), plus a `SAVE` when gcp-local stops,
-  since Docker kills the server. An upgrade saves first, so the new version loads the data. Create, upgrade and restart run in
-  the background; the operation stays open until the server answers `PING` and has its settings.
-  A failed create removes the instance and finishes the operation with the reason.
-- **Settings**: `redis_configs` (`maxmemory-policy`, `notify-keyspace-events`, `activedefrag`,
-  `lfu-decay-time`, `lfu-log-factor`, `stream-node-max-bytes`, `stream-node-max-entries`,
-  `maxmemory-gb`) are checked, applied with `CONFIG SET` at start and on update, and reset to
-  Memorystore's defaults when dropped. `maxmemory` follows `memory_size_gb`.
-- **Fields Terraform reads back**: defaults for tier, version, connect mode, TLS, read replicas and
-  persistence; `current_location_id`, `alternative_location_id`, `nodes`, `replica_count`,
-  `reserved_ip_range`, `secondary_ip_range`, `authorized_network`, `persistence_iam_identity`,
-  `read_endpoint` and port (the server itself), so a re-plan shows no drift.
-- **Restarts**: instances restart when gcp-local starts (REPAIRING until the server answers, the
-  failure shown in `status_message`); ones still being created are removed and their operation
-  fails; containers are stopped when gcp-local stops.
-- **Dashboard**: instances with state, version, tier, memory and address.
-- **IaC**: `examples/gcp/terraform/redis` (Docker): a `BASIC` instance with AUTH and settings, and a
-  `STANDARD_HA` one with read replicas and RDB persistence; the e2e checks AUTH, `SET`/`GET`, the
-  settings and the read endpoint against the real servers.
-
-Not emulated: TLS (`SERVER_AUTHENTICATION` is rejected, so `server_ca_certs` is empty), export and
-import (`Unimplemented`), `RescheduleMaintenance`, maintenance schedules and versions, real replicas
-(a `STANDARD_HA` instance is one server, failover swaps the reported zones), AOF persistence
-(Memorystore for Redis has only RDB), networks
-(`authorized_network` and reserved ranges are filled, not used), and CMEK. Reaching `gcp-local.localhost` from a
-container is tested with OrbStack on macOS, not on Linux. `maxmemory` is the full `memory_size_gb`, where Memorystore reserves some for the system.
+- **API v1** (gRPC and REST on port 9017, operations under `/v1/`) supports create,
+  get, list, update, delete, `GetInstanceAuthString`, upgrade, failover, Cloud Storage
+  export and import, and maintenance rescheduling.
+- **Servers** run the requested official Redis image in Docker, from Redis 3.2 through
+  7.2. The reported host is `gcp-local.localhost`. Standard Tier runs real replicas on
+  a private Docker bridge. Stable TCP endpoints route to the primary and, when enabled,
+  balance connections across read replicas. Failover promotes a replica and repoints
+  the others. Limited-data-loss failover checks replication offsets against a 30 MB
+  threshold. Forced failover skips the lag check.
+- **TLS and AUTH** work on both endpoints and across replica connections. TLS requires
+  Redis 6.0 or later and returns a per-instance CA in `server_ca_certs`. Certificates
+  persist across restarts. Certificate rotation is outside the local lifecycle.
+- **Data and settings** include configurable RDB persistence, snapshot-based upgrades,
+  and export to and import from existing local Cloud Storage buckets. Import replaces
+  the dataset while the instance restarts and rejects RDB files from newer Redis
+  releases. Standard Tier reserves 10% of capacity for replication. Redis reports
+  the applied limit through `CONFIG GET maxmemory`.
+- **Maintenance** uses the service clock and a weekly UTC policy. Scheduled maintenance
+  snapshots the dataset, restarts the topology on the existing Docker image, and
+  advances the local maintenance version. The API accepts immediate, next-window,
+  and specific-time rescheduling.
+- **Dependencies** include Compute VPC and Private Service Access range validation
+  when Compute is enabled, and regional Cloud KMS key checks with the Memorystore
+  service agent's IAM grant when enforcement is on. VPC settings are stored as sent
+  with Compute disabled. Data traffic uses local endpoints and data is stored without
+  CMEK encryption.
+- **IaC and dashboard** expose the instance state and endpoints. The Terraform example
+  covers AUTH, verified TLS, read replicas, RDB persistence, a maintenance policy, and
+  a regional Cloud KMS key.
 
 ### Phase 20: Cloud SQL
 - **Real PostgreSQL and MySQL servers**: `google_sql_database_instance`, `google_sql_database` and
@@ -1102,11 +1094,10 @@ Built:
   CSV from Cloud Storage and reads a log entry back from the sink's table, with Google's Go client.
   Python and Node.js clients were checked by hand (queries, loads from a local file, access lists).
 
-Not emulated: queries across projects (each project's emulator has only its own), listing routines
-and row access policies (501), the Storage Read and Write APIs, the Data Transfer, Reservation and
-Connection APIs, `protoPayload` in log sink tables, and any enforcement of IAM. Node.js uploads need
-a placeholder token (the client crashes without one). A crash while a sink's table is being made
-again loses its rows.
+Phase 49 adds cross-project reads, row access policies, Storage Read and Write, and the Data
+Transfer, Reservation and Connection APIs. Opt-in BigQuery IAM enforcement is covered in
+Phase 47. `protoPayload` remains unsupported in log sink tables. Node.js uploads need a
+placeholder token. A crash while a sink's table is being made again loses its rows.
 
 ### Phase 25: Pub/Sub snapshots, schemas and exactly-once delivery
 - **Seek and snapshots**, **schemas** and **exactly-once delivery** for `pkg/gcp/pubsub`, the parts of the
@@ -1768,13 +1759,39 @@ enabled. Docker tests exercise backup restore in both emulators, Spanner databas
 and Bigtable authorized views and change streams. The Terraform examples exercise the new
 admin resources and check a clean plan after apply.
 
+### Phase 50: BigQuery cross-project reads and APIs
+
+Built:
+- **Cross-project queries** read direct table references from the owning emulator and embed
+  typed snapshots in the query. This keeps the pinned emulator and per-project SQLite databases
+  intact. The emulator CLI loads projects at startup, so snapshots avoid restarting the emulator
+  when projects change or merging their database files. Expanded cross-project SQL is limited to
+  1 MB.
+- **Routines and row access policies** list through REST. gcp-local stores policy predicates and
+  grantees, returns policy IAM, and rewrites direct table reads using the OR of the caller's
+  predicates. Policies also apply to Storage Read. Projects using IAM enforcement use the token
+  principal. The rewrite cannot expand views, routines, wildcard tables, dynamic SQL or
+  cross-project write targets. Policy DDL is unsupported by the pinned emulator.
+- **BigQuery Storage** serves Arrow and Avro snapshots with projections, restrictions, offsets
+  and split streams on the BigQuery port. Storage Write accepts proto rows with default,
+  committed, pending and buffered streams. Pending rows become visible on commit and buffered
+  rows on flush. Session and stream bookkeeping is in memory.
+- **Data Transfer** persists configs and runs. UTC schedules use the service clock and scheduled
+  query destinations support append and replacement with a compatible schema. Other data
+  sources record failed runs. Transfer notification settings are stored.
+- **Reservation and Connection** persist reservations, capacity commitments, assignments and
+  Cloud SQL, Cloud Resource and Spark connections. Slot accounting, reservation failover and
+  external connections are outside this phase.
+- **IAM and IaC** cover the new APIs. The BigQuery Terraform example adds a routine, a row access
+  policy, a scheduled query, a reservation and a connection.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For
    gRPC APIs, the REST paths come from the same annotations Google's front ends use
-3. **No auth bypass needed**: All endpoints are local-only; skip credential validation entirely. (Later: opt-in
-   IAM enforcement, Phase 31, for teams that want to test their bindings; off by default.)
-   IAM policies are stored and returned so IaC can manage them, but nothing checks them
+3. **Local endpoints with opt-in IAM enforcement**: Credential and permission checks are off by
+   default. IAM policies persist for IaC. Enable IAM enforcement to check calls against policies
+   on supported APIs (Phases 31 and 47).
 4. **SQLite + filesystem**: Simple, zero-config persistence that mirrors real storage semantics
 5. **Per-project isolation**: State directory per project matches GCP's multi-project workflows
 6. **IaC without edits**: Terraform configs reach gcp-local through override files and endpoint

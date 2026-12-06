@@ -33,6 +33,9 @@ func (s *Service) serveControl(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if s.controlAdvanced(w, r, rest) {
+		return
+	}
 	escapedArn, ok := strings.CutPrefix(rest, "tags/")
 	if !ok {
 		writeControlError(w, s3Errorf(501, "NotImplemented", "aws-local doesn't emulate S3 Control %s %s yet.", r.Method, r.URL.Path))
