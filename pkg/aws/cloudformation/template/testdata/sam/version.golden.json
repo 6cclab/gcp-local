@@ -1,0 +1,402 @@
+{
+  "Resources": {
+    "Everything": {
+      "Properties": {
+        "Code": {
+          "S3Bucket": "code-bucket",
+          "S3Key": "everything.zip"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "EverythingRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "Timeout": 9
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "EverythingAliasall": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Everything"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "EverythingVersion17f2fd88af",
+            "Version"
+          ]
+        },
+        "Name": "all"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "EverythingRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "EverythingVersion17f2fd88af": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Everything"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    },
+    "Pinned": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "Description": "0123456789abcdef0123456789abcdef",
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "PinnedRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "PinnedAliaspinned": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Pinned"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "PinnedVersion0123456789",
+            "Version"
+          ]
+        },
+        "Name": "pinned"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "PinnedRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "PinnedVersion0123456789": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Pinned"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    },
+    "Snapped": {
+      "Properties": {
+        "Code": {
+          "S3Bucket": "code-bucket",
+          "S3Key": "snapped.zip"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "SnappedRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "java21",
+        "SnapStart": {
+          "ApplyOn": "PublishedVersions"
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "SnappedAliassnap": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Snapped"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "SnappedVersion0c527d7c0f",
+            "Version"
+          ]
+        },
+        "Name": "snap"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "SnappedRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "SnappedVersion0c527d7c0f": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Snapped"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    },
+    "Versioned": {
+      "Properties": {
+        "Code": {
+          "S3Bucket": "code-bucket",
+          "S3Key": "versioned.zip",
+          "S3ObjectVersion": "abc123"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "VersionedRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "VersionedAliasstable": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Versioned"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "VersionedVersion767fef4415",
+            "Version"
+          ]
+        },
+        "Name": "stable"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "VersionedRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "VersionedVersion767fef4415": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "Description": "first",
+        "FunctionName": {
+          "Ref": "Versioned"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    },
+    "Zipped": {
+      "Properties": {
+        "Code": {
+          "S3Bucket": "code-bucket",
+          "S3Key": "zipped.zip"
+        },
+        "Environment": {
+          "Variables": {
+            "NAME": "caf\u00e9 <&>",
+            "STAGE": "prod"
+          }
+        },
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "ZippedRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "ZippedAliaslive": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Zipped"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "ZippedVersion680ee77675",
+            "Version"
+          ]
+        },
+        "Name": "live"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "ZippedRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "ZippedVersion680ee77675": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Zipped"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    }
+  }
+}

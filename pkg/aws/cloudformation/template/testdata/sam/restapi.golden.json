@@ -1,0 +1,1641 @@
+{
+  "Resources": {
+    "Api": {
+      "Properties": {
+        "Body": {
+          "definitions": {
+            "user": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "info": {
+            "title": {
+              "Ref": "AWS::StackName"
+            },
+            "version": "1.0"
+          },
+          "paths": {
+            "/keyed": {
+              "get": {
+                "responses": {},
+                "security": [
+                  {
+                    "api_key": []
+                  },
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              },
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Credentials": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Headers": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      },
+                      "Access-Control-Max-Age": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "security": [
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Credentials": "'true'",
+                        "method.response.header.Access-Control-Allow-Headers": "'Content-Type'",
+                        "method.response.header.Access-Control-Allow-Methods": "'GET,OPTIONS'",
+                        "method.response.header.Access-Control-Allow-Origin": "'https://app.example.com'",
+                        "method.response.header.Access-Control-Max-Age": 600
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              }
+            },
+            "/open": {
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Credentials": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Headers": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      },
+                      "Access-Control-Max-Age": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "security": [
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Credentials": "'true'",
+                        "method.response.header.Access-Control-Allow-Headers": "'Content-Type'",
+                        "method.response.header.Access-Control-Allow-Methods": "'DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT'",
+                        "method.response.header.Access-Control-Allow-Origin": "'https://app.example.com'",
+                        "method.response.header.Access-Control-Max-Age": 600
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              },
+              "x-amazon-apigateway-any-method": {
+                "responses": {},
+                "security": [
+                  {
+                    "NONE": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              }
+            },
+            "/signed": {
+              "get": {
+                "responses": {},
+                "security": [
+                  {
+                    "AWS_IAM": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "credentials": "arn:aws:iam::*:user/*",
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              },
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Credentials": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Headers": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      },
+                      "Access-Control-Max-Age": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "security": [
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Credentials": "'true'",
+                        "method.response.header.Access-Control-Allow-Headers": "'Content-Type'",
+                        "method.response.header.Access-Control-Allow-Methods": "'GET,OPTIONS'",
+                        "method.response.header.Access-Control-Allow-Origin": "'https://app.example.com'",
+                        "method.response.header.Access-Control-Max-Age": 600
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              }
+            },
+            "/users": {
+              "get": {
+                "responses": {},
+                "security": [
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              },
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Credentials": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Headers": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      },
+                      "Access-Control-Max-Age": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "security": [
+                  {
+                    "Pool": [
+                      "read"
+                    ]
+                  }
+                ],
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Credentials": "'true'",
+                        "method.response.header.Access-Control-Allow-Headers": "'Content-Type'",
+                        "method.response.header.Access-Control-Allow-Methods": "'GET,OPTIONS,POST'",
+                        "method.response.header.Access-Control-Allow-Origin": "'https://app.example.com'",
+                        "method.response.header.Access-Control-Max-Age": 600
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              },
+              "post": {
+                "parameters": [
+                  {
+                    "in": "body",
+                    "name": "user",
+                    "required": true,
+                    "schema": {
+                      "$ref": "#/definitions/user"
+                    }
+                  }
+                ],
+                "responses": {},
+                "security": [
+                  {
+                    "TokenAuth": [
+                      "write"
+                    ]
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                },
+                "x-amazon-apigateway-request-validator": "body-only"
+              }
+            }
+          },
+          "securityDefinitions": {
+            "AWS_IAM": {
+              "in": "header",
+              "name": "Authorization",
+              "type": "apiKey",
+              "x-amazon-apigateway-authtype": "awsSigv4"
+            },
+            "Pool": {
+              "in": "header",
+              "name": "Token",
+              "type": "apiKey",
+              "x-amazon-apigateway-authorizer": {
+                "identityValidationExpression": "^Bearer",
+                "providerARNs": [
+                  "arn:aws:cognito-idp:us-east-1:123456789012:userpool/pool"
+                ],
+                "type": "cognito_user_pools"
+              },
+              "x-amazon-apigateway-authtype": "cognito_user_pools"
+            },
+            "RequestAuth": {
+              "in": "header",
+              "name": "Unused",
+              "type": "apiKey",
+              "x-amazon-apigateway-authorizer": {
+                "authorizerCredentials": "arn:aws:iam::123456789012:role/invoker",
+                "authorizerResultTtlInSeconds": 0,
+                "authorizerUri": {
+                  "Fn::Sub": [
+                    "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${__FunctionArn__}/invocations",
+                    {
+                      "__FunctionArn__": {
+                        "Fn::GetAtt": [
+                          "Authz",
+                          "Arn"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "identitySource": "method.request.header.Auth, method.request.querystring.q, stageVariables.s, context.c",
+                "type": "request"
+              },
+              "x-amazon-apigateway-authtype": "custom"
+            },
+            "TokenAuth": {
+              "in": "header",
+              "name": "Auth",
+              "type": "apiKey",
+              "x-amazon-apigateway-authorizer": {
+                "authorizerResultTtlInSeconds": 30,
+                "authorizerUri": {
+                  "Fn::Sub": [
+                    "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${__FunctionArn__}/invocations",
+                    {
+                      "__FunctionArn__": {
+                        "Fn::GetAtt": [
+                          "Authz",
+                          "Arn"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "identityValidationExpression": "^x",
+                "type": "token"
+              },
+              "x-amazon-apigateway-authtype": "custom"
+            },
+            "api_key": {
+              "in": "header",
+              "name": "x-api-key",
+              "type": "apiKey"
+            }
+          },
+          "swagger": "2.0",
+          "x-amazon-apigateway-policy": {
+            "Statement": [
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Deny",
+                "Principal": {
+                  "AWS": [
+                    "111111111111"
+                  ]
+                },
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Condition": {
+                  "NotIpAddress": {
+                    "aws:SourceIp": [
+                      "10.0.0.0/8"
+                    ]
+                  }
+                },
+                "Effect": "Deny",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/signed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Deny",
+                "Principal": {
+                  "AWS": [
+                    "111111111111"
+                  ]
+                },
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Condition": {
+                  "NotIpAddress": {
+                    "aws:SourceIp": [
+                      "10.0.0.0/8"
+                    ]
+                  }
+                },
+                "Effect": "Deny",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/keyed",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Deny",
+                "Principal": {
+                  "AWS": [
+                    "111111111111"
+                  ]
+                },
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/*/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/*/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Condition": {
+                  "NotIpAddress": {
+                    "aws:SourceIp": [
+                      "10.0.0.0/8"
+                    ]
+                  }
+                },
+                "Effect": "Deny",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/*/open",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Deny",
+                "Principal": {
+                  "AWS": [
+                    "111111111111"
+                  ]
+                },
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/POST/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/POST/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Action": "execute-api:Invoke",
+                "Condition": {
+                  "NotIpAddress": {
+                    "aws:SourceIp": [
+                      "10.0.0.0/8"
+                    ]
+                  }
+                },
+                "Effect": "Deny",
+                "Principal": "*",
+                "Resource": [
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/POST/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/OPTIONS/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Sub": [
+                      "execute-api:/${__Stage__}/GET/users",
+                      {
+                        "__Stage__": "prod"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "Version": "2012-10-17"
+          },
+          "x-amazon-apigateway-request-validators": {
+            "body-only": {
+              "validateRequestBody": true,
+              "validateRequestParameters": false
+            }
+          }
+        }
+      },
+      "Type": "AWS::ApiGateway::RestApi"
+    },
+    "ApiApiKey": {
+      "DependsOn": [
+        "ApiUsagePlan"
+      ],
+      "Properties": {
+        "Enabled": true,
+        "StageKeys": [
+          {
+            "RestApiId": {
+              "Ref": "Api"
+            },
+            "StageName": {
+              "Ref": "ApiprodStage"
+            }
+          }
+        ]
+      },
+      "Type": "AWS::ApiGateway::ApiKey"
+    },
+    "ApiBasePathMapping": {
+      "Properties": {
+        "BasePath": "",
+        "DomainName": {
+          "Ref": "ApiGatewayDomainName1bc412bb08"
+        },
+        "RestApiId": {
+          "Ref": "Api"
+        },
+        "Stage": {
+          "Ref": "ApiprodStage"
+        }
+      },
+      "Type": "AWS::ApiGateway::BasePathMapping"
+    },
+    "ApiDeploymentc984786084": {
+      "Properties": {
+        "Description": "RestApi deployment id: c9847860843e2126b7e67a5fffa4fe84b020f2b1",
+        "RestApiId": {
+          "Ref": "Api"
+        },
+        "StageName": "Stage"
+      },
+      "Type": "AWS::ApiGateway::Deployment"
+    },
+    "ApiGatewayDomainName1bc412bb08": {
+      "Properties": {
+        "DomainName": "api.example.com",
+        "EndpointConfiguration": {
+          "Types": [
+            "REGIONAL"
+          ]
+        },
+        "RegionalCertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/abc"
+      },
+      "Type": "AWS::ApiGateway::DomainName"
+    },
+    "ApiGatewayDomainName21e04b45aa": {
+      "Properties": {
+        "CertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/edge",
+        "DomainName": "edge.example.com",
+        "EndpointConfiguration": {
+          "Types": [
+            "EDGE"
+          ]
+        }
+      },
+      "Type": "AWS::ApiGateway::DomainName"
+    },
+    "ApiRequestAuthAuthorizerPermission": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Fn::GetAtt": [
+            "Authz",
+            "Arn"
+          ]
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/authorizers/*",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              }
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "ApiTokenAuthAuthorizerPermission": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Fn::GetAtt": [
+            "Authz",
+            "Arn"
+          ]
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/authorizers/*",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              }
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "ApiUsagePlan": {
+      "DependsOn": [
+        "Api"
+      ],
+      "Properties": {
+        "ApiStages": [
+          {
+            "ApiId": {
+              "Ref": "Api"
+            },
+            "Stage": {
+              "Ref": "ApiprodStage"
+            }
+          }
+        ],
+        "Description": "a plan",
+        "Quota": {
+          "Limit": 100,
+          "Period": "DAY"
+        },
+        "Throttle": {
+          "BurstLimit": 5,
+          "RateLimit": 10
+        },
+        "UsagePlanName": "plan"
+      },
+      "Type": "AWS::ApiGateway::UsagePlan"
+    },
+    "ApiUsagePlanKey": {
+      "DependsOn": [
+        "ApiApiKey"
+      ],
+      "Properties": {
+        "KeyId": {
+          "Ref": "ApiApiKey"
+        },
+        "KeyType": "API_KEY",
+        "UsagePlanId": {
+          "Ref": "ApiUsagePlan"
+        }
+      },
+      "Type": "AWS::ApiGateway::UsagePlanKey"
+    },
+    "ApiprodStage": {
+      "Properties": {
+        "DeploymentId": {
+          "Ref": "ApiDeploymentc984786084"
+        },
+        "RestApiId": {
+          "Ref": "Api"
+        },
+        "StageName": "prod"
+      },
+      "Type": "AWS::ApiGateway::Stage"
+    },
+    "Apiv1BasePathMapping": {
+      "Properties": {
+        "BasePath": "v1",
+        "DomainName": {
+          "Ref": "ApiGatewayDomainName1bc412bb08"
+        },
+        "RestApiId": {
+          "Ref": "Api"
+        },
+        "Stage": {
+          "Ref": "ApiprodStage"
+        }
+      },
+      "Type": "AWS::ApiGateway::BasePathMapping"
+    },
+    "Authz": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "AuthzRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "AuthzRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "CorsOnly": {
+      "Properties": {
+        "Body": {
+          "info": {
+            "title": {
+              "Ref": "AWS::StackName"
+            },
+            "version": "1.0"
+          },
+          "paths": {
+            "/cors": {
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Methods": "'PUT'",
+                        "method.response.header.Access-Control-Allow-Origin": "'*'"
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              },
+              "put": {
+                "responses": {},
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              }
+            }
+          },
+          "swagger": "2.0"
+        },
+        "EndpointConfiguration": {
+          "Types": [
+            "REGIONAL"
+          ]
+        },
+        "Parameters": {
+          "endpointConfigurationTypes": "REGIONAL"
+        }
+      },
+      "Type": "AWS::ApiGateway::RestApi"
+    },
+    "CorsOnlyBasePathMapping": {
+      "Properties": {
+        "DomainName": {
+          "Ref": "ApiGatewayDomainName21e04b45aa"
+        },
+        "RestApiId": {
+          "Ref": "CorsOnly"
+        },
+        "Stage": {
+          "Ref": "CorsOnlycorsStage"
+        }
+      },
+      "Type": "AWS::ApiGateway::BasePathMapping"
+    },
+    "CorsOnlyDeployment60ff64ee03": {
+      "Properties": {
+        "Description": "RestApi deployment id: 60ff64ee0383ed8d76eecf34584d490ce3bfd51e",
+        "RestApiId": {
+          "Ref": "CorsOnly"
+        },
+        "StageName": "Stage"
+      },
+      "Type": "AWS::ApiGateway::Deployment"
+    },
+    "CorsOnlycorsStage": {
+      "Properties": {
+        "DeploymentId": {
+          "Ref": "CorsOnlyDeployment60ff64ee03"
+        },
+        "RestApiId": {
+          "Ref": "CorsOnly"
+        },
+        "StageName": "cors"
+      },
+      "Type": "AWS::ApiGateway::Stage"
+    },
+    "Fn": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "FnRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "FnCorsPermissioncors": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/PUT/cors",
+            {
+              "__ApiId__": {
+                "Ref": "CorsOnly"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnCreatePermissionprod": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/users",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnKeyedPermissionprod": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/keyed",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnListPermissionprod": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/users",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnOpenPermissionprod": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/*/open",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnPlainPermissionplain": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/plain",
+            {
+              "__ApiId__": {
+                "Ref": "Plain"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "FnSharedPermissionshared": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/shared",
+            {
+              "__ApiId__": {
+                "Ref": "Shared"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "FnSignedPermissionprod": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/GET/signed",
+            {
+              "__ApiId__": {
+                "Ref": "Api"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "Plain": {
+      "Properties": {
+        "Body": {
+          "info": {
+            "title": {
+              "Ref": "AWS::StackName"
+            },
+            "version": "1.0"
+          },
+          "paths": {
+            "/plain": {
+              "get": {
+                "responses": {},
+                "security": [
+                  {
+                    "api_key": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              },
+              "options": {
+                "consumes": [
+                  "application/json"
+                ],
+                "produces": [
+                  "application/json"
+                ],
+                "responses": {
+                  "200": {
+                    "description": "Default response for CORS method",
+                    "headers": {
+                      "Access-Control-Allow-Methods": {
+                        "type": "string"
+                      },
+                      "Access-Control-Allow-Origin": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "summary": "CORS support",
+                "x-amazon-apigateway-integration": {
+                  "requestTemplates": {
+                    "application/json": "{\n  \"statusCode\" : 200\n}\n"
+                  },
+                  "responses": {
+                    "default": {
+                      "responseParameters": {
+                        "method.response.header.Access-Control-Allow-Methods": "'GET,OPTIONS'",
+                        "method.response.header.Access-Control-Allow-Origin": "'*'"
+                      },
+                      "responseTemplates": {
+                        "application/json": "{}\n"
+                      },
+                      "statusCode": "200"
+                    }
+                  },
+                  "type": "mock"
+                }
+              }
+            }
+          },
+          "securityDefinitions": {
+            "api_key": {
+              "in": "header",
+              "name": "x-api-key",
+              "type": "apiKey"
+            }
+          },
+          "swagger": "2.0"
+        }
+      },
+      "Type": "AWS::ApiGateway::RestApi"
+    },
+    "PlainDeployment4d4d949a0c": {
+      "Properties": {
+        "Description": "RestApi deployment id: 4d4d949a0c8cf6a209b9fa785386cdc6f52c8408",
+        "RestApiId": {
+          "Ref": "Plain"
+        },
+        "StageName": "Stage"
+      },
+      "Type": "AWS::ApiGateway::Deployment"
+    },
+    "PlainplainStage": {
+      "Properties": {
+        "DeploymentId": {
+          "Ref": "PlainDeployment4d4d949a0c"
+        },
+        "RestApiId": {
+          "Ref": "Plain"
+        },
+        "StageName": "plain"
+      },
+      "Type": "AWS::ApiGateway::Stage"
+    },
+    "RecordSetGroup22b77bea9d": {
+      "Properties": {
+        "HostedZoneName": "example.com.",
+        "RecordSets": [
+          {
+            "AliasTarget": {
+              "DNSName": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainName21e04b45aa",
+                  "DistributionDomainName"
+                ]
+              },
+              "EvaluateTargetHealth": true,
+              "HostedZoneId": "Z2FDTNDATAQYW2"
+            },
+            "Name": "edge.example.com",
+            "Type": "A"
+          }
+        ]
+      },
+      "Type": "AWS::Route53::RecordSetGroup"
+    },
+    "RecordSetGroupdc5493edf0": {
+      "Properties": {
+        "HostedZoneId": "Z123",
+        "RecordSets": [
+          {
+            "AliasTarget": {
+              "DNSName": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainName1bc412bb08",
+                  "RegionalDomainName"
+                ]
+              },
+              "HostedZoneId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainName1bc412bb08",
+                  "RegionalHostedZoneId"
+                ]
+              }
+            },
+            "Name": "api.example.com",
+            "Type": "A"
+          },
+          {
+            "AliasTarget": {
+              "DNSName": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainName1bc412bb08",
+                  "RegionalDomainName"
+                ]
+              },
+              "HostedZoneId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainName1bc412bb08",
+                  "RegionalHostedZoneId"
+                ]
+              }
+            },
+            "Name": "api.example.com",
+            "Type": "AAAA"
+          }
+        ]
+      },
+      "Type": "AWS::Route53::RecordSetGroup"
+    },
+    "ServerlessApiKey": {
+      "DependsOn": [
+        "ServerlessUsagePlan"
+      ],
+      "Properties": {
+        "Enabled": true,
+        "StageKeys": [
+          {
+            "RestApiId": {
+              "Ref": "Shared"
+            },
+            "StageName": {
+              "Ref": "SharedsharedStage"
+            }
+          }
+        ]
+      },
+      "Type": "AWS::ApiGateway::ApiKey"
+    },
+    "ServerlessUsagePlan": {
+      "DependsOn": [
+        "Shared"
+      ],
+      "Properties": {
+        "ApiStages": [
+          {
+            "ApiId": {
+              "Ref": "Shared"
+            },
+            "Stage": {
+              "Ref": "SharedsharedStage"
+            }
+          }
+        ]
+      },
+      "Type": "AWS::ApiGateway::UsagePlan"
+    },
+    "ServerlessUsagePlanKey": {
+      "DependsOn": [
+        "ServerlessApiKey"
+      ],
+      "Properties": {
+        "KeyId": {
+          "Ref": "ServerlessApiKey"
+        },
+        "KeyType": "API_KEY",
+        "UsagePlanId": {
+          "Ref": "ServerlessUsagePlan"
+        }
+      },
+      "Type": "AWS::ApiGateway::UsagePlanKey"
+    },
+    "Shared": {
+      "Properties": {
+        "Body": {
+          "info": {
+            "title": {
+              "Ref": "AWS::StackName"
+            },
+            "version": "1.0"
+          },
+          "paths": {
+            "/shared": {
+              "get": {
+                "responses": {},
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn.Arn}/invocations"
+                  }
+                }
+              }
+            }
+          },
+          "swagger": "2.0"
+        }
+      },
+      "Type": "AWS::ApiGateway::RestApi"
+    },
+    "SharedDeploymentb072b7a782": {
+      "Properties": {
+        "Description": "RestApi deployment id: b072b7a782ce3eecc090632b4ecdeb0684f10a48",
+        "RestApiId": {
+          "Ref": "Shared"
+        },
+        "StageName": "Stage"
+      },
+      "Type": "AWS::ApiGateway::Deployment"
+    },
+    "SharedsharedStage": {
+      "Properties": {
+        "DeploymentId": {
+          "Ref": "SharedDeploymentb072b7a782"
+        },
+        "RestApiId": {
+          "Ref": "Shared"
+        },
+        "StageName": "shared"
+      },
+      "Type": "AWS::ApiGateway::Stage"
+    }
+  }
+}

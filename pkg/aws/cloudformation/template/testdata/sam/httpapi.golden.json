@@ -1,0 +1,94 @@
+{
+  "Resources": {
+    "ApiGatewayDomainNameV23e685ce53a": {
+      "Properties": {
+        "DomainName": "http.example.com",
+        "DomainNameConfigurations": [
+          {
+            "CertificateArn": "arn:aws:acm:us-east-1:123456789012:certificate/abc",
+            "EndpointType": "REGIONAL"
+          }
+        ],
+        "Tags": {
+          "httpapi:createdBy": "SAM"
+        }
+      },
+      "Type": "AWS::ApiGatewayV2::DomainName"
+    },
+    "Http": {
+      "Properties": {
+        "Body": {
+          "info": {
+            "title": {
+              "Ref": "AWS::StackName"
+            },
+            "version": "1.0"
+          },
+          "openapi": "3.0.1",
+          "paths": {},
+          "tags": [
+            {
+              "name": "httpapi:createdBy",
+              "x-amazon-apigateway-tag-value": "SAM"
+            }
+          ]
+        }
+      },
+      "Type": "AWS::ApiGatewayV2::Api"
+    },
+    "HttpApiGatewayDefaultStage": {
+      "Properties": {
+        "ApiId": {
+          "Ref": "Http"
+        },
+        "AutoDeploy": true,
+        "StageName": "$default",
+        "Tags": {
+          "httpapi:createdBy": "SAM"
+        }
+      },
+      "Type": "AWS::ApiGatewayV2::Stage"
+    },
+    "Httpv2ApiMapping": {
+      "Properties": {
+        "ApiId": {
+          "Ref": "Http"
+        },
+        "ApiMappingKey": "v2",
+        "DomainName": {
+          "Ref": "ApiGatewayDomainNameV23e685ce53a"
+        },
+        "Stage": {
+          "Ref": "HttpApiGatewayDefaultStage"
+        }
+      },
+      "Type": "AWS::ApiGatewayV2::ApiMapping"
+    },
+    "RecordSetGroup22b77bea9d": {
+      "Properties": {
+        "HostedZoneName": "example.com.",
+        "RecordSets": [
+          {
+            "AliasTarget": {
+              "DNSName": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainNameV23e685ce53a",
+                  "RegionalDomainName"
+                ]
+              },
+              "HostedZoneId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayDomainNameV23e685ce53a",
+                  "RegionalHostedZoneId"
+                ]
+              }
+            },
+            "Name": "http.example.com",
+            "Type": "A"
+          }
+        ]
+      },
+      "Type": "AWS::Route53::RecordSetGroup"
+    }
+  }
+}

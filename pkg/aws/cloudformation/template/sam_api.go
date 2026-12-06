@@ -12,6 +12,8 @@ type apiModel struct {
 	implicit bool
 	// paths collects the operations events add to a body SAM manages.
 	paths Object
+	// events are the Api events that add routes to the API.
+	events []apiEventInfo
 }
 
 func (m *apiModel) managed() bool {
@@ -20,10 +22,10 @@ func (m *apiModel) managed() bool {
 
 var restAPIProperties = strings.Fields(`AccessLogSetting AlwaysDeploy ApiKeySourceType BinaryMediaTypes CacheClusterEnabled CacheClusterSize
 	CanarySetting DefinitionBody DefinitionUri Description DisableExecuteApiEndpoint EndpointConfiguration FailOnWarnings
-	MethodSettings MinimumCompressionSize Name OpenApiVersion StageName Tags TracingEnabled Variables`)
+	MethodSettings MinimumCompressionSize Name OpenApiVersion StageName Tags TracingEnabled Variables Auth Cors Domain Models`)
 
 var httpAPIProperties = strings.Fields(`AccessLogSettings CorsConfiguration DefaultRouteSettings DefinitionBody DefinitionUri
-	Description DisableExecuteApiEndpoint FailOnWarnings RouteSettings StageName StageVariables Tags`)
+	Description DisableExecuteApiEndpoint Domain FailOnWarnings RouteSettings StageName StageVariables Tags`)
 
 func (s *sam) registerAPI(id string, r Object, http bool) {
 	section, models := "Api", s.rest
@@ -79,10 +81,21 @@ func (s *sam) apiEvent(f *fnContext, name string, p Object, http bool) error {
 	} else if p["Path"] == nil || p["Method"] == nil {
 		return eventError(f.id, name, "Missing required property 'Path' or 'Method'.")
 	}
-	for _, unsupported := range []string{"Auth", "RequestModel", "RequestParameters", "RequestValidatorId"} {
-		if p[unsupported] != nil {
-			return eventError(f.id, name, "aws-local doesn't support %s on API events.", unsupported)
+	unsupported := []string{"RequestParameters", "RequestValidatorId"}
+	if http {
+		unsupported = append(unsupported, "Auth", "RequestModel")
+	}
+	for _, property := range unsupported {
+		if p[property] != nil {
+			return eventError(f.id, name, "aws-local doesn't support %s on API events.", property)
 		}
+	}
+	eventAuth := obj(p["Auth"])
+	if err := checkProperties(f.id, "the Auth of an Api event", eventAuth, eventAuthProperties...); err != nil {
+		return err
+	}
+	if eventAuth["ResourcePolicy"] != nil {
+		return eventError(f.id, name, "aws-local doesn't support ResourcePolicy on API events. Set it in the Auth of the API.")
 	}
 	model, err := s.apiFor(f.id, name, p, http)
 	if err != nil {
@@ -96,7 +109,11 @@ func (s *sam) apiEvent(f *fnContext, name string, p Object, http bool) error {
 	if path != "$default" && !strings.HasPrefix(path, "/") {
 		return eventError(f.id, name, "Path must start with '/'.")
 	}
+	if !model.managed() && (eventAuth != nil || p["RequestModel"] != nil) {
+		return eventError(f.id, name, "aws-local applies Auth and RequestModel only to an API whose definition SAM builds from its events. Remove DefinitionBody and DefinitionUri from the API.")
+	}
 	if model.managed() {
+		model.events = append(model.events, apiEventInfo{fn: f, path: path, method: method, auth: eventAuth, requestModel: obj(p["RequestModel"])})
 		operations := obj(model.paths[path])
 		if operations == nil {
 			operations = Object{}
@@ -186,8 +203,10 @@ func (s *sam) emitREST(m *apiModel) error {
 	switch endpoint := m.props["EndpointConfiguration"].(type) {
 	case string:
 		api["EndpointConfiguration"] = Object{"Types": []any{endpoint}}
+		api["Parameters"] = Object{"endpointConfigurationTypes": endpoint}
 	case map[string]any:
 		configuration := Object{"Types": []any{endpoint["Type"]}}
+		api["Parameters"] = Object{"endpointConfigurationTypes": endpoint["Type"]}
 		if v := endpoint["VPCEndpointIds"]; v != nil {
 			configuration["VpcEndpointIds"] = v
 		}
@@ -197,9 +216,15 @@ func (s *sam) emitREST(m *apiModel) error {
 	var hashed any
 	switch {
 	case m.props["DefinitionBody"] != nil:
+		if err := s.editRESTDefinition(m, nil); err != nil {
+			return err
+		}
 		body = m.props["DefinitionBody"]
 		api["Body"], hashed = body, body
 	case m.props["DefinitionUri"] != nil:
+		if err := s.editRESTDefinition(m, nil); err != nil {
+			return err
+		}
 		location, err := definitionLocation(m.id, m.props)
 		if err != nil {
 			return err
@@ -211,6 +236,9 @@ func (s *sam) emitREST(m *apiModel) error {
 			document["openapi"] = version
 		} else {
 			document["swagger"] = "2.0"
+		}
+		if err := s.editRESTDefinition(m, document); err != nil {
+			return err
 		}
 		api["Body"], hashed = document, document
 	}
@@ -236,7 +264,14 @@ func (s *sam) emitREST(m *apiModel) error {
 	if tags := tagList(m.props["Tags"]); len(tags) > 0 {
 		stage["Tags"] = tags
 	}
-	return s.add(stageLogicalID(m.id, stageName), "AWS::ApiGateway::Stage", stage, passthrough(m.attrs))
+	stageID := stageLogicalID(m.id, stageName)
+	if err := s.add(stageID, "AWS::ApiGateway::Stage", stage, passthrough(m.attrs)); err != nil {
+		return err
+	}
+	if err := s.usagePlan(m, stageID); err != nil {
+		return err
+	}
+	return s.domain(m, stageID, false)
 }
 
 func passthrough(attrs Object) Object {
@@ -288,5 +323,8 @@ func (s *sam) emitHTTP(m *apiModel) error {
 			stage[to] = v
 		}
 	}
-	return s.add(stageID, "AWS::ApiGatewayV2::Stage", stage, passthrough(m.attrs))
+	if err := s.add(stageID, "AWS::ApiGatewayV2::Stage", stage, passthrough(m.attrs)); err != nil {
+		return err
+	}
+	return s.domain(m, stageID, true)
 }

@@ -1,6 +1,7 @@
 package template
 
 import (
+	"bytes"
 	"crypto/sha1"
 	_ "embed"
 	"encoding/hex"
@@ -42,6 +43,7 @@ func (t *transformer) sam() error {
 		case "AWS::Serverless::HttpApi":
 			s.registerAPI(id, r, true)
 		case "AWS::Serverless::Function", "AWS::Serverless::SimpleTable", "AWS::Serverless::LayerVersion", "AWS::Serverless::StateMachine":
+		case "AWS::Serverless::Application":
 		case "AWS::Serverless::Connector":
 			s.connectors = append(s.connectors, id)
 		default:
@@ -63,6 +65,8 @@ func (t *transformer) sam() error {
 			err = s.layerVersion(id, r)
 		case "AWS::Serverless::StateMachine":
 			err = s.stateMachine(id, r)
+		case "AWS::Serverless::Application":
+			err = s.application(id, r)
 		}
 		if err != nil {
 			return err
@@ -157,19 +161,41 @@ func isIntrinsic(v any) bool {
 	return false
 }
 
-// digest10 is SAM's logical ID suffix: the first ten hex characters of the
-// SHA-1 of the data (a string as is, anything else as compact sorted JSON).
+// digest is SAM's logical ID hash: the SHA-1 of the data, as a string is, or
+// anything else as Python's json.dumps writes it with sorted keys and compact
+// separators.
 func digest(v any) string {
 	text, ok := v.(string)
 	if !ok {
-		data, _ := json.Marshal(v)
-		text = string(data)
+		text = pyJSON(v)
 	}
 	sum := sha1.Sum([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
 func digest10(v any) string { return digest(v)[:10] }
+
+// pyJSON writes v as Python's json.dumps(v, separators=(",", ":"), sort_keys=True)
+// does: no HTML escaping, and every non-ASCII character as a \u escape.
+func pyJSON(v any) string {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(v)
+	var out strings.Builder
+	for _, r := range strings.TrimSuffix(buf.String(), "\n") {
+		switch {
+		case r < 0x80:
+			out.WriteRune(r)
+		case r >= 0x10000:
+			r -= 0x10000
+			fmt.Fprintf(&out, "\\u%04x\\u%04x", 0xd800+(r>>10), 0xdc00+(r&0x3ff))
+		default:
+			fmt.Fprintf(&out, "\\u%04x", r)
+		}
+	}
+	return out.String()
+}
 
 var alphanumeric = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 

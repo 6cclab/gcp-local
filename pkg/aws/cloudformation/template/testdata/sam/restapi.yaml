@@ -1,0 +1,128 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Authz:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      InlineCode: "def handler(e, c): return e"
+  Fn:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      InlineCode: "def handler(e, c): return e"
+      Events:
+        Create:
+          Type: Api
+          Properties:
+            Path: /users
+            Method: post
+            RestApiId: !Ref Api
+            RequestModel: {Model: User, Required: true, ValidateBody: true}
+            Auth: {Authorizer: TokenAuth, AuthorizationScopes: [write]}
+        List:
+          Type: Api
+          Properties: {Path: /users, Method: get, RestApiId: !Ref Api}
+        Open:
+          Type: Api
+          Properties:
+            Path: /open
+            Method: any
+            RestApiId: !Ref Api
+            Auth: {Authorizer: NONE}
+        Signed:
+          Type: Api
+          Properties:
+            Path: /signed
+            Method: get
+            RestApiId: !Ref Api
+            Auth: {Authorizer: AWS_IAM}
+        Keyed:
+          Type: Api
+          Properties:
+            Path: /keyed
+            Method: get
+            RestApiId: !Ref Api
+            Auth: {ApiKeyRequired: true}
+        Plain:
+          Type: Api
+          Properties: {Path: /plain, Method: get, RestApiId: !Ref Plain}
+        Shared:
+          Type: Api
+          Properties: {Path: /shared, Method: get, RestApiId: !Ref Shared}
+        Cors:
+          Type: Api
+          Properties: {Path: /cors, Method: put, RestApiId: !Ref CorsOnly}
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowOrigin: "'https://app.example.com'"
+        AllowHeaders: "'Content-Type'"
+        AllowCredentials: true
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: Pool
+        Authorizers:
+          Pool:
+            UserPoolArn: "arn:aws:cognito-idp:us-east-1:123456789012:userpool/pool"
+            Identity: {Header: Token, ValidationExpression: "^Bearer"}
+            AuthorizationScopes: [read]
+          TokenAuth:
+            FunctionArn: !GetAtt Authz.Arn
+            Identity: {Header: Auth, ReauthorizeEvery: 30, ValidationExpression: "^x"}
+          RequestAuth:
+            FunctionPayloadType: REQUEST
+            FunctionArn: !GetAtt Authz.Arn
+            FunctionInvokeRole: "arn:aws:iam::123456789012:role/invoker"
+            Identity: {Headers: [Auth], QueryStrings: [q], StageVariables: [s], Context: [c], ReauthorizeEvery: 0}
+        UsagePlan:
+          CreateUsagePlan: PER_API
+          UsagePlanName: plan
+          Description: a plan
+          Quota: {Limit: 100, Period: DAY}
+          Throttle: {BurstLimit: 5, RateLimit: 10}
+        ResourcePolicy:
+          IpRangeWhitelist: ["10.0.0.0/8"]
+          AwsAccountBlacklist: ["111111111111"]
+      Models:
+        User:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string}
+      Domain:
+        DomainName: api.example.com
+        CertificateArn: arn:aws:acm:us-east-1:123456789012:certificate/abc
+        BasePath: [/v1, /]
+        Route53: {HostedZoneId: Z123, IpV6: true}
+  Plain:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: plain
+      Auth:
+        ApiKeyRequired: true
+        InvokeRole: NONE
+        AddApiKeyRequiredToCorsPreflight: false
+      Cors: "'*'"
+  Shared:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: shared
+      Auth:
+        UsagePlan: {CreateUsagePlan: SHARED}
+  CorsOnly:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: cors
+      EndpointConfiguration: REGIONAL
+      Cors:
+        AllowOrigin: "'*'"
+        AllowMethods: "'PUT'"
+      Domain:
+        DomainName: edge.example.com
+        CertificateArn: arn:aws:acm:us-east-1:123456789012:certificate/edge
+        EndpointConfiguration: EDGE
+        Route53: {HostedZoneName: example.com., EvaluateTargetHealth: true}
