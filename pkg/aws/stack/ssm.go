@@ -24,9 +24,17 @@ func init() {
 		s.OnClose(svc.Close)
 		s.Add("ssm", svc.Table(), svc.Handler(), ssm.TargetPrefix)
 		s.Provide("ssm", svc)
+		// CloudWatch alarm actions: OpsItems, Automation runs and
+		// Incident Manager records in the outbox.
+		s.Targets.Register("ssm", svc)
+		s.Targets.Register("ssm-incidents", svc)
 		return nil
 	})
 }
+
+// alarmCaller is the caller of Systems Manager calls a CloudWatch alarm
+// action makes (pkg/aws/ssm Receive).
+const alarmCaller = "cloudwatch.amazonaws.com"
 
 func (s *Stack) wireSSM() {
 	if !s.cfg.Enabled("ssm") {
@@ -69,6 +77,9 @@ func (s *Stack) wireSSM() {
 			if err != nil {
 				return nil, err
 			}
+		} else if c.Arn == alarmCaller && (auth.mode == "enforce" || auth.mode == "log") {
+			// An alarm has no identity of its own to run steps as.
+			return nil, fmt.Errorf("an Automation run started by a CloudWatch alarm needs an assumeRole")
 		}
 		if auth.mode == "enforce" || auth.mode == "log" {
 			ctx = protocol.WithAuthorizer(ctx, auth.serviceAuthorizer(ctx, service))
@@ -84,7 +95,9 @@ func (s *Stack) wireSSM() {
 		if err != nil || arn.Service != "iam" || !strings.HasPrefix(arn.Resource, "role/") || arn.Account != c.Account {
 			return protocol.Errorf(400, "InvalidAutomationExecutionParametersException", "The service role must be an IAM role ARN in this account.")
 		}
-		if auth.mode != "enforce" && auth.mode != "log" {
+		// An alarm action passes no role of its own: the alarm's creator
+		// named the runbook, whose assumeRole is checked when its steps run.
+		if auth.mode != "enforce" && auth.mode != "log" || c.Arn == alarmCaller {
 			return nil
 		}
 		principal, err := auth.principal(ctx, c)

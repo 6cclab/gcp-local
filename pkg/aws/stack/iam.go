@@ -15,7 +15,13 @@ func init() {
 		return nil
 	})
 	register("sts", 11, func(s *Stack) error {
-		svc := sts.New(s.Creds, Get[*iam.Service](s, "iam").RoleID, s.Clock())
+		identity := Get[*iam.Service](s, "iam")
+		svc := sts.New(s.Creds, identity.RoleID, s.Clock())
+		// Codes are checked only where policies are: with enforcement off,
+		// any six-digit code counts, as signatures do.
+		if s.cfg.IAMEnforcement == "enforce" || s.cfg.IAMEnforcement == "log" {
+			svc.SetMFAVerifier(identity.VerifyMFA)
+		}
 		s.Add("sts", svc.Table(), svc.Handler())
 		s.Edge.UnsignedActions("sts", sts.UnsignedActions...)
 		s.Provide("sts", svc)

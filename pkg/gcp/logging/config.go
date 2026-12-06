@@ -10,17 +10,15 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/rest"
 )
 
 // ---- Sinks ----
 
-func sinkKey(project, id string) string { return "projects/" + project + "/sinks/" + id }
+func sinkKey(project, id string) string { return scopeName(project) + "/sinks/" + id }
 
 // checkSink validates a sink and fills its writer identity.
 func (s *Service) checkSinkLocked(project string, sink *loggingpb.LogSink) error {
@@ -39,12 +37,20 @@ func (s *Service) checkSinkLocked(project string, sink *loggingpb.LogSink) error
 			return err
 		}
 	}
-	sink.WriterIdentity = writerIdentity(project, d)
+	if (sink.IncludeChildren || interceptChildren(sink)) && !strings.HasPrefix(project, "folders/") && !strings.HasPrefix(project, "organizations/") {
+		return status.Error(codes.InvalidArgument, "Only folder and organization sinks can include child resources.")
+	}
+	if d.kind == "project" && d.name == scopeName(project) {
+		return status.Error(codes.InvalidArgument, "A sink cannot route to its own project.")
+	}
+	if interceptChildren(sink) && (!sink.IncludeChildren || d.kind != "project") {
+		return status.Error(codes.InvalidArgument, "Intercepting sinks require includeChildren and a project destination.")
+	}
 	return nil
 }
 
 func (s *Service) CreateSink(_ context.Context, r *loggingpb.CreateSinkRequest) (*loggingpb.LogSink, error) {
-	project, err := parseProject(r.Parent)
+	project, err := parseScope(r.Parent)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +69,7 @@ func (s *Service) CreateSink(_ context.Context, r *loggingpb.CreateSinkRequest) 
 	if err := s.checkSinkLocked(project, sink); err != nil {
 		return nil, err
 	}
+	sink.WriterIdentity = sinkIdentity(project, sink, r.UniqueWriterIdentity, "")
 	now := timestamppb.New(s.opts.Now())
 	sink.CreateTime, sink.UpdateTime = now, now
 	for _, x := range sink.Exclusions {
@@ -87,13 +94,13 @@ func (s *Service) GetSink(_ context.Context, r *loggingpb.GetSinkRequest) (*logg
 }
 
 func (s *Service) ListSinks(_ context.Context, r *loggingpb.ListSinksRequest) (*loggingpb.ListSinksResponse, error) {
-	project, err := parseProject(r.Parent)
+	project, err := parseScope(r.Parent)
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sinks, err := listLocked(s, project, kindSink, "projects/"+project+"/sinks/", func() *loggingpb.LogSink { return &loggingpb.LogSink{} })
+	sinks, err := listLocked(s, project, kindSink, scopeName(project)+"/sinks/", func() *loggingpb.LogSink { return &loggingpb.LogSink{} })
 	return &loggingpb.ListSinksResponse{Sinks: sinks}, err
 }
 
@@ -122,6 +129,9 @@ func (s *Service) UpdateSink(_ context.Context, r *loggingpb.UpdateSinkRequest) 
 	paths := r.GetUpdateMask().GetPaths()
 	if len(paths) == 0 {
 		paths = sinkFields
+		if interceptChildren(r.GetSink()) {
+			paths = append(append([]string{}, paths...), "intercept_children")
+		}
 	}
 	upd := proto.Clone(cur).(*loggingpb.LogSink)
 	in := proto.Clone(r.GetSink()).(*loggingpb.LogSink)
@@ -129,8 +139,19 @@ func (s *Service) UpdateSink(_ context.Context, r *loggingpb.UpdateSinkRequest) 
 		in = &loggingpb.LogSink{}
 	}
 	in.Name = cur.Name
-	if err := rest.ApplyMask(upd, in, paths, "name", "writer_identity", "create_time", "update_time"); err != nil {
-		return nil, err
+	var fields []string
+	for _, path := range paths {
+		if path == "intercept_children" {
+			setInterceptChildren(upd, interceptChildren(in))
+		} else {
+			fields = append(fields, path)
+		}
+	}
+	paths = fields
+	if len(paths) > 0 {
+		if err := rest.ApplyMask(upd, in, paths, "name", "writer_identity", "create_time", "update_time"); err != nil {
+			return nil, err
+		}
 	}
 	if id == defaultID && upd.Destination != cur.Destination {
 		return nil, status.Error(codes.FailedPrecondition, "The _Default sink's destination can't be changed.")
@@ -138,6 +159,7 @@ func (s *Service) UpdateSink(_ context.Context, r *loggingpb.UpdateSinkRequest) 
 	if err := s.checkSinkLocked(project, upd); err != nil {
 		return nil, err
 	}
+	upd.WriterIdentity = sinkIdentity(project, upd, r.UniqueWriterIdentity, cur.WriterIdentity)
 	upd.UpdateTime = timestamppb.New(s.opts.Now())
 	return upd, s.putLocked(project, kindSink, sinkKey(project, id), upd)
 }
@@ -163,10 +185,10 @@ func (s *Service) DeleteSink(_ context.Context, r *loggingpb.DeleteSinkRequest) 
 
 // ---- Exclusions ----
 
-func exclusionKey(project, id string) string { return "projects/" + project + "/exclusions/" + id }
+func exclusionKey(project, id string) string { return scopeName(project) + "/exclusions/" + id }
 
 func (s *Service) CreateExclusion(_ context.Context, r *loggingpb.CreateExclusionRequest) (*loggingpb.LogExclusion, error) {
-	project, err := parseProject(r.Parent)
+	project, err := parseScope(r.Parent)
 	if err != nil {
 		return nil, err
 	}
@@ -209,13 +231,13 @@ func (s *Service) GetExclusion(_ context.Context, r *loggingpb.GetExclusionReque
 }
 
 func (s *Service) ListExclusions(_ context.Context, r *loggingpb.ListExclusionsRequest) (*loggingpb.ListExclusionsResponse, error) {
-	project, err := parseProject(r.Parent)
+	project, err := parseScope(r.Parent)
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	xs, err := listLocked(s, project, kindExclusion, "projects/"+project+"/exclusions/", func() *loggingpb.LogExclusion { return &loggingpb.LogExclusion{} })
+	xs, err := listLocked(s, project, kindExclusion, scopeName(project)+"/exclusions/", func() *loggingpb.LogExclusion { return &loggingpb.LogExclusion{} })
 	return &loggingpb.ListExclusionsResponse{Exclusions: xs}, err
 }
 
@@ -294,6 +316,9 @@ func (s *Service) createBucketLocked(r *loggingpb.CreateBucketRequest) (*logging
 	if b.RetentionDays < 1 || b.RetentionDays > 3650 {
 		return nil, status.Error(codes.InvalidArgument, "retention_days must be between 1 and 3650.")
 	}
+	if err := s.checkKey(b.GetCmekSettings().GetKmsKeyName()); err != nil {
+		return nil, err
+	}
 	now := timestamppb.New(s.opts.Now())
 	b.Name, b.LifecycleState, b.CreateTime, b.UpdateTime = name, loggingpb.LifecycleState_ACTIVE, now, now
 	return b, s.putLocked(project, kindBucket, name, b)
@@ -318,17 +343,9 @@ func (s *Service) CreateBucketAsync(_ context.Context, r *loggingpb.CreateBucket
 // doneLocked records a finished operation for a bucket.
 func (s *Service) doneLocked(bucket string, res proto.Message) (*longrunningpb.Operation, error) {
 	project, location, _, _ := parseBucketName(bucket)
-	db, err := s.db(project)
-	if err != nil {
-		return nil, err
-	}
-	md, _ := anypb.New(&loggingpb.BucketMetadata{StartTime: timestamppb.New(s.opts.Now()), EndTime: timestamppb.New(s.opts.Now()),
-		State: loggingpb.OperationState_OPERATION_STATE_SUCCEEDED})
-	op := &longrunningpb.Operation{Name: "projects/" + project + "/locations/" + location + "/operations/" + randomID(), Metadata: md}
-	if err := s.SaveLocked(db, op); err != nil {
-		return nil, err
-	}
-	return op, s.FinishLocked(db, op, res, nil)
+	now := timestamppb.New(s.opts.Now())
+	md := &loggingpb.BucketMetadata{StartTime: now, EndTime: now, State: loggingpb.OperationState_OPERATION_STATE_SUCCEEDED}
+	return s.finishOperationLocked(project, location, md, res, nil)
 }
 
 func (s *Service) GetBucket(_ context.Context, r *loggingpb.GetBucketRequest) (*loggingpb.LogBucket, error) {
@@ -352,9 +369,9 @@ func (s *Service) ListBuckets(_ context.Context, r *loggingpb.ListBucketsRequest
 	if err != nil {
 		return nil, err
 	}
-	prefix := "projects/" + project + "/locations/" + location + "/buckets/"
+	prefix := scopeName(project) + "/locations/" + location + "/buckets/"
 	if strings.HasSuffix(parent, "/locations/-") {
-		prefix = "projects/" + project + "/locations/"
+		prefix = scopeName(project) + "/locations/"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -375,6 +392,9 @@ func (s *Service) updateBucketLocked(r *loggingpb.UpdateBucketRequest) (*logging
 	if !ok {
 		return nil, status.Errorf(codes.NotFound, "Bucket %s not found.", id)
 	}
+	if cur.LifecycleState == loggingpb.LifecycleState_DELETE_REQUESTED {
+		return nil, status.Error(codes.FailedPrecondition, "The bucket is pending deletion.")
+	}
 	if id == requiredID {
 		return nil, status.Error(codes.FailedPrecondition, "The _Required bucket can't be changed.")
 	}
@@ -385,11 +405,17 @@ func (s *Service) updateBucketLocked(r *loggingpb.UpdateBucketRequest) (*logging
 	if err := rest.ApplyMask(upd, r.GetBucket(), r.GetUpdateMask().GetPaths(), "name", "create_time", "update_time", "lifecycle_state"); err != nil {
 		return nil, err
 	}
+	if cur.AnalyticsEnabled && !upd.AnalyticsEnabled {
+		return nil, status.Error(codes.FailedPrecondition, "Log Analytics cannot be disabled after it is enabled.")
+	}
 	if cur.Locked && (!upd.Locked || upd.RetentionDays < cur.RetentionDays) {
 		return nil, status.Errorf(codes.FailedPrecondition, "Bucket %s is locked: it can't be unlocked, and its retention can only grow.", id)
 	}
 	if upd.RetentionDays < 1 || upd.RetentionDays > 3650 {
 		return nil, status.Error(codes.InvalidArgument, "retention_days must be between 1 and 3650.")
+	}
+	if err := s.checkKey(upd.GetCmekSettings().GetKmsKeyName()); err != nil {
+		return nil, err
 	}
 	upd.UpdateTime = timestamppb.New(s.opts.Now())
 	return upd, s.putLocked(project, kindBucket, r.Name, upd)
@@ -409,45 +435,6 @@ func (s *Service) UpdateBucketAsync(_ context.Context, r *loggingpb.UpdateBucket
 		return nil, err
 	}
 	return s.doneLocked(b.Name, b)
-}
-
-// DeleteBucket removes a bucket, its views and its entries at once. (Cloud
-// Logging keeps a deleted bucket for 7 days, and its name for longer.)
-func (s *Service) DeleteBucket(_ context.Context, r *loggingpb.DeleteBucketRequest) (*emptypb.Empty, error) {
-	project, _, id, err := parseBucketName(r.Name)
-	if err != nil {
-		return nil, err
-	}
-	if strings.HasPrefix(id, "_") {
-		return nil, status.Errorf(codes.FailedPrecondition, "The %s bucket can't be deleted.", id)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ok, err := s.getLocked(project, kindBucket, r.Name, &loggingpb.LogBucket{}); err != nil || !ok {
-		if err != nil {
-			return nil, err
-		}
-		return nil, status.Errorf(codes.NotFound, "Bucket %s not found.", id)
-	}
-	b := &loggingpb.LogBucket{}
-	s.getLocked(project, kindBucket, r.Name, b)
-	if b.Locked {
-		return nil, status.Errorf(codes.FailedPrecondition, "Bucket %s is locked and can't be deleted.", id)
-	}
-	db, err := s.db(project)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(`DELETE FROM logging_config WHERE (kind = ? AND name = ?) OR (kind = ? AND name >= ? AND name < ?)`,
-		kindBucket, r.Name, kindView, r.Name+"/views/", r.Name+"/views/\xff"); err != nil {
-		return nil, err
-	}
-	_, err = db.Exec(`DELETE FROM logging_entries WHERE bucket = ?`, r.Name)
-	return &emptypb.Empty{}, err
-}
-
-func (s *Service) UndeleteBucket(context.Context, *loggingpb.UndeleteBucketRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.FailedPrecondition, "gcp-local deletes log buckets at once, so there's nothing to undelete.")
 }
 
 // ---- Views ----
@@ -478,11 +465,8 @@ func (s *Service) CreateView(_ context.Context, r *loggingpb.CreateViewRequest) 
 	if strings.HasPrefix(id, "_") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid view ID %q: it can't start with _.", id)
 	}
-	if ok, err := s.getLocked(project, kindBucket, bucket, &loggingpb.LogBucket{}); err != nil || !ok {
-		if err != nil {
-			return nil, err
-		}
-		return nil, status.Errorf(codes.NotFound, "Bucket %s not found.", bucket)
+	if _, err := s.activeBucketLocked(project, bucket); err != nil {
+		return nil, err
 	}
 	name := bucket + "/views/" + id
 	if ok, _ := s.getLocked(project, kindView, name, &loggingpb.LogView{}); ok {
@@ -503,8 +487,14 @@ func (s *Service) CreateView(_ context.Context, r *loggingpb.CreateViewRequest) 
 func (s *Service) GetView(_ context.Context, r *loggingpb.GetViewRequest) (*loggingpb.LogView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	project, _, id, err := s.parseViewLocked(r.Name)
+	project, bucket, id, err := s.parseViewLocked(r.Name)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.bucketLocked(project, bucket); err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, status.Errorf(codes.NotFound, "View %s not found.", id)
+		}
 		return nil, err
 	}
 	v := &loggingpb.LogView{}
@@ -522,6 +512,9 @@ func (s *Service) ListViews(_ context.Context, r *loggingpb.ListViewsRequest) (*
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.bucketLocked(project, r.Parent); err != nil {
+		return nil, err
+	}
 	vs, err := listLocked(s, project, kindView, r.Parent+"/views/", func() *loggingpb.LogView { return &loggingpb.LogView{} })
 	return &loggingpb.ListViewsResponse{Views: vs}, err
 }
@@ -529,8 +522,11 @@ func (s *Service) ListViews(_ context.Context, r *loggingpb.ListViewsRequest) (*
 func (s *Service) UpdateView(_ context.Context, r *loggingpb.UpdateViewRequest) (*loggingpb.LogView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	project, _, id, err := s.parseViewLocked(r.Name)
+	project, bucket, id, err := s.parseViewLocked(r.Name)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.activeBucketLocked(project, bucket); err != nil {
 		return nil, err
 	}
 	if strings.HasPrefix(id, "_") {
@@ -562,8 +558,11 @@ func (s *Service) UpdateView(_ context.Context, r *loggingpb.UpdateViewRequest) 
 func (s *Service) DeleteView(_ context.Context, r *loggingpb.DeleteViewRequest) (*emptypb.Empty, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	project, _, id, err := s.parseViewLocked(r.Name)
+	project, bucket, id, err := s.parseViewLocked(r.Name)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.activeBucketLocked(project, bucket); err != nil {
 		return nil, err
 	}
 	if strings.HasPrefix(id, "_") {
@@ -576,26 +575,6 @@ func (s *Service) DeleteView(_ context.Context, r *loggingpb.DeleteViewRequest) 
 		return nil, status.Errorf(codes.NotFound, "View %s not found.", id)
 	}
 	return &emptypb.Empty{}, s.deleteLocked(project, kindView, r.Name)
-}
-
-// ---- Settings ----
-
-func (s *Service) GetSettings(_ context.Context, r *loggingpb.GetSettingsRequest) (*loggingpb.Settings, error) {
-	project, err := parseProject(strings.TrimSuffix(r.Name, "/settings"))
-	if err != nil {
-		return nil, err
-	}
-	return &loggingpb.Settings{Name: "projects/" + project + "/settings",
-		KmsServiceAccountId: "service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
-}
-
-func (s *Service) GetCmekSettings(_ context.Context, r *loggingpb.GetCmekSettingsRequest) (*loggingpb.CmekSettings, error) {
-	project, err := parseProject(strings.TrimSuffix(r.Name, "/cmekSettings"))
-	if err != nil {
-		return nil, err
-	}
-	return &loggingpb.CmekSettings{Name: "projects/" + project + "/cmekSettings",
-		ServiceAccountId: "service-" + gcplocal.ProjectNumber(project) + "@gcp-sa-logging.iam.gserviceaccount.com"}, nil
 }
 
 // ---- Log-based metrics ----

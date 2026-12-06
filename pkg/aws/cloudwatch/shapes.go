@@ -617,7 +617,9 @@ func (s *Service) register() {
 	protocol.Register(s.table, "PutMetricData", s.putMetricData)
 	protocol.Register(s.table, "ListMetrics", s.listMetrics)
 	protocol.Register(s.table, "GetMetricStatistics", s.getMetricStatistics)
+	s.table.KeepAuthorizer = true
 	protocol.Register(s.table, "GetMetricData", s.getMetricData)
+	s.table.KeepAuthorizer = false
 	protocol.Register(s.table, "PutMetricAlarm", s.putMetricAlarm)
 	protocol.Register(s.table, "PutCompositeAlarm", s.putCompositeAlarm)
 	protocol.Register(s.table, "DescribeAlarms", s.describeAlarms)
@@ -643,6 +645,7 @@ func (s *Service) register() {
 	protocol.Register(s.table, "DeleteMetricStream", s.deleteMetricStream)
 	protocol.Register(s.table, "StartMetricStreams", s.startMetricStreams)
 	protocol.Register(s.table, "StopMetricStreams", s.stopMetricStreams)
+	protocol.Register(s.table, "GetInsightRuleReport", s.getInsightRuleReport)
 	protocol.Register(s.table, "PutInsightRule", s.putInsightRule)
 	protocol.Register(s.table, "DescribeInsightRules", s.describeInsightRules)
 	protocol.Register(s.table, "DeleteInsightRules", s.deleteInsightRules)

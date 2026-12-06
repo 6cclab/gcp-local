@@ -139,7 +139,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open Cloud Logging state: %w", err)
 	}
-	defer logs.Close()
+	closeLogging := sync.OnceFunc(func() { logs.Close() })
+	defer closeLogging()
 	loggingHandler, err := logs.Handler()
 	if err != nil {
 		return err
@@ -203,10 +204,14 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	// Folders, the organization and Cloud Identity groups.
 	hier := hierarchy.Open(hierarchy.Options{StateDir: cfg.StateDir, Organization: cfg.Organization})
 	defer hier.Close()
+	logs.SetRouting(hier.Ancestors, nil)
 	accounts.SetHierarchy(hier)
 	enforce := newEnforcement(cfg, store, accounts, hier)
 	if enforce.on {
 		ps.SetExportAuthorizer(enforce.pubsubExportAllowed)
+		logs.SetRouting(hier.Ancestors, enforce.loggingSinkAllowed)
+		// Dead letters are forwarded as the project's Pub/Sub service agent.
+		ps.SetDeadLetterCheck(enforce.guard.Allowed)
 	}
 	defer func() { closePubSub(); enforce.Close() }()
 	if cfg.Services["pubsub"].Enabled {
@@ -290,6 +295,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		Secrets:      secrets,
 		ContainerEnv: serviceContainerEnv,
 		Logs:         logWriter,
+		WrapAPI:      enforce.api("cloudfunctions"),
 	})
 	if err != nil {
 		return fmt.Errorf("open Cloud Run functions state: %w", err)
@@ -304,6 +310,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return fmt.Errorf("open Artifact Registry state: %w", err)
 	}
 	defer registry.Close()
+	registry.SetAPIGuard(enforce.api("artifactregistry"))
 	registryHandler, err := registry.Handler()
 	if err != nil {
 		return err
@@ -326,6 +333,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		InternalKey:       runInternalKey,
 		Functions:         fns,
 		Invoker:           enforce.guard,
+		WrapAPI:           enforce.api("run"),
 		IDTokens:          idSigner,
 		BucketDirectory:   store.BucketDirectory,
 		ReadSource:        store.ReadObject,
@@ -426,10 +434,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open Cloud KMS state: %w", err)
 	}
-	defer func() { closePubSub(); keys.Close() }()
+	defer func() { closePubSub(); closeLogging(); keys.Close() }()
 	// Buckets and objects name Cloud KMS keys that must exist there.
 	store.SetKeys(keys)
 	ps.SetKeys(keys)
+	logs.SetKeys(keys)
 	ps.SetStorage(exportStore{store}) // Cloud Storage subscriptions' objects
 	kmsHandler, err := keys.Handler()
 	if err != nil {
@@ -471,6 +480,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		Firestore: eventarcFirestore,
 		Run:       runSvc,
 		Client:    runSvc.InternalClient(&http.Client{Timeout: 10 * time.Minute}),
+		WrapAPI:   enforce.api("eventarc"),
 	})
 	if err != nil {
 		return fmt.Errorf("open Eventarc state: %w", err)
@@ -488,7 +498,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			endpoints[name] = sc.EndpointURL()
 		}
 	}
-	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: runSvc.InternalClient(enforce.client())})
+	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: runSvc.InternalClient(enforce.client()),
+		ConnectorToken: enforce.workflowToken()})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -538,7 +549,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var sqlHandler http.Handler
 	var sqlSvc *cloudsql.Service
 	if cfg.Services["sql"].Enabled {
-		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress}
+		sqlOptions := cloudsql.Options{Runtime: docker, Tokens: enforce.tokens, ConnectorAddress: cfg.CloudSQL.ConnectorAddress, AllowDeletedNameReuse: cfg.CloudSQL.AllowDeletedNameReuse}
+		if cfg.Services["storage"].Enabled {
+			sqlOptions.Storage = store
+		}
 		if enforce.on {
 			sqlOptions.Allowed = func(member, permission, resource string) bool {
 				return enforce.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"instances"}) == nil
@@ -580,10 +594,11 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if bqSvc, err = bigquery.Open(cfg.StateDir, bigquery.Options{Runtime: docker, Image: os.Getenv(envBigQueryImage), Env: env, Client: enforce.client(10 * time.Minute)}); err != nil {
 			return fmt.Errorf("open BigQuery state: %w", err)
 		}
-		defer func() { closePubSub(); bqSvc.Close() }()
+		defer func() { closePubSub(); closeLogging(); bqSvc.Close() }()
 		bqHandler = bqSvc
 		logs.SetBigQuery(bqSvc) // Logging's sinks to BigQuery
-		ps.SetBigQuery(bqSvc)   // Pub/Sub's BigQuery subscriptions
+		bqSvc.SetLinkedDatasets(logs.LinkedDatasets)
+		ps.SetBigQuery(bqSvc) // Pub/Sub's BigQuery subscriptions
 	}
 	var spannerSvc *spanner.Service
 	var spannerHandler http.Handler
@@ -710,34 +725,54 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 	}
 	defer metrics.Close() // stop sampling before the services being sampled close
+	// The emulators' data planes (documents, sessions, rows) are guarded in
+	// the port's proxy: gRPC calls by their method, REST ones by the route
+	// the proto annotations give.
+	guarded := map[string]http.Handler{}
+	for _, g := range []struct {
+		name, prefix string
+		h            http.Handler
+		services     []string
+	}{
+		{"firestore", "datastore", fsHandler, []string{iamcheck.FirestoreService, "google.firestore.admin.v1.FirestoreAdmin"}},
+		{"datastore", "datastore", dsHandler, []string{iamcheck.DatastoreService, "google.datastore.admin.v1.DatastoreAdmin"}},
+		{"spanner", "spanner", spannerHandler, []string{iamcheck.SpannerService, "google.spanner.admin.database.v1.DatabaseAdmin", "google.spanner.admin.instance.v1.InstanceAdmin"}},
+		{"bigtable", "bigtable", btHandler, nil},
+	} {
+		h, err := enforce.routes(g.h, g.prefix, g.services...)
+		if err != nil {
+			return err
+		}
+		guarded[g.name] = h
+	}
 	handlers := map[string]http.Handler{
-		"dataproc":         dataprocHandler,
+		"dataproc":         enforce.wrap(dataprocHandler),
 		"gateway":          ops.mount(ui.Mount(gw)),
 		"storage":          enforce.storage(store.MetricsHandler(recordMetric)),
 		"pubsub":           enforce.wrap(psHandler),
 		"iam":              enforce.wrap(iamHandler),
 		"functions":        fnsHandler,
 		"run":              runHandler,
-		"firestore":        fsHandler,
-		"bigtable":         btHandler,
-		"datastore":        dsHandler,
-		"compute":          computeHandler,
+		"firestore":        guarded["firestore"],
+		"bigtable":         guarded["bigtable"],
+		"datastore":        guarded["datastore"],
+		"compute":          enforce.wrap(computeHandler),
 		"tasks":            enforce.wrap(tasksHandler),
-		"scheduler":        schedulerHandler,
+		"scheduler":        enforce.wrap(schedulerHandler),
 		"kms":              enforce.wrap(kmsHandler),
 		"artifactregistry": registryHandler,
 		"eventarc":         eventarcHandler,
-		"logging":          loggingHandler,
-		"monitoring":       monitoringHandler,
-		"dns":              zones.Handler(),
+		"logging":          enforce.wrap(loggingHandler),
+		"monitoring":       enforce.wrap(monitoringHandler),
+		"dns":              enforce.dns(zones.Handler()),
 		"secretmanager":    enforce.wrap(secretsHandler),
-		"gke":              gkeHandler,
-		"redis":            redisHandler,
+		"gke":              enforce.wrap(gkeHandler),
+		"redis":            enforce.wrap(redisHandler),
 		"sql":              sqlHandler,
-		"spanner":          spannerHandler,
-		"bigquery":         bqHandler,
-		"workflows":        workflowsHandler,
-		"alloydb":          alloydbHandler,
+		"spanner":          guarded["spanner"],
+		"bigquery":         enforce.bigquery(bqHandler),
+		"workflows":        enforce.wrap(workflowsHandler),
+		"alloydb":          enforce.wrap(alloydbHandler),
 		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
 	}
 
@@ -831,7 +866,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))
 	}
 	if cfg.IAM.Enforce {
-		fmt.Fprintf(out, "\nIAM is enforced for Cloud Storage, Pub/Sub, Secret Manager, Cloud KMS, Cloud Tasks and IAM. Send Authorization: Bearer gcp-local:user:EMAIL (or %s for full access).\n", iamcheck.AdminToken)
+		fmt.Fprintf(out, "\nIAM is enforced for the services' APIs, except the few the README lists. Send Authorization: Bearer gcp-local:user:EMAIL (or %s for full access).\n", iamcheck.AdminToken)
 	}
 	fmt.Fprintf(out, "\nState: %s\n", cfg.StateDir)
 
@@ -870,6 +905,25 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}()
 		defer func() { stopWorker(); <-done }()
 	}
+	if cfg.Services["logging"].Enabled {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					logs.Tick()
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
+
 	if cfg.Services["run"].Enabled || cfg.Services["functions"].Enabled {
 		runTick := time.NewTicker(time.Minute)
 		defer runTick.Stop()
@@ -884,6 +938,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 				}
 			}
 		}()
+	}
+	if sqlSvc != nil {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				if err := sqlSvc.Tick(); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Run Cloud SQL backup schedule:", err)
+				}
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
 	}
 	if gkeSvc != nil {
 		worker, stopWorker := context.WithCancel(ctx)

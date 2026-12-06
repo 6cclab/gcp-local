@@ -187,6 +187,19 @@ func TestStorageRoute(t *testing.T) {
 		{"GET", "/bk/file.txt?X-Goog-Signature=abc", nil},
 		{"PUT", "/upload/storage/v1/b/bk/o?uploadType=resumable&upload_id=u1", nil},
 		{"GET", "/_gcp-local/health", nil},
+		{"POST", "/storage/v1/b/bk/restore?generation=1", []storageCheck{{perm: "storage.buckets.restore", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/o/bulkRestore", []storageCheck{{perm: "storage.objects.restore", bucket: "bk"}}},
+		{"GET", "/storage/v1/b/bk/operations", []storageCheck{{perm: "storage.bucketOperations.list", bucket: "bk"}}},
+		{"GET", "/storage/v1/b/bk/operations/op1", []storageCheck{{perm: "storage.bucketOperations.get", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/operations/op1/cancel", []storageCheck{{perm: "storage.bucketOperations.cancel", bucket: "bk"}}},
+		{"GET", "/storage/v1/b/bk/folders", []storageCheck{{perm: "storage.folders.list", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/folders", []storageCheck{{perm: "storage.folders.create", bucket: "bk"}}},
+		{"GET", "/storage/v1/b/bk/folders/a%2F", []storageCheck{{perm: "storage.folders.get", bucket: "bk"}}},
+		{"DELETE", "/storage/v1/b/bk/folders/a%2F", []storageCheck{{perm: "storage.folders.delete", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/folders/a%2F/renameTo/folders/b%2F", []storageCheck{{perm: "storage.folders.rename", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/anywhereCaches", []storageCheck{{perm: "storage.anywhereCaches.create", bucket: "bk"}}},
+		{"GET", "/storage/v1/b/bk/anywhereCaches/c1", []storageCheck{{perm: "storage.anywhereCaches.get", bucket: "bk"}}},
+		{"POST", "/storage/v1/b/bk/anywhereCaches/c1/pause", []storageCheck{{perm: "storage.anywhereCaches.pause", bucket: "bk"}}},
 	} {
 		r := httptest.NewRequest(c.method, c.url, nil)
 		got, covered := storageRoute(r)

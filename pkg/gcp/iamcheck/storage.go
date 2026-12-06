@@ -8,6 +8,10 @@ import (
 
 // storageCheck is one permission a Cloud Storage request needs: on a bucket
 // (and so on its project), or on a project when bucket is empty.
+// storageControlService is Cloud Storage's Control API (folders, layout,
+// intelligence configs), served over gRPC on the Cloud Storage port.
+const storageControlService = "google.storage.control.v2.StorageControl"
+
 type storageCheck struct {
 	perm    string
 	bucket  string
@@ -137,6 +141,8 @@ func jsonRoute(r *http.Request, segs []string, q url.Values) ([]storageCheck, bo
 		return one(pick("storage.buckets.get", "storage.buckets.update"), segs[1])
 	case n == 3 && segs[0] == "b" && segs[2] == "o":
 		return one("storage.objects.list", segs[1])
+	case n == 4 && segs[0] == "b" && segs[2] == "o" && segs[3] == "bulkRestore" && r.Method == http.MethodPost:
+		return one("storage.objects.restore", segs[1])
 	case n == 4 && segs[0] == "b" && segs[2] == "o":
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
@@ -145,6 +151,31 @@ func jsonRoute(r *http.Request, segs []string, q url.Values) ([]storageCheck, bo
 			return object("storage.objects.delete")
 		}
 		return object("storage.objects.update")
+	case n == 3 && segs[0] == "b" && segs[2] == "restore":
+		return one("storage.buckets.restore", segs[1])
+	case n >= 3 && segs[0] == "b" && segs[2] == "operations":
+		if n == 5 && segs[4] == "cancel" {
+			return one("storage.bucketOperations.cancel", segs[1])
+		}
+		return one(map[bool]string{true: "storage.bucketOperations.list", false: "storage.bucketOperations.get"}[n == 3], segs[1])
+	case n >= 3 && segs[0] == "b" && segs[2] == "folders":
+		switch {
+		case n == 3:
+			return one(pick("storage.folders.list", "storage.folders.create"), segs[1])
+		case n == 7 && segs[4] == "renameTo" && segs[5] == "folders":
+			return one("storage.folders.rename", segs[1])
+		case r.Method == http.MethodDelete:
+			return one("storage.folders.delete", segs[1])
+		}
+		return one("storage.folders.get", segs[1])
+	case n >= 3 && segs[0] == "b" && segs[2] == "anywhereCaches":
+		switch {
+		case n == 3:
+			return one(pick("storage.anywhereCaches.list", "storage.anywhereCaches.create"), segs[1])
+		case n == 5 && (segs[4] == "pause" || segs[4] == "resume" || segs[4] == "disable"):
+			return one("storage.anywhereCaches."+segs[4], segs[1])
+		}
+		return one(pick("storage.anywhereCaches.get", "storage.anywhereCaches.update"), segs[1])
 	case n == 5 && segs[0] == "b" && segs[2] == "o" && segs[4] == "restore":
 		return object("storage.objects.restore")
 	case n >= 5 && segs[0] == "b" && segs[2] == "o" && segs[4] == "acl":

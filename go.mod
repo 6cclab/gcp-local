@@ -133,6 +133,7 @@ require (
 	github.com/parquet-go/parquet-go v0.25.1
 	github.com/prometheus/prometheus v0.307.3
 	github.com/syndtr/goleveldb v1.0.0
+	go.opentelemetry.io/proto/otlp v1.11.0
 )
 
 require (
