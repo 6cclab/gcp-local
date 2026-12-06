@@ -872,10 +872,9 @@ Built:
   user, and a Cloud Run job that runs `psql` through the orders socket; the e2e logs in as each user,
   creates and reads a table, and runs the job.
 
-Not emulated: read replicas, failover, clone, backups and restores, import and export, SQL Server,
-other PostgreSQL and MySQL versions, and changing an instance's database version, charset or
-collation. Tiers, disk size, maintenance windows, insights, CMEK and other settings are stored.
-Instance names can be reused immediately after deletion.
+The Cloud SQL operations phase below extends this initial implementation. Tiers, disk size,
+maintenance windows, Insights and CMEK are stored. Changing a database's charset or collation
+remains unsupported.
 
 Built after Phase 20: the SQL Admin API serves connection metadata, ephemeral certificates, client
 certificate resources and server CA rotation. The shared TLS tunnel accepts Auth Proxy v2 and
@@ -1586,6 +1585,19 @@ Built:
 
 Not done: SAML and X.509 providers exchange nothing (stored only), workforce pools, `delegates` on
 signBlob and signJwt, and permission checks on pool and provider calls. Existing secret state has no expiry or rotation times until the secret is updated.
+
+### Phase 44: Cloud SQL operations
+
+Built: Cloud SQL runs PostgreSQL 12–17 and MySQL 5.7, 8.0 and 8.4 using pinned official
+images. PostgreSQL streaming and MySQL GTID replicas are read-only and can be promoted.
+Regional failover restarts the local container and swaps the advertised zones. Logical dumps
+support current-data clone, on-demand and daily backups with retention, and same-version
+restore. SQL and CSV transfers use local Cloud Storage. Forward major version upgrades use
+dump and restore. The service validates and applies the flags listed by `flags.list`. SQL
+Server 2019 and 2022 support database and login operations on Docker with amd64 execution.
+Deleted names are reserved for seven days unless `cloud_sql.allow_deleted_name_reuse` is
+enabled. Point-in-time clone returns an error. The Cloud SQL Terraform example exercises
+replica creation, backup configuration, server flags and MySQL 8.4.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

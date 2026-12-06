@@ -70,7 +70,11 @@ func waitDone(t *testing.T, api *sqladmin.Service, op *sqladmin.Operation, err e
 		}
 	}
 	if op.Error != nil {
-		t.Fatalf("%s failed: %+v", op.OperationType, op.Error.Errors)
+		var messages []string
+		for _, failure := range op.Error.Errors {
+			messages = append(messages, failure.Code+": "+failure.Message)
+		}
+		t.Fatalf("%s failed: %s", op.OperationType, strings.Join(messages, "; "))
 	}
 }
 
