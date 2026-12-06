@@ -17,11 +17,11 @@ test("lists a service's resources and opens one", async ({ page }) => {
   await expect(page.getByTestId("stat-container")).toBeVisible();
   await page.getByText("Pub/Sub", { exact: true }).first().click();
   await page.getByRole("tab", { name: "topics" }).click();
-  const row = page.locator(".tr", { hasText: "orders" }).first();
-  await expect(row.locator(".tf")).toHaveText("tf");
+  const row = page.getByRole("row").filter({ hasText: "orders" }).first();
+  await expect(row.getByText("tf", { exact: true })).toHaveText("tf");
   await row.click();
   await expect(page.getByRole("heading", { name: "orders" })).toBeVisible();
-  await expect(page.locator(".banner")).toContainText("Managed by Terraform: google_pubsub_topic.orders");
+  await expect(page.getByText(/Managed by Terraform: google_pubsub_topic\.orders/)).toBeVisible();
 });
 
 test("lists past the first page with Load more", async ({ page }) => {
@@ -36,13 +36,13 @@ test("lists past the first page with Load more", async ({ page }) => {
     await route.fulfill({ json: { ...first, nextPageToken: "page-2" } });
   });
   await page.goto(url("/projects/my-project/pubsub/projects.topics"));
-  await expect(page.locator(".tr", { hasText: "orders" }).first()).toBeVisible();
-  await expect(page.locator(".tr", { hasText: "zz-on-page-two" })).toHaveCount(0);
-  await expect(page.locator(".head")).toContainText("more to load");
+  await expect(page.getByRole("row").filter({ hasText: "orders" }).first()).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "zz-on-page-two" })).toHaveCount(0);
+  await expect(page.getByText(/more to load/)).toBeVisible();
   await page.getByRole("button", { name: "Load more" }).click();
-  await expect(page.locator(".tr", { hasText: "zz-on-page-two" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "zz-on-page-two" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
-  await expect(page.locator(".head")).not.toContainText("more to load");
+  await expect(page.getByText(/more to load/)).toHaveCount(0);
 });
 
 test("saves an edit through the JSON editor, after the Terraform warning", async ({ page }) => {
@@ -68,10 +68,10 @@ test("creates a bucket and uploads an object to it", async ({ page }) => {
   await page.getByLabel("name").fill(bucket);
   await page.getByRole("button", { name: "Create bucket" }).click();
   await expect(notice(page, `Created ${bucket}.`)).toBeVisible();
-  await page.locator(".tr", { hasText: bucket }).click();
+  await page.getByRole("row").filter({ hasText: bucket }).click();
   await page.getByRole("link", { name: "Objects" }).click();
   await page.getByLabel("Files to upload").setInputFiles({ name: "hello.txt", mimeType: "text/plain", buffer: Buffer.from("hello from the console") });
-  const row = page.locator(".tr", { hasText: "hello.txt" });
+  const row = page.getByRole("row").filter({ hasText: "hello.txt" });
   await expect(row).toContainText("22 B");
   const href = await row.getByTitle("Download hello.txt").getAttribute("href");
   expect(await (await page.request.get(new URL(href!, url("/")).toString())).text()).toBe("hello from the console");
@@ -86,7 +86,7 @@ test("imports a JSON file into a collection and downloads it back", async ({ pag
   await expect(page.getByRole("dialog", { name: `Import documents into ${collection}` })).toContainText("keyed by ID, 1041 to 1042");
   await page.getByRole("dialog", { name: `Import documents into ${collection}` }).getByRole("button", { name: "Import 2 documents" }).click();
   await expect(notice(page, `Imported 2 documents into ${collection}.`)).toBeVisible();
-  await expect(page.locator(".tr", { hasText: "1041" })).toContainText('"city":"Lisbon"');
+  await expect(page.getByRole("row").filter({ hasText: "1041" })).toContainText('"city":"Lisbon"');
   const doc = await gcp(page, "firestore", `/v1/projects/my-project/databases/(default)/documents/${collection}/1042`);
   expect(doc.fields.total).toEqual({ integerValue: "3" });
   const download = page.waitForEvent("download");
@@ -102,19 +102,19 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   const file = { u_1041: { name: "Ada", plan: "pro" }, u_1042: { name: "Lin", plan: "free" } };
   // The first request starts the emulator.
   await page.goto(url(`/projects/my-project/database/data?path=${node}`));
-  await expect(page.locator(".rtkids")).toContainText(`No data at /${node}`);
+  await expect(page.getByLabel("Children")).toContainText(`No data at /${node}`);
   await page.getByRole("button", { name: "Import JSON" }).click();
   await page.getByLabel("JSON file to import").setInputFiles({ name: "users.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.getByRole("dialog", { name: `Import JSON into /${node}` })).toContainText("u_1041 to u_1042");
   await page.getByRole("dialog", { name: `Import JSON into /${node}` }).getByRole("button", { name: "Import 2 keys" }).click();
   await expect(notice(page, `Imported 2 keys into /${node}.`)).toBeVisible();
-  await page.locator(".tr", { hasText: "u_1041" }).click();
+  await page.getByRole("row").filter({ hasText: "u_1041" }).click();
   const editor = page.getByLabel(`${node}/u_1041 as JSON`);
   await expect(editor).toContainText(`"plan": "pro"`);
   await editor.fill(JSON.stringify({ name: "Ada", plan: "team" }, null, 2));
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => gcp(page, "database", `/${node}/u_1041/plan.json?ns=my-project`)).toBe("team");
-  await expect(page.locator(".tr", { hasText: "u_1041" })).toContainText('"plan":"team"');
+  await expect(page.getByRole("row").filter({ hasText: "u_1041" })).toContainText('"plan":"team"');
   await page.getByRole("button", { name: "Rules", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Rules for my-project" })).toBeVisible();
   await expect(page.getByLabel("Rules as JSON")).toContainText('".write"');
@@ -130,9 +130,9 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
 
 test("invokes a function and shows the call's log entry", async ({ page }) => {
   await page.goto(url("/projects/my-project/functions"));
-  await page.locator(".tr", { hasText: "record-order" }).click();
+  await page.getByRole("row").filter({ hasText: "record-order" }).click();
   await page.getByRole("tab", { name: "Invoke" }).click();
-  await expect(page.locator(".note")).toContainText("Nothing is published to orders");
+  await expect(page.getByText(/Nothing is published to orders/)).toContainText("Nothing is published to orders");
   await page.getByRole("button", { name: "Invoke" }).click();
   const result = page.getByTestId("invoke-result");
   await expect(result).toContainText("succeeded");
@@ -140,7 +140,7 @@ test("invokes a function and shows the call's log entry", async ({ page }) => {
   // The function's log line arrives after its answer: refresh until it's there.
   await expect(async () => {
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(page.locator(".log", { hasText: "order recorded" })).toContainText(`"messageId":"${id}"`, { timeout: 1000 });
+    await expect(page.getByText(/order recorded/)).toContainText(`"messageId":"${id}"`, { timeout: 1000 });
   }).toPass();
   // What the function did: the order it recorded.
   const order = await page.request.get(url(`/api/v1/proxy/storage/storage/v1/b/my-project-orders/o/orders%2F${id}.json?alt=media`));

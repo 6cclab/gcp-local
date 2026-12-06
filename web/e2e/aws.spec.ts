@@ -28,7 +28,7 @@ test("creates a queue, sends a message and receives it", async ({ page }) => {
   await page.getByLabel("Queue as JSON").fill(JSON.stringify({ QueueName: queue }, null, 2));
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(notice(page, "Created.")).toBeVisible();
-  const row = page.locator(".tr", { hasText: queue });
+  const row = page.getByRole("row").filter({ hasText: queue });
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.getByRole("heading", { name: queue })).toBeVisible();
@@ -36,7 +36,7 @@ test("creates a queue, sends a message and receives it", async ({ page }) => {
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(notice(page, /^Sent message /)).toBeVisible();
   await page.getByRole("button", { name: "Receive" }).click();
-  await expect(page.locator(".msg pre")).toHaveText(`order ${suffix()}`);
+  await expect(page.getByText(`order ${suffix()}`, { exact: true })).toBeVisible();
 });
 
 test("edits a bucket setting in place", async ({ page }) => {
@@ -88,10 +88,10 @@ test("reads a log group's events with a filter pattern", async ({ page }) => {
     ],
   });
   await page.goto(url("/logs"));
-  await expect(page.locator(".tr", { hasText: `started ${suffix()}` })).toBeVisible();
-  await expect(page.locator(".tr", { hasText: `ERROR db down ${suffix()}` })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: `started ${suffix()}` })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: `ERROR db down ${suffix()}` })).toBeVisible();
   await page.getByLabel("Filter pattern").fill("?ERROR ?FATAL");
   await page.getByRole("button", { name: "Run query" }).click();
-  await expect(page.locator(".tr", { hasText: `ERROR db down ${suffix()}` }).first()).toContainText(group);
-  await expect(page.locator(".tr", { hasText: `started ${suffix()}` })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: `ERROR db down ${suffix()}` }).first()).toContainText(group);
+  await expect(page.getByRole("row").filter({ hasText: `started ${suffix()}` })).toHaveCount(0);
 });

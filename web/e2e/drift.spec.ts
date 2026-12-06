@@ -21,8 +21,8 @@ test.beforeAll(() => {
 test("detects API changes to a Terraform subnet by secondary range name", async ({ page, request }) => {
   const root = process.env.CONSOLE_URL!;
   await page.goto(root + "/projects/my-project/compute/subnetworks?region=europe-west1");
-  await page.locator(".tr", { hasText: "workloads" }).click();
-  await expect(page.locator(".banner").first()).toContainText("google_compute_subnetwork.workloads");
+  await page.getByRole("row").filter({ hasText: "workloads" }).click();
+  await expect(page.getByText(/Managed by Terraform: google_compute_subnetwork\.workloads/)).toBeVisible();
   await expect(page.getByText("No Terraform drift detected.")).toBeVisible();
 
   const subnet = root + "/api/v1/proxy/compute/compute/v1/projects/my-project/regions/europe-west1/subnetworks/workloads";
