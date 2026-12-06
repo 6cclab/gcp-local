@@ -107,10 +107,12 @@ type RoleCredentials struct {
 }
 
 type Options struct {
-	Random    io.Reader
-	Runtime   containers.Runtime
-	Endpoint  func() string
-	IssueRole func(context.Context, protocol.Caller, string, string) (RoleCredentials, error)
+	RegisterTargets awslocal.TargetRegistrar
+	TargetHealth    func(context.Context, protocol.Caller, string) (bool, bool)
+	Random          io.Reader
+	Runtime         containers.Runtime
+	Endpoint        func() string
+	IssueRole       func(context.Context, protocol.Caller, string, string) (RoleCredentials, error)
 	// Call runs an operation on another local AWS service with the supplied identity.
 	Call func(context.Context, protocol.Caller, string, string, []byte) ([]byte, error)
 	// Authorize checks access to a resource when IAM enforcement is enabled.
@@ -281,7 +283,14 @@ func (s *Service) tickAccount(ctx context.Context, account string) error {
 		caller := protocol.Caller{Account: account, Region: region, Arn: "arn:aws:iam::" + account + ":root"}
 		now := s.now()
 		for _, id := range sortedKeys(state.Tasks) {
-			s.advanceTask(ctx, caller, state.Tasks[id], now)
+			task := state.Tasks[id]
+			if task.Data.str("desiredStatus") == "STOPPED" {
+				s.syncTaskTargets(ctx, caller, state, task, now)
+			}
+			s.advanceTask(ctx, caller, task, now)
+			if task.Data.str("lastStatus") == "RUNNING" {
+				s.syncTaskTargets(ctx, caller, state, task, now)
+			}
 		}
 		for _, name := range sortedKeys(state.Services) {
 			s.reconcile(caller, state, state.Services[name], now)

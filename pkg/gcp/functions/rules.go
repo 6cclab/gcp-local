@@ -116,6 +116,9 @@ func triggerBucket(et *functionspb.EventTrigger) string {
 
 // validateFunction checks what gcp-local needs to build and run a function.
 func validateFunction(f *functionspb.Function) error {
+	if _, _, err := functionLimits(f.GetServiceConfig()); err != nil {
+		return err
+	}
 	bc := f.GetBuildConfig()
 	if bc == nil {
 		return status.Error(codes.InvalidArgument, "The function needs a build_config with a runtime, an entry point and a source.")

@@ -656,7 +656,7 @@ func TestClientCSEK(t *testing.T) {
 		t.Errorf("read with the key %q", got)
 	}
 	err := readErr(ctx, b.Object("secret"))
-	if httpCode(err) != 400 || !strings.Contains(err.Error(), "customer-supplied key") {
+	if httpCode(err) != 400 || !strings.Contains(err.Error(), "customer-supplied encryption key") {
 		t.Errorf("read without the key: %v", err)
 	}
 	err = readErr(ctx, b.Object("secret").Key(other))

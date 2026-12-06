@@ -25,6 +25,14 @@ resource "aws_lb" "app" {
   load_balancer_type = "application"
   subnets            = local.subnets
   tags               = { Example = "elb" }
+
+  access_logs {
+    bucket  = aws_s3_bucket.logs.id
+    prefix  = "alb"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.logs]
 }
 
 resource "aws_lb" "network" {
@@ -189,4 +197,109 @@ output "ip_group_arn" {
 
 output "ip_rule_arn" {
   value = aws_lb_listener_rule.ip.arn
+}
+
+resource "aws_acm_certificate" "app" {
+  domain_name       = "app.example.test"
+  validation_method = "EMAIL"
+}
+
+resource "aws_lb_listener" "https" {
+  load_balancer_arn = aws_lb.app.arn
+  port              = 443
+  protocol          = "HTTPS"
+  certificate_arn   = aws_acm_certificate.app.arn
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "aws-local HTTPS"
+      status_code  = "200"
+    }
+  }
+}
+
+resource "aws_s3_bucket" "logs" {
+  bucket = "local-elb-logs"
+  # The load balancer writes access logs on its own interval, so the bucket
+  # may hold some when it's destroyed.
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_policy" "logs" {
+  bucket = aws_s3_bucket.logs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "logdelivery.elasticloadbalancing.amazonaws.com" }
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.logs.arn}/alb/AWSLogs/000000000000/*"
+    }]
+  })
+}
+
+resource "aws_lb_target_group" "instance" {
+  name        = "local-instance"
+  target_type = "instance"
+  vpc_id      = local.vpc
+  protocol    = "HTTP"
+  port        = 8080
+}
+
+resource "aws_launch_template" "app" {
+  name          = "local-elb"
+  image_id      = "ami-00000000000000006"
+  instance_type = "t4g.micro"
+}
+
+resource "aws_autoscaling_group" "app" {
+  name               = "local-elb"
+  min_size           = 0
+  max_size           = 1
+  desired_capacity   = 0
+  availability_zones = ["us-east-1a"]
+  target_group_arns  = [aws_lb_target_group.instance.arn]
+  launch_template {
+    id      = aws_launch_template.app.id
+    version = "$Latest"
+  }
+}
+
+resource "aws_ecs_cluster" "app" {
+  name = "local-elb"
+}
+
+resource "aws_ecs_task_definition" "app" {
+  family                   = "local-elb"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "256"
+  memory                   = "512"
+  container_definitions = jsonencode([{
+    name         = "app"
+    image        = "node:22-alpine"
+    command      = ["node", "-e", "require(\"node:http\").createServer((request, response) => response.end(\"aws-local ECS\")).listen(8080, \"0.0.0.0\")"]
+    essential    = true
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+  }])
+}
+
+resource "aws_ecs_service" "app" {
+  name            = "local-elb"
+  cluster         = aws_ecs_cluster.app.arn
+  task_definition = aws_ecs_task_definition.app.arn
+  desired_count   = 0
+  launch_type     = "FARGATE"
+  network_configuration {
+    subnets = local.subnets
+  }
+  load_balancer {
+    target_group_arn = aws_lb_target_group.ip.arn
+    container_name   = "app"
+    container_port   = 8080
+  }
+  depends_on = [aws_lb_listener_rule.ip]
 }

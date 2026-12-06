@@ -260,10 +260,13 @@ func (rt *route) match(parts []string, verb string) (map[string]string, bool) {
 		start := i
 		for _, p := range s.pattern {
 			switch {
-			case p == "**":
-				i = len(parts)
 			case i >= len(parts):
 				return nil, false
+			case p == "**":
+				// One or more segments: an empty match would read a
+				// collection (.../folders) as a resource name and take the
+				// request from the list route.
+				i = len(parts)
 			case p == "*" || p == parts[i]:
 				i++
 			default:

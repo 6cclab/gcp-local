@@ -201,3 +201,36 @@ func selectRecords(records []ResourceRecordSet, region string, healthy func(Reso
 	}
 	return nil
 }
+
+// HasCNAME checks the most specific public hosted zone in an account.
+func (s *Service) HasCNAME(account, name, value string) bool {
+	db, err := s.dbs.For(account)
+	if err != nil {
+		return false
+	}
+	state, err := readState(db)
+	if err != nil {
+		return false
+	}
+	name, value = fqdn(name), fqdn(value)
+	var best *zoneState
+	for _, id := range slices.Sorted(maps.Keys(state.Zones)) {
+		zone := state.Zones[id]
+		if !zone.Zone.Config.PrivateZone && dnsserver.InZone(name, zone.Zone.Name) &&
+			(best == nil || len(zone.Zone.Name) > len(best.Zone.Name)) {
+			best = zone
+		}
+	}
+	if best != nil {
+		for _, record := range best.Records {
+			if record.Name == name && record.Type == "CNAME" {
+				for _, rr := range record.ResourceRecords {
+					if fqdn(rr.Value) == value {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}

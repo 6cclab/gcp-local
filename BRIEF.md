@@ -248,12 +248,9 @@ Built:
   Read-only; reload to refresh. Replaced by the console (Phase 23).
 - **Docs**: README, and a README per Terraform example.
 
-Not emulated: event sources other than Pub/Sub and Cloud Storage (see Phase 5), event filters,
-builds from source repositories, and Cloud Run services. These fail with 501. Stored but
-without effect: memory, CPU, instance and concurrency limits, ingress settings, worker pools, VPC
-connectors and the invoker role. Each function runs in one container. Function URLs
-use the functions port, not `run.app`. On arm64 machines the builder and functions run under amd64
-emulation: a build takes about a minute.
+Phase 44 describes the current function runtime limits, invocation and event delivery. Builds
+from source repositories remain unsupported. On arm64, the builder and function images run
+under amd64 emulation.
 
 ### Phase 5: Cloud Storage triggers
 - **Bucket notifications** — Pub/Sub notification configs on buckets
@@ -280,9 +277,7 @@ Built:
   function's write.
 - **Fixed along the way**: Pub/Sub accepts messages with attributes and no data.
 
-Not emulated: Cloud Storage event filters other than `bucket` (Eventarc's path patterns). ACL
-changes made through the `/acl` endpoints publish nothing (an object patch that changes the ACL
-publishes a metadata update).
+Phase 43 adds Eventarc object name path filters and metadata-update notifications for object ACL changes.
 
 Fixed along the way: Cloud Storage now accepts the open-ended `Content-Range: bytes N-*/*` the
 Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is printed as a URL
@@ -653,9 +648,8 @@ Built:
 - **Restarts**: executions stopped by gcp-local, cleanly or not, are marked failed.
 - **IaC**: `examples/gcp/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
-Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
-other than Cloud SQL's,
-sidecars, GPUs, and delayed executions.
+Phase 44 describes task sidecars and volumes and how both execution tokens work. GPUs remain
+unsupported. Use Cloud Scheduler to run a job at a scheduled time.
 
 ### Phase 15: Eventarc triggers
 - **Triggers** that route events to Cloud Run services, for event-driven services that aren't
@@ -677,10 +671,10 @@ Built:
 - **IaC**: `examples/gcp/terraform/eventarc` (Docker): Pub/Sub and Cloud Storage triggers to a Cloud Run
   service, with the IAM a real project needs.
 
-Not emulated: other event types (audit logs and third-party providers), filter operators such as
-`match-path-pattern` on Pub/Sub and Cloud Storage triggers (it works on Firestore's `document`; Phase
-27), channels, Workflows, GKE and function destinations, and the network attachment of HTTP
-endpoints.
+Not emulated: other event types (audit logs and third-party providers), filter operators on Pub/Sub
+triggers, channels, Workflows, GKE and function destinations, and the network attachment of HTTP
+endpoints. `match-path-pattern` works on Firestore's `document` (Phase 27) and Storage's `name`
+(Phase 43).
 
 ### Phase 16: Cloud Logging
 - **Logs** for what clients and gcp-local's services write, read the way Cloud Logging reads them
@@ -1142,8 +1136,7 @@ Built:
 - **Customer-supplied keys (CSEK)**: the key's hash is recorded, and required on reads and on copy sources.
 - **IaC**: `examples/gcp/terraform/storage-protect`, with acceptance checks through the Go client.
 
-Not emulated: encrypting bytes on disk with either kind of key, key location checks, soft-deleted
-buckets, bulk restore, Autoclass, Storage Insights, hierarchical namespace and anywhere caches.
+Phase 43 adds at-rest encryption, KMS location checks, bucket recovery and bulk restore.
 
 ### Phase 27: Firestore triggers through Eventarc
 - **Eventarc triggers on Firestore documents**, retries and update masks, with event routing moved into
@@ -1677,6 +1670,50 @@ builds, Workflows callbacks, the Firestore emulator's rules and event endpoints,
 lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
+
+### Phase 45: Cloud Storage encryption, recovery, and namespace
+
+Built:
+
+- New object generations use AES-256-GCM with a supplied key or a data key wrapped by the
+  emulator's Cloud KMS. Reads, rewrite and compose use the requested keys. CMEK location is
+  checked against the bucket location.
+- Soft-deleted bucket generations retain metadata and objects through expiry. Bucket restore
+  makes the bucket live. Bulk object restore runs on the service clock and offers glob and
+  time filters, overwrite and ACL options, and a persistent operation resource.
+- Autoclass derives storage classes from the service clock and records data access.
+  HNS folders are available over Storage Control gRPC and REST, with automatic parent creation
+  and transactional subtree rename.
+- Storage Insights report configurations write CSV inventory shards to destination buckets.
+  Anywhere caches persist configuration and state, with reads served from the local object
+  store. Parquet and report-details resources are outside this implementation.
+- Eventarc matches Storage object names using the Firestore path pattern matcher. Object ACL
+  changes publish metadata-update notifications.
+- The Storage Terraform example includes a CMEK Autoclass bucket, soft delete, an HNS folder,
+  and a CSV inventory config. Client tests exercise lifecycle, encryption, recovery and delivery.
+
+### Phase 48: Cloud Run jobs, worker pools and functions
+
+Built:
+
+- **Jobs** share the service container startup and volume code for sidecars and in-memory, Cloud
+  Storage, Secret Manager and Cloud SQL mounts. `start_execution_token` starts a named execution
+  on create or update. `run_execution_token` waits for that execution and reports its result in
+  the job operation.
+- **Worker pools** expose Cloud Run Admin v2 APIs, run without an HTTP port and reconcile the
+  manual instance count. Templates create revisions and instance splits distribute replicas
+  over the selected revisions. A service tick replaces exited instances.
+- **Second-generation functions** apply memory and CPU limits through Docker, warm minimum
+  instances, and queue to the shared runtime's capacity deadline before returning HTTP 429.
+  Invocation applies internal ingress and signed invoker IAM checks. The Functions and Run
+  ports route the local `FUNCTION-HASH-REGION.a.run.app` host. New function deployments manage
+  an Eventarc trigger for Pub/Sub, Cloud Storage, Firestore or Datastore, including document
+  and entity path filters and the configured retry policy.
+- **IaC** exercises job execution tokens and sidecars, function limits and filters, and worker
+  pools with apply, a clean second plan, import and destroy.
+
+Custom build worker pool and VPC connector settings are stored. GPU jobs and builds from source
+repositories are unsupported.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

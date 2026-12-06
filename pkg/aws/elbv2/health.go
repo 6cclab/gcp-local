@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/aws/protocol"
 )
 
 func httpProtocol(p string) bool   { return p == "HTTP" || p == "HTTPS" }
@@ -137,8 +138,12 @@ func (q session) targetOperation(op string, d fields) (fields, error) {
 				if state == "draining" && !now.Before(existing.DrainUntil) {
 					state, reason = "unused", "Target.NotRegistered"
 				}
-				if state != "draining" && reason != "Target.NotRegistered" && (group.Data.str("TargetType") == "instance" || len(q.groupData(group)["LoadBalancerArns"].([]string)) == 0) {
+				if state != "draining" && reason != "Target.NotRegistered" && (len(q.groupData(group)["LoadBalancerArns"].([]string)) == 0) {
 					state, reason = "unused", "Target.NotInUse"
+				} else if state != "draining" && reason != "Target.NotRegistered" {
+					if _, invalid := q.targetHost(q.ctx, q.Caller, group, t); invalid != "" {
+						state, reason = "unused", invalid
+					}
 				}
 			}
 			h := TargetHealth{State: ptr(state)}
@@ -163,7 +168,7 @@ func groupHealthPort(group *resource, t TargetDescription) *string {
 }
 
 type probe struct {
-	caller awslocal.ARN
+	caller protocol.Caller
 	group  *resource
 	target target
 	ok     bool
@@ -201,10 +206,10 @@ func (s *Service) Tick(ctx context.Context) {
 					continue
 				}
 				kept = append(kept, t)
-				if !active || t.State == "draining" || t.Next.After(now) || !g.Data.flag("HealthCheckEnabled") || g.Data.str("TargetType") == "instance" {
+				if !active || t.State == "draining" || t.Next.After(now) || !g.Data.flag("HealthCheckEnabled") {
 					continue
 				}
-				probes = append(probes, probe{caller: awslocal.ARN{Account: q.Account, Region: q.Region}, group: g, target: *t})
+				probes = append(probes, probe{caller: q.Caller, group: g, target: *t})
 			}
 			g.Targets = kept
 		}
@@ -222,15 +227,17 @@ func (s *Service) Tick(ctx context.Context) {
 		checks.Go(func() {
 			for i := worker; i < len(probes) && ctx.Err() == nil; i += min(8, len(probes)) {
 				p := probes[i]
-				p.ok, p.reason = s.check(ctx, p.group, p.target.Description)
+				p.ok, p.reason = s.check(ctx, p.caller, p.group, &p.target)
 				s.report(s.applyProbe(ctx, p, now))
 			}
 		})
 	}
 	checks.Wait()
+	s.flushAccessLogs(ctx, now)
 }
 
-func (s *Service) check(ctx context.Context, g *resource, t TargetDescription) (bool, string) {
+func (s *Service) check(ctx context.Context, caller protocol.Caller, g *resource, registration *target) (bool, string) {
+	t := registration.Description
 	ctx, cancel := context.WithTimeout(ctx, duration(g.Data.num("HealthCheckTimeoutSeconds")))
 	defer cancel()
 	p := g.Data.str("HealthCheckProtocol")
@@ -247,9 +254,14 @@ func (s *Service) check(ctx context.Context, g *resource, t TargetDescription) (
 		}
 		status = response.StatusCode
 	} else {
-		address := net.JoinHostPort(deref(t.Id), deref(groupHealthPort(g, t)))
+		host, reason := s.targetHost(ctx, caller, g, t)
+		if reason != "" {
+			return false, reason
+		}
+		host, port := backendAddress(registration, host, deref(groupHealthPort(g, t)))
+		address := net.JoinHostPort(host, port)
 		if p == "TCP" {
-			conn, err := dialer.DialContext(ctx, "tcp", address)
+			conn, err := s.dialTarget(ctx, caller, g, t, host, port)
 			if err != nil {
 				return false, "Target.FailedHealthChecks"
 			}
@@ -261,7 +273,9 @@ func (s *Service) check(ctx context.Context, g *resource, t TargetDescription) (
 			return false, "Target.FailedHealthChecks"
 		}
 		r.Header.Set("User-Agent", "ELB-HealthChecker/2.0")
-		response, err := backendClient.Do(r)
+		client := *backendClient
+		client.Transport = s.targetTransport(caller, g, t)
+		response, err := client.Do(r)
 		if err != nil {
 			if ctx.Err() != nil {
 				return false, "Target.Timeout"
@@ -318,7 +332,7 @@ func (s *Service) applyProbe(ctx context.Context, p probe, now time.Time) error 
 		}
 	}
 	for _, t := range g.Targets {
-		if t.State == "draining" || t.Registration != p.target.Registration || targetKey(t.Description) != targetKey(p.target.Description) || !t.Next.Equal(p.target.Next) {
+		if t.State == "draining" || t.Registration != p.target.Registration || targetKey(t.Description) != targetKey(p.target.Description) || !t.Next.Equal(p.target.Next) || t.BackendHost != p.target.BackendHost || t.BackendPort != p.target.BackendPort {
 			continue
 		}
 		t.Next = now.Add(duration(g.Data.num("HealthCheckIntervalSeconds")))
@@ -331,7 +345,7 @@ func (s *Service) applyProbe(ctx context.Context, p probe, now time.Time) error 
 		} else {
 			t.Successes = 0
 			t.Failures++
-			if t.Failures >= g.Data.num("UnhealthyThresholdCount") {
+			if p.reason == "Target.InvalidState" || t.Failures >= g.Data.num("UnhealthyThresholdCount") {
 				t.State, t.Reason = "unhealthy", p.reason
 			}
 		}

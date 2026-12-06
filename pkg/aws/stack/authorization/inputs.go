@@ -30,6 +30,11 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "acm":
+		alias("ResourceArn", "CertificateArn")
+		if operation == "ImportCertificate" || operation == "RequestCertificate" {
+			fields["CertificateId"] = "*"
+		}
 	case "sso":
 		alias("AccountId", "TargetId")
 		if arn, ok := fields["InstanceArn"].(string); ok {
