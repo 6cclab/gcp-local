@@ -185,6 +185,9 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 			fields["EventBusName"] = names
 		}
+	case "autoscaling":
+		alias("GroupFriendlyName", "AutoScalingGroupName", "AutoScalingGroupNames")
+		alias("LaunchConfigurationName", "LaunchConfigurationNames")
 	case "cloudwatch":
 		alias("AlarmName", "AlarmNames", "ResourceARN")
 		alias("DashboardName", "DashboardNames", "ResourceARN")

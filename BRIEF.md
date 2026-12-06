@@ -299,31 +299,29 @@ Node.js client sends for single-request uploads, and `STORAGE_EMULATOR_HOST` is 
 - **Services** — `google_cloud_run_v2_service` deploys a user's image, as Cloud Run does
 
 Built:
-- **Cloud Run Admin API v2** (gRPC and REST on port 9006): services (create, get, list, update,
-  delete, all as long-running operations, `validate_only` included), revisions (get, list), IAM
-  policies on services (stored, not checked), and operations (get, list, wait) under `/v2/`.
-- **Deploying**: the image is pulled (a local image is used as is), so a missing image fails the
-  deploy, as in Cloud Run. A template change makes a revision named like `web-00002-abc`; other
-  changes (labels, say) don't. An update while a deploy runs is refused. Defaults Cloud Run fills in
-  come back the same (port 8080, 1 CPU and 512Mi, a 300s timeout, the compute service account, all
-  traffic to the latest revision), so a plan after apply shows no changes.
-- **Running**: one container per service, started by its first request, with the image's own
-  platform, the template's port, command, arguments and environment variables, and secret variables
-  read from Secret Manager. The container also gets `K_SERVICE`, `K_REVISION`, `K_CONFIGURATION`,
-  `GOOGLE_CLOUD_PROJECT` and the emulator variables. Requests reach it at
-  `/PROJECT/REGION/SERVICE/…` and at the root of `SERVICE.REGION.PROJECT.localhost`, with the
-  template's timeout.
-- **Shared with functions**: the Docker runtime and the container pool (cold starts, the request
-  proxy) moved to `pkg/containers`, and long-running operations to `pkg/gcp/lro`. Every container is
-  labelled with the gcp-local home that started it and what it runs; `reset` removes the ones a
-  killed stack left behind.
-- **IaC**: `examples/gcp/terraform/run`: a service with a service account, a plain and a secret
-  environment variable, and public access through `google_cloud_run_v2_service_iam_member`.
+- **Cloud Run Admin API**: v2 REST and gRPC on port 9006 for services, revisions, operations, and
+  service IAM policies. The v1 API serves domain mappings and the service deployment paths used by
+  gcloud. The revision delete operation removes revisions that are eligible for deletion.
+- **Revisions and serving**: an image or template change creates a revision. Local images are used
+  as-is and other images are pulled. Requests reach the service by path or `*.localhost` host.
+  Traffic weights select immutable revisions, and tagged URLs can reach revisions at 0%. The API
+  reports resolved traffic statuses.
+- **Instances**: sidecars share the ingress container's network namespace. Dependency order and
+  startup probes gate readiness. Liveness probes replace unhealthy instances. The shared HTTP
+  container pool honors request concurrency and maximum instances, keeps revision minimums warm,
+  queues at capacity, and stops spare instances when idle.
+- **Volumes**: in-memory empty directories, Secret Manager files, Cloud Storage bucket directories,
+  and Cloud SQL sockets. Cloud Storage writes go directly to generation files. An NFS mount fails
+  startup with a specific error. VPC access and Direct VPC egress are stored without a data plane.
+- **Access**: invoker IAM consumes gcp-local-issued ID tokens. Internal ingress distinguishes
+  local service callers and the local load balancer. Domain mapping status includes DNS records.
+- **Source builds**: staged Dockerfile archives build in Docker and push to local Artifact Registry.
+  Cloud Run serves build submission and the Cloud Build status polling used for that flow.
+- **IaC**: `examples/gcp/terraform/run` covers service IAM, sidecars, volumes, probes, scaling, a
+  tagged traffic split after a second deployment, and a domain mapping.
 
-Not emulated: more than one container per service (sidecars), volumes other than Cloud SQL's, traffic splits and tags that
-take traffic, deploys from source, Cloud Run jobs and worker pools, domain mappings, scaling (one
-container serves every request; instance counts and concurrency are stored only), probes, VPC
-access, the ingress setting, and invoker checks. Deleting a single revision answers 501.
+Cloud Run jobs are implemented separately. Worker pools, GPUs, and Cloud Run for Anthos are
+outside the emulator.
 
 ### Phase 7: Firestore
 - **Firestore** — documents, queries, transactions and listeners, for client libraries and IaC
@@ -395,11 +393,19 @@ Built:
 - **IaC**: `examples/gcp/terraform/loadbalancer`: a website bucket and a Cloud Run API behind an HTTPS
   load balancer with a managed certificate, and an HTTP load balancer that redirects to HTTPS.
 
-Not emulated: TLS (HTTPS proxies serve plain HTTP; certificates are stored, managed ones read as
-active), VM, instance group, internet and hybrid backends, URL masks in serverless network endpoint
-groups, App Engine, path template matches and rewrites, regional and internal load balancers,
-target TCP/SSL/gRPC proxies, health checks, Cloud CDN, Cloud Armor and IAP (stored, not enforced),
-retries, fault injection, mirroring, CORS policies and session affinity.
+Built (global external load balancer extension): HTTPS forwarding rules terminate TLS with SNI,
+self-managed certificates, managed certificates issued by the local CA (`lb-ca.pem` in the state
+directory), Certificate Manager maps and SSL policies. VM instance groups and zonal
+`GCE_VM_IP_PORT` endpoints receive traffic over published ports. Health checks run on Compute's tick
+and backend service `getHealth` reports their state. Traffic excludes unhealthy endpoints while
+healthy endpoints are available. Serverless NEG URL masks, path templates, retries, CORS, cookie
+and header affinity, client IP affinity, fault injection and mirroring are implemented. The
+`loadbalancer-vm` Terraform example covers the global Compute resources.
+
+Regional and internal listener behavior is unchanged by this extension. Internet and hybrid
+backends, App Engine, passthrough load balancers and target TCP, SSL and gRPC proxies are outside
+this phase. Cloud CDN, Cloud Armor, IAP and backend rate and utilization limits are stored
+without enforcement.
 
 ### Phase 9: Project setup
 - **Enabled APIs** — `google_project_service`, which nearly every real config has
@@ -1437,7 +1443,8 @@ runs the startup script, with per-instance metadata and IAM access tokens availa
 container. Startup output reaches serial port 1 and Cloud Logging when enabled. The state machine
 also runs when Docker is unavailable or `compute.vm_containers` is `off`. Disk snapshots store
 metadata only. Scheduling, shielded settings, group update policies and autoscalers are stored for
-readback. VM workload ports, SSH and load balancing to instance groups are outside this phase.
+readback. The global load balancer extension adds VM workload ports and instance group traffic.
+SSH is outside this phase.
 
 The Terraform example covers apply, a clean second plan, imports and destroy with containers off.
 REST tests step the instance clock, and a Docker test checks the startup script, volume, metadata

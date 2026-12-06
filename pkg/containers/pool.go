@@ -17,24 +17,34 @@ import (
 	"time"
 )
 
-// Pool keeps one container per service (a function, a Cloud Run service),
-// started by its first request and replaced when its version changes.
+// Pool starts and leases container instances for HTTP requests.
 type Pool struct {
 	Runtime Runtime
 	// ColdStart caps how long a request waits for a new container to listen.
 	ColdStart time.Duration
 
-	mu        sync.Mutex
-	instances map[string]*instance
+	Now   func() time.Time
+	After func(time.Duration) <-chan time.Time
+
+	mu     sync.Mutex
+	groups map[string]*group
 }
 
-// instance is a service's running container.
+type group struct {
+	version   string
+	instances []*instance
+	changed   chan struct{}
+	min       int
+	startup   time.Duration
+	starts    int
+}
+
 type instance struct {
-	mu       sync.Mutex
-	version  string
-	name     string // container name
-	addr     string
-	answered atomic.Bool // the container has answered a request
+	addr      string
+	stop      func(context.Context)
+	busy      int
+	idleSince time.Time
+	answered  atomic.Bool
 }
 
 // Request is a request to forward to a service's container.
@@ -44,6 +54,11 @@ type Request struct {
 	// Version identifies what the service runs now (an image, a revision);
 	// a container started for another version is replaced.
 	Version string
+	// Concurrency and MaxInstances bound admission. Zero preserves legacy
+	// callers' single instance with unlimited request concurrency.
+	Concurrency, MaxInstances, MinInstances int
+	// Start can prepare a group of containers and return its cleanup function.
+	Start func(context.Context) (string, func(context.Context), error)
 	// Container starts the service's container; it's called only when one
 	// has to start.
 	Container func(ctx context.Context) (Container, error)
@@ -74,14 +89,24 @@ func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Re
 	if timeout <= 0 {
 		timeout = time.Minute
 	}
-	ctx, cancel := context.WithTimeout(in.Context(), p.coldStart()+timeout)
-	defer cancel()
-	inst, addr, err := p.ensureRunning(ctx, key, r)
+	inst, err := p.acquire(in.Context(), key, r, false)
 	if err != nil {
+		if errors.Is(err, errPending) {
+			http.Error(w, "The request was aborted because there was no available instance.", http.StatusTooManyRequests)
+			return
+		}
+		if errors.Is(err, errStartupPending) {
+			http.Error(w, "The request was aborted because the instance failed to start in time.", http.StatusInternalServerError)
+			return
+		}
 		log.Printf("containers: start %s: %v", key, err)
 		http.Error(w, fmt.Sprintf("%s couldn't start: %v", r.Label, err), http.StatusInternalServerError)
 		return
 	}
+	defer p.release(key, inst)
+	ctx, cancel := context.WithTimeout(in.Context(), p.coldStart()+timeout)
+	defer cancel()
+	addr := inst.addr
 
 	target := "http://" + addr + r.Path
 	if r.RawQuery != "" {
@@ -91,7 +116,7 @@ func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Re
 	// it first answers, retry while the connection is refused or dropped, up
 	// to the cold-start limit. Once it has answered, a dropped connection
 	// means the app failed, and retrying could run the request twice.
-	startBy := time.Now().Add(p.coldStart())
+	startBy := p.now().Add(p.coldStart())
 	var res *http.Response
 	for {
 		req, err := http.NewRequestWithContext(ctx, in.Method, target, bytes.NewReader(r.Body))
@@ -109,11 +134,14 @@ func (p *Pool) Forward(w http.ResponseWriter, in *http.Request, key string, r Re
 		if err == nil {
 			break
 		}
-		if inst.answered.Load() || !notListening(err) || time.Now().After(startBy) || ctx.Err() != nil {
+		if inst.answered.Load() || !notListening(err) || !p.now().Before(startBy) || ctx.Err() != nil {
 			http.Error(w, fmt.Sprintf("%s didn't answer: %v", r.Label, err), http.StatusBadGateway)
 			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-p.after(200 * time.Millisecond):
+		}
 	}
 	inst.answered.Store(true)
 	defer res.Body.Close()
@@ -159,67 +187,6 @@ func (p *Pool) coldStart() time.Duration {
 		return p.ColdStart
 	}
 	return 2 * time.Minute
-}
-
-// ensureRunning returns the service's container, starting one for r.Version
-// if none runs it.
-func (p *Pool) ensureRunning(ctx context.Context, key string, r Request) (*instance, string, error) {
-	p.mu.Lock()
-	if p.instances == nil {
-		p.instances = map[string]*instance{}
-	}
-	inst, ok := p.instances[key]
-	if !ok {
-		inst = &instance{}
-		p.instances[key] = inst
-	}
-	p.mu.Unlock()
-
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-	if inst.addr != "" && inst.version == r.Version {
-		return inst, inst.addr, nil
-	}
-	c, err := r.Container(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	addr, err := p.Runtime.Start(ctx, c)
-	if err != nil {
-		return nil, "", err
-	}
-	inst.addr, inst.version, inst.name = addr, r.Version, c.Name
-	inst.answered.Store(false)
-	return inst, addr, nil
-}
-
-// Stop removes a service's container; its next request starts a new one.
-func (p *Pool) Stop(ctx context.Context, key string) {
-	p.mu.Lock()
-	inst, ok := p.instances[key]
-	delete(p.instances, key)
-	p.mu.Unlock()
-	if !ok {
-		return
-	}
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-	if inst.addr != "" {
-		p.Runtime.Stop(ctx, inst.name)
-		inst.addr = ""
-	}
-}
-
-// Running reports whether a container serves the service now.
-func (p *Pool) Running(key string) bool {
-	p.mu.Lock()
-	inst, ok := p.instances[key]
-	p.mu.Unlock()
-	if !ok || !inst.mu.TryLock() {
-		return false
-	}
-	defer inst.mu.Unlock()
-	return inst.addr != ""
 }
 
 // notListening reports whether a request failed because nothing was

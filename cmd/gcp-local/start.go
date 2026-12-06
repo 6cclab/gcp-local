@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -183,6 +184,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return fmt.Errorf("open the OIDC signing key: %w", err)
 	}
+	accounts.SetIDTokens(idSigner)
 	// Folders, the organization and Cloud Identity groups.
 	hier := hierarchy.Open(hierarchy.Options{StateDir: cfg.StateDir, Organization: cfg.Organization})
 	defer hier.Close()
@@ -239,6 +241,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		}
 		dsSvc = ds
 	}
+	runInternalKey := rand.Text()
+	serviceContainerEnv := containerEnv(cfg)
+	if runConfig := cfg.Services["run"]; runConfig.Enabled {
+		base := "http://host.docker.internal:" + strconv.Itoa(runConfig.Port)
+		serviceContainerEnv["GCP_LOCAL_RUN_INTERNAL_URL"] = run.ContainerEndpoint(base, runInternalKey)
+	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		BaseURL:      cfg.Services["functions"].EndpointURL(),
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
@@ -247,7 +255,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		PubSub:       ps,
 		Firestore:    fsTriggers,
 		Secrets:      secrets,
-		ContainerEnv: containerEnv(cfg),
+		ContainerEnv: serviceContainerEnv,
 		Logs:         logWriter,
 	})
 	if err != nil {
@@ -281,13 +289,19 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return "localhost:" + port
 	}
 	runSvc, err := run.Open(cfg.StateDir, run.Options{
-		Functions:    fns,
-		Images:       func(image string) string { return registry.LocalImage(image, registryHost()) },
-		BaseURL:      cfg.Services["run"].EndpointURL(),
-		Runtime:      docker,
-		Secrets:      secrets,
-		ContainerEnv: containerEnv(cfg),
-		Logs:         logWriter,
+		InternalKey:       runInternalKey,
+		Functions:         fns,
+		Invoker:           enforce.guard,
+		IDTokens:          idSigner,
+		BucketDirectory:   store.BucketDirectory,
+		ReadSource:        store.ReadObject,
+		PrepareBuildImage: runBuildImage(registry, registryHost),
+		Images:            func(image string) string { return registry.LocalImage(image, registryHost()) },
+		BaseURL:           cfg.Services["run"].EndpointURL(),
+		Runtime:           docker,
+		Secrets:           secrets,
+		ContainerEnv:      serviceContainerEnv,
+		Logs:              logWriter,
 	})
 	if err != nil {
 		return fmt.Errorf("open Cloud Run state: %w", err)
@@ -301,7 +315,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	// isn't a backend.
 	backends := compute.Backends{}
 	if cfg.Services["run"].Enabled {
-		backends.Run = runHandler
+		backends.Run = run.LoadBalancer(runHandler)
 	}
 	if cfg.Services["functions"].Enabled {
 		backends.Functions = fnsHandler
@@ -314,6 +328,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		lbPortBase = cfg.PortBase + lbPortOffset
 	}
 	var computeHandler http.Handler
+	certificates := certmanager.Open(cfg.StateDir, nil)
+	defer certificates.Close()
 	var lbs *compute.Service
 	if cfg.Services["compute"].Enabled {
 		vm := compute.VMOptions{Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
@@ -331,7 +347,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
-			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm,
+			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
 			return fmt.Errorf("open load balancer state: %w", err)
@@ -352,7 +368,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	queues, err := tasks.Open(cfg.StateDir, tasks.Options{IDTokens: idSigner, Logs: logWriter, Keys: keys})
+	queues, err := tasks.Open(cfg.StateDir, tasks.Options{Client: runSvc.InternalClient(&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}), IDTokens: idSigner, Logs: logWriter, Keys: keys})
 	if err != nil {
 		return fmt.Errorf("open Cloud Tasks state: %w", err)
 	}
@@ -361,7 +377,8 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if err != nil {
 		return err
 	}
-	schedOpts := scheduler.Options{IDTokens: idSigner}
+	schedOpts := scheduler.Options{Client: runSvc.InternalClient(&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}), IDTokens: idSigner}
+	ps.PushClient = runSvc.InternalClient(ps.PushClient)
 	if cfg.Services["pubsub"].Enabled {
 		schedOpts.PubSub = ps
 	}
@@ -383,6 +400,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		Events:    events.Plumbing{PubSub: ps, Storage: store},
 		Firestore: eventarcFirestore,
 		Run:       runSvc,
+		Client:    runSvc.InternalClient(&http.Client{Timeout: 10 * time.Minute}),
 	})
 	if err != nil {
 		return fmt.Errorf("open Eventarc state: %w", err)
@@ -400,7 +418,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			endpoints[name] = sc.EndpointURL()
 		}
 	}
-	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: enforce.client()})
+	flows, err := workflows.Open(cfg.StateDir, workflows.Options{Endpoints: endpoints, Logs: logWriter, Client: runSvc.InternalClient(enforce.client())})
 	if err != nil {
 		return fmt.Errorf("open Cloud Workflows state: %w", err)
 	}
@@ -521,6 +539,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.MountBilling(billingHandler, bill.UnlinkProject)
+	gw.Mount("cloudbuild", runSvc.BuildHandler())
 	gw.Mount("firebase_billing", gw.FirebaseBillingHandler())
 	usage := serviceusage.Open(cfg.StateDir)
 	defer usage.Close()
@@ -529,8 +548,6 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("service_usage", usageHandler)
-	certificates := certmanager.Open(cfg.StateDir, nil)
-	defer certificates.Close()
 	certificateHandler, err := certificates.Handler()
 	if err != nil {
 		return err
@@ -759,6 +776,21 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if cfg.Services["run"].Enabled || cfg.Services["functions"].Enabled {
+		runTick := time.NewTicker(time.Minute)
+		defer runTick.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-runTick.C:
+					runSvc.Tick(ctx)
+					fns.Tick(ctx)
+				}
+			}
+		}()
+	}
 	if gkeSvc != nil {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})

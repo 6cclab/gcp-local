@@ -57,6 +57,7 @@ func init() {
 		s.OnTick(ec2Ticker{svc})
 		s.Add("ec2", svc.Table(), svc.Handler())
 		s.Provide("ec2", svc)
+		s.Targets.Register("automate", svc)
 		return nil
 	})
 }
