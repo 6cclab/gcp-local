@@ -4,7 +4,7 @@
 //
 // Creating, upgrading and restarting an instance pull the image and start
 // the container, so those run in the background while the operation
-// Terraform polls stays open. Data is kept with an append-only file in the
+// Terraform polls stays open. Data is kept with RDB snapshots in the
 // state directory, so it survives gcp-local restarts: gcp-local stops
 // the containers when it stops and starts them again when it starts.
 package redis
@@ -55,7 +55,7 @@ CREATE TABLE redis_instances (
 	spec        TEXT NOT NULL,
 	auth_string TEXT NOT NULL
 );
-` + lro.Schema("redis_operations")}
+` + lro.Schema("redis_operations"), `CREATE TABLE redis_maintenance_moves (instance TEXT PRIMARY KEY, deadline INTEGER NOT NULL);`}
 
 // KindRedis labels the Redis containers.
 const KindRedis = "redis"
@@ -67,7 +67,11 @@ const (
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	Runtime containers.Runtime
+	Runtime      containers.Runtime
+	Storage      ObjectStore
+	Keys         KeyChecker
+	EnforceIAM   bool
+	CheckNetwork func(project, network, rangeName string, private bool) error
 	// Client talks to the servers; nil means the Redis protocol over TCP.
 	Client Client
 	// Now is the clock; nil means time.Now.
@@ -87,8 +91,11 @@ type Service struct {
 	stateDir string
 	stateKey string
 
-	mu  sync.Mutex
-	dbs map[string]*sql.DB
+	mu           sync.Mutex
+	dbs          map[string]*sql.DB
+	topologiesMu sync.Mutex
+	topologies   map[instanceName]*topology
+	restarts     map[instanceName]restartTask
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -112,7 +119,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts.PollInterval = 200 * time.Millisecond
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel}
+	s := &Service{opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir), dbs: map[string]*sql.DB{}, ctx: ctx, cancel: cancel, topologies: make(map[instanceName]*topology), restarts: make(map[instanceName]restartTask)}
 	s.Store = &lro.Store{Table: "redis_operations", Lock: &s.mu, DB: s.db}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels())
@@ -133,10 +140,18 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		restart = append(restart, names...)
 	}
 	for _, n := range restart {
+		ctx, cancel := context.WithCancel(s.ctx)
+		done := make(chan struct{})
+		s.restarts[n] = restartTask{cancel: cancel, done: done}
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			s.restart(n)
+			defer cancel()
+			s.restart(ctx, n)
+			s.mu.Lock()
+			delete(s.restarts, n)
+			close(done)
+			s.mu.Unlock()
 		}()
 	}
 	return s, nil
@@ -186,6 +201,15 @@ func (s *Service) recoverLocked(project string) ([]instanceName, error) {
 				return nil, err
 			}
 		default:
+			if inst.MaintenanceVersion == "" {
+				prepareMaintenance(inst, proto.Clone(inst).(*redispb.Instance), s.opts.Now())
+			}
+			if inst.State == redispb.Instance_IMPORTING {
+				dump := filepath.Join(s.primaryDir(n, inst), "dump.rdb")
+				if err := os.Rename(dump+".pre-import", dump); err != nil && !os.IsNotExist(err) {
+					return nil, err
+				}
+			}
 			inst.State = redispb.Instance_REPAIRING
 			inst.StatusMessage = "gcp-local is restarting the server."
 			_, auth, _ := s.loadLocked(n)
@@ -203,9 +227,19 @@ func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()
 	s.snapshot()
+	var networks []string
+	for n := range s.topologies {
+		networks = append(networks, s.containerName(n))
+		s.closeEndpoints(n)
+	}
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		s.opts.Runtime.StopAll(ctx, s.containerLabels())
+		if rt, ok := s.opts.Runtime.(dockerNetwork); ok {
+			for _, name := range networks {
+				rt.RemoveNetwork(ctx, name)
+			}
+		}
 		cancel()
 	}
 	s.mu.Lock()
@@ -216,7 +250,10 @@ func (s *Service) Close() error {
 // snapshot saves the data of the instances that persist, before their
 // servers stop: Docker kills them, so Redis can't save on shutdown.
 func (s *Service) snapshot() {
-	type server struct{ addr, auth string }
+	type server struct {
+		inst *redispb.Instance
+		auth string
+	}
 	var servers []server
 	s.mu.Lock()
 	for _, db := range s.dbs {
@@ -226,7 +263,7 @@ func (s *Service) snapshot() {
 		}
 		for i, inst := range insts {
 			if persists(inst) && inst.State == redispb.Instance_READY && inst.Port != 0 {
-				servers = append(servers, server{serverAddr(inst), auths[i]})
+				servers = append(servers, server{inst, auths[i]})
 			}
 		}
 	}
@@ -234,7 +271,7 @@ func (s *Service) snapshot() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, sv := range servers {
-		s.opts.Client.Do(ctx, sv.addr, sv.auth, "SAVE")
+		s.client(sv.inst).Do(ctx, serverAddr(sv.inst), sv.auth, "SAVE")
 	}
 }
 
@@ -297,7 +334,9 @@ func (s *Service) Handler() (http.Handler, error) {
 
 // ---- Storage ----
 
-func saveLocked(db *sql.DB, inst *redispb.Instance, auth string) error {
+func saveLocked(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, inst *redispb.Instance, auth string) error {
 	spec, err := protojson.Marshal(inst)
 	if err != nil {
 		return err
@@ -352,6 +391,9 @@ func (s *Service) listLocked(db *sql.DB, prefix string) ([]*redispb.Instance, []
 
 // forgetLocked removes an instance's record and data.
 func (s *Service) forgetLocked(db *sql.DB, n instanceName) error {
+	if _, err := db.Exec(`DELETE FROM redis_maintenance_moves WHERE instance = ?`, n.String()); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`DELETE FROM redis_instances WHERE name = ?`, n.String()); err != nil {
 		return err
 	}
@@ -375,23 +417,17 @@ func mustAny(m proto.Message) *anypb.Any {
 // waits until it answers and applies the instance's settings. It returns
 // the host address the server is reachable at.
 func (s *Service) launch(ctx context.Context, n instanceName, inst *redispb.Instance, auth string) (string, error) {
+	if err := s.configureTLS(n, inst); err != nil {
+		return "", err
+	}
+	if inst.Tier == redispb.Instance_STANDARD_HA {
+		return s.launchHA(ctx, n, inst, auth)
+	}
 	hostPort := redisPort
 	if inst.Port != 0 {
 		hostPort = strconv.Itoa(int(inst.Port))
 	}
-	addr, err := s.cacheServer().Start(ctx, cacheserver.Config{
-		Name: s.containerName(n), Image: imageFor(inst.RedisVersion), DataDir: s.dataDir(n),
-		HostPort: hostPort, Password: auth, Labels: s.containerLabels(),
-	})
-	if err != nil {
-		return "", err
-	}
-	for _, cmd := range configCommands(nil, inst) {
-		if _, err := s.opts.Client.Do(ctx, addr, auth, cmd...); err != nil {
-			return "", fmt.Errorf("the server refused %s %s: %v", cmd[0]+" "+cmd[1], cmd[2], err)
-		}
-	}
-	return addr, nil
+	return s.launchNode(ctx, n, inst, auth, "node-0", hostPort, "")
 }
 
 func (s *Service) cacheServer() cacheserver.Server {
@@ -413,12 +449,7 @@ func (s *Service) markReadyLocked(n instanceName, addr string, mutate func(*redi
 	}
 	inst.Host, inst.Port = containers.HostName, int32(p)
 	inst.State, inst.StatusMessage = redispb.Instance_READY, ""
-	if inst.ReadReplicasMode == redispb.Instance_READ_REPLICAS_ENABLED {
-		// One server answers for the primary and the read endpoint.
-		inst.ReadEndpoint, inst.ReadEndpointPort = inst.Host, inst.Port
-	} else {
-		inst.ReadEndpoint, inst.ReadEndpointPort = "", 0
-	}
+
 	db, _ := s.db(n.Project)
 	if saveLocked(db, inst, auth) != nil {
 		return nil, false
@@ -430,24 +461,41 @@ func (s *Service) markReadyLocked(n instanceName, addr string, mutate func(*redi
 func (s *Service) discard(n instanceName) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s.cacheServer().Remove(ctx, s.containerName(n), s.dataDir(n))
+	s.closeEndpoints(n)
+	if s.stopNodes(ctx, n) == nil {
+		os.RemoveAll(s.dataDir(n))
+	}
+	if rt, ok := s.opts.Runtime.(dockerNetwork); ok {
+		rt.RemoveNetwork(ctx, s.containerName(n))
+	}
 }
 
 // restart starts the server of an instance that existed before gcp-local
 // started.
-func (s *Service) restart(n instanceName) {
+type restartTask struct {
+	cancel context.CancelFunc
+	done   <-chan struct{}
+}
+
+func (s *Service) restart(ctx context.Context, n instanceName) {
 	s.mu.Lock()
 	inst, auth, err := s.loadLocked(n)
 	s.mu.Unlock()
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
 		return
 	}
 	if !persists(inst) {
 		// Without persistence, a restarted Memorystore server starts empty.
-		os.RemoveAll(s.dataDir(n))
+		for _, node := range inst.Nodes {
+			if node.Id == "node-0" {
+				os.Remove(filepath.Join(s.dataDir(n), "dump.rdb"))
+			} else {
+				os.RemoveAll(s.nodeDir(n, node.Id))
+			}
+		}
 	}
-	addr, err := s.launch(s.ctx, n, inst, auth)
-	if s.ctx.Err() != nil {
+	addr, err := s.launch(ctx, n, inst, auth)
+	if ctx.Err() != nil {
 		return
 	}
 	s.mu.Lock()
@@ -460,11 +508,7 @@ func (s *Service) restart(n instanceName) {
 		}
 		return
 	}
-	if _, ok := s.markReadyLocked(n, addr, nil); !ok {
-		s.mu.Unlock()
-		s.discard(n)
-		s.mu.Lock()
-	}
+	s.markReadyLocked(n, addr, func(i *redispb.Instance) { copyRuntimeFields(i, inst) })
 }
 
 // ---- Operations ----
@@ -487,7 +531,16 @@ func (s *Service) doneOpLocked(db *sql.DB, n instanceName, verb string, res prot
 }
 
 // failOpLocked finishes an operation with an error.
+func (s *Service) endOp(op *longrunningpb.Operation) {
+	metadata := &redispb.OperationMetadata{}
+	if err := op.Metadata.UnmarshalTo(metadata); err == nil {
+		metadata.EndTime = timestamppb.New(s.opts.Now())
+		op.Metadata = mustAny(metadata)
+	}
+}
+
 func (s *Service) failOpLocked(db *sql.DB, op *longrunningpb.Operation, code codes.Code, format string, args ...any) {
+	s.endOp(op)
 	s.FinishLocked(db, op, nil, status.Newf(code, format, args...))
 }
 
@@ -508,6 +561,9 @@ func (s *Service) CreateInstance(_ context.Context, r *redispb.CreateInstanceReq
 	inst.CurrentLocationId, inst.CreateTime, inst.Nodes, inst.PersistenceIamIdentity = "", nil, nil, ""
 	inst.ReadEndpoint, inst.ReadEndpointPort, inst.ServerCaCerts, inst.MaintenanceSchedule = "", 0, nil, nil
 	if err := prepare(n, inst, nil, s.opts.Now()); err != nil {
+		return nil, err
+	}
+	if err := s.checkDependencies(n, inst); err != nil {
 		return nil, err
 	}
 	auth := ""
@@ -566,7 +622,7 @@ func (s *Service) finishCreate(n instanceName, op *longrunningpb.Operation) {
 		s.failOpLocked(db, op, codes.FailedPrecondition, "Instance %s couldn't be created: %v", n.ID, err)
 		return
 	}
-	ready, ok := s.markReadyLocked(n, addr, nil)
+	ready, ok := s.markReadyLocked(n, addr, func(i *redispb.Instance) { copyRuntimeFields(i, inst) })
 	if !ok {
 		s.mu.Unlock()
 		s.discard(n)
@@ -574,6 +630,7 @@ func (s *Service) finishCreate(n instanceName, op *longrunningpb.Operation) {
 		s.failOpLocked(db, op, codes.Aborted, "Instance %s was deleted before it finished being created.", n.ID)
 		return
 	}
+	s.endOp(op)
 	s.FinishLocked(db, op, ready, nil)
 }
 
@@ -687,17 +744,7 @@ func (s *Service) UpdateInstance(_ context.Context, r *redispb.UpdateInstanceReq
 	}
 	s.mu.Unlock()
 
-	cmds := configCommands(cur, upd)
-	if newAuth != auth {
-		cmds = append(cmds, []string{"CONFIG", "SET", "requirepass", newAuth}) // last: the commands before it use the old one
-	}
-	addr := serverAddr(cur)
-	var applyErr error
-	for _, cmd := range cmds {
-		if _, applyErr = s.opts.Client.Do(s.ctx, addr, auth, cmd...); applyErr != nil {
-			break
-		}
-	}
+	applyErr := s.applyUpdate(n, cur, upd, auth, newAuth)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -705,11 +752,7 @@ func (s *Service) UpdateInstance(_ context.Context, r *redispb.UpdateInstanceReq
 		saveLocked(db, cur, auth) // back to READY, as it was
 		return nil, status.Errorf(codes.Internal, "The server refused the update: %v", applyErr)
 	}
-	if upd.ReadReplicasMode == redispb.Instance_READ_REPLICAS_ENABLED {
-		upd.ReadEndpoint, upd.ReadEndpointPort = upd.Host, upd.Port
-	} else {
-		upd.ReadEndpoint, upd.ReadEndpointPort = "", 0
-	}
+
 	if err := saveLocked(db, upd, newAuth); err != nil {
 		return nil, err
 	}
@@ -774,7 +817,7 @@ func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, bef
 	upgraded.RedisVersion = target
 	// An upgrade keeps the data, as Memorystore's does: the new server
 	// loads a snapshot of the old one.
-	if _, err := s.opts.Client.Do(s.ctx, serverAddr(before), auth, "SAVE"); err != nil && s.ctx.Err() == nil {
+	if _, err := s.client(before).Do(s.ctx, serverAddr(before), auth, "SAVE"); err != nil && s.ctx.Err() == nil {
 		s.mu.Lock()
 		db, _ := s.db(n.Project)
 		s.failOpLocked(db, op, codes.FailedPrecondition, "Instance %s couldn't be upgraded: its data couldn't be saved first: %v", n.ID, err)
@@ -804,7 +847,7 @@ func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, bef
 			cur.State, cur.StatusMessage = redispb.Instance_REPAIRING, "gcp-local couldn't restart the server: "+back.Error()
 			saveLocked(db, cur, a)
 		} else {
-			s.markReadyLocked(n, addr, nil)
+			s.markReadyLocked(n, addr, func(i *redispb.Instance) { copyRuntimeFields(i, before) })
 		}
 		s.failOpLocked(db, op, codes.FailedPrecondition, "Instance %s couldn't be upgraded to %s: %v", n.ID, target, err)
 		return
@@ -812,7 +855,7 @@ func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, bef
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, _ := s.db(n.Project)
-	ready, ok := s.markReadyLocked(n, addr, func(i *redispb.Instance) { i.RedisVersion = target })
+	ready, ok := s.markReadyLocked(n, addr, func(i *redispb.Instance) { i.RedisVersion = target; copyRuntimeFields(i, upgraded) })
 	if !ok {
 		s.mu.Unlock()
 		s.discard(n)
@@ -820,38 +863,8 @@ func (s *Service) finishUpgrade(n instanceName, op *longrunningpb.Operation, bef
 		s.failOpLocked(db, op, codes.Aborted, "Instance %s was deleted during the upgrade.", n.ID)
 		return
 	}
+	s.endOp(op)
 	s.FinishLocked(db, op, ready, nil)
-}
-
-// FailoverInstance swaps the primary and replica zones. There's no replica
-// server: the one server keeps running with its data.
-func (s *Service) FailoverInstance(_ context.Context, r *redispb.FailoverInstanceRequest) (*longrunningpb.Operation, error) {
-	n, err := parseInstanceName(r.GetName())
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	inst, auth, err := s.loadLocked(n)
-	if err != nil {
-		return nil, err
-	}
-	if inst.Tier != redispb.Instance_STANDARD_HA {
-		return nil, status.Errorf(codes.FailedPrecondition, "Instance %s is on the BASIC tier: only STANDARD_HA instances have a replica to fail over to.", n.ID)
-	}
-	if inst.State != redispb.Instance_READY {
-		return nil, status.Errorf(codes.FailedPrecondition, "Instance %s is %v: wait until it's READY to fail it over.", n.ID, inst.State)
-	}
-	inst.CurrentLocationId, inst.AlternativeLocationId = inst.AlternativeLocationId, inst.CurrentLocationId
-	inst.Nodes = nodesFor(inst)
-	db, err := s.db(n.Project)
-	if err != nil {
-		return nil, err
-	}
-	if err := saveLocked(db, inst, auth); err != nil {
-		return nil, err
-	}
-	return s.doneOpLocked(db, n, "failover", inst)
 }
 
 func (s *Service) DeleteInstance(_ context.Context, r *redispb.DeleteInstanceRequest) (*longrunningpb.Operation, error) {
@@ -881,28 +894,23 @@ func (s *Service) DeleteInstance(_ context.Context, r *redispb.DeleteInstanceReq
 		s.mu.Unlock()
 		return nil, err
 	}
+	task := s.restarts[n]
+	if task.cancel != nil {
+		task.cancel()
+	}
 	s.mu.Unlock()
 
+	if task.done != nil {
+		<-task.done
+	}
 	s.discard(n)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := db.Exec(`DELETE FROM redis_instances WHERE name = ?`, n.String()); err != nil {
+	if err := s.forgetLocked(db, n); err != nil {
 		return nil, err
 	}
 	return s.doneOpLocked(db, n, "delete", &emptypb.Empty{})
-}
-
-func (s *Service) ExportInstance(context.Context, *redispb.ExportInstanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Export isn't emulated: gcp-local doesn't copy instance data to Cloud Storage. Data is kept in the state directory.")
-}
-
-func (s *Service) ImportInstance(context.Context, *redispb.ImportInstanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Import isn't emulated: gcp-local doesn't read instance data from Cloud Storage. Load data over a connection to the instance.")
-}
-
-func (s *Service) RescheduleMaintenance(context.Context, *redispb.RescheduleMaintenanceRequest) (*longrunningpb.Operation, error) {
-	return nil, status.Error(codes.Unimplemented, "Maintenance isn't emulated: gcp-local never schedules maintenance.")
 }
 
 // ---- Console ----
@@ -939,4 +947,9 @@ func (s *Service) Summaries(project string) []InstanceSummary {
 		out = append(out, sum)
 	}
 	return out
+}
+
+func copyRuntimeFields(dst, src *redispb.Instance) {
+	dst.ServerCaCerts = src.ServerCaCerts
+	dst.ReadEndpoint, dst.ReadEndpointPort = src.ReadEndpoint, src.ReadEndpointPort
 }

@@ -372,3 +372,28 @@ func TestDynamoDBDenialPrecedesProxy(t *testing.T) {
 		t.Fatalf("denied request started DynamoDB Local")
 	}
 }
+
+// aws-local can't check SigV4A or S3 Express session signatures, so with
+// signatures checked it refuses them instead of letting them through as the
+// access key they name.
+func TestUncheckableSignaturesRefused(t *testing.T) {
+	e := openIAM(t, "enforce", nil)
+	for name, set := range map[string]func(*http.Request){
+		"session token": func(r *http.Request) {
+			r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/20261204/us-east-1/s3express/aws4_request, SignedHeaders=host, Signature=00")
+			r.Header.Set("X-Amz-S3session-Token", "anything")
+		},
+		"SigV4A": func(r *http.Request) {
+			r.Header.Set("Authorization", "AWS4-ECDSA-P256-SHA256 Credential=test/20261204/s3/aws4_request, SignedHeaders=host, Signature=00")
+		},
+	} {
+		r := mustOK[*http.Request](t)(http.NewRequest(http.MethodGet, e.edge.URL+"/no-such-bucket/key", nil))
+		set(r)
+		res := mustOK[*http.Response](t)(http.DefaultClient.Do(r))
+		body := mustOK[[]byte](t)(io.ReadAll(res.Body))
+		res.Body.Close()
+		if res.StatusCode != 403 || !bytes.Contains(body, []byte("check SigV4A or S3 Express session signatures")) {
+			t.Errorf("%s: %d %q", name, res.StatusCode, body)
+		}
+	}
+}

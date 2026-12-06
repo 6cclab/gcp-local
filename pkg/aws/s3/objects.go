@@ -328,6 +328,9 @@ func (s *Service) getObject(w http.ResponseWriter, rq *req) error {
 	h := w.Header()
 	writeObjectHeaders(h, b, o)
 	s.expirationHeader(h, rq, o)
+	if err := s.archiveGate(rq, h, o, rq.r.Method == http.MethodGet); err != nil {
+		return err
+	}
 	if status, cond := readConditions(rq.r, o); status == 412 {
 		return preconditionFailed(cond)
 	} else if status == 304 {
@@ -484,8 +487,14 @@ func (s *Service) copyObject(w http.ResponseWriter, rq *req) error {
 	if _, err := s.st.bucket(rq.ctx, s.st.db, srcBucket); err != nil {
 		return err
 	}
+	if err := checkDirectoryCopy(srcBucket, rq.bucket); err != nil {
+		return err
+	}
 	src, err := s.st.getObject(rq.ctx, s.st.db, srcBucket, srcKey, srcVersion)
 	if err != nil {
+		return err
+	}
+	if err := s.archiveGate(rq, nil, src, true); err != nil {
 		return err
 	}
 	if m := rq.r.Header.Get("X-Amz-Copy-Source-If-Match"); m != "" && !etagMatches(m, src.ETag) {

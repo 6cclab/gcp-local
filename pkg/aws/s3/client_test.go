@@ -48,6 +48,8 @@ type env struct {
 	clock *awstest.Clock
 	inbox *inbox
 	svc   *s3.Service
+	// targets routes S3's calls to other services; tests register fakes on it.
+	targets *awslocal.Targets
 }
 
 func start(t *testing.T) *env {
@@ -65,7 +67,7 @@ func start(t *testing.T) *env {
 	t.Cleanup(func() { svc.Close() })
 	st.Edge.Handle("s3", svc.Handler())
 	c := awss3.NewFromConfig(st.Config(), func(o *awss3.Options) { o.UsePathStyle = true })
-	return &env{st: st, c: c, clock: clock, inbox: in, svc: svc}
+	return &env{st: st, c: c, clock: clock, inbox: in, svc: svc, targets: targets}
 }
 
 func code(err error) string {

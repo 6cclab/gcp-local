@@ -135,6 +135,11 @@ func (e *Edge) Route(r *http.Request) (service string, viaTarget bool) {
 		if scope.Service == "apigateway" && (r.URL.Path == "/v2" || strings.HasPrefix(r.URL.Path, "/v2/")) {
 			return "apigatewayv2", false
 		}
+		// Directory buckets and Object Lambda access points sign with their
+		// own names; S3 serves them.
+		if scope.Service == "s3express" || scope.Service == "s3-object-lambda" {
+			return "s3", false
+		}
 		return scope.Service, false
 	}
 	if strings.HasPrefix(r.URL.Path, "/2013-04-01/") && e.services["route53"] != nil {
