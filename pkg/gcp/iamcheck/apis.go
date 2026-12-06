@@ -59,10 +59,15 @@ var apis = func() map[string]*api {
 	}, "google.pubsub.v1.Publisher", "google.pubsub.v1.Subscriber", "google.pubsub.v1.SchemaService")
 
 	group(&api{
-		prefix: "run", collections: []string{"services", "jobs"},
-		iam: map[string]string{"services": "run.services", "jobs": "run.jobs"},
+		prefix: "run", collections: []string{"services", "jobs", "workerPools"},
+		iam: map[string]string{"services": "run.services", "jobs": "run.jobs", "workerPools": "run.workerpools"},
+		// Worker pool permissions are spelled run.workerpools.*, not derived from the method names.
+		over: map[string]string{
+			"CreateWorkerPool": "run.workerpools.create", "GetWorkerPool": "run.workerpools.get", "ListWorkerPools": "run.workerpools.list",
+			"UpdateWorkerPool": "run.workerpools.update", "DeleteWorkerPool": "run.workerpools.delete",
+		},
 	}, "google.cloud.run.v2.Services", "google.cloud.run.v2.Jobs", "google.cloud.run.v2.Executions",
-		"google.cloud.run.v2.Revisions", "google.cloud.run.v2.Tasks")
+		"google.cloud.run.v2.Revisions", "google.cloud.run.v2.Tasks", "google.cloud.run.v2.WorkerPools")
 
 	group(&api{
 		prefix: "cloudfunctions", collections: []string{"functions"},

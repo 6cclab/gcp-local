@@ -1,7 +1,7 @@
 # gcp-local
 
 Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services and jobs, Firestore, Datastore,
+Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, jobs and worker pools, Firestore, Datastore,
 Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc, Memorystore for Redis, Cloud
 Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
 Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
@@ -404,17 +404,32 @@ the 7-day cap on a snapshot's expire time, and that a topic whose schema was del
 
 ## Functions
 
-Deploying a function builds its source with Google's buildpacks in Docker, as Cloud Run functions
-does. Its first call starts a container, and later calls go to the same container. Pub/Sub, Cloud
-Storage and Firestore triggers work: each message, each change to an object in the bucket, or each
-matching document change reaches the function as a CloudEvent, as Eventarc delivers it. Inside the
-container, the emulator variables point at gcp-local.
+Deploying a second-generation function builds its Cloud Storage source with Google's buildpacks in
+Docker. The runtime applies `available_memory` and `available_cpu` to each container. gcp-local
+keeps the configured minimum instances warm, starts more up to the maximum, and limits concurrent
+requests per instance. Requests that time out waiting for capacity receive HTTP 429.
 
-Function URLs are `http://localhost:9003/PROJECT/REGION/FUNCTION`. Names follow Google's rule
-(letters, digits, hyphens and underscores, so `onOrder` works), and a function's Cloud Run service is
-its name lowercased, with hyphens for underscores. The
-[functions example](examples/gcp/terraform/functions) covers build times and what's different from
-Google Cloud.
+Use `http://localhost:9003/PROJECT/REGION/FUNCTION` to invoke a function. The local Functions and
+Run ports also route the Host header `FUNCTION-HASH-REGION.a.run.app` to the function, with the full
+request path. `FUNCTION` is the lowercased Cloud Run service name with underscores replaced by
+hyphens. `HASH` is the first ten hex digits of the project ID's SHA-256 digest. Clients connect to
+a local port when using this host.
+
+Internal ingress accepts calls from gcp-local's delivery services. Managed containers can call
+`GCP_LOCAL_FUNCTIONS_INTERNAL_URL/PROJECT/REGION/FUNCTION`.
+`ALLOW_INTERNAL_AND_GCLB` also accepts the local load balancer. With IAM enforcement enabled,
+a caller needs a signed local ID token and `run.routes.invoke` for a second-generation function.
+An `allUsers` binding with that permission allows public invocation.
+
+Functions with an event trigger create a managed Eventarc trigger. Pub/Sub messages, Cloud Storage
+object changes, Firestore document changes and Datastore entity changes arrive as CloudEvents.
+Firestore document and Datastore entity filters support `match-path-pattern`. Eventarc applies
+the function's retry policy. With IAM enforcement enabled, its delivery identity needs
+`run.routes.invoke` on the function's backing service.
+
+gcp-local stores custom build worker pool and VPC connector settings. Builds from source
+repositories are unsupported. The [Terraform example](examples/gcp/terraform/functions) includes
+HTTP, Pub/Sub, Cloud Storage and filtered Firestore functions.
 
 ## Cloud Run services
 
@@ -696,6 +711,26 @@ Tasks run with the job's parallelism; a task that exits non-zero or outlives its
 up to `max_retries` times. The operation `RunJob` returns finishes when the execution does, so
 `--wait` works. Cancelling an execution stops its running containers. Each task's output is in the
 console. An execution gcp-local stops in the middle of is marked failed.
+
+Each task attempt can run sidecars in the same network namespace as the task container. Use
+`depends_on` to order startup. Tasks and sidecars can share in-memory, Cloud Storage, Secret
+Manager and Cloud SQL volumes. Each attempt gets a fresh in-memory volume. Cloud Storage mounts
+expose the emulator's generation files and honor read-only mode.
+
+Set `start_execution_token` to start a named execution when creating or updating a job.
+`run_execution_token` keeps the job operation open until the execution finishes. Tokens serve as
+execution name suffixes. Updating a job with the same token does not start another execution.
+The [Terraform example](examples/gcp/terraform/runjob) runs tasks with a sidecar and shared memory volume.
+GPU jobs are unsupported.
+
+## Cloud Run worker pools
+
+Worker pools run background containers without an HTTP endpoint. Set `scaling.manual_instance_count`
+to the number of instances to keep running, or zero to stop them. A template change creates a
+revision. Instance splits divide the fixed count across revisions and default to the latest revision.
+gcp-local reconciles the count on its service tick, replacing exited instances and restoring the pool
+after a restart. Worker pools use the Cloud Run Admin API on port 9006.
+The [Terraform example](examples/gcp/terraform/workerpool) keeps two workers running.
 
 ## Eventarc
 

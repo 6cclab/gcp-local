@@ -85,6 +85,10 @@ type Run interface {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	// ManagedIngress authenticates pushes to function-owned triggers.
+	ManagedIngress func(*http.Request) bool
+	// Function delivers a CloudEvent to a managed function and returns its HTTP status.
+	Function func(context.Context, string, string, string, http.Header, []byte) int
 	// BaseURL is the Eventarc port's URL, where subscriptions push.
 	BaseURL string
 	Events  events.Plumbing
@@ -244,12 +248,16 @@ func (s *Service) operationLocked(db *sql.DB, n triggerName, verb string, res pr
 }
 
 // prepareLocked checks a trigger and fills what Eventarc fills.
-func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcpb.Trigger) (source, error) {
+func (s *Service) prepareLocked(ctx context.Context, n triggerName, t *eventarcpb.Trigger, managed bool) (source, error) {
 	src, err := sourceOf(t)
 	if err != nil {
 		return src, err
 	}
-	if err := checkDestination(t, n.Location); err != nil {
+	if managed {
+		if s.opts.Function == nil || t.GetDestination().GetCloudFunction() == "" {
+			return src, status.Error(codes.Unavailable, "Cloud Functions isn't running.")
+		}
+	} else if err := checkDestination(t, n.Location); err != nil {
 		return src, err
 	}
 	if cr := t.GetDestination().GetCloudRun(); cr != nil {
@@ -310,6 +318,15 @@ func (s *Service) disconnect(n triggerName, w wiring) {
 }
 
 func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest) (*longrunningpb.Operation, error) {
+	return s.createTrigger(ctx, r, false)
+}
+
+// CreateFunctionTrigger creates an Eventarc trigger owned by Cloud Functions.
+func (s *Service) CreateFunctionTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest) (*longrunningpb.Operation, error) {
+	return s.createTrigger(ctx, r, true)
+}
+
+func (s *Service) createTrigger(ctx context.Context, r *eventarcpb.CreateTriggerRequest, managed bool) (*longrunningpb.Operation, error) {
 	if _, _, err := parseLocation(r.GetParent()); err != nil {
 		return nil, err
 	}
@@ -331,7 +348,7 @@ func (s *Service) CreateTrigger(ctx context.Context, r *eventarcpb.CreateTrigger
 	if db == nil {
 		return nil, err
 	}
-	src, err := s.prepareLocked(ctx, n, t)
+	src, err := s.prepareLocked(ctx, n, t, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +439,7 @@ func (s *Service) UpdateTrigger(ctx context.Context, r *eventarcpb.UpdateTrigger
 		return nil, err
 	}
 	before, _ := sourceOf(cur)
-	src, err := s.prepareLocked(ctx, n, upd)
+	src, err := s.prepareLocked(ctx, n, upd, false)
 	if err != nil {
 		return nil, err
 	}
@@ -529,6 +546,10 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 		w.WriteHeader(http.StatusNoContent) // a trigger that's gone: acknowledge
 		return
 	}
+	if t.GetDestination().GetCloudFunction() != "" && s.opts.ManagedIngress != nil && !s.opts.ManagedIngress(r) {
+		http.Error(w, "This trigger accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	push, err := io.ReadAll(io.LimitReader(r.Body, maxEvent))
 	if err != nil {
 		http.Error(w, "Couldn't read the push.", http.StatusBadRequest)
@@ -575,6 +596,10 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, na
 		w.WriteHeader(http.StatusNoContent) // a trigger that's gone: acknowledge
 		return
 	}
+	if t.GetDestination().GetCloudFunction() != "" && s.opts.ManagedIngress != nil && !s.opts.ManagedIngress(r) {
+		http.Error(w, "This trigger accepts internal event deliveries.", http.StatusForbidden)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxEvent))
 	if err != nil {
 		http.Error(w, "Couldn't read the event.", http.StatusBadRequest)
@@ -588,7 +613,7 @@ func (s *Service) serveFirestoreEvent(w http.ResponseWriter, r *http.Request, na
 	}
 	code := s.deliver(r.Context(), n, t, headers, body)
 	s.recordSent(t.Name, code)
-	if code >= 200 && code < 300 {
+	if (code >= 200 && code < 300) || t.GetRetryPolicy().GetMaxAttempts() == 1 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -608,6 +633,15 @@ func (s *Service) recordSent(trigger string, code int) {
 // deliver sends an event to the trigger's destination and returns the
 // status it answered, or 0 when it couldn't be reached.
 func (s *Service) deliver(ctx context.Context, n triggerName, t *eventarcpb.Trigger, headers map[string]string, body []byte) int {
+	if function := t.GetDestination().GetCloudFunction(); function != "" && s.opts.Function != nil {
+		h := http.Header{}
+		for k, v := range headers {
+			h.Set(k, v)
+		}
+		h.Set("Content-Type", t.EventDataContentType)
+		h.Set("Ce-Location", n.Location)
+		return s.opts.Function(ctx, function, t.Name, t.ServiceAccount, h, body)
+	}
 	target, audience := "", ""
 	switch d := t.GetDestination(); {
 	case d.GetCloudRun() != nil:
@@ -713,6 +747,8 @@ func (s *Service) Summaries(project string) []TriggerSummary {
 		switch d := t.GetDestination(); {
 		case d.GetCloudRun() != nil:
 			sum.Destination = "Cloud Run: " + d.GetCloudRun().Service + d.GetCloudRun().Path
+		case d.GetCloudFunction() != "":
+			sum.Destination = "Cloud Functions: " + d.GetCloudFunction()
 		case d.GetHttpEndpoint() != nil:
 			sum.Destination = d.GetHttpEndpoint().Uri
 		}

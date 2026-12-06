@@ -1,4 +1,4 @@
-# An ordinary GCP config for two Cloud Run functions: nothing in it knows
+# An ordinary GCP config for Cloud Run functions: nothing in it knows
 # about gcp-local. `gcp-local terraform apply` builds and deploys them
 # into the emulator (with Docker).
 
@@ -60,20 +60,22 @@ resource "google_cloudfunctions2_function" "hello" {
   }
 
   service_config {
-    available_memory = "256M"
-    timeout_seconds  = 30
+    available_memory   = "512M"
+    available_cpu      = "1"
+    max_instance_count = 2
+    timeout_seconds    = 30
     environment_variables = {
       GREETING = "Hello"
     }
   }
 }
 
-resource "google_cloudfunctions2_function_iam_member" "public" {
-  project        = var.project
-  location       = google_cloudfunctions2_function.hello.location
-  cloud_function = google_cloudfunctions2_function.hello.name
-  role           = "roles/cloudfunctions.invoker"
-  member         = "allUsers"
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  project  = var.project
+  location = google_cloudfunctions2_function.hello.location
+  name     = google_cloudfunctions2_function.hello.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }
 
 # A function that records each message published to the orders topic.
@@ -170,4 +172,45 @@ resource "google_cloudfunctions2_function" "audit_order" {
 
 output "hello_url" {
   value = google_cloudfunctions2_function.hello.url
+}
+
+resource "google_firestore_database" "default" {
+  name            = "(default)"
+  location_id     = "eur3"
+  type            = "FIRESTORE_NATIVE"
+  deletion_policy = "DELETE"
+}
+
+resource "google_cloudfunctions2_function" "on_document" {
+  name     = "on-document"
+  location = "europe-west1"
+
+  build_config {
+    runtime     = "nodejs22"
+    entry_point = "onDocument"
+    source {
+      storage_source {
+        bucket = google_storage_bucket.source.name
+        object = google_storage_bucket_object.source.name
+      }
+    }
+  }
+
+  service_config {
+    ingress_settings   = "ALLOW_INTERNAL_ONLY"
+    max_instance_count = 2
+  }
+
+  event_trigger {
+    event_type = "google.cloud.firestore.document.v1.written"
+    event_filters {
+      attribute = "database"
+      value     = google_firestore_database.default.name
+    }
+    event_filters {
+      attribute = "document"
+      value     = "orders/{orderId}"
+      operator  = "match-path-pattern"
+    }
+  }
 }

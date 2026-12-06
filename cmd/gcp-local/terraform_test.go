@@ -172,7 +172,7 @@ var examples = []example{
 		listKey: "accounts",
 	},
 	{
-		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 10, docker: true,
+		dir: "functions", files: []string{"main.tf", "function/index.js", "function/package.json"}, resources: 12, docker: true,
 		imports: []importCheck{{"google_cloudfunctions2_function.hello", "projects/my-project/locations/europe-west1/functions/hello",
 			[]string{`"nodejs22"`, `"Says hello"`}}},
 		leftURL: func(base int) string {
