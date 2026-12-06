@@ -52,8 +52,11 @@ type Runtime interface {
 // Container is a container to start.
 type Container struct {
 	Image, Name string
-	Env         map[string]string
-	Labels      map[string]string
+	// Memory is a byte count and CPUs is a fractional CPU count.
+	Memory int64
+	CPUs   string
+	Env    map[string]string
+	Labels map[string]string
 	// Port is the container port the app listens on (PORT in its
 	// environment); DefaultPort if empty.
 	Port string
@@ -247,6 +250,16 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 	return addr, nil
 }
 
+// ContainerRunning reports whether a retained or auto-removed container is still running.
+func (d *Docker) ContainerRunning(ctx context.Context, name string) (bool, error) {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "inspect", "--type", "container", "--format", "{{.State.Running}}", name)
+	if err != nil && (strings.Contains(out.String(), "No such object") || strings.Contains(out.String(), "No such container")) {
+		return false, nil
+	}
+	return strings.TrimSpace(out.String()) == "true", err
+}
+
 // HostName is the name gcp-local gives the addresses it hands out (a
 // Redis instance's host, say), so they work both on the host and in the
 // containers it runs: the host resolves every *.localhost name to
@@ -279,6 +292,12 @@ func containerArgs(c Container) []string {
 	// Docker inherits the network owner's hosts file in container mode.
 	if !strings.HasPrefix(c.Network, "container:") {
 		args = append(args, "--add-host", "host.docker.internal:host-gateway", "--add-host", HostName+":host-gateway")
+	}
+	if c.Memory > 0 {
+		args = append(args, "--memory", strconv.FormatInt(c.Memory, 10))
+	}
+	if c.CPUs != "" {
+		args = append(args, "--cpus", c.CPUs)
 	}
 	if c.Privileged {
 		args = append(args, "--privileged")

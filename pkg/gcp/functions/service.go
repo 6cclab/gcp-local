@@ -44,10 +44,12 @@ import (
 	"gcp-local/pkg/containers"
 	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/iampolicy"
 	"gcp-local/pkg/gcp/logging"
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
+	"gcp-local/pkg/gcp/run"
 	"gcp-local/pkg/gcp/storage"
 	"gcp-local/pkg/local"
 )
@@ -104,7 +106,11 @@ type Firestore interface {
 }
 
 type Options struct {
-	Metrics gcplocal.MetricRecorder
+	Invoker     *iamcheck.Guard
+	IDTokens    iamcheck.IDTokenVerifier
+	InternalKey string
+	After       func(time.Duration) <-chan time.Time
+	Metrics     gcplocal.MetricRecorder
 	// BaseURL is the functions port's URL, which function URLs start with.
 	BaseURL string
 	// StorageURL is the Cloud Storage port's URL, for upload URLs.
@@ -128,6 +134,7 @@ type Options struct {
 
 // Service is the Cloud Functions emulator.
 type Service struct {
+	eventarc Eventarc
 	functionspb.UnimplementedFunctionServiceServer
 	*lro.Store // the Operations API
 
@@ -156,7 +163,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
-		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart, Now: opts.Now},
+		dbs: map[string]*sql.DB{}, pool: &containers.Pool{Runtime: opts.Runtime, ColdStart: opts.ColdStart, Now: opts.Now, After: opts.After},
 		ctx: ctx, cancel: cancel,
 	}
 	s.Store = &lro.Store{Table: "fn_operations", Lock: &s.mu, DB: s.db}
@@ -217,6 +224,7 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	if s.opts.Runtime != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		s.pool.StopPrefix(ctx, "")
 		s.opts.Runtime.StopAll(ctx, s.containerLabels())
 		cancel()
 	}
@@ -293,6 +301,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	}
 	api := rest.Mux(g, r)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if s.ServeHost(w, req) {
+			return
+		}
 		if strings.HasPrefix(req.URL.Path, "/v2/") || req.ProtoMajor == 2 && strings.HasPrefix(req.Header.Get("Content-Type"), "application/grpc") {
 			api.ServeHTTP(w, req)
 			return
@@ -300,6 +311,9 @@ func (s *Service) Handler() (http.Handler, error) {
 		if strings.HasPrefix(req.URL.Path, "/v1/") {
 			serveV1(w, req)
 			return
+		}
+		if clean := run.ContainerInvocation(req, s.opts.InternalKey); clean != nil {
+			req = clean
 		}
 		s.serveInvoke(w, req)
 	}), nil
@@ -711,7 +725,13 @@ func (s *Service) deploy(n functionName, op *longrunningpb.Operation, rebuild bo
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var warm *record
+	defer func() {
+		s.mu.Unlock()
+		if warm != nil {
+			_ = s.pool.Warm(s.ctx, n.String(), s.instanceRequest(n, warm))
+		}
+	}()
 	db, cur, err := s.loadLocked(n)
 	if err != nil {
 		return
@@ -728,14 +748,16 @@ func (s *Service) deploy(n functionName, op *longrunningpb.Operation, rebuild bo
 		return
 	}
 	old := cur.image
+	if s.opts.Runtime != nil {
+		s.pool.Stop(s.ctx, n.String())
+	}
 	cur.fn = f
 	cur.fn.State = functionspb.Function_ACTIVE
 	cur.image, cur.trigger = image, trigger
 	s.saveLocked(db, cur)
 	s.finishOpLocked(db, op, cur.fn, nil)
-	// The next call starts a container with the new revision.
-	if s.opts.Runtime != nil {
-		go s.pool.Stop(context.WithoutCancel(s.ctx), n.String())
+	if s.opts.Runtime != nil && cur.fn.GetServiceConfig().GetMinInstanceCount() > 0 {
+		warm = cur
 	}
 	if old != "" && old != image && s.opts.Runtime != nil {
 		go s.opts.Runtime.RemoveImage(context.WithoutCancel(s.ctx), old)
@@ -875,4 +897,9 @@ func serveV1(w http.ResponseWriter, r *http.Request) {
 }
 
 // Tick removes idle function instances using the shared container pool.
-func (s *Service) Tick(ctx context.Context) { s.pool.Sweep(ctx) }
+func (s *Service) Tick(ctx context.Context) {
+	if s.opts.Runtime != nil {
+		s.pool.Sweep(ctx)
+		s.warmInstances(ctx)
+	}
+}

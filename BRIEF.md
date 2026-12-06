@@ -248,12 +248,9 @@ Built:
   Read-only; reload to refresh. Replaced by the console (Phase 23).
 - **Docs**: README, and a README per Terraform example.
 
-Not emulated: event sources other than Pub/Sub and Cloud Storage (see Phase 5), event filters,
-builds from source repositories, and Cloud Run services. These fail with 501. Stored but
-without effect: memory, CPU, instance and concurrency limits, ingress settings, worker pools, VPC
-connectors and the invoker role. Each function runs in one container. Function URLs
-use the functions port, not `run.app`. On arm64 machines the builder and functions run under amd64
-emulation: a build takes about a minute.
+Phase 44 describes the current function runtime limits, invocation and event delivery. Builds
+from source repositories remain unsupported. On arm64, the builder and function images run
+under amd64 emulation.
 
 ### Phase 5: Cloud Storage triggers
 - **Bucket notifications** — Pub/Sub notification configs on buckets
@@ -642,9 +639,8 @@ Built:
 - **Restarts**: executions stopped by gcp-local, cleanly or not, are marked failed.
 - **IaC**: `examples/gcp/terraform/runjob` (Docker): two tasks reading a secret, retries, timeout, IAM.
 
-Not emulated: `run_execution_token` waiting for the execution in the job's operation, volumes
-other than Cloud SQL's,
-sidecars, GPUs, and delayed executions.
+Phase 44 describes task sidecars and volumes and how both execution tokens work. GPUs remain
+unsupported. Use Cloud Scheduler to run a job at a scheduled time.
 
 ### Phase 15: Eventarc triggers
 - **Triggers** that route events to Cloud Run services, for event-driven services that aren't
@@ -1586,6 +1582,29 @@ Built:
 
 Not done: SAML and X.509 providers exchange nothing (stored only), workforce pools, `delegates` on
 signBlob and signJwt, and permission checks on pool and provider calls. Existing secret state has no expiry or rotation times until the secret is updated.
+
+### Phase 44: Cloud Run jobs, worker pools and functions
+
+Built:
+
+- **Jobs** share the service container startup and volume code for sidecars and in-memory, Cloud
+  Storage, Secret Manager and Cloud SQL mounts. `start_execution_token` starts a named execution
+  on create or update. `run_execution_token` waits for that execution and reports its result in
+  the job operation.
+- **Worker pools** expose Cloud Run Admin v2 APIs, run without an HTTP port and reconcile the
+  manual instance count. Templates create revisions and instance splits distribute replicas
+  over the selected revisions. A service tick replaces exited instances.
+- **Second-generation functions** apply memory and CPU limits through Docker, warm minimum
+  instances, and queue to the shared runtime's capacity deadline before returning HTTP 429.
+  Invocation applies internal ingress and signed invoker IAM checks. The Functions and Run
+  ports route the local `FUNCTION-HASH-REGION.a.run.app` host. New function deployments manage
+  an Eventarc trigger for Pub/Sub, Cloud Storage, Firestore or Datastore, including document
+  and entity path filters and the configured retry policy.
+- **IaC** exercises job execution tokens and sidecars, function limits and filters, and worker
+  pools with apply, a clean second plan, import and destroy.
+
+Custom build worker pool and VPC connector settings are stored. GPU jobs and builds from source
+repositories are unsupported.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

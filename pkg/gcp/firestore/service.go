@@ -82,7 +82,9 @@ CREATE TABLE fs_restore_requests (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	Runtime containers.Runtime
+	// EventClient sends matched events to their destinations.
+	EventClient *http.Client
+	Runtime     containers.Runtime
 	// SkipIndexChecks allows queries to use the emulator's index-free planner.
 	SkipIndexChecks bool
 	Storage         emulatorexport.Storage

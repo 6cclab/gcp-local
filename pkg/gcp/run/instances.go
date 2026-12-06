@@ -84,16 +84,41 @@ func (s *Service) instanceRequest(n serviceName, svc *runpb.Service, revision st
 }
 
 func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.Service, rev string, request containers.Request) (addr string, stop func(context.Context), err error) {
-	template := svc.Template
-	cs := template.Containers
+	labels := s.containerLabels()
+	labels["gcp-local.service"] = n.String()
+	labels["gcp-local.revision"] = rev
+	name := "gcp-local-run-" + s.stateKey + "-" + n.ID + "-" + randomUUID()
+	group := containerGroup{
+		containers: svc.Template.Containers, volumes: svc.Template.Volumes,
+		port: containerPort(svc), foreground: -1,
+		spec: func(ctx context.Context, i int) (containers.Container, error) {
+			return s.container(ctx, n, svc, rev, i)
+		},
+		restart: func(addr string) { s.pool.Restart(s.ctx, rev, addr, request) },
+	}
+	return s.startGroup(ctx, n, name, labels, group)
+}
+
+type containerGroup struct {
+	containers []*runpb.Container
+	volumes    []*runpb.Volume
+	port       string
+	foreground int
+	run        func(context.Context, containers.Container) error
+	spec       func(context.Context, int) (containers.Container, error)
+	restart    func(string)
+	started    func(string)
+}
+
+func (s *Service) startGroup(ctx context.Context, n serviceName, name string, labels map[string]string, group containerGroup) (addr string, stop func(context.Context), err error) {
+	cs := group.containers
 	order, err := startOrder(cs)
 	if err != nil {
 		return "", nil, err
 	}
-	name := "gcp-local-run-" + s.stateKey + "-" + n.ID + "-" + randomUUID()
-	labels := s.containerLabels()
-	labels["gcp-local.service"] = n.String()
-	labels["gcp-local.revision"] = rev
+	if group.foreground >= 0 {
+		order = append(slices.DeleteFunc(order, func(i int) bool { return i == group.foreground }), group.foreground)
+	}
 	var names []string
 	var cleanups []func(context.Context)
 	healthCtx, cancel := context.WithCancel(s.ctx)
@@ -115,11 +140,11 @@ func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.S
 		}
 	}()
 
-	mounts, err := s.prepareVolumes(ctx, n, name, template.Volumes, labels, &cleanups)
+	mounts, err := s.prepareVolumes(ctx, n, name, group.volumes, labels, &cleanups)
 	if err != nil {
 		return "", nil, err
 	}
-	port := containerPort(svc)
+	port := group.port
 	ingress := ingressIndex(cs)
 	namespace := ""
 	if len(cs) > 1 {
@@ -128,9 +153,12 @@ func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.S
 			return "", nil, err
 		}
 		names = append(names, namespace)
+		if group.started != nil {
+			group.started(namespace)
+		}
 		addr, err = s.opts.Runtime.Start(ctx, containers.Container{
 			Name: namespace, Image: "rancher/mirrored-pause:3.10.2", Port: port,
-			ExtraPorts: extraProbePorts(cs, port), Labels: labels,
+			ExtraPorts: extraProbePorts(cs, port), Labels: labels, Unpublished: port == "",
 		})
 		if err != nil {
 			return "", nil, err
@@ -144,11 +172,12 @@ func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.S
 	var liveness []healthCheck
 	for _, i := range order {
 		c := cs[i]
-		spec, err := s.container(ctx, n, svc, rev, i)
+		spec, err := group.spec(ctx, i)
 		if err != nil {
 			return "", nil, err
 		}
 		spec.Name, spec.Labels = fmt.Sprintf("%s-%d", name, i), maps.Clone(labels)
+		spec.Unpublished = port == ""
 		spec.Mounts = make(map[string]string)
 		for _, m := range c.VolumeMounts {
 			vol := mounts[m.Name]
@@ -168,7 +197,13 @@ func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.S
 			host = spec.Name
 			spec.ExtraPorts = extraProbePorts(cs, port)
 		}
+		if i == group.foreground {
+			return "", cleanup, group.run(ctx, spec)
+		}
 		names = append(names, spec.Name)
+		if group.started != nil {
+			group.started(spec.Name)
+		}
 		appAddr, err := s.opts.Runtime.Start(ctx, spec)
 		if err != nil {
 			return "", nil, err
@@ -198,8 +233,11 @@ func (s *Service) startInstance(ctx context.Context, n serviceName, svc *runpb.S
 		}
 	}
 	for _, check := range liveness {
+		if group.restart == nil {
+			break
+		}
 		go s.watchLiveness(healthCtx, check.addr, check.probe, func() {
-			s.pool.Restart(s.ctx, rev, addr, request)
+			group.restart(addr)
 		})
 	}
 	return addr, cleanup, nil
@@ -347,6 +385,7 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	s.pool.Sweep(ctx)
+	s.tickWorkers(ctx)
 	for _, warm := range s.warmRevisions() {
 		s.pool.Warm(ctx, warm.Version, warm)
 	}
