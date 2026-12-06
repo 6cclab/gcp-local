@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	serviceusage "cloud.google.com/go/serviceusage/apiv1"
@@ -77,7 +79,7 @@ func TestServiceStates(t *testing.T) {
 		}
 	}
 	for _, parent := range []string{"projects/my-project", "projects/" + number} {
-		if got := enabled(parent); len(got) != 1 || got[0] != "run.googleapis.com" {
+		if got := enabled(parent); len(got) != len(strings.Fields(defaultServices))+3 || !slices.Contains(got, "run.googleapis.com") || !slices.Contains(got, "artifactregistry.googleapis.com") {
 			t.Errorf("enabled in %s: %v", parent, got)
 		}
 	}

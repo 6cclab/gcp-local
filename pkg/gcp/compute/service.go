@@ -57,7 +57,7 @@ CREATE TABLE compute_ports (
 	forwarding_rule TEXT PRIMARY KEY,
 	port            INTEGER NOT NULL
 );
-`, vmSchema, negEndpointsMigration, lbPolicyMigration}
+`, vmSchema, negEndpointsMigration, lbPolicyMigration, sharedVPCMigration}
 
 // Backends are the gcp-local services a load balancer sends requests to.
 // Each serves its resources at /{project}/{region}/{name}/..., and Cloud
@@ -70,10 +70,12 @@ type Backends struct {
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	Identity *oidc.Signer
-	Metrics  gcplocal.MetricRecorder
-	VM       VMOptions
-	Backends Backends
+	FirewallAncestors func(resource string) []string
+	HierarchyExists   func(resource string) bool
+	Identity          *oidc.Signer
+	Metrics           gcplocal.MetricRecorder
+	VM                VMOptions
+	Backends          Backends
 	// ListenHost is the interface load balancer ports listen on.
 	ListenHost string
 	// PortBase is the first port load balancers take; 0 means any free port.
@@ -100,8 +102,9 @@ type Service struct {
 	managedCerts     map[string]*tls.Certificate
 	traffic          lbTraffic
 
-	mu  sync.Mutex
-	dbs map[string]*sql.DB
+	mu                   sync.Mutex
+	dbs                  map[string]*sql.DB
+	hierarchicalFirewall *sql.DB
 
 	ruleMu    sync.Mutex // serializes rule creation and deletion with listener changes
 	lbMu      sync.Mutex
@@ -160,7 +163,7 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s.sslPolicies = collection[*computepb.SslPolicy]{s, "sslPolicies", "compute#sslPolicy", "SSL policy", func() *computepb.SslPolicy { return &computepb.SslPolicy{} }, prepareSSLPolicy}
 
 	s.networks = collection[*computepb.Network]{s, "networks", "compute#network", "network", func() *computepb.Network { return &computepb.Network{} }, prepareNetwork}
-	s.subnets = collection[*computepb.Subnetwork]{s, "subnetworks", "compute#subnetwork", "subnetwork", func() *computepb.Subnetwork { return &computepb.Subnetwork{} }, prepareSubnetwork}
+	s.subnets = collection[*computepb.Subnetwork]{s, "subnetworks", "compute#subnetwork", "subnetwork", func() *computepb.Subnetwork { return &computepb.Subnetwork{} }, s.prepareSubnetLocked}
 	s.firewalls = collection[*computepb.Firewall]{s, "firewalls", "compute#firewall", "firewall", func() *computepb.Firewall { return &computepb.Firewall{} }, prepareFirewall}
 	s.routers = collection[*computepb.Router]{s, "routers", "compute#router", "router", func() *computepb.Router { return &computepb.Router{} }, prepareRouter}
 	s.routes = collection[*computepb.Route]{s, "routes", "compute#route", "route", func() *computepb.Route { return &computepb.Route{} }, prepareRoute}
@@ -202,6 +205,10 @@ func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var errs []error
+	if s.hierarchicalFirewall != nil {
+		errs = append(errs, s.hierarchicalFirewall.Close())
+		s.hierarchicalFirewall = nil
+	}
 	for _, db := range s.dbs {
 		errs = append(errs, db.Close())
 	}
@@ -260,6 +267,9 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := s.registerLoadBalancing(r); err != nil {
 		return nil, err
 	}
+	if err := s.registerNetworking(r); err != nil {
+		return nil, err
+	}
 	if err := s.registerVMs(r); err != nil {
 		return nil, err
 	}
@@ -304,6 +314,9 @@ func def(field **string, v string) {
 }
 
 func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule) error {
+	if isPSCRule(r) {
+		return s.preparePSCRuleLocked(project, scope, r)
+	}
 	if (r.GetTarget() == "") == (r.GetBackendService() == "") {
 		return status.Error(codes.InvalidArgument, "Specify exactly one forwarding rule target or backend service.")
 	}
@@ -312,6 +325,14 @@ func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule
 	def(&r.NetworkTier, "PREMIUM")
 	t, _ := parseRef(r.GetTarget())
 	switch t.Collection {
+	case "targetVpnGateways":
+		if scope == "global" || t.Scope != scope || r.GetLoadBalancingScheme() != "EXTERNAL" {
+			return status.Error(codes.InvalidArgument, "A classic VPN forwarding rule needs a regional target VPN gateway and an external address.")
+		}
+		if r.GetIPProtocol() != "UDP" && r.GetIPProtocol() != "ESP" && r.GetIPProtocol() != "AH" {
+			return status.Error(codes.InvalidArgument, "A VPN forwarding rule must use UDP, ESP, or AH.")
+		}
+
 	case "targetHttpProxies", "targetHttpsProxies", "targetTcpProxies", "targetSslProxies", "targetGrpcProxies", "targetPools":
 		if err := requireScopedRef(r.GetTarget(), t.Collection, scope, "target"); err != nil {
 			return err
@@ -324,7 +345,7 @@ func (s *Service) prepareRule(project, scope string, r *computepb.ForwardingRule
 		return status.Error(codes.InvalidArgument, "Unsupported forwarding rule target.")
 	}
 	internal := r.GetLoadBalancingScheme() == "INTERNAL_MANAGED" || r.GetLoadBalancingScheme() == "INTERNAL"
-	if r.GetPortRange() == "" && len(r.GetPorts()) == 0 && !r.GetAllPorts() {
+	if r.GetPortRange() == "" && len(r.GetPorts()) == 0 && !r.GetAllPorts() && t.Collection != "targetVpnGateways" {
 		r.PortRange = proto.String("80-80")
 		if t, _ := parseRef(r.GetTarget()); t.Collection == "targetHttpsProxies" {
 			r.PortRange = proto.String("443-443")
@@ -630,8 +651,8 @@ func (x *globalRules) List(_ context.Context, r *computepb.ListGlobalForwardingR
 func (x *globalRules) Delete(_ context.Context, r *computepb.DeleteGlobalForwardingRuleRequest) (*computepb.Operation, error) {
 	return x.s.deleteRule(r.GetProject(), "", r.GetForwardingRule())
 }
-func (x *globalRules) Patch(_ context.Context, r *computepb.PatchGlobalForwardingRuleRequest) (*computepb.Operation, error) {
-	return x.s.rules.update(r.GetProject(), "", r.GetForwardingRule(), r.GetForwardingRuleResource(), true)
+func (x *globalRules) Patch(ctx context.Context, r *computepb.PatchGlobalForwardingRuleRequest) (*computepb.Operation, error) {
+	return x.s.rules.patch(ctx, r.GetProject(), "", r.GetForwardingRule(), r.GetForwardingRuleResource())
 }
 func (x *globalRules) SetTarget(_ context.Context, r *computepb.SetTargetGlobalForwardingRuleRequest) (*computepb.Operation, error) {
 	return x.s.setRuleTarget(r.GetProject(), "", r.GetForwardingRule(), r.GetTargetReferenceResource().GetTarget())
@@ -658,8 +679,8 @@ func (x *httpProxies) List(_ context.Context, r *computepb.ListTargetHttpProxies
 func (x *httpProxies) Delete(_ context.Context, r *computepb.DeleteTargetHttpProxyRequest) (*computepb.Operation, error) {
 	return x.s.httpProxies.delete(r.GetProject(), "", r.GetTargetHttpProxy())
 }
-func (x *httpProxies) Patch(_ context.Context, r *computepb.PatchTargetHttpProxyRequest) (*computepb.Operation, error) {
-	return x.s.httpProxies.update(r.GetProject(), "", r.GetTargetHttpProxy(), r.GetTargetHttpProxyResource(), true)
+func (x *httpProxies) Patch(ctx context.Context, r *computepb.PatchTargetHttpProxyRequest) (*computepb.Operation, error) {
+	return x.s.httpProxies.patch(ctx, r.GetProject(), "", r.GetTargetHttpProxy(), r.GetTargetHttpProxyResource())
 }
 func (x *httpProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapTargetHttpProxyRequest) (*computepb.Operation, error) {
 	return x.s.httpProxies.change(r.GetProject(), "", r.GetTargetHttpProxy(), "setUrlMap", func(p *computepb.TargetHttpProxy) error {
@@ -686,8 +707,8 @@ func (x *httpsProxies) List(_ context.Context, r *computepb.ListTargetHttpsProxi
 func (x *httpsProxies) Delete(_ context.Context, r *computepb.DeleteTargetHttpsProxyRequest) (*computepb.Operation, error) {
 	return x.s.tlsProxies.delete(r.GetProject(), "", r.GetTargetHttpsProxy())
 }
-func (x *httpsProxies) Patch(_ context.Context, r *computepb.PatchTargetHttpsProxyRequest) (*computepb.Operation, error) {
-	return x.s.tlsProxies.update(r.GetProject(), "", r.GetTargetHttpsProxy(), r.GetTargetHttpsProxyResource(), true)
+func (x *httpsProxies) Patch(ctx context.Context, r *computepb.PatchTargetHttpsProxyRequest) (*computepb.Operation, error) {
+	return x.s.tlsProxies.patch(ctx, r.GetProject(), "", r.GetTargetHttpsProxy(), r.GetTargetHttpsProxyResource())
 }
 func (x *httpsProxies) SetUrlMap(_ context.Context, r *computepb.SetUrlMapTargetHttpsProxyRequest) (*computepb.Operation, error) {
 	return x.s.tlsProxies.change(r.GetProject(), "", r.GetTargetHttpsProxy(), "setUrlMap", func(p *computepb.TargetHttpsProxy) error {
@@ -735,8 +756,8 @@ func (x *urlMaps) Delete(_ context.Context, r *computepb.DeleteUrlMapRequest) (*
 func (x *urlMaps) Update(_ context.Context, r *computepb.UpdateUrlMapRequest) (*computepb.Operation, error) {
 	return x.s.urlMaps.update(r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource(), false)
 }
-func (x *urlMaps) Patch(_ context.Context, r *computepb.PatchUrlMapRequest) (*computepb.Operation, error) {
-	return x.s.urlMaps.update(r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource(), true)
+func (x *urlMaps) Patch(ctx context.Context, r *computepb.PatchUrlMapRequest) (*computepb.Operation, error) {
+	return x.s.urlMaps.patch(ctx, r.GetProject(), "", r.GetUrlMap(), r.GetUrlMapResource())
 }
 
 type backendServices struct {
@@ -760,8 +781,8 @@ func (x *backendServices) Delete(_ context.Context, r *computepb.DeleteBackendSe
 func (x *backendServices) Update(_ context.Context, r *computepb.UpdateBackendServiceRequest) (*computepb.Operation, error) {
 	return x.s.backends.update(r.GetProject(), "", r.GetBackendService(), r.GetBackendServiceResource(), false)
 }
-func (x *backendServices) Patch(_ context.Context, r *computepb.PatchBackendServiceRequest) (*computepb.Operation, error) {
-	return x.s.backends.update(r.GetProject(), "", r.GetBackendService(), r.GetBackendServiceResource(), true)
+func (x *backendServices) Patch(ctx context.Context, r *computepb.PatchBackendServiceRequest) (*computepb.Operation, error) {
+	return x.s.backends.patch(ctx, r.GetProject(), "", r.GetBackendService(), r.GetBackendServiceResource())
 }
 
 type backendBuckets struct {
@@ -785,8 +806,8 @@ func (x *backendBuckets) Delete(_ context.Context, r *computepb.DeleteBackendBuc
 func (x *backendBuckets) Update(_ context.Context, r *computepb.UpdateBackendBucketRequest) (*computepb.Operation, error) {
 	return x.s.buckets.update(r.GetProject(), "", r.GetBackendBucket(), r.GetBackendBucketResource(), false)
 }
-func (x *backendBuckets) Patch(_ context.Context, r *computepb.PatchBackendBucketRequest) (*computepb.Operation, error) {
-	return x.s.buckets.update(r.GetProject(), "", r.GetBackendBucket(), r.GetBackendBucketResource(), true)
+func (x *backendBuckets) Patch(ctx context.Context, r *computepb.PatchBackendBucketRequest) (*computepb.Operation, error) {
+	return x.s.buckets.patch(ctx, r.GetProject(), "", r.GetBackendBucket(), r.GetBackendBucketResource())
 }
 
 type regionNEGs struct {

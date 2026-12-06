@@ -206,7 +206,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	defer hier.Close()
 	logs.SetRouting(hier.Ancestors, nil)
 	accounts.SetHierarchy(hier)
-	enforce := newEnforcement(cfg, store, accounts, hier)
+	usage := serviceusage.Open(cfg.StateDir)
+	defer usage.Close()
+	enforce := newEnforcement(cfg, store, accounts, hier, usage.Enabled)
 	if enforce.on {
 		ps.SetExportAuthorizer(enforce.pubsubExportAllowed)
 		logs.SetRouting(hier.Ancestors, enforce.loggingSinkAllowed)
@@ -408,7 +410,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			cancel()
 		}
 		lbs, err = compute.Open(cfg.StateDir, compute.Options{
-			Metrics: recordMetric, Identity: idSigner,
+			Metrics: recordMetric, Identity: idSigner, FirewallAncestors: hier.Ancestors, HierarchyExists: hier.Exists,
 			Backends: backends, ListenHost: cfg.Services["compute"].Listen, PortBase: lbPortBase, VM: vm, CertificateMap: certificates.TLSCertificates,
 		})
 		if err != nil {
@@ -715,33 +717,34 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("_gcp-local", bill.LocalHandler())
 	gw.Mount("cloudbuild", runSvc.BuildHandler())
 	gw.Mount("firebase_billing", gw.FirebaseBillingHandler())
-	usage := serviceusage.Open(cfg.StateDir)
-	defer usage.Close()
 	usageHandler, err := usage.Handler()
 	if err != nil {
 		return err
+	}
+	if enforce.on {
+		usageHandler = enforce.guard.WrapServiceUsage(usageHandler)
 	}
 	gw.Mount("service_usage", usageHandler)
 	certificateHandler, err := certificates.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("certificate_manager", certificateHandler)
+	gw.Mount("certificate_manager", enforce.usageOnly(certificateHandler, "certificatemanager", true))
 	connectors := vpcaccess.Open(cfg.StateDir, nil)
 	defer connectors.Close()
 	connectorHandler, err := connectors.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("vpc_access", connectorHandler)
+	gw.Mount("vpc_access", enforce.usageOnly(connectorHandler, "vpcaccess", true))
 	connectivity := netconnectivity.Open(cfg.StateDir, nil)
 	defer connectivity.Close()
 	connectivityHandler, err := connectivity.Handler()
 	if err != nil {
 		return err
 	}
-	gw.Mount("network_connectivity", connectivityHandler)
-	gw.Mount("network_connectivityv1", connectivityHandler)
+	gw.Mount("network_connectivity", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
+	gw.Mount("network_connectivityv1", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
 	if cfg.Services["firestore"].Enabled {
@@ -857,12 +860,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"secretmanager":    enforce.wrap(secretsHandler),
 		"gke":              enforce.wrap(gkeHandler),
 		"redis":            enforce.wrap(redisHandler),
-		"sql":              sqlHandler,
+		"sql":              enforce.usageOnly(sqlHandler, "sqladmin", true),
 		"spanner":          guarded["spanner"],
 		"bigquery":         enforce.bigquery(bqHandler),
 		"workflows":        enforce.wrap(workflowsHandler),
 		"alloydb":          enforce.wrap(alloydbHandler),
-		"vertexai":         vertexai.New(cfg.VertexAI, nil).Handler(),
+		"vertexai":         enforce.usageOnly(vertexai.New(cfg.VertexAI, nil).Handler(), "aiplatform", true),
 	}
 
 	audit := logging.Audit{StateDir: cfg.StateDir, Logs: logWriter, Tokens: enforce.tokens}

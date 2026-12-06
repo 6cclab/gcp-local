@@ -76,7 +76,7 @@ func (q Query) Eval(text string) (any, error) {
 		return nil, queryErrorf("%q is not a JSONata expression", text)
 	}
 	source := expressionBody(text)
-	expression, err := jsonata.Compile(source)
+	expression, err := jsonata.Compile(rewriteOperators(source))
 	if err != nil {
 		return nil, queryErrorf("The JSONata expression '%s' is not valid: %v", strings.TrimSpace(source), err)
 	}
@@ -269,7 +269,7 @@ func ValidateExpression(text string) error {
 	if !IsExpression(text) {
 		return fmt.Errorf("a JSONata expression must start with {%% and end with %%}")
 	}
-	if _, err := jsonata.Compile(expressionBody(text)); err != nil {
+	if _, err := jsonata.Compile(rewriteOperators(expressionBody(text))); err != nil {
 		return err
 	}
 	return nil

@@ -96,12 +96,15 @@ func (a *api) deriveCompute(service, name string) (string, bool) {
 // computeCollections are the services whose permissions use another
 // collection than their name.
 var computeCollections = map[string]string{
-	"regionNetworkEndpointGroups": "networkEndpointGroups",
-	"regionInstanceGroupManagers": "instanceGroupManagers",
-	"regionInstanceGroups":        "instanceGroups",
-	"regionAutoscalers":           "autoscalers",
-	"regionDisks":                 "disks",
-	"regionInstanceTemplates":     "instanceTemplates",
+	"globalOrganizationOperations":  "globalOperations",
+	"networkFirewallPolicies":       "firewallPolicies",
+	"regionNetworkFirewallPolicies": "firewallPolicies",
+	"regionNetworkEndpointGroups":   "networkEndpointGroups",
+	"regionInstanceGroupManagers":   "instanceGroupManagers",
+	"regionInstanceGroups":          "instanceGroups",
+	"regionAutoscalers":             "autoscalers",
+	"regionDisks":                   "disks",
+	"regionInstanceTemplates":       "instanceTemplates",
 }
 
 // splitWords splits a CamelCase name: "RunJob" gives Run, Job.
