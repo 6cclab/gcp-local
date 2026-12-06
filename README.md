@@ -107,6 +107,12 @@ State: /Users/you/.gcp-local
 
 `http://localhost:9000/_gcp-local/` is a management UI for everything gcp-local holds:
 
+- **Projects and accounts**: the page the console opens on, and where the logo goes. It lists every
+  project of gcp-local and every account of aws-local (each opens in that console's default region),
+  with a search box. A cloud that isn't running shows the command that starts it, with a copy button,
+  and the page looks again when you return to the window. The Cloud menu in the top bar opens the
+  other cloud's console at its default project or account, or shows the start command if it isn't
+  running, and links back to this page.
 - **Overview**: errors in the logs, the containers gcp-local started with their memory, and the
   state directory's size, over 15 minutes, an hour or since start; every service with its port,
   status, resource count and how many of those Terraform manages; recent log entries.
@@ -124,6 +130,16 @@ State: /Users/you/.gcp-local
   subscription's messages; add a secret version and read one; run a Cloud Run job and read each
   task's output; read a function's build log; edit Firestore documents; see an alert policy's
   incidents.
+- **Firestore import and download**: in a collection, Import JSON writes the documents of a file (an
+  object keyed by document ID, or an array whose documents get new IDs; a document with the same ID is
+  replaced) and Download JSON saves the collection's documents, without subcollections, as
+  `<collection>.json`. Timestamps and references import as strings.
+- **Realtime Database**: Browse a node's children (the first 300 keys) and open nested nodes. Edit a
+  child's value as JSON, then Save or Revert, or Delete it after a confirmation. Import JSON writes a
+  file's top-level keys as children of the node: each replaces the child of the same key and the
+  others stay. Download JSON saves the node and everything under it as `<database>-<path>.json`. Rules
+  opens the database's security rules. The console reads and writes as the database's owner, so the
+  rules don't apply to it.
 - **Invoke** a function or a Cloud Run service: an HTTP request, or the Pub/Sub or Cloud Storage
   event Eventarc would deliver (nothing is published), with the call's log entries.
 - **Logs**: entries filtered with the Logging query language.
@@ -578,8 +594,9 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
 - `ExportDocuments` and `ImportDocuments` run as long-running operations against local
   `gs://bucket/prefix` paths and accept collection IDs. Imports accept the prefix or its
   `.overall_export_metadata` object. Exports use the pinned emulator's file format. Use them for
-  transfers between local databases. Byte compatibility with managed Google Cloud exports has
-  not been verified.
+  transfers between local databases. Importing an export made by Google Cloud is tested with one
+  Datastore-mode export (50 entities, from Google's public BigQuery sample), imported into another
+  project. Whether Google Cloud accepts an export from gcp-local has not been verified.
 - Point-in-time recovery and CMEK settings round-trip through the Admin API. Local data uses the
   emulator's current state and storage.
 - TTL policies delete. A field with a TTL policy (`google_firestore_field` with `ttl_config`) marks
@@ -706,6 +723,7 @@ REST works on the same port: `curl 'localhost:9028/messages.json?ns=my-project'`
   `Authorization: Bearer owner` (what the Admin SDK sends to an emulator), skips them.
 - IAM isn't enforced on this port, as in Firebase. Cloud Functions triggers for database events
   aren't supported.
+- The console browses and edits the data, and imports and downloads JSON; see [the console](#the-console).
 
 ## Datastore
 
