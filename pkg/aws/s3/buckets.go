@@ -241,6 +241,10 @@ func (s *Service) headBucket(w http.ResponseWriter, rq *req) error {
 		return err
 	}
 	w.Header().Set("x-amz-bucket-region", b.Region)
+	if _, zone, ok := parseDirectoryBucketName(b.Name); ok && b.Directory {
+		w.Header().Set("x-amz-bucket-location-type", "AvailabilityZone")
+		w.Header().Set("x-amz-bucket-location-name", zone)
+	}
 	w.WriteHeader(200)
 	return nil
 }

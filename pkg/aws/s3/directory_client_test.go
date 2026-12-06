@@ -70,6 +70,10 @@ func TestDirectoryBuckets(t *testing.T) {
 		t.Errorf("a general purpose create with a directory name = %v", err)
 	}
 
+	bucketHead, err := c.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: name})
+	if err != nil || aws.ToString(bucketHead.BucketLocationName) != "use1-az4" || bucketHead.BucketLocationType != types.LocationTypeAvailabilityZone {
+		t.Errorf("HeadBucket = %+v, %v", bucketHead, err)
+	}
 	// ListDirectoryBuckets has no bucket to open a session for.
 	plain := s3.NewFromConfig(cfg, func(o *s3.Options) { o.DisableS3ExpressSessionAuth = aws.Bool(true) })
 	list, err := plain.ListDirectoryBuckets(ctx, &s3.ListDirectoryBucketsInput{})
