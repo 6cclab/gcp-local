@@ -79,6 +79,7 @@ var steps = []string{
 
 // Service is SNS.
 type Service struct {
+	metricSink awslocal.MetricSink
 	awslocal.OutboxStore
 	endpoint func() string
 	stateDir string
@@ -615,3 +616,5 @@ func (s *Service) listTagsForResource(ctx context.Context, in *listTagsIn) (*lis
 }
 
 func newID() string { return uuid.NewString() }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

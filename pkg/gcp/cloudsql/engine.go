@@ -27,10 +27,15 @@ var versions = map[string]struct {
 	engine engine
 	image  string
 }{
-	"POSTGRES_14": {pgEngine, "postgres:14"},
-	"POSTGRES_15": {pgEngine, "postgres:15"},
-	"POSTGRES_16": {pgEngine, "postgres:16"},
-	"MYSQL_8_0":   {mysqlEngine, "mysql:8.0"},
+	"POSTGRES_12": {pgEngine, "postgres:12.22"},
+	"POSTGRES_13": {pgEngine, "postgres:13.23"},
+	"POSTGRES_14": {pgEngine, "postgres:14.23"},
+	"POSTGRES_15": {pgEngine, "postgres:15.18"},
+	"POSTGRES_16": {pgEngine, "postgres:16.14"},
+	"POSTGRES_17": {pgEngine, "postgres:17.12"},
+	"MYSQL_5_7":   {mysqlEngine, "mysql:5.7.44"},
+	"MYSQL_8_0":   {mysqlEngine, "mysql:8.0.46"},
+	"MYSQL_8_4":   {mysqlEngine, "mysql:8.4.9"},
 }
 
 // connectionName is how Cloud Run and the Cloud SQL connectors name an
@@ -82,7 +87,7 @@ func socketCommand(e engine, conn string) (command []string, env map[string]stri
 var PullImages = []string{versions["POSTGRES_16"].image, versions["MYSQL_8_0"].image}
 
 // supportedVersions is the list for error messages.
-const supportedVersions = "POSTGRES_14, POSTGRES_15, POSTGRES_16 and MYSQL_8_0"
+const supportedVersions = "POSTGRES_12 through POSTGRES_17, MYSQL_5_7, MYSQL_8_0, MYSQL_8_4, SQLSERVER_2019 and SQLSERVER_2022 editions"
 
 const AdminUser = adminUser
 const superRole = "cloudsqlsuperuser"
@@ -105,4 +110,18 @@ var (
 
 func DialPostgres(ctx context.Context, addr, password string) (*sql.DB, error) {
 	return dbserver.DialPostgres(ctx, addr, adminUser, password)
+}
+
+func canUpgrade(from, to string) bool {
+	v, found := versions[to]
+	if !found || v.engine != versions[from].engine {
+		return false
+	}
+	switch v.engine {
+	case pgEngine:
+		return to > from
+	case mysqlEngine:
+		return from == "MYSQL_5_7" && to == "MYSQL_8_0" || from == "MYSQL_8_0" && to == "MYSQL_8_4"
+	}
+	return false
 }

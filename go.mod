@@ -123,6 +123,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
 	github.com/aws/aws-sdk-go-v2/service/identitystore v1.50.4
 	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
+	github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1
 	github.com/aws/aws-sdk-go-v2/service/scheduler v1.27.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.8
 	github.com/aws/aws-sdk-go-v2/service/ssoadmin v1.53.3
@@ -133,11 +134,11 @@ require (
 	github.com/parquet-go/parquet-go v0.25.1
 	github.com/prometheus/prometheus v0.307.3
 	github.com/syndtr/goleveldb v1.0.0
+	go.opentelemetry.io/proto/otlp v1.11.0
 )
 
 require (
 	github.com/andybalholm/brotli v1.2.8 // indirect
-	github.com/aws/aws-sdk-go-v2/service/s3tables v1.28.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/dennwc/varint v1.0.0 // indirect
 	github.com/edsrzf/mmap-go v1.2.0 // indirect

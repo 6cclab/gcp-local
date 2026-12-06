@@ -60,6 +60,7 @@ type Options struct {
 
 // Service is DynamoDB Local and the operations aws-local adds to it.
 type Service struct {
+	metricSink      awslocal.MetricSink
 	iteratorMu      sync.Mutex
 	iterators       map[string]iteratorResource
 	iteratorCleanup time.Time
@@ -323,6 +324,10 @@ func (s *Service) serveForwarded(ctx context.Context, prefix, op, target string,
 // or forgets.
 func (s *Service) forwardOp(ctx context.Context, op, target string, body []byte) ([]byte, int, error) {
 	switch op {
+	case "GetItem", "BatchGetItem", "Query", "Scan", "TransactGetItems":
+		if s.metricSink != nil {
+			return s.forwardReadMetrics(ctx, target, body)
+		}
 	case "CreateTable":
 		// DynamoDB Local refuses tags; they're kept here.
 		stripped, tags, err := withoutField(body, "Tags")
@@ -349,3 +354,5 @@ func (s *Service) forwardOp(ctx context.Context, op, target string, body []byte)
 	}
 	return s.forward(ctx, target, body)
 }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

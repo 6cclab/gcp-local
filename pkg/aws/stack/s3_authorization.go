@@ -62,6 +62,10 @@ func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, polic
 	if err := a.organizationContext(ctx, &req, &policies); err != nil {
 		return a.failure("s3", "aws-local couldn't evaluate the organization policies.")
 	}
+	// Through an access point, a VPC endpoint policy has to allow the access point's ARN.
+	if err := a.endpointPolicy(ctx, "s3", req); err != nil {
+		return err
+	}
 	if ap.RestrictPublic && req.Account != ap.Account && req.PrincipalType != "Service" {
 		return a.failure("s3", "Access denied by the access point's public access block.")
 	}

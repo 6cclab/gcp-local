@@ -13,6 +13,7 @@ import (
 func TestParseLogName(t *testing.T) {
 	for _, c := range []struct{ in, project, id, canonical string }{
 		{"projects/my-project/logs/app", "my-project", "app", "projects/my-project/logs/app"},
+		{"folders/1/logs/app", "folders/1", "app", "folders/1/logs/app"},
 		{"projects/my-project/logs/run.googleapis.com%2Fstdout", "my-project", "run.googleapis.com/stdout", "projects/my-project/logs/run.googleapis.com%2Fstdout"},
 		{"projects/my-project/logs/run.googleapis.com/stdout", "my-project", "run.googleapis.com/stdout", "projects/my-project/logs/run.googleapis.com%2Fstdout"},
 	} {
@@ -21,7 +22,7 @@ func TestParseLogName(t *testing.T) {
 			t.Errorf("%s: %s %s %v (%s)", c.in, p, id, err, logName(p, id))
 		}
 	}
-	for _, bad := range []string{"app", "projects/my-project/logs/", "projects/my-project/logs/a%20b", "folders/1/logs/app", "projects/X/logs/app"} {
+	for _, bad := range []string{"app", "projects/my-project/logs/", "projects/my-project/logs/a%20b", "folders/../logs/app", "projects/X/logs/app"} {
 		if _, _, err := parseLogName(bad); err == nil {
 			t.Errorf("%s: accepted", bad)
 		}
@@ -37,7 +38,7 @@ func TestParseDestination(t *testing.T) {
 		{"storage.googleapis.com/my-bucket", "storage", "my-bucket", codes.OK},
 		{"bigquery.googleapis.com/projects/p/datasets/d", "bigquery", "projects/p/datasets/d", codes.OK},
 		{"logging.googleapis.com/projects/my-project/locations/global/buckets/b", "bucket", "projects/my-project/locations/global/buckets/b", codes.OK},
-		{"logging.googleapis.com/projects/my-project", "", "", codes.Unimplemented},
+		{"logging.googleapis.com/projects/my-project", "project", "projects/my-project", codes.OK},
 		{"pubsub.googleapis.com/projects/p/topics/", "", "", codes.InvalidArgument},
 		{"storage.googleapis.com/b/prefix", "", "", codes.InvalidArgument},
 		{"https://example.com", "", "", codes.InvalidArgument},
@@ -54,8 +55,19 @@ func TestParseDestination(t *testing.T) {
 }
 
 func TestStorageObjectName(t *testing.T) {
-	e := &loggingpb.LogEntry{Timestamp: timestamppb.New(time.Date(2026, 12, 3, 9, 41, 7, 0, time.FixedZone("x", 3600)))}
-	if got := storageObjectName("cloudaudit.googleapis.com/activity", e); got != "cloudaudit.googleapis.com/activity/2026/12/03/08:00:00_08:59:59_S0.json" {
-		t.Errorf("object name: %s", got)
+	for _, tc := range []struct {
+		id   string
+		at   time.Time
+		want string
+	}{
+		{"cloudaudit.googleapis.com/activity", time.Date(2026, 12, 3, 9, 41, 7, 0, time.FixedZone("x", 3600)),
+			"cloudaudit.googleapis.com/activity/2026/12/03/08:00:00_08:59:59_S0.json"},
+		{"app", time.Date(2026, 1, 1, 0, 15, 0, 0, time.FixedZone("x", 3600)),
+			"app/2025/12/31/23:00:00_23:59:59_S0.json"},
+	} {
+		e := &loggingpb.LogEntry{Timestamp: timestamppb.New(tc.at)}
+		if got := storageObjectName(tc.id, e); got != tc.want {
+			t.Errorf("object name: %s, want %s", got, tc.want)
+		}
 	}
 }

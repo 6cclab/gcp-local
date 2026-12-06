@@ -30,6 +30,7 @@ type Edge struct {
 	defaultRegion  string
 	signatureClock func() time.Time
 	authorizer     func(*http.Request, string) protocol.Authorizer
+	vpceLookup     VPCEndpointLookup
 
 	targets  map[string]string // X-Amz-Target prefix -> service
 	services map[string]http.Handler
@@ -293,7 +294,7 @@ func (e *Edge) serveService(w http.ResponseWriter, r *http.Request, service stri
 			return
 		}
 	}
-	ctx := protocol.WithCaller(r.Context(), caller)
+	ctx := e.withVPCEndpoint(protocol.WithCaller(r.Context(), caller), r, caller.Region)
 	if e.authorizer != nil {
 		if issued {
 			ctx = awslocal.WithRequestSession(ctx, identity.AccessKey, identity.Session)

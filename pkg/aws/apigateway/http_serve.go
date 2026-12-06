@@ -685,6 +685,8 @@ func (inv *httpInvocation) httpContext() doc {
 }
 
 func (inv *httpInvocation) writeAccess() {
+	inv.s.requestMetrics(inv.r.Context(), inv.loc, "ApiId", inv.apiID, inv.stageName, inv.w.status, inv.started)
+
 	settings := obj(inv.stage, "accessLogSettings")
 	group, ok := gateway.LogGroupOf(str(settings, "destinationArn"))
 	if !ok || inv.s.opts.Logs == nil {

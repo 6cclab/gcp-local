@@ -32,11 +32,12 @@ const XMLNS = "http://s3.amazonaws.com/doc/2006-03-01/"
 
 // Service is S3.
 type Service struct {
-	st      *store
-	targets *awslocal.Targets
-	now     func() time.Time
-	table   *protocol.Table
-	pending pendingGets // Object Lambda GETs waiting for WriteGetObjectResponse
+	metricSink awslocal.MetricSink
+	st         *store
+	targets    *awslocal.Targets
+	now        func() time.Time
+	table      *protocol.Table
+	pending    pendingGets // Object Lambda GETs waiting for WriteGetObjectResponse
 	// dockerHost makes the presigned URLs Object Lambda gives functions name
 	// host.docker.internal for a loopback edge, so a function in a container can reach it.
 	dockerHost bool
@@ -186,6 +187,9 @@ func target(r *http.Request) (bucket, key string) {
 		host = h
 	}
 	host = strings.ToLower(host)
+	if _, rest, ok := awslocal.SplitVPCEndpointHost(host); ok {
+		host = rest // a VPC endpoint's name: NAME.vpce-ID.s3.REGION.vpce.localhost
+	}
 	vhost := ""
 	if d := directoryHost(host); d != "" {
 		vhost = d
@@ -247,6 +251,19 @@ func operation(method string, bucket, key string, q url.Values, h http.Header) s
 	if key == "" {
 		if method == http.MethodGet && has("session") {
 			return "CreateSession"
+		}
+		if has("metrics") {
+			switch method {
+			case http.MethodGet:
+				if q.Get("id") == "" {
+					return "ListBucketMetricsConfigurations"
+				}
+				return "GetBucketMetricsConfiguration"
+			case http.MethodPut:
+				return "PutBucketMetricsConfiguration"
+			case http.MethodDelete:
+				return "DeleteBucketMetricsConfiguration"
+			}
 		}
 		if has("intelligent-tiering") {
 			switch method {
@@ -366,6 +383,10 @@ var handlers map[string]handler
 
 func init() {
 	handlers = map[string]handler{
+		"ListBucketMetricsConfigurations":             (*Service).metricsConfiguration,
+		"GetBucketMetricsConfiguration":               (*Service).metricsConfiguration,
+		"PutBucketMetricsConfiguration":               (*Service).metricsConfiguration,
+		"DeleteBucketMetricsConfiguration":            (*Service).metricsConfiguration,
 		"ListBucketIntelligentTieringConfigurations":  (*Service).intelligentTiering,
 		"GetBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
 		"PutBucketIntelligentTieringConfiguration":    (*Service).intelligentTiering,
@@ -444,6 +465,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ap != nil {
+		// An access point with a VPC configuration answers only requests through a
+		// VPC endpoint in that VPC.
+		if ap.VPC != "" {
+			if endpoint, ok := awslocal.VPCEndpointFrom(rq.ctx); !ok || endpoint.VPC != ap.VPC {
+				writeError(w, r, s3Errorf(403, "AccessDenied", "Access Denied"))
+				return
+			}
+		}
 		rq.accessPoint, rq.bucket = ap, ap.Bucket
 	}
 	if r.Method == http.MethodOptions {
@@ -487,9 +516,12 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	s.addCORS(w, rq)
 	w.Header().Set("x-amz-request-id", protocol.RequestID())
 	w.Header().Set("x-amz-id-2", "aws-local")
-	if err := h(s, w, rq); err != nil {
+	start := s.now()
+	err = h(s, w, rq)
+	if err != nil {
 		writeError(w, r, err)
 	}
+	s.requestMetrics(rq, w, op, start, err)
 }
 
 // checkPresigned refuses an expired presigned URL, on the service clock.
@@ -542,3 +574,5 @@ func readXML(r io.Reader, v any) error {
 
 // httpDate is the format of Last-Modified and other date headers.
 func httpDate(t time.Time) string { return t.UTC().Format(http.TimeFormat) }
+
+func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }
