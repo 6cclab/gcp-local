@@ -316,28 +316,49 @@ func (s *Service) DeleteInstance(_ context.Context, r *adminpb.DeleteInstanceReq
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	db, _, err := s.instanceLocked(n)
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tables, err := s.deleteInstance(n)
 	if err != nil {
-		s.mu.Unlock()
 		return nil, err
 	}
-	tables, err := list(db, "bt_tables", n.String()+"/tables/", func() *adminpb.Table { return &adminpb.Table{} })
-	if err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
-	for _, t := range []string{"bt_instances", "bt_clusters", "bt_app_profiles", "bt_tables"} {
-		if _, err := db.Exec(`DELETE FROM `+t+` WHERE name = ? OR (name > ? AND name < ?)`, n.String(), n.String()+"/", n.String()+"/\xff"); err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-	}
-	iampolicy.Delete(db, n.String())
-	s.mu.Unlock()
+
 	s.forgetRows(n.String())
 	s.dropTables(tables)
 	return &emptypb.Empty{}, nil
+}
+
+func (s *Service) deleteInstance(n instanceName) ([]*adminpb.Table, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db, _, err := s.instanceLocked(n)
+	if err != nil {
+		return nil, err
+	}
+	prefix := n.String() + "/"
+	tables, err := list(db, "bt_tables", prefix+"tables/", func() *adminpb.Table { return &adminpb.Table{} })
+	if err != nil {
+		return nil, err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"bt_instances", "bt_clusters", "bt_app_profiles", "bt_tables", "bt_operations"} {
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE name=? OR substr(name,1,?)=?`, n.String(), len(prefix), prefix); err != nil {
+			return nil, err
+		}
+	}
+	if err := gcplocal.DeleteResourceTree(tx, n.String()); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM bt_changes WHERE substr(table_name,1,?)=?`, len(prefix), prefix); err != nil {
+		return nil, err
+	}
+	return tables, tx.Commit()
 }
 
 // ---- Clusters ----
@@ -526,6 +547,8 @@ func (s *Service) PartialUpdateCluster(_ context.Context, r *adminpb.PartialUpda
 }
 
 func (s *Service) DeleteCluster(_ context.Context, r *adminpb.DeleteClusterRequest) (*emptypb.Empty, error) {
+	s.resourceMu.Lock()
+	defer s.resourceMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, n, _, err := s.clusterLocked(r.GetName())
@@ -539,10 +562,18 @@ func (s *Service) DeleteCluster(_ context.Context, r *adminpb.DeleteClusterReque
 	if len(all) == 1 {
 		return nil, status.Error(codes.FailedPrecondition, "This is the instance's last cluster. Delete the instance instead.")
 	}
-	if _, err := db.Exec(`DELETE FROM bt_clusters WHERE name = ?`, r.GetName()); err != nil {
+	tx, err := db.Begin()
+	if err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, nil
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM bt_clusters WHERE name=?`, r.GetName()); err != nil {
+		return nil, err
+	}
+	if err := gcplocal.DeleteResourceTree(tx, r.GetName()); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, tx.Commit()
 }
 
 // ---- App profiles ----
@@ -708,14 +739,14 @@ func (s *Service) GetIamPolicy(_ context.Context, r *iampb.GetIamPolicyRequest) 
 	return iampolicy.Get(db, r.GetResource(), nil)
 }
 
-func (s *Service) SetIamPolicy(_ context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
+func (s *Service) SetIamPolicy(ctx context.Context, r *iampb.SetIamPolicyRequest) (*iampb.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, err := s.iamLocked(r.GetResource())
 	if err != nil {
 		return nil, err
 	}
-	return iampolicy.Set(db, r.GetResource(), r.GetPolicy(), r.GetUpdateMask(), nil)
+	return iampolicy.SetChecked(ctx, db, r.GetResource(), r.GetPolicy(), r.GetUpdateMask(), nil)
 }
 
 func (s *Service) TestIamPermissions(ctx context.Context, r *iampb.TestIamPermissionsRequest) (*iampb.TestIamPermissionsResponse, error) {

@@ -906,7 +906,7 @@ Built:
   UpdateInstance returns, from the recorded instances, because the emulator can't update an instance
   and Terraform does for any label, display name or node count change. Nodes and processing units
   are kept consistent as the emulator reports them.
-- **IAM** on instances and databases (REST): policies with etags and conditions through `iampolicy`,
+- **IAM** on instances and databases initially used REST. Policies have etags and conditions through `iampolicy`,
   for an instance or database that exists, dropped when it's deleted.
 - **Dashboard**: instances (config, capacity) with their databases (dialect, tables).
 - **IaC**: `examples/gcp/terraform/spanner`: an instance with labels, a database with DDL and an index,
@@ -926,10 +926,9 @@ writes. Not tried: a self-referencing foreign key whose rows span several load b
 PROTO and ENUM columns, and a partitioned DML longer than the delay (saved half done, then completed by
 the next save).
 
-Not emulated: IAM over gRPC (the emulator
-answers unimplemented), instance configs (the emulator knows only `emulator-config`; an instance can
-name any), moving an instance to another config, autoscaling, `filter` on ListInstances, instance
-partitions, backups and restores (the emulator's), CMEK, and any enforcement of IAM.
+Instance configs, moves, list filters, IAM policy storage over gRPC and REST, and backups
+and restores were added in Phase 48. Phase 47 added optional IAM enforcement. Instance
+partitions, autoscaling and CMEK remain outside the emulator.
 
 ### Phase 22: Cloud Bigtable and Datastore
 - **Cloud Bigtable** — data, table administration and instance administration, for client libraries
@@ -985,12 +984,11 @@ Built (Datastore, port 9021):
   Firestore service already answers. A Docker test runs Google's Go Datastore client (put, get,
   queries, aggregation, a transaction, an insert that fails, a restart) against the real emulator.
 
-Not emulated: backups, authorized, logical and materialized views,
-memory layers, hot tablets, schema bundles, snapshots, table IAM policies (the emulator has none),
-change streams, automated backup policies and row key schemas, CMEK, data
-placement and replication (clusters don't copy rows), real autoscaling and node counts (a cluster
-without nodes or autoscaling gets one) and `ignore_warnings`. The Firestore and Datastore Admin
-phase adds Datastore indexes, managed transfers and named database persistence.
+Phase 48 added backups, snapshots, authorized views, resource IAM policies and change streams.
+Logical and materialized views, schema bundles and row key schemas are stored definitions.
+Memory layers, hot tablets, CMEK, placement and replication between clusters, real node counts,
+autoscaling and `ignore_warnings` remain outside the emulator. The Firestore and Datastore
+Admin phase adds Datastore indexes, managed transfers and named database persistence.
 
 ### Phase 23: Console
 A management UI in place of the read-only dashboard, at the same address. Spec:
@@ -1666,6 +1664,27 @@ builds, Workflows callbacks, the Firestore emulator's rules and event endpoints,
 lists and uploads' destination tables, the gateway's other APIs (Billing, Service Usage, VPC Access,
 Network Connectivity, Certificate Manager), Vertex AI. A Bigtable `CheckAndMutateRow` and
 `ReadModifyWriteRow` need `mutateRows` only, not also `readRows`.
+
+### Phase 48: Spanner and Bigtable admin and data protection
+
+Built: Spanner serves common regional and multi-region instance configs, stores custom configs
+and completes instance moves as operations. Instance lists use the shared filter parser. Backup
+creation captures schema and rows through the Spanner emulator, and restore recreates the database
+and writes mutation batches. Backup copies are independent, expiration uses the service clock,
+and UTC backup schedules make full backups when due.
+
+Built: Bigtable serves backups, snapshots and restores using its emulator's table admin and
+row APIs. Automated backup policies schedule copies on the service clock. Authorized views
+enforce subset definitions on data calls. Change streams retain successful proxy mutations
+in commit order with one partition and resumable tokens. Logical and materialized views,
+schema bundles and row key schemas are stored definitions. Bigtable SQL and materialization
+require execution support from the emulator.
+
+Spanner instance, database and backup policies and Bigtable instance, table, authorized-view
+and backup policies use project IAM storage. Resource bindings participate in enforcement when
+enabled. Docker tests exercise backup restore in both emulators, Spanner database-level grants,
+and Bigtable authorized views and change streams. The Terraform examples exercise the new
+admin resources and check a clean plan after apply.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

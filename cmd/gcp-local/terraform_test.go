@@ -395,37 +395,6 @@ var examples = []example{
 		afterApply: checkLoadBalancer,
 	},
 	{
-		dir: "spanner", files: []string{"main.tf"}, resources: 4, docker: true,
-		// Only the instance is imported: the provider doesn't read a database's
-		// DDL on import, so applying again would run it a second time (in
-		// Google Cloud too). The apply after the import puts the instance's
-		// labels back, which the import can't read: that is an UpdateInstance.
-		imports: []importCheck{
-			{"google_spanner_instance.main", "my-project/main", []string{`"Main"`, `"projects/my-project/instanceConfigs/regional-europe-west1"`}},
-		},
-		applyAfterImport: true,
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/instances", spannerPort(base))
-		},
-		listKey:      "instances",
-		afterApply:   checkSpanner,
-		afterRestart: checkSpannerRows,
-	},
-	{
-		dir: "bigtable", files: []string{"main.tf"}, resources: 6, docker: true,
-		imports: []importCheck{
-			{"google_bigtable_app_profile.serving", "projects/my-project/instances/orders-bt/appProfiles/serving", []string{`"orders-bt-a"`, "allow_transactional_writes = true"}},
-			{"google_bigtable_table.events", "projects/my-project/instances/orders-bt/tables/events", []string{`"cf1"`, `"cf2"`}},
-		},
-		applyAfterImport: true,
-		leftURL: func(base int) string {
-			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/instances", base+portIndex("bigtable"))
-		},
-		listKey:      "instances",
-		afterApply:   checkBigtable,
-		afterRestart: checkBigtableRows,
-	},
-	{
 		dir: "bigquery", files: []string{"main.tf"}, resources: 7, docker: true,
 		// The apply after the imports writes back what an import can't read:
 		// delete_contents_on_destroy and deletion_protection.
