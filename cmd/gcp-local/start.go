@@ -204,18 +204,25 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var fsTriggers functions.Firestore
 	var fsHandler http.Handler
 	var fsSvc *firestore.Service
-	if cfg.Services["firestore"].Enabled {
+	if cfg.Services["firestore"].Enabled || cfg.Services["datastore"].Enabled {
 		// The emulator posts trigger events to the Firestore port, which
 		// passes them to functions and Eventarc triggers.
-		fsOpts := firestore.Options{Runtime: docker, Image: os.Getenv(envFirestoreImage),
-			EventsHost: "host.docker.internal:" + strconv.Itoa(cfg.Services["firestore"].Port)}
+		fsOpts := firestore.Options{Runtime: docker, Tokens: enforce.tokens, SkipIndexChecks: !cfg.Firestore.IndexesRequired(), Image: os.Getenv(envFirestoreImage)}
+		if cfg.Services["firestore"].Enabled {
+			fsOpts.EventsHost = "host.docker.internal:" + strconv.Itoa(cfg.Services["firestore"].Port)
+		}
+		if cfg.Services["storage"].Enabled {
+			fsOpts.Storage = store
+		}
 		fs, err := firestore.Open(cfg.StateDir, fsOpts)
 		if err != nil {
 			return fmt.Errorf("open Firestore state: %w", err)
 		}
 		defer fs.Close()
-		if fsHandler, err = fs.Handler(); err != nil {
-			return err
+		if cfg.Services["firestore"].Enabled {
+			if fsHandler, err = fs.Handler(); err != nil {
+				return err
+			}
 		}
 		fsTriggers, fsSvc = fs, fs
 	}
@@ -237,7 +244,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var dsSvc *datastore.Service
 	var dsHandler http.Handler
 	if cfg.Services["datastore"].Enabled {
-		ds, err := datastore.Open(cfg.StateDir, datastore.Options{Runtime: docker, Image: os.Getenv(envDatastoreImage)})
+		dsOpts := datastore.Options{Runtime: docker, Image: os.Getenv(envDatastoreImage),
+			SkipIndexChecks: !cfg.Firestore.IndexesRequired(), Events: fsSvc}
+		if cfg.Services["storage"].Enabled {
+			dsOpts.Storage = store
+		}
+		ds, err := datastore.Open(cfg.StateDir, dsOpts)
 		if err != nil {
 			return fmt.Errorf("open Datastore state: %w", err)
 		}
@@ -246,6 +258,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return err
 		}
 		dsSvc = ds
+		fsSvc.SetDatastoreSnapshots(ds)
 	}
 	runInternalKey := rand.Text()
 	serviceContainerEnv := containerEnv(cfg)
@@ -578,6 +591,9 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("network_connectivityv1", connectivityHandler)
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
+	if cfg.Services["firestore"].Enabled {
+		gw.Mount("firebaserules", fsSvc.RulesHandler())
+	}
 	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
 	enforce.mount(gw, idSigner)
 	dash := &gcpconsole.Services{}

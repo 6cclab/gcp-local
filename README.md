@@ -453,8 +453,23 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
 - Data that lasts. Each database is saved under `~/.gcp-local/projects/PROJECT/firestore` a few
   seconds after a write and when gcp-local stops, and loaded when the emulator starts. If
   gcp-local is killed, the last few seconds of writes are lost.
-- The Firestore Admin API, for Terraform: databases, indexes and field settings (TTL included) are
-  stored and returned. Queries run without indexes, and any database ID works without being created.
+- The Firestore Admin API manages default and named databases, composite indexes, and field
+  settings. A newly created index becomes `READY` after one second on the service clock.
+  `RunQuery` and `RunAggregationQuery` return `FAILED_PRECONDITION` with a creation link
+  when the required index is missing or still building. Single-field index overrides apply to
+  queries. Set `"firestore": {"require_indexes": false}` in `config.json` to opt out of these
+  checks on both Firestore and Datastore. They are enabled by default. [Firestore index types](https://firebase.google.com/docs/firestore/query-data/index-overview)
+- Daily and weekly backup schedules run on the service clock at midnight UTC, with weekly schedules
+  running on the selected weekday. Backups expire after their configured retention period. Restore
+  creates a database with the backup's documents and index settings. Reapply TTL policies and
+  security rules to the restored database as needed. [Firestore backups](https://docs.cloud.google.com/firestore/native/docs/backups)
+- `ExportDocuments` and `ImportDocuments` run as long-running operations against local
+  `gs://bucket/prefix` paths and accept collection IDs. Imports accept the prefix or its
+  `.overall_export_metadata` object. Exports use the pinned emulator's file format. Use them for
+  transfers between local databases. Byte compatibility with managed Google Cloud exports has
+  not been verified.
+- Point-in-time recovery and CMEK settings round-trip through the Admin API. Local data uses the
+  emulator's current state and storage.
 - TTL policies delete. A field with a TTL policy (`google_firestore_field` with `ttl_config`) marks
   its documents for deletion once the field's timestamp has passed. gcp-local sweeps every minute
   (Google takes up to 24 hours) and deletes them through the emulator, so delete triggers fire.
@@ -463,8 +478,11 @@ start pulls a 1.5 GB image. gcp-local adds what the emulator lacks:
 
 Server client libraries, gcloud and Terraform get admin access. A request with a Firebase ID token
 (from the Firebase Auth emulator, say), or with none, is checked against security rules once you load
-them: `PUT http://localhost:9007/emulator/v1/projects/PROJECT:securityRules` with
-`{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`.
+them with `PUT http://localhost:9007/emulator/v1/projects/PROJECT/databases/DATABASE:securityRules`
+and the body `{"rules": {"files": [{"name": "firestore.rules", "content": "…"}]}}`. The
+project-level endpoint also works for `(default)`. The `firebaserules` API on the gateway accepts
+rulesets and `cloud.firestore` releases, with `cloud.firestore/DATABASE` for a named database.
+gcp-local persists accepted rules and reloads them when the emulator starts.
 
 ### Triggers
 
@@ -487,9 +505,12 @@ the emulator.
 - Retries wait 10 seconds, then longer each time up to 10 minutes, for up to 24 hours. They're kept in
   memory, so a restart of gcp-local drops events still waiting.
 
-Not emulated: Datastore mode triggers, and the auth context of `.withAuthContext` events (the emulator
-doesn't send one). A trigger removed from a running emulator stays registered there until it restarts,
-and its events are dropped. Databases other than `(default)` haven't been tried.
+`.withAuthContext` events include `authtype` and, when known, `authid` from the write.
+gcp-local recognizes its service account credentials and unsigned Firebase Auth emulator ID tokens
+for the event's project. Events without a matching credential use `authtype=unknown`. Firestore
+registers triggers for each database by name. A trigger removed from a running emulator stays
+registered there until it restarts, and gcp-local drops its events. MongoDB compatibility is out
+of scope.
 
 ## Spanner
 
@@ -538,10 +559,21 @@ Terraform, since the provider reaches instances and tables over gRPC.
 Datastore is Google's Firestore emulator in Datastore mode, run in Docker, so entities, queries and
 transactions behave as the emulator does. It starts with the first request. Use
 `DATASTORE_EMULATOR_HOST=localhost:9021` with Google's client libraries; REST works on the same port.
-Each project's data is saved under `~/.gcp-local/projects/PROJECT/datastore` a few seconds after a
-write and when gcp-local stops, and loaded when the emulator starts. If gcp-local is killed, the
-last few seconds of writes are lost. The Datastore Admin API (indexes, managed exports) isn't
-emulated, and neither are named databases other than the default one.
+The default and named databases are saved separately under
+`~/.gcp-local/projects/PROJECT/datastore` a few seconds after a write and when gcp-local stops.
+If gcp-local is killed, the last few seconds of writes are lost.
+
+- The Datastore Admin API manages composite indexes and exports or imports entities to local
+  Cloud Storage. Entity filters select kinds and namespaces. The project-level Admin methods
+  address the default database.
+- The Firestore Admin API manages named `DATASTORE_MODE` databases, their indexes, backups,
+  schedules, and managed exports and imports. Query and aggregation checks use ready composite
+  indexes from the relevant Admin API. [Datastore indexes](https://docs.cloud.google.com/datastore/docs/concepts/indexes)
+- Functions and Eventarc accept `google.cloud.datastore.entity.v1.created`, `updated`, `deleted`,
+  and `written` with a `database` filter. Add an optional `namespace` or `entity` filter
+  such as `Order/{id}` with `match-path-pattern`. Events for successful commits carry protobuf
+  `EntityEventData` with the old and new values and the changed property names, when applicable.
+  [Datastore entity triggers](https://docs.cloud.google.com/datastore/docs/extend-with-functions-2nd-gen)
 
 ## BigQuery
 

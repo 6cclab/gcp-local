@@ -14,6 +14,7 @@ package datastore
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -29,7 +31,10 @@ import (
 	"time"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcp/emulatorexport"
+	"gcp-local/pkg/gcp/firestore"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/local"
 )
 
@@ -46,7 +51,11 @@ const (
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
-	Runtime containers.Runtime
+	Runtime         containers.Runtime
+	Now             func() time.Time
+	SkipIndexChecks bool
+	Storage         emulatorexport.Storage
+	Events          *firestore.Service
 	// Image replaces DefaultImage.
 	Image string
 	// ExportDelay is how soon after a write the data is saved; zero means 5s.
@@ -59,9 +68,14 @@ type Service struct {
 	stateDir string
 	stateKey string
 
-	mu    sync.Mutex
-	seen  map[string]bool // projects that hold data: written, or saved before
-	dirty map[string]bool // projects written since their last export
+	mu         sync.Mutex
+	tickMu     sync.Mutex
+	commitMu   sync.Mutex
+	snapshotMu sync.Mutex
+	dbs        map[string]*sql.DB
+	ops        *lro.Store
+	seen       map[string]bool // projects that hold data: written, or saved before
+	dirty      map[string]bool // projects written since their last export
 
 	// The emulator: ready closes once it answers (addr set) or fails to
 	// start (startErr set).
@@ -80,6 +94,9 @@ type Service struct {
 // Open opens the service. The emulator starts with the first request, which
 // waits for it.
 func Open(stateDir string, opts Options) (*Service, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	if opts.Image == "" {
 		opts.Image = DefaultImage
 	}
@@ -91,8 +108,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		seen: map[string]bool{}, dirty: map[string]bool{},
 		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
-		ctx: ctx, cancel: cancel,
+		ctx: ctx, cancel: cancel, dbs: make(map[string]*sql.DB),
 	}
+	s.ops = &lro.Store{Table: "ds_operations", ProjectScoped: true, Lock: &s.mu, DB: s.db}
 	projects, err := gcplocal.ListProjects(stateDir)
 	if err != nil {
 		cancel()
@@ -102,6 +120,13 @@ func Open(stateDir string, opts Options) (*Service, error) {
 		if s.latestExport(p) != "" {
 			s.seen[p] = true
 		}
+		entries, _ := os.ReadDir(filepath.Join(gcplocal.ProjectDir(stateDir, p), "datastore", "databases"))
+		for _, entry := range entries {
+			key := dataKey(p, entry.Name())
+			if entry.IsDir() && s.latestExport(key) != "" {
+				s.seen[key] = true
+			}
+		}
 	}
 	if opts.Runtime != nil {
 		opts.Runtime.StopAll(ctx, s.containerLabels())
@@ -110,6 +135,11 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	go func() {
 		defer s.wg.Done()
 		s.exportLoop()
+	}()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.adminLoop()
 	}()
 	return s, nil
 }
@@ -135,7 +165,13 @@ func (s *Service) Close() error {
 		s.opts.Runtime.Stop(ctx, s.containerName())
 		cancel()
 	}
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var errs []error
+	for _, db := range s.dbs {
+		errs = append(errs, db.Close())
+	}
+	return errors.Join(errs...)
 }
 
 // emulatorAddr is the running emulator's host:port, or "".
@@ -261,7 +297,27 @@ func (s *Service) checkMount(addr string) error {
 
 // database is how the emulator's export and import calls name a project's
 // default database in Datastore mode.
-func database(project string) string { return "projects/" + project + "/databases/" }
+func database(key string) string {
+	project, id, _ := strings.Cut(key, "/")
+	return "projects/" + project + "/databases/" + id
+}
+
+var namedDatabase = regexp.MustCompile(`^[a-z][a-z0-9-]{2,61}[a-z0-9]$`)
+
+func dataKey(project, id string) string {
+	if id == "" || id == "(default)" {
+		return project
+	}
+	return project + "/" + id
+}
+
+func emulatorDataPath(key, method string) string {
+	project, id, _ := strings.Cut(key, "/")
+	if id == "" {
+		return "projects/" + project + ":" + method
+	}
+	return database(key) + ":" + method
+}
 
 // emulatorCall posts to the emulator's own API (/emulator/v1/...).
 func (s *Service) emulatorCall(addr, path string, body any) error {
@@ -286,11 +342,19 @@ func (s *Service) emulatorCall(addr, path string, body any) error {
 
 // exportDir is where a project's exports live:
 // projects/{project}/datastore/export-{n}.
-func (s *Service) exportDir(project string) (string, bool) {
+func (s *Service) exportDir(key string) (string, bool) {
+	project, id, _ := strings.Cut(key, "/")
 	if gcplocal.ValidateProjectID(project) != nil {
 		return "", false
 	}
-	return filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "datastore"), true
+	dir := filepath.Join(gcplocal.ProjectDir(s.stateDir, project), "datastore")
+	if id != "" {
+		if !namedDatabase.MatchString(id) {
+			return "", false
+		}
+		dir = filepath.Join(dir, "databases", id)
+	}
+	return dir, true
 }
 
 // latestExport returns a project's newest complete export: its metadata
@@ -330,7 +394,7 @@ func (s *Service) importAll(addr string) {
 		if meta == "" {
 			continue
 		}
-		if err := s.emulatorCall(addr, "projects/"+project+":import", map[string]string{
+		if err := s.emulatorCall(addr, emulatorDataPath(project, "import"), map[string]string{
 			"database": database(project), "export_directory": stateMount + "/" + filepath.ToSlash(meta),
 		}); err != nil {
 			log.Printf("datastore: load %s: %v", project, err)
@@ -350,7 +414,7 @@ func (s *Service) export(addr, project string) error {
 	// Names sort by time; the newest complete one is loaded.
 	name := fmt.Sprintf("export-%020d", time.Now().UnixNano())
 	rel, _ := filepath.Rel(s.stateDir, dir)
-	if err := s.emulatorCall(addr, "projects/"+project+":export", map[string]string{
+	if err := s.emulatorCall(addr, emulatorDataPath(project, "export"), map[string]string{
 		"database": database(project), "export_directory": stateMount + "/" + filepath.ToSlash(rel), "export_name": name,
 	}); err != nil {
 		return err
@@ -367,6 +431,8 @@ func (s *Service) export(addr, project string) error {
 // exportAll saves the projects written since their last export, or all
 // known ones.
 func (s *Service) exportAll(onlyDirty bool) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
 	addr := s.emulatorAddr()
 	if addr == "" {
 		return

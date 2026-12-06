@@ -30,7 +30,9 @@ import (
 	"time"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/gcp/emulatorexport"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/local"
 )
@@ -68,11 +70,23 @@ CREATE TABLE fs_triggers (
 CREATE TABLE fs_seen (
 	database TEXT PRIMARY KEY
 );
-` + lro.Schema("fs_operations")}
+` + lro.Schema("fs_operations"), `
+CREATE TABLE fs_rulesets (name TEXT PRIMARY KEY, body BLOB NOT NULL);
+CREATE TABLE fs_releases (name TEXT PRIMARY KEY, body BLOB NOT NULL);
+CREATE TABLE fs_rules (path TEXT PRIMARY KEY, body BLOB NOT NULL);
+CREATE TABLE fs_schedules (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
+CREATE TABLE fs_backups (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
+CREATE TABLE fs_backup_runs (name TEXT PRIMARY KEY, snapshot INTEGER NOT NULL);
+CREATE TABLE fs_restore_requests (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
+`}
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
 	Runtime containers.Runtime
+	// SkipIndexChecks allows queries to use the emulator's index-free planner.
+	SkipIndexChecks bool
+	Storage         emulatorexport.Storage
+	Tokens          *iamcheck.Tokens
 	// Image replaces DefaultImage.
 	Image string
 	// EventsHost is where the emulator, from its container, posts trigger
@@ -100,10 +114,16 @@ type Service struct {
 	stateDir string
 	stateKey string
 
-	mu    sync.Mutex
-	dbs   map[string]*sql.DB
-	seen  map[string]bool // databases (projects/P/databases/D) that may hold data
-	dirty map[string]bool // databases written since their last export
+	tickMu          sync.Mutex
+	rulesMu         sync.Mutex
+	authMu          sync.Mutex
+	writeIdentities map[string][]*writeIdentity
+	mu              sync.Mutex
+	dbs             map[string]*sql.DB
+	seen            map[string]bool // databases (projects/P/databases/D) that may hold data
+	dirty           map[string]bool // databases written since their last export
+
+	datastoreSnapshots SnapshotBackend // guarded by mu
 
 	// The emulator: ready closes once it answers (addr set) or fails to
 	// start (startErr set).
@@ -147,7 +167,8 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	s := &Service{
 		opts: opts, stateDir: stateDir, stateKey: local.StateKey(stateDir),
 		dbs: map[string]*sql.DB{}, seen: map[string]bool{}, dirty: map[string]bool{},
-		ready: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
+		writeIdentities: make(map[string][]*writeIdentity),
+		ready:           make(chan struct{}), client: &http.Client{Timeout: 5 * time.Minute},
 		ctx: ctx, cancel: cancel,
 	}
 	s.adminServer.s = s
@@ -177,6 +198,11 @@ func Open(stateDir string, opts Options) (*Service, error) {
 	go func() {
 		defer s.wg.Done()
 		s.ttlLoop()
+	}()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.adminLoop()
 	}()
 	return s, nil
 }
@@ -360,6 +386,9 @@ func (s *Service) startEmulator() (string, error) {
 		return "", err
 	}
 	s.importAll(addr)
+	if err := s.reloadRules(addr); err != nil {
+		return "", err
+	}
 	return addr, nil
 }
 

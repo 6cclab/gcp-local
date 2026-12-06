@@ -30,11 +30,10 @@ type Trigger struct {
 // Filter is an event filter, as Eventarc and functions name them.
 type Filter struct{ Attribute, Value, Operator string }
 
-// EventType reports whether t is a Firestore document event type.
+// EventType reports whether t is an event type routed by Firestore.
 func EventType(t string) bool {
-	rest, ok := strings.CutPrefix(t, "google.cloud.firestore.document.v1.")
-	rest = strings.TrimSuffix(rest, ".withAuthContext")
-	return ok && (rest == "created" || rest == "updated" || rest == "deleted" || rest == "written")
+	rest, native := strings.CutPrefix(t, "google.cloud.firestore.document.v1.")
+	return native && isChangeType(rest) || EntityEventType(t)
 }
 
 // NewTrigger reads a Firestore trigger's filters: database and document
@@ -42,23 +41,30 @@ func EventType(t string) bool {
 // namespace. The emulator does the matching.
 func NewTrigger(eventType string, filters []Filter) (Trigger, error) {
 	t := Trigger{EventType: eventType}
+	entity := EntityEventType(eventType)
+	pathAttribute := "document"
+	if entity {
+		pathAttribute = "entity"
+	}
 	for _, f := range filters {
 		switch {
 		case f.Attribute == "database" && f.Operator == "":
 			t.Database = f.Value
 		case f.Attribute == "namespace" && f.Operator == "":
 			t.Namespace = f.Value
-		case f.Attribute == "document" && (f.Operator == "" || f.Operator == "match-path-pattern"):
+		case f.Attribute == pathAttribute && (f.Operator == "" || f.Operator == "match-path-pattern"):
 			t.Document, t.Pattern = f.Value, f.Operator != ""
 		default:
-			return t, status.Errorf(codes.InvalidArgument, "A Firestore trigger takes the event filters database, document (exact, or with the match-path-pattern operator) and namespace, not %s.", f.Attribute)
+			return t, status.Errorf(codes.InvalidArgument, "A Firestore trigger takes the event filters database, %s (exact, or with the match-path-pattern operator) and namespace, not %s.", pathAttribute, f.Attribute)
 		}
 	}
-	if t.Database == "" || t.Document == "" {
-		return t, status.Error(codes.InvalidArgument, "A Firestore trigger needs the event filters database and document.")
+	if t.Database == "" || !entity && t.Document == "" {
+		return t, status.Errorf(codes.InvalidArgument, "A Firestore trigger needs the event filters database and %s.", pathAttribute)
 	}
-	if err := checkDocumentPath(t.Document, t.Pattern); err != nil {
-		return t, err
+	if t.Document != "" {
+		if err := checkDocumentPath(t.Document, t.Pattern); err != nil {
+			return t, err
+		}
 	}
 	return t, nil
 }
@@ -94,10 +100,10 @@ func (s *Service) SetTrigger(project, id string, t Trigger) error {
 	if err := gcplocal.ValidateProjectID(project); err != nil {
 		return err
 	}
-	if t.Namespace == "" {
+	if t.Namespace == "" && !EntityEventType(t.EventType) {
 		t.Namespace = "(default)"
 	}
-	if s.opts.EventsHost == "" {
+	if s.opts.EventsHost == "" && !EntityEventType(t.EventType) {
 		return status.Error(codes.Unavailable, "Firestore isn't set up to take trigger events.")
 	}
 	spec, _ := json.Marshal(t)
@@ -132,6 +138,9 @@ func (s *Service) RemoveTrigger(project, id string) error {
 }
 
 func (s *Service) register(addr, project, id string, t Trigger) error {
+	if EntityEventType(t.EventType) {
+		return nil
+	}
 	match := "EXACT"
 	if t.Pattern {
 		match = "PATH_PATTERN"
