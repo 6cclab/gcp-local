@@ -84,6 +84,14 @@ func validateJob(j *runpb.Job) error {
 	if len(t.Containers) > 1 {
 		return status.Error(codes.Unimplemented, "gcp-local runs one container per task; sidecars aren't emulated.")
 	}
+	for _, vol := range t.Volumes {
+		if vol.GetCloudSqlInstance() == nil {
+			return status.Errorf(codes.Unimplemented, "gcp-local mounts Cloud SQL volumes only for jobs; volume %q is another kind.", vol.Name)
+		}
+	}
+	if len(t.Containers[0].VolumeMounts) > 1 {
+		return status.Error(codes.Unimplemented, "gcp-local mounts Cloud SQL sockets at one path per job container.")
+	}
 	if err := checkVolumes(t.Volumes, t.Containers[0].VolumeMounts); err != nil {
 		return err
 	}

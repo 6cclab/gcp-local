@@ -118,23 +118,7 @@ func register[I, O any](s *Service, action string, handler func(request, *I) (*O
 		if dry, ok := any(in).(interface{ dryRun() bool }); ok && dry.dryRun() {
 			return nil, fault("DryRunOperation", "Request would have succeeded, but DryRun flag is set.")
 		}
-		caller := protocol.CallerFrom(ctx)
-		sc := scope{caller.Account, caller.Region}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.closed {
-			return nil, errors.New("EC2 is closed")
-		}
-		if !s.scopes[sc] {
-			if _, err := transact(s, sc, seed); err != nil {
-				return nil, err
-			}
-			s.scopes[sc] = true
-		}
-		return transact(s, sc, func(r request) (*O, error) {
-			r.ctx = ctx
-			return handler(r, in)
-		})
+		return internal(s, ctx, func(r request) (*O, error) { return handler(r, in) })
 	})
 }
 

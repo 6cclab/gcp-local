@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,12 +25,14 @@ import (
 
 // A TTL sweep deletes through the real emulator, so a delete trigger fires
 // for each expired document.
-func TestRealEmulatorTTL(t *testing.T) {
+func TestDockerEmulatorTTL(t *testing.T) {
 	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
 		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	var clock atomic.Int64
+	clock.Store(now.UnixNano())
 
 	got := make(chan string, 10) // the Ce-Document of each delete event
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +45,7 @@ func TestRealEmulatorTTL(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	svc, err := Open(t.TempDir(), Options{Runtime: &containers.Docker{}, EventsHost: "host.docker.internal:" + port, ExportDelay: time.Hour, TTLInterval: time.Hour, Now: func() time.Time { return now }})
+	svc, err := Open(t.TempDir(), Options{Runtime: &containers.Docker{}, EventsHost: "host.docker.internal:" + port, ExportDelay: time.Hour, TTLInterval: time.Hour, Now: func() time.Time { return time.Unix(0, clock.Load()) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +103,7 @@ func TestRealEmulatorTTL(t *testing.T) {
 	}
 
 	now = now.Add(2 * time.Hour)
+	clock.Store(now.UnixNano())
 	if n, err := svc.ExpireDocuments(ctx); err != nil || n != 1 {
 		t.Fatalf("sweep two hours later: %d %v", n, err)
 	}

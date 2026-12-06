@@ -184,7 +184,7 @@ func (s *Service) Receive(ctx context.Context, target string, message awslocal.M
 	}
 	if definition, ok := strings.CutPrefix(arn.Resource, "automation-definition/"); arn.Service == "ssm" && ok {
 		name, version, _ := strings.Cut(definition, ":")
-		_, err := s.startAutomation(ctx, &automationInput{DocumentName: name, DocumentVersion: version})
+		_, err := serial(s, s.startAutomation)(ctx, &StartAutomationExecutionInput{DocumentName: name, DocumentVersion: version})
 		return err
 	}
 	if arn.Service == "ssm-incidents" && strings.HasPrefix(arn.Resource, "responseplan/") {

@@ -1,6 +1,7 @@
 package pubsub
 
 import (
+	"context"
 	"net/http"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -49,5 +50,8 @@ func (s *Service) Handler() (http.Handler, error) {
 	if err := r.AddRule(iamPolicy.Methods().ByName("GetIamPolicy"), getRule, s); err != nil {
 		return nil, err
 	}
-	return rest.Mux(g, r), nil
+	mux := rest.Mux(g, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), endpointHostKey{}, r.Host)))
+	}), nil
 }

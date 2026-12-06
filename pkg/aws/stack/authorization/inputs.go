@@ -30,6 +30,18 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "scheduler":
+		switch operation {
+		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":
+			alias("GroupName", "Name")
+		case "ListTagsForResource", "TagResource", "UntagResource":
+			alias("GroupName", "ResourceArn")
+		default:
+			alias("ScheduleName", "Name")
+			if fields["GroupName"] == nil || fields["GroupName"] == "" {
+				fields["GroupName"] = "default"
+			}
+		}
 	case "route53":
 		route53ResourceFields(fields, operation)
 	case "ecs":
@@ -142,10 +154,41 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 	case "ssm":
 		alias("ResourceId", "OpsItemId")
 		alias("DocumentName", "Name")
-		alias("AutomationDefinitionName", "DocumentName")
-		alias("VersionId", "DocumentVersion")
-		if operation == "StartAutomationExecution" && fields["VersionId"] == nil {
-			fields["VersionId"] = "$DEFAULT"
+		alias("BucketName", "OutputS3BucketName")
+		alias("AssociationId", "AssociationIds")
+		alias("InstanceId", "InstanceIds", "Target")
+		if fields["InstanceId"] == nil {
+			if targets, ok := fields["Targets"].([]any); ok {
+				var ids []string
+				for _, target := range targets {
+					t, _ := target.(map[string]any)
+					if key, _ := t["Key"].(string); strings.EqualFold(key, "InstanceIds") {
+						for _, id := range stringsFrom(t["Values"]) {
+							if id != "*" {
+								ids = append(ids, id)
+							}
+						}
+					}
+				}
+				fields["InstanceId"] = ids
+			}
+		}
+		if operation == "StartAutomationExecution" {
+			alias("AutomationDefinitionName", "DocumentName")
+			alias("VersionId", "DocumentVersion")
+			if fields["VersionId"] == nil {
+				fields["VersionId"] = "$DEFAULT"
+			}
+		}
+		if kind, ok := fields["ResourceType"].(string); ok {
+			switch kind {
+			case "Document":
+				alias("DocumentName", "ResourceId")
+			case "Association":
+				alias("AssociationId", "ResourceId")
+			case "Parameter":
+				alias("ParameterNameWithoutLeadingSlash", "ResourceId")
+			}
 		}
 		alias("ParameterNameWithoutLeadingSlash", "Name", "Names", "Path")
 		for _, name := range stringsFrom(fields["ParameterNameWithoutLeadingSlash"]) {
@@ -192,6 +235,9 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 			}
 			fields["EventBusName"] = names
 		}
+	case "autoscaling":
+		alias("GroupFriendlyName", "AutoScalingGroupName", "AutoScalingGroupNames")
+		alias("LaunchConfigurationName", "LaunchConfigurationNames")
 	case "cloudwatch":
 		alias("InsightRuleName", "RuleName", "RuleNames")
 		alias("MetricStreamName", "Name", "Names")

@@ -8,6 +8,13 @@ func PassedRoles(service, operation string, fields map[string]any) (string, []st
 		if operation == "PutMetricStream" {
 			return "streams.metrics.cloudwatch.amazonaws.com", stringsFrom(fields["RoleArn"])
 		}
+	case "autoscaling":
+		switch operation {
+		case "CreateAutoScalingGroup", "UpdateAutoScalingGroup":
+			values = append(stringsFrom(fields["ServiceLinkedRoleARN"]), nestedRoles(fields["LifecycleHookSpecificationList"])...)
+		case "PutLifecycleHook":
+			values = stringsFrom(fields["RoleARN"])
+		}
 	case "ecs":
 		source := fields
 		if operation == "RunTask" || operation == "StartTask" {
@@ -17,6 +24,10 @@ func PassedRoles(service, operation string, fields map[string]any) (string, []st
 			values = append(stringsFrom(source["taskRoleArn"]), stringsFrom(source["executionRoleArn"])...)
 		}
 		return "ecs-tasks.amazonaws.com", values
+	case "scheduler":
+		if operation == "CreateSchedule" || operation == "UpdateSchedule" {
+			values = nestedRoles(fields["Target"])
+		}
 	case "cloudformation":
 		switch operation {
 		case "CreateStack", "UpdateStack", "CreateChangeSet", "DeleteStack", "ContinueUpdateRollback":

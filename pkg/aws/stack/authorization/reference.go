@@ -146,10 +146,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 			}
 			params := placeholder.FindAllStringSubmatch(template, -1)
 			// A supplied ARN carries owner, region and resource type.
+			resolved := false
 			for _, value := range append(append(append(stringsFrom(fields["ResourceArn"]), stringsFrom(fields["resourceArn"])...), stringsFrom(fields["ARN"])...), stringsFrom(fields["Arn"])...) {
 				if fits(template, value) {
 					result = append(result, value)
+					resolved = true
 				}
+			}
+			if service == "autoscaling" && resolved {
+				continue
 			}
 			for _, param := range params {
 				for _, text := range stringsFrom(fields[param[1]]) {
@@ -172,6 +177,15 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 					if len(values) == 0 {
 						values = []string{caller.Account}
 					}
+					if service == "ssm" && strings.Contains(template, ":document/") {
+						if name, ok := fields["DocumentName"].(string); ok && strings.HasPrefix(name, "AWS-") {
+							values = []string{""}
+						}
+					}
+				case "GroupId", "LaunchConfigurationId":
+					if service == "autoscaling" && len(values) == 0 {
+						values = []string{"*"}
+					}
 				case "Id":
 					// A stack's ARN ends in an ID no request carries: a call
 					// naming the stack acts on stack/NAME/*, which is what
@@ -182,6 +196,11 @@ func Resources(action string, caller protocol.Caller, fields map[string]any) []s
 				}
 				var updated []string
 				for _, value := range values {
+					if service == "ssm" && key == "InstanceId" {
+						if strings.HasPrefix(value, "i-") && strings.Contains(template, ":managed-instance/") || strings.HasPrefix(value, "mi-") && strings.Contains(template, ":instance/") {
+							continue
+						}
+					}
 					if strings.HasPrefix(value, "arn:") {
 						continue
 					}

@@ -371,7 +371,11 @@ func createDomainName(s *Service, c protocol.Caller, st store, in doc) (doc, err
 		d["distributionHostedZoneId"] = "Z2FDTNDATAQYW2"
 		d["endpointConfiguration"] = doc{"types": []any{"EDGE"}}
 	}
-	return domainOutput(c, d), st.put("domain", "", name, d)
+	if err := st.put("domain", "", name, d); err != nil {
+		return nil, err
+	}
+	s.domains.invalidate()
+	return domainOutput(c, d), nil
 }
 
 func (s *Service) loadDomain(st store, name string) (doc, error) {
@@ -427,6 +431,7 @@ func deleteDomainName(s *Service, c protocol.Caller, st store, in doc) (doc, err
 	if err := st.deleteOwner(str(d, "domainName")); err != nil {
 		return nil, err
 	}
+	defer s.domains.invalidate()
 	return nil, st.del("domain", "", str(d, "domainName"))
 }
 

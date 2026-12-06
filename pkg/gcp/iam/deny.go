@@ -24,6 +24,7 @@ import (
 	"gcp-local/pkg/gcp/iamcondition"
 	"gcp-local/pkg/gcp/lro"
 	"gcp-local/pkg/gcp/rest"
+	"gcp-local/pkg/local"
 )
 
 const denyOperations = "iam_deny_operations"
@@ -56,19 +57,73 @@ var (
 	denyPermission = regexp.MustCompile(`^[a-z0-9-]+\.googleapis\.com/(?:\*|[a-zA-Z0-9_]+\.(?:\*|[a-zA-Z0-9_]+))$`)
 )
 
+// denyScope is where a deny policy is attached and kept. A project's
+// policies are in the project's database. A folder's or the organization's
+// are in the hierarchy database, under ids prefixed with the attachment
+// ("folders/123/block-prod"), and their operations are filed under
+// gcplocal.HierarchyProject.
+type denyScope struct {
+	db *sql.DB
+	// project is the project the operations are filed under.
+	project string
+	// point is the attachment as policy names write it, with the project's
+	// number: cloudresourcemanager.googleapis.com/projects/123.
+	point string
+	// prefix starts the id of each of the scope's rows.
+	prefix string
+}
+
+// HierarchyScopes is where the deny policies of folders and the organization
+// are kept: the hierarchy database. Without it they can't be created.
+type HierarchyScopes interface {
+	// DB returns the hierarchy database.
+	DB() (*sql.DB, error)
+	// Exists reports whether a folder or the organization exists.
+	Exists(name string) bool
+}
+
+// SetHierarchy lets deny policies attach to folders and the organization.
+func (s *Service) SetHierarchy(h HierarchyScopes) { s.hierarchy = h }
+
+// hierarchyDB returns the hierarchy database with this service's tables.
+// Callers hold s.mu.
+func (s *Service) hierarchyDB() (*sql.DB, error) {
+	if s.hierarchy == nil {
+		return nil, status.Error(codes.FailedPrecondition, "Folders and organizations aren't available in this gcp-local.")
+	}
+	db, err := s.hierarchy.DB()
+	if err != nil {
+		return nil, err
+	}
+	if !s.hierarchyReady {
+		if err := local.Migrate(db, serviceName, migrations); err != nil {
+			return nil, err
+		}
+		s.hierarchyReady = true
+	}
+	return db, nil
+}
+
 // target accepts the encoded attachment segment used by clients and the
 // decoded path received by REST transcoding.
-func (s *denyAPI) target(name string, collection bool) (*sql.DB, string, string, error) {
-	project, id, ok := iamcheck.DenyTarget(name)
+func (s *denyAPI) target(name string, collection bool) (denyScope, string, error) {
+	attachment, id, ok := iamcheck.DenyAttachment(name)
 	if !ok || (collection && id != "") || (!collection && !policyID.MatchString(id)) {
-		return nil, "", "", status.Errorf(codes.InvalidArgument, "Invalid deny policy name: %s.", name)
+		return denyScope{}, "", status.Errorf(codes.InvalidArgument, "Invalid deny policy name: %s.", name)
 	}
-	project, err := s.roleProject("projects/" + project)
-	if err != nil {
-		return nil, "", "", err
+	if project, isProject := strings.CutPrefix(attachment, "projects/"); isProject {
+		project, err := s.roleProject("projects/" + project)
+		if err != nil {
+			return denyScope{}, "", err
+		}
+		db, err := s.db(project)
+		return denyScope{db: db, project: project, point: denyAttachment + gcplocal.ProjectNumber(project)}, id, err
 	}
-	db, err := s.db(project)
-	return db, project, id, err
+	if s.hierarchy == nil || !s.hierarchy.Exists(attachment) {
+		return denyScope{}, "", status.Errorf(codes.NotFound, "%s does not exist.", attachment)
+	}
+	db, err := s.hierarchyDB()
+	return denyScope{db: db, project: gcplocal.HierarchyProject, point: "cloudresourcemanager.googleapis.com/" + attachment, prefix: attachment + "/"}, id, err
 }
 
 func validateDeny(policy *iampb.Policy) error {
@@ -119,21 +174,21 @@ func denyGet(q interface{ QueryRow(string, ...any) *sql.Row }, id string) (*iamp
 func (s *denyAPI) GetPolicy(_ context.Context, r *iampb.GetPolicyRequest) (*iampb.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, _, id, err := s.target(r.GetName(), false)
+	scope, id, err := s.target(r.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
-	return denyGet(db, id)
+	return denyGet(scope.db, scope.prefix+id)
 }
 
 func (s *denyAPI) ListPolicies(_ context.Context, r *iampb.ListPoliciesRequest) (*iampb.ListPoliciesResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, _, _, err := s.target(r.GetParent(), true)
+	scope, _, err := s.target(r.GetParent(), true)
 	if err != nil {
 		return nil, err
 	}
-	policies, err := readDenies(db)
+	policies, err := readDenies(scope.db, scope.prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +196,9 @@ func (s *denyAPI) ListPolicies(_ context.Context, r *iampb.ListPoliciesRequest) 
 	return &iampb.ListPoliciesResponse{Policies: policies, NextPageToken: next}, err
 }
 
-func readDenies(db *sql.DB) ([]*iampb.Policy, error) {
-	rows, err := db.Query(`SELECT spec FROM iam_deny_policies ORDER BY id`)
+// readDenies returns the policies whose ids start with prefix.
+func readDenies(db *sql.DB, prefix string) ([]*iampb.Policy, error) {
+	rows, err := db.Query(`SELECT spec FROM iam_deny_policies WHERE substr(id, 1, length(?)) = ? ORDER BY id`, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -162,14 +218,24 @@ func readDenies(db *sql.DB) ([]*iampb.Policy, error) {
 	return policies, rows.Err()
 }
 
-func (s *Service) DenyPolicies(project string) ([]*iampb.Policy, error) {
+// DenyPolicies returns the deny policies attached to a project (named by its
+// ID), or to a folder or the organization (named "folders/1" or
+// "organizations/2").
+func (s *Service) DenyPolicies(attachment string) ([]*iampb.Policy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, err := s.db(project)
+	if strings.Contains(attachment, "/") {
+		db, err := s.hierarchyDB()
+		if err != nil {
+			return nil, err
+		}
+		return readDenies(db, attachment+"/")
+	}
+	db, err := s.db(attachment)
 	if err != nil {
 		return nil, err
 	}
-	return readDenies(db)
+	return readDenies(db, "")
 }
 
 func (s *denyAPI) CreatePolicy(_ context.Context, r *iampb.CreatePolicyRequest) (*longrunningpb.Operation, error) {
@@ -181,15 +247,15 @@ func (s *denyAPI) CreatePolicy(_ context.Context, r *iampb.CreatePolicyRequest) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, project, _, err := s.target(r.GetParent(), true)
+	scope, _, err := s.target(r.GetParent(), true)
 	if err != nil {
 		return nil, err
 	}
 	p := r.GetPolicy()
-	p.Name = "policies/" + url.PathEscape(denyAttachment+gcplocal.ProjectNumber(project)) + "/denypolicies/" + r.GetPolicyId()
+	p.Name = "policies/" + url.PathEscape(scope.point) + "/denypolicies/" + r.GetPolicyId()
 	p.Uid = uuid.NewString()
 	p.CreateTime = timestamppb.New(s.now())
-	return s.saveDeny(db, project, r.GetPolicyId(), p, true)
+	return s.saveDeny(scope, r.GetPolicyId(), p, true)
 }
 
 func (s *denyAPI) UpdatePolicy(_ context.Context, r *iampb.UpdatePolicyRequest) (*longrunningpb.Operation, error) {
@@ -199,11 +265,11 @@ func (s *denyAPI) UpdatePolicy(_ context.Context, r *iampb.UpdatePolicyRequest) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, project, id, err := s.target(p.GetName(), false)
+	scope, id, err := s.target(p.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
-	cur, err := denyGet(db, id)
+	cur, err := denyGet(scope.db, scope.prefix+id)
 	if err != nil {
 		return nil, err
 	}
@@ -211,10 +277,11 @@ func (s *denyAPI) UpdatePolicy(_ context.Context, r *iampb.UpdatePolicyRequest) 
 		return nil, status.Error(codes.Aborted, "The policy etag does not match.")
 	}
 	p.Name, p.Uid, p.CreateTime = cur.Name, cur.Uid, cur.CreateTime
-	return s.saveDeny(db, project, id, p, false)
+	return s.saveDeny(scope, id, p, false)
 }
 
-func (s *denyAPI) saveDeny(db *sql.DB, project, id string, p *iampb.Policy, create bool) (*longrunningpb.Operation, error) {
+func (s *denyAPI) saveDeny(scope denyScope, id string, p *iampb.Policy, create bool) (*longrunningpb.Operation, error) {
+	db, project, id := scope.db, scope.project, scope.prefix+id
 	p.UpdateTime = timestamppb.New(s.now())
 	p.Etag = ""
 	p.Etag = hex.EncodeToString(etag(p))
@@ -244,10 +311,11 @@ func (s *denyAPI) saveDeny(db *sql.DB, project, id string, p *iampb.Policy, crea
 func (s *denyAPI) DeletePolicy(_ context.Context, r *iampb.DeletePolicyRequest) (*longrunningpb.Operation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, project, id, err := s.target(r.GetName(), false)
+	scope, id, err := s.target(r.GetName(), false)
 	if err != nil {
 		return nil, err
 	}
+	db, project, id := scope.db, scope.project, scope.prefix+id
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err

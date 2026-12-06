@@ -1,9 +1,11 @@
 package cloudwatch_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +280,26 @@ func TestAlarmRunsSSMAutomationAndRecordsIncident(t *testing.T) {
 		AlarmActions: []string{incidentARN, "arn:aws:ssm:us-east-1:" + awslocal.DefaultAccount + ":automation-definition/" + *book + ":$DEFAULT"},
 	}))
 	must[*cw.SetAlarmStateOutput](t)(c.SetAlarmState(ctx, &cw.SetAlarmStateInput{AlarmName: aws.String("ssm-actions"), StateValue: cwt.StateValueAlarm, StateReason: aws.String("test")}))
+	// Systems Manager runs Automation steps in the background: wait for the
+	// run the alarm started to finish (the timeout is only a backstop).
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		runs := must[*ssm.DescribeAutomationExecutionsOutput](t)(ssmc.DescribeAutomationExecutions(ctx, &ssm.DescribeAutomationExecutionsInput{}))
+		if len(runs.AutomationExecutionMetadataList) == 1 {
+			run := runs.AutomationExecutionMetadataList[0]
+			if run.AutomationExecutionStatus == ssmt.AutomationExecutionStatusFailed {
+				t.Fatalf("automation failed: %s", aws.ToString(run.FailureMessage))
+			}
+			if run.AutomationExecutionStatus == ssmt.AutomationExecutionStatusSuccess {
+				break
+			}
+		}
+		if wait.Err() != nil {
+			t.Fatalf("automation runs = %+v", runs.AutomationExecutionMetadataList)
+		}
+		runtime.Gosched()
+	}
 	value := must[*ssm.GetParameterOutput](t)(ssmc.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String("/alarm/executed")}))
 	if aws.ToString(value.Parameter.Value) != "yes" {
 		t.Fatalf("parameter = %+v", value)

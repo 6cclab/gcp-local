@@ -99,3 +99,34 @@ func TestScheduleErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulerAt(t *testing.T) {
+	expr, err := ParseScheduleInZone("at(2026-12-04T09:30:15)", "America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := at("2026-12-04T14:30:15Z")
+	if got := expr.Next(time.Time{}, want.Add(-time.Second)); !got.Equal(want) {
+		t.Errorf("Next = %s, want %s", got, want)
+	}
+	if got := expr.Next(time.Time{}, want); !got.IsZero() {
+		t.Errorf("one-time schedule fired again at %s", got)
+	}
+}
+
+func TestSchedulerCronAcrossDST(t *testing.T) {
+	for _, tc := range []struct{ expression, after, want string }{
+		{"cron(30 2 * * ? *)", "2026-03-07T07:30:00Z", "2026-03-09T06:30:00Z"},
+		{"cron(30 1 * * ? *)", "2026-10-31T05:30:00Z", "2026-11-01T05:30:00Z"},
+		{"cron(30 1 * * ? *)", "2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"},
+		{"cron(0 9 * * ? *)", "2026-03-07T14:00:00Z", "2026-03-08T13:00:00Z"},
+	} {
+		expr, err := ParseScheduleInZone(tc.expression, "America/New_York")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := expr.Next(time.Time{}, at(tc.after)); !got.Equal(at(tc.want)) {
+			t.Errorf("%s after %s = %s, want %s", tc.expression, tc.after, got, tc.want)
+		}
+	}
+}

@@ -13,12 +13,33 @@ import (
 type Schedule struct {
 	rate time.Duration
 	cron *cronSpec
+	at   time.Time
+	zone *time.Location
 }
 
 var ratePattern = regexp.MustCompile(`^rate\(\s*(\d+)\s+(minute|minutes|hour|hours|day|days)\s*\)$`)
 
 // ParseSchedule reads a schedule expression.
 func ParseSchedule(expr string) (Schedule, error) {
+	return parseSchedule(expr, nil)
+}
+
+// ParseScheduleInZone parses a Scheduler expression in an IANA time zone.
+func ParseScheduleInZone(expr, zone string) (Schedule, error) {
+	if zone == "" {
+		zone = "UTC"
+	}
+	if zone == "Local" {
+		return Schedule{}, fmt.Errorf("Invalid schedule expression time zone %q", zone)
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return Schedule{}, err
+	}
+	return parseSchedule(expr, location)
+}
+
+func parseSchedule(expr string, location *time.Location) (Schedule, error) {
 	expr = strings.TrimSpace(expr)
 	if m := ratePattern.FindStringSubmatch(expr); m != nil {
 		n, _ := strconv.Atoi(m[1])
@@ -33,6 +54,9 @@ func ParseSchedule(expr string) (Schedule, error) {
 			return Schedule{}, fmt.Errorf("Rate value of %d must use the plural unit %q", n, unit+"s")
 		}
 		d := map[string]time.Duration{"minute": time.Minute, "hour": time.Hour, "day": 24 * time.Hour}[strings.TrimSuffix(unit, "s")]
+		if int64(n) > (1<<63-1)/int64(d) {
+			return Schedule{}, fmt.Errorf("Rate value is too large")
+		}
 		return Schedule{rate: time.Duration(n) * d}, nil
 	}
 	if strings.HasPrefix(expr, "cron(") && strings.HasSuffix(expr, ")") {
@@ -40,7 +64,20 @@ func ParseSchedule(expr string) (Schedule, error) {
 		if err != nil {
 			return Schedule{}, err
 		}
-		return Schedule{cron: c}, nil
+		return Schedule{cron: c, zone: location}, nil
+	}
+	if location != nil && strings.HasPrefix(expr, "at(") && strings.HasSuffix(expr, ")") {
+		const layout = "2006-01-02T15:04:05"
+		value := expr[3 : len(expr)-1]
+		wall, err := time.Parse(layout, value)
+		if err != nil || wall.Format(layout) != value {
+			return Schedule{}, fmt.Errorf("Invalid at() expression %q", expr)
+		}
+		at := firstLocalTime(wall, location)
+		if at.IsZero() {
+			return Schedule{}, fmt.Errorf("The local time %s does not exist in %s", value, location)
+		}
+		return Schedule{at: at}, nil
 	}
 	return Schedule{}, fmt.Errorf("ScheduleExpression must be rate(value unit) or cron(minutes hours day-of-month month day-of-week year)")
 }
@@ -50,14 +87,66 @@ func ParseSchedule(expr string) (Schedule, error) {
 // period later. A cron ignores the anchor and fires on the minute. The zero
 // time means it never fires again.
 func (s Schedule) Next(anchor, after time.Time) time.Time {
+	if !s.at.IsZero() {
+		if s.at.After(after) {
+			return s.at
+		}
+		return time.Time{}
+	}
 	if s.cron != nil {
-		return s.cron.next(after)
+		if s.zone == nil || s.zone == time.UTC {
+			return s.cron.next(after)
+		}
+		local := after.In(s.zone)
+		wall := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
+		for candidate := s.cron.next(wall); !candidate.IsZero(); candidate = s.cron.next(candidate) {
+			if instant := firstLocalTime(candidate, s.zone); instant.After(after) {
+				return instant
+			}
+		}
+		return time.Time{}
+	}
+	if s.rate == 0 {
+		return time.Time{}
 	}
 	if after.Before(anchor) {
 		after = anchor
 	}
 	k := after.Sub(anchor)/s.rate + 1
 	return anchor.Add(k * s.rate)
+}
+
+// NextScheduler includes the start date. Rate schedules run first at the
+// start date (or when created if no start date was specified).
+func (s Schedule) NextScheduler(anchor, after time.Time) time.Time {
+	if s.rate != 0 && after.Before(anchor) {
+		return anchor
+	}
+	return s.Next(anchor, after)
+}
+
+func (s Schedule) OneTime() bool { return !s.at.IsZero() }
+
+// firstLocalTime converts wall time to its earliest matching instant.
+// A forward jump has no match, and a backward jump can have two.
+func firstLocalTime(wall time.Time, location *time.Location) time.Time {
+	var first time.Time
+	limit := wall.Add(26 * time.Hour)
+	for sample := wall.Add(-26 * time.Hour); !sample.After(limit); {
+		local := sample.In(location)
+		_, offset := local.Zone()
+		candidate := wall.Add(-time.Duration(offset) * time.Second)
+		_, actual := candidate.In(location).Zone()
+		if actual == offset && (first.IsZero() || candidate.Before(first)) {
+			first = candidate
+		}
+		_, end := local.ZoneBounds()
+		if end.IsZero() || !end.After(sample) {
+			break
+		}
+		sample = end
+	}
+	return first
 }
 
 // --- cron ---

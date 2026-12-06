@@ -119,3 +119,12 @@ eks nodegroups parent=clusters list=ListNodegroups items=nodegroups id=nodegroup
 elasticloadbalancing loadBalancers list=DescribeLoadBalancers items=LoadBalancers id=LoadBalancerArn create=CreateLoadBalancer delete=DeleteLoadBalancer
 elasticloadbalancing listeners parent=loadBalancers list=DescribeListeners items=Listeners id=ListenerArn create=CreateListener update=ModifyListener delete=DeleteListener
 elasticloadbalancing targetGroups list=DescribeTargetGroups items=TargetGroups id=TargetGroupArn create=CreateTargetGroup update=ModifyTargetGroup delete=DeleteTargetGroup
+autoscaling groups list=DescribeAutoScalingGroups items=AutoScalingGroups id=AutoScalingGroupName page=NextToken:NextToken create=CreateAutoScalingGroup update=UpdateAutoScalingGroup delete=DeleteAutoScalingGroup
+autoscaling policies parent=groups list=DescribePolicies items=ScalingPolicies id=PolicyName page=NextToken:NextToken create=PutScalingPolicy update=PutScalingPolicy delete=DeletePolicy
+autoscaling scheduledActions parent=groups list=DescribeScheduledActions items=ScheduledUpdateGroupActions id=ScheduledActionName page=NextToken:NextToken create=PutScheduledUpdateGroupAction update=PutScheduledUpdateGroupAction delete=DeleteScheduledAction
+scheduler schedule-group list=ListScheduleGroups get=GetScheduleGroup create=CreateScheduleGroup delete=DeleteScheduleGroup id=GroupName:Name items=ScheduleGroups
+scheduler schedule parent=schedule-group list=ListSchedules get=GetSchedule create=CreateSchedule update=UpdateSchedule delete=DeleteSchedule id=Name items=Schedules
+ssm documents list=ListDocuments items=DocumentIdentifiers id=Name get=DescribeDocument unwrap=Document create=CreateDocument update=UpdateDocument updbody={"DocumentVersion":"$LATEST"} delete=DeleteDocument
+ssm commands list=ListCommands items=Commands id=CommandId create=SendCommand delete=CancelCommand
+ssm sessions list=DescribeSessions items=Sessions id=SessionId listbody={"State":"Active"} create=StartSession delete=TerminateSession
+ssm associations list=ListAssociations items=Associations id=AssociationId get=DescribeAssociation unwrap=AssociationDescription create=CreateAssociation update=UpdateAssociation delete=DeleteAssociation
