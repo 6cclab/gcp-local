@@ -308,3 +308,14 @@ func TestUnmodelledFieldsRoundTrip(t *testing.T) {
 		t.Errorf("default storage class: %s", o["storageClass"])
 	}
 }
+
+func TestGcloudMultipartBoundary(t *testing.T) {
+	e := newRawEmulator(t)
+	res := e.do("POST", "/upload/storage/v1/b/raw/o?uploadType=multipart",
+		map[string]string{"Content-Type": "multipart/related; boundary='===============123=='"},
+		"--===============123==\r\nContent-Type: application/json\r\n\r\n{\"name\":\"app.zip\"}\r\n"+
+			"--===============123==\r\nContent-Type: application/zip\r\n\r\ncontents\r\n--===============123==--\r\n")
+	if res.code != http.StatusOK {
+		t.Fatalf("multipart upload returned %d: %s", res.code, res.body)
+	}
+}

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"gcp-local/pkg/gcp/delivery"
+
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -22,8 +24,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-
-	"gcp-local/pkg/gcp/delivery"
 )
 
 const maxMessageBytes = 10 << 20
@@ -952,14 +952,8 @@ func (s *Service) push(ctx context.Context, sub *pubsubpb.Subscription, m *pubsu
 		s.mu.Lock()
 		tokens := s.idTokens
 		s.mu.Unlock()
-		if tokens == nil {
-			return false
-		}
-		token := delivery.MakeIDToken(tokens, oidc.GetServiceAccountEmail(), audience, s.now())
-		if token == "" {
-			return false
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		// Without a signer (tests), the token is unsigned, as for Tasks.
+		req.Header.Set("Authorization", "Bearer "+delivery.MakeIDToken(tokens, oidc.GetServiceAccountEmail(), audience, s.now()))
 	}
 	res, err := s.PushClient.Do(req)
 	if err != nil {

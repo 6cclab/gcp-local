@@ -398,20 +398,51 @@ Google Cloud.
 
 ## Cloud Run services
 
-Deploying a service pulls its image into Docker; an image you built locally is used as it is, so it
-doesn't have to be pushed anywhere. The service's first request starts a container, with the port,
-command, arguments and environment variables from its template. Secret variables are read from
-Secret Manager when the container starts. A change to the template makes a new revision, and the
-next request starts a container for it.
+Deploying a service pulls its images into Docker or uses images already present locally. Changing
+its template creates a revision. Each instance runs the ingress container and its sidecars in a
+shared network namespace. The containers can reach one another over `localhost`. Startup runs in
+`depends_on` order and waits for configured HTTP, TCP, or gRPC startup probes before routing requests.
+A failed startup probe fails the deploy. Repeated liveness probe failures replace the instance.
 
-Each service has two URLs, both in its `urls`:
+Each service has two URLs in `urls`:
 
-- `http://localhost:9006/PROJECT/REGION/SERVICE/…`, its `uri`. The app sees the path after the
-  service name.
-- `http://SERVICE.REGION.PROJECT.localhost:9006/…`, for apps that need to own the whole path, such
-  as a web app with absolute links. Chrome, Firefox and curl send `*.localhost` to your machine.
+- `http://localhost:9006/PROJECT/REGION/SERVICE/…` strips the service prefix before proxying.
+- `http://SERVICE.REGION.PROJECT.localhost:9006/…` sends the entire path to the container.
 
-Every request goes to the latest revision. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+Cloud Run distributes untagged requests by the configured revision percentages. A tag reaches its
+revision even at 0%. Use `TAG---SERVICE` in either URL form. A domain mapping serves requests whose
+`Host` is the mapped domain or `DOMAIN.localhost`. The v1 API returns the DNS records in the mapping's
+status. Domain verification and certificate provisioning are outside the emulator.
+
+Set revision concurrency, minimum instances, and maximum instances in `template`. Minimum instances
+start during deployment. Spare instances stop after 15 minutes idle. At capacity, requests queue for
+at least 10 seconds or 3.5 times the average startup time, whichever is longer. A saturated revision
+returns 429 when its queue times out. A request that times out waiting for an instance to start can
+return 500.
+
+Volume support includes per-instance in-memory `emptyDir` with an optional size limit, Secret
+Manager files with version paths and modes, and Cloud SQL sockets. Cloud Storage mounts expose the
+bucket's local generation files and respect read-only mode. Writes go straight to the emulator's files
+and bypass Storage API metadata and notifications. gcp-local stores the NFS configuration and fails
+the deploy with a mount error. VPC access and Direct VPC egress are stored without a network data plane.
+
+When IAM enforcement is enabled, a local identity token must have the service URL or a configured
+custom audience and identify a principal with `run.routes.invoke`. Public `allUsers` bindings and
+`invoker_iam_disabled` allow unauthenticated calls. Internal ingress accepts requests from the local
+delivery services. Managed containers can use `GCP_LOCAL_RUN_INTERNAL_URL/PROJECT/REGION/SERVICE/…`
+as their internal address. The internal-and-load-balancing setting also accepts gcp-local's load
+balancers.
+
+With the gcloud endpoints set by `eval "$(gcp-local env)"`, run
+`gcloud run deploy SERVICE --source . --region REGION` from a directory containing a Dockerfile.
+gcloud uploads the source to local Cloud Storage, submits the build, and polls its Cloud Build
+operation. The emulator builds with Docker and pushes the image to local Artifact Registry.
+The v2 service API also accepts `buildConfig.sourceLocation` for a staged ZIP or tar.gz containing
+a Dockerfile. Buildpack builds depend on the local Docker buildpack runtime and builder image.
+
+The [Terraform example](examples/gcp/terraform/run) creates a service and a domain mapping. After
+the initial apply, run `gcp-local terraform apply -var=revision=web-next -var=previous_revision=web-initial`
+to deploy a second revision and split traffic evenly. Pass the same variables to the next plan.
 
 ## Firestore
 
@@ -1256,34 +1287,48 @@ gcp-local stores them, along with SSL certificates, SSL policies and health chec
 forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
 restarts. `gcp-local status` and the console list them.
 
-Requests to that port are routed by the URL map: host rules, path rules (longest match), route rules
-with header and query matches, weighted splits, redirects, URL rewrites and header changes. Backends:
+The URL map supports host rules, longest-match path rules, and priority-ordered route rules.
+Matches can use headers, query parameters and path templates such as `/{shop=*}/items/{item=**}`.
+Actions include weighted splits, redirects, host and path rewrites, header changes, retries, CORS,
+fault injection and request mirroring.
 
-- A backend service with a serverless network endpoint group sends the request to its Cloud Run
-  service or function, with the path unchanged.
-- A backend bucket serves the bucket's objects, with its website settings: the main page for a path
-  ending in `/`, and the 404 page for a missing object.
+- Serverless network endpoint groups route to Cloud Run and Cloud Functions. A URL mask such as
+  `/<service>` or `<service>.example.com` extracts the service name from the request.
+- Backend buckets serve Cloud Storage objects with their website index and 404 pages.
+- Global backend services can send traffic to named ports on managed and unmanaged VM instance
+  groups, and to endpoints in zonal `GCE_VM_IP_PORT` network endpoint groups. VM containers publish
+  ports 80, 443, 8080 and 8443 on the host loopback. To publish other ports when a VM starts, set
+  its `gcp-local-publish-ports` metadata to a comma-separated list.
+- HTTP, HTTPS, HTTP/2, TCP, SSL and gRPC health checks run against local and private addresses.
+  The backend service's `getHealth` reports the state after the configured thresholds. Traffic goes
+  to healthy endpoints when available and spreads across reachable endpoints when all are unhealthy.
+  Serverless NEGs do not use health checks.
+- Capacity scalers weight endpoint selection. A scaler of zero drains the backend.
+  `ROUND_ROBIN`, `LEAST_REQUEST` and `RANDOM` control selection. Client IP, `GCLB` cookies,
+  request headers and configured cookies support affinity with ring hash or Maglev. Backend
+  rate and utilization limits, including `max_rate_per_instance`, are stored without enforcement.
 
-Google's rules apply where a config can get them wrong: a regional proxy, URL map, certificate,
-SSL policy or backend must be in the same region; an internal forwarding rule needs an active
-proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) in its region and network, and gets the
-next free IP in its subnetwork; a backend service with serverless backends can't have health checks;
-and a resource another one uses can't be deleted. An SSL policy's `enabledFeatures` are its
-profile's cipher suites, from Google's table.
+Global HTTPS proxies terminate TLS on their forwarding rule's listed port. They select
+self-managed certificates or Certificate Manager map entries using SNI and apply the SSL policy's
+minimum TLS version and configurable TLS 1.2 cipher suites. Managed certificates include their
+configured DNS names and the corresponding `.localhost` names. To trust managed certificates,
+add `lb-ca.pem` from the gcp-local state directory to your client's trust store. The file is created
+on the first managed TLS handshake. For example, if your DNS name is `shop.example.com`, use
+`curl --cacert <state-dir>/lb-ca.pem https://shop.example.com.localhost:9101/` once the CA is available.
+Self-managed certificates use their own trust chain. Recreate self-managed certificates added
+before TLS support so gcp-local can store their private keys. HTTP-to-HTTPS redirects for local hostnames
+use the listed TLS port when the matching HTTPS forwarding rule can be identified.
 
-Some things work differently on your machine:
+Regional load balancers retain their existing HTTP listener and serverless backend behavior.
+Regional resources must reference resources in the same region. An internal forwarding rule
+requires an active proxy-only subnetwork (`purpose = "REGIONAL_MANAGED_PROXY"`) and keeps its
+subnetwork IP while listening on localhost. External rules report `127.0.0.1`. Internet and
+hybrid backends, App Engine, passthrough load balancers, and target TCP, SSL and gRPC proxies
+are outside this implementation. Cloud CDN, Cloud Armor and IAP settings are stored without
+enforcement.
 
-- An external address or forwarding rule has the IP `127.0.0.1`. An internal rule keeps its
-  subnetwork IP, but you reach it on its localhost port.
-- Host rules match the `Host` header. A host rule for `shop.example.com` also matches
-  `shop.example.com.localhost`, so `http://shop.example.com.localhost:9101/` works in a browser
-  without editing `/etc/hosts`.
-- HTTPS proxies serve plain HTTP: certificates are stored, and managed ones read as active, but
-  there's no TLS. An HTTPS redirect still points at `https://`, as in Google Cloud.
-- Only serverless network endpoint groups and buckets can receive backend traffic. Cloud CDN,
-  Cloud Armor and IAP settings are stored but do nothing, health checks aren't
-  run, and SSL policies don't change anything, since there's no TLS.
-- Passthrough (network) load balancers and target TCP, SSL and gRPC proxies aren't emulated.
+The [VM load balancer Terraform example](examples/gcp/terraform/loadbalancer-vm) configures a
+health check, instance group backend, TLS listener, path template, retries, CORS and cookie affinity.
 
 ## Networks
 

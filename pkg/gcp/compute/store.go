@@ -207,6 +207,13 @@ func (c collection[T]) load(db resourceReader, scope, name string) (T, bool, err
 }
 
 func (c collection[T]) save(db resourceWriter, scope string, res T) error {
+	if cert, ok := any(res).(*computepb.SslCertificate); ok && cert.GetPrivateKey() != "" {
+		sealed, err := c.s.sealComputeCertificate(cert)
+		if err != nil {
+			return err
+		}
+		res = any(sealed).(T)
+	}
 	data, err := protojson.Marshal(res)
 	if err != nil {
 		return err
@@ -484,7 +491,7 @@ func walkRefs(m protoreflect.Message, fn func(get func() string, set func(string
 var managed = map[string]bool{
 	"addresses": true, "forwardingRules": true, "targetHttpProxies": true, "targetHttpsProxies": true,
 	"urlMaps": true, "backendServices": true, "backendBuckets": true, "networkEndpointGroups": true, "sslCertificates": true,
-	"healthChecks": true, "sslPolicies": true,
+	"healthChecks": true, "sslPolicies": true, "instanceGroups": true,
 	"networks": true, "subnetworks": true, "firewalls": true, "routers": true, "routes": true,
 }
 

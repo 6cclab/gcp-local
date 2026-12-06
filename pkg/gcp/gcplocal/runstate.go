@@ -44,11 +44,11 @@ var emulatorHostEnv = map[string]string{
 // gcloudAPIs maps gcloud's api_endpoint_overrides properties to the service
 // that serves the API and the path gcloud expects under the service's URL
 // (the API's base URL in gcloud's generated clients: the host for most, a
-// versioned path for storage, compute and dns). Each was checked with real
-// gcloud commands. Cloud Run isn't here: gcloud uses Cloud Run's v1 API, on
-// a regional host, and gcp-local serves v2.
+// versioned path for storage, compute and dns).
 var gcloudAPIs = []struct{ property, service, path string }{
 	{"storage", "storage", "/storage/v1/"},
+	{"run", "run", "/"},
+	{"cloudbuild", "gateway", "/cloudbuild/"},
 	{"pubsub", "pubsub", "/"},
 	{"cloudfunctions", "functions", "/"},
 	{"iam", "iam", "/"},
@@ -84,6 +84,10 @@ func GcloudOverrides(rs *local.RunState) [][2]string {
 		if u := rs.URL(a.service); u != "" {
 			out = append(out, [2]string{"CLOUDSDK_API_ENDPOINT_OVERRIDES_" + strings.ToUpper(a.property), strings.TrimSuffix(u, "/") + a.path})
 		}
+	}
+	// Modern gcloud honors the Run endpoint override in regional-preferred mode.
+	if rs.URL("run") != "" {
+		out = append(out, [2]string{"CLOUDSDK_REGIONAL_ENDPOINT_MODE", "regional-preferred"})
 	}
 	return out
 }

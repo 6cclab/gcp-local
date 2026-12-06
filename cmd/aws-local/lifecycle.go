@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	awsconsole "gcp-local/pkg/aws/console"
+	"gcp-local/pkg/aws/elbv2"
 	"gcp-local/pkg/aws/kinesis"
 	"gcp-local/pkg/aws/ses"
 	"gcp-local/pkg/aws/stack"
@@ -296,6 +298,9 @@ when it isn't running, so scripts can wait for it:
 			fmt.Fprintf(out, "Config:         %s\n", *configPath)
 			if !up {
 				return exitCode(statusNotRunning)
+			}
+			if !slices.Contains(cfg.Disabled, elbv2.Name) {
+				printELBEndpoints(cmd.Context(), out, rs.URL(edgeName))
 			}
 			return nil
 		},

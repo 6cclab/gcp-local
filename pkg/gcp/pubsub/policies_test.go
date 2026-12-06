@@ -59,6 +59,21 @@ func TestSubscriptionExpiryTracksActivityAcrossRestart(t *testing.T) {
 	}
 }
 
+// Activity counts in the running service too, not only after a restart
+// reloads it.
+func TestSubscriptionActivityDefersExpiry(t *testing.T) {
+	e := newEmulator(t)
+	e.topic("tpc")
+	e.sub(&pubsubpb.Subscription{Name: subName("busy"), Topic: topicName("tpc"),
+		ExpirationPolicy: &pubsubpb.ExpirationPolicy{Ttl: durationpb.New(24 * time.Hour)}, MessageRetentionDuration: durationpb.New(24 * time.Hour)})
+	e.advance(13 * time.Hour)
+	e.pull("busy", 1)
+	e.advance(13 * time.Hour)
+	if _, err := e.client.SubscriptionAdminClient.GetSubscription(context.Background(), &pubsubpb.GetSubscriptionRequest{Subscription: subName("busy")}); err != nil {
+		t.Fatalf("subscription pulled 13 hours ago: %v", err)
+	}
+}
+
 type localCertsTransport struct{ endpoint *url.URL }
 
 func (tr localCertsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
