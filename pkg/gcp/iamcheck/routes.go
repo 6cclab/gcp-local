@@ -2,11 +2,14 @@ package iamcheck
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
+
+	"gcp-local/pkg/gcp/bqauth"
+	"gcp-local/pkg/gcp/bqsql"
 )
 
 // Hand-written REST APIs: Cloud DNS and BigQuery. Their routes aren't proto
@@ -21,20 +24,23 @@ type routeCheck struct {
 
 // WrapDNS guards Cloud DNS.
 func (g *Guard) WrapDNS(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkPaths(func(r *http.Request, _ []byte) ([]routeCheck, bool) { return dnsRoute(r) }), "")
+	return g.wrap(next, g.checkPaths("dns", func(r *http.Request, _ []byte) ([]routeCheck, bool) { return dnsRoute(r) }), "")
 }
 
 // WrapBigQuery guards BigQuery's REST API. A request that isn't the
 // BigQuery API (the emulator's calls to Cloud Storage) is passed on.
 func (g *Guard) WrapBigQuery(next http.Handler) http.Handler {
-	return g.wrap(next, g.checkPaths(bigqueryRoute), "")
+	return g.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := PrincipalFrom(r.Context())
+		next.ServeHTTP(w, r.WithContext(bqauth.WithCaller(r.Context(), g.bigQueryCaller(p))))
+	}), g.checkPaths("bigquery", bigqueryRoute), "")
 }
 
 // checkPaths turns a route function into a check: covered says the request
 // is one the guard maps; a covered request with no checks needs a caller.
-func (g *Guard) checkPaths(route func(r *http.Request, body []byte) ([]routeCheck, bool)) func(Principal, *http.Request) *Error {
-	return func(p Principal, r *http.Request) *Error {
-		if p.Admin {
+func (g *Guard) checkPaths(service string, route func(r *http.Request, body []byte) ([]routeCheck, bool)) func(Principal, *http.Request) error {
+	return func(p Principal, r *http.Request) error {
+		if p.Admin && g.opts.ServiceEnabled == nil {
 			return nil
 		}
 		var body []byte
@@ -50,6 +56,16 @@ func (g *Guard) checkPaths(route func(r *http.Request, body []byte) ([]routeChec
 		}
 		checks, covered := route(r, body)
 		if !covered {
+			return nil
+		}
+		if g.opts.ServiceEnabled != nil && service != "serviceusage" {
+			for _, c := range checks {
+				if err := g.checkServiceResource(service, c.resource); err != nil {
+					return err
+				}
+			}
+		}
+		if p.Admin {
 			return nil
 		}
 		if len(checks) == 0 && p.Anonymous() {
@@ -256,6 +272,12 @@ func bigqueryDatasets(r *http.Request, project string, rest []string, check func
 		}
 		return nil, true
 	}
+	if len(rest) >= 4 && kind == "tables" && rest[3] == "rowAccessPolicies" {
+		if action := bigqueryPolicyAction(method, rest[4:]); action != "" {
+			return check("bigquery.rowAccessPolicies."+action, member), true
+		}
+		return nil, false
+	}
 	if len(rest) == 4 && kind == "tables" {
 		switch {
 		case rest[3] == "data" && method == http.MethodGet:
@@ -418,51 +440,60 @@ func queryReads(project string, body []byte) []routeCheck {
 	return out
 }
 
-var (
-	fromTable = regexp.MustCompile("(?i)\\b(?:from|join)\\s+(`[^`]+`|[A-Za-z0-9_\\-]+(?:[.:][A-Za-z0-9_\\-*$]+){0,2})")
-	cteName   = regexp.MustCompile(`(?i)(?:\bwith|,)\s+(?:recursive\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+as\s*\(`)
-)
-
-// queryTables lists the tables a query reads: the names after FROM and JOIN,
-// qualified with the job's project and default dataset (as "project.dataset")
-// where the query leaves them out. It reads SQL by pattern, not by parsing,
-// so a table named any other way (a subquery's alias, a function's argument)
-// isn't found; names of WITH queries and INFORMATION_SCHEMA views are left
-// out.
+// queryTables lists distinct direct reads using the same references the proxy rewrites.
 func queryTables(project, defaultDataset, sql string) []tableRef {
-	ctes := map[string]bool{}
-	for _, m := range cteName.FindAllStringSubmatch(sql, -1) {
-		ctes[strings.ToLower(m[1])] = true
-	}
+	p, d, _ := strings.Cut(defaultDataset, ".")
 	seen := map[tableRef]bool{}
 	var out []tableRef
-	for _, m := range fromTable.FindAllStringSubmatch(sql, -1) {
-		name := strings.Trim(m[1], "`")
-		if strings.Contains(strings.ToUpper(name), "INFORMATION_SCHEMA") || strings.EqualFold(name, "unnest") {
-			continue
+	for _, ref := range bqsql.References(sql, project, p, d) {
+		t := tableRef{ref.Project, ref.Dataset, ref.Name}
+		if !seen[t] {
+			out = append(out, t)
+			seen[t] = true
 		}
-		name = strings.Replace(name, ":", ".", 1) // legacy project:dataset.table
-		parts := strings.Split(name, ".")
-		var t tableRef
-		switch len(parts) {
-		case 3:
-			t = tableRef{parts[0], parts[1], parts[2]}
-		case 2:
-			t = tableRef{project, parts[0], parts[1]}
-		case 1:
-			if ctes[strings.ToLower(parts[0])] || defaultDataset == "" {
-				continue
-			}
-			p, d, _ := strings.Cut(defaultDataset, ".")
-			t = tableRef{p, d, parts[0]}
-		default:
-			continue
-		}
-		if t.table == "" || strings.HasPrefix(t.table, "(") || seen[t] {
-			continue
-		}
-		seen[t] = true
-		out = append(out, t)
 	}
 	return out
+}
+
+// WrapServiceUsage checks the Service Usage beta REST endpoints. The v1 API
+// uses the protobuf method table.
+func (g *Guard) WrapServiceUsage(next http.Handler) http.Handler {
+	return g.wrap(next, g.checkPaths("serviceusage", func(r *http.Request, _ []byte) ([]routeCheck, bool) {
+		p := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		if len(p) < 5 || !strings.HasPrefix(p[0], "v1") || p[1] != "projects" || p[3] != "services" {
+			return nil, false
+		}
+		resource := "projects/" + p[2]
+		if strings.HasSuffix(r.URL.Path, ":generateServiceIdentity") {
+			return []routeCheck{{perm: "serviceusage.services.enable", resource: resource}}, true
+		}
+		if len(p) < 6 || p[5] != "consumerQuotaMetrics" {
+			return nil, false
+		}
+		permission := "serviceusage.quotas.get"
+		if r.Method != http.MethodGet {
+			permission = "serviceusage.quotas.update"
+		}
+		return []routeCheck{{perm: permission, resource: resource}}, true
+	}), "serviceusage")
+}
+
+func (g *Guard) bigQueryCaller(p Principal) bqauth.Caller {
+	p = g.withGroups(p)
+	caller := bqauth.Caller{Member: p.Member, Check: func(permission, resource string) error {
+		if err := g.Check(p, permission, resource, bigqueryCollections); err != nil {
+			return err.GRPC()
+		}
+		return nil
+	}}
+	if !p.Admin {
+		caller.Matches = p.MatchesMember
+	}
+	return caller
+}
+
+// BigQueryTransferCaller restores the transfer owner's current IAM permissions.
+func (g *Guard) BigQueryTransferCaller(ctx context.Context, member string) context.Context {
+	p := Principal{Member: member, Admin: member == ""}
+	return bqauth.WithCaller(ctx, g.bigQueryCaller(p))
 }

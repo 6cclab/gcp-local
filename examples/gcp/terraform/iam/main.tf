@@ -4,6 +4,9 @@
 
 terraform {
   required_providers {
+    google-beta = {
+      source = "hashicorp/google-beta"
+    }
     google = {
       source = "hashicorp/google"
     }
@@ -16,6 +19,11 @@ variable "project" {
 }
 
 provider "google" {
+  project = var.project
+  region  = "europe-west1"
+}
+
+provider "google-beta" {
   project = var.project
   region  = "europe-west1"
 }
@@ -104,4 +112,23 @@ resource "google_pubsub_topic_iam_member" "app_publishes_events" {
 
 output "app_email" {
   value = google_service_account.app.email
+}
+
+resource "google_project_service" "run" {
+  service            = "run.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_service_usage_consumer_quota_override" "requests" {
+  provider       = google-beta
+  project        = var.project
+  service        = "servicemanagement.googleapis.com"
+  metric         = urlencode("servicemanagement.googleapis.com/default_requests")
+  limit          = urlencode("/min/project")
+  override_value = "95"
+  force          = true
+}
+
+output "consumer_quota_override_id" {
+  value = google_service_usage_consumer_quota_override.requests.id
 }

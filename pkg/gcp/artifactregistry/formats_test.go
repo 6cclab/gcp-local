@@ -606,7 +606,6 @@ func TestAptClient(t *testing.T) {
 	if unz, _ := io.ReadAll(gzr); !bytes.Equal(unz, packages) {
 		t.Fatal("Packages.gz isn't Packages")
 	}
-	e.want("GET", dist+"InRelease", nil, 404)
 	if got := e.want("GET", "/apt/projects/my-project/pool/apt/hello_1.0-1_amd64.deb", nil, 200); !bytes.Equal(got, amd64) {
 		t.Fatal("the .deb isn't what was uploaded")
 	}

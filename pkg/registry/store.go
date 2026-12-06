@@ -239,6 +239,27 @@ func PutManifest(db *sql.DB, repo Repository, ref string, body []byte, contentTy
 			return StoredManifest{}, err
 		}
 	}
+	return storeManifest(db, repo, ref, body, mediaType, digest, now)
+}
+
+// CacheManifest records a pull-through manifest before its dependencies are fetched.
+func CacheManifest(db *sql.DB, repo Repository, ref string, body []byte, contentType string, now time.Time) (StoredManifest, error) {
+	if len(body) > MaxManifest {
+		return StoredManifest{}, invalid("SIZE_INVALID", "A manifest can be at most 4 MiB.")
+	}
+	_, mediaType, err := ParseManifest(body, contentType)
+	if err != nil {
+		return StoredManifest{}, err
+	}
+	digest := ManifestDigest(body)
+	if ref != digest && (DigestPattern.MatchString(ref) || !TagPattern.MatchString(ref)) {
+		return StoredManifest{}, invalid("DIGEST_INVALID", "The upstream manifest does not match the requested reference.")
+	}
+	return storeManifest(db, repo, ref, body, mediaType, digest, now)
+}
+
+func storeManifest(db *sql.DB, repo Repository, ref string, body []byte, mediaType, digest string, now time.Time) (StoredManifest, error) {
+	isDigest := DigestPattern.MatchString(ref)
 	tx, err := db.Begin()
 	if err != nil {
 		return StoredManifest{}, err

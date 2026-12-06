@@ -487,6 +487,22 @@ func (s *Service) redriveExecution(d store, in document) (document, error) {
 	if machine["type"] == "EXPRESS" || status == "SUCCEEDED" || status == "RUNNING" || numberTime(now)-asl.Number(e["stopDate"]) > 14*24*3600 {
 		return nil, problem("ExecutionNotRedrivable", "The execution is not redrivable.")
 	}
+	execution, err := s.revive(d, e, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.save(execution); err != nil {
+		return nil, err
+	}
+	s.notify()
+	return document{"redriveDate": e["redriveDate"]}, nil
+}
+
+// revive restarts a stopped Standard execution from its checkpoint: the state
+// that failed runs again, and the ones before it are not repeated. The
+// execution keeps its ARN and counts the redrive.
+func (s *Service) revive(d store, e document, now time.Time) (*execution, error) {
+	machine, _ := e["_machine"].(document)
 	_, input, err := decodeInput(e)
 	if err != nil {
 		return nil, err
@@ -509,13 +525,9 @@ func (s *Service) redriveExecution(d store, in document) (document, error) {
 	}
 	execution.run.Restore(checkpoint)
 	execution.event(now, "ExecutionRedriven", document{"redriveCount": e["redriveCount"]})
-	s.active[arn] = execution
+	s.active[asl.String(e, "executionArn")] = execution
 	s.advance(execution, now)
-	if err := s.save(execution); err != nil {
-		return nil, err
-	}
-	s.notify()
-	return document{"redriveDate": e["redriveDate"]}, nil
+	return execution, nil
 }
 
 func (s *Service) testState(ctx context.Context, in document) (document, error) {

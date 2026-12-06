@@ -210,6 +210,10 @@ func (r *Run) Step(now time.Time) {
 		}
 		raw := result.Value
 		r.inspect("result", raw)
+		if err := CheckPayload(r.current, raw); err != nil {
+			r.fail(state, now, runtimeFailure(err))
+			return
+		}
 		var err error
 		if jsonata {
 			var updates Object
@@ -237,6 +241,9 @@ func (r *Run) Step(now time.Time) {
 			if err == nil {
 				err = r.assign(assign, result.Value)
 			}
+		}
+		if err == nil {
+			err = CheckPayload(r.current, raw)
 		}
 		if err != nil {
 			r.fail(state, now, runtimeFailure(err))
@@ -718,6 +725,10 @@ func runtimeFailure(err error) *Failure {
 	var query *queryError
 	if errors.As(err, &query) {
 		return &Failure{"States.QueryEvaluationError", err.Error()}
+	}
+	var limit *limitError
+	if errors.As(err, &limit) {
+		return &Failure{"States.DataLimitExceeded", err.Error()}
 	}
 	return &Failure{"States.Runtime", err.Error()}
 }

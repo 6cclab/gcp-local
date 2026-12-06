@@ -32,8 +32,6 @@ import (
 	"time"
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
-	"cloud.google.com/go/longrunning/autogen/longrunningpb"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -82,6 +80,9 @@ func init() {
 // serveNative answers a request for one of the format prefixes, or says it
 // isn't one (false).
 func (s *Service) serveNative(w http.ResponseWriter, r *http.Request) bool {
+	if s.serveFiles(w, r) {
+		return true
+	}
 	if strings.HasPrefix(r.URL.Path, "/upload/v1/") {
 		s.serveUpload(w, r)
 		return true
@@ -94,6 +95,15 @@ func (s *Service) serveNative(w http.ResponseWriter, r *http.Request) bool {
 	var project, id string
 	switch kind {
 	case "apt":
+		if remote, ok := strings.CutPrefix(rest, "remote/"); ok {
+			p := strings.SplitN(remote, "/", 3)
+			if len(p) != 3 {
+				plain(w, http.StatusNotFound, "Not found")
+				return true
+			}
+			project, id, rest = p[0], p[1], "upstream/"+p[2]
+			break
+		}
 		// projects/PROJECT/dists/REPOSITORY/... or projects/PROJECT/pool/REPOSITORY/...
 		p := strings.SplitN(rest, "/", 5)
 		if len(p) < 4 || p[0] != "projects" || (p[2] != "dists" && p[2] != "pool") {
@@ -139,6 +149,13 @@ func (s *Service) serveNative(w http.ResponseWriter, r *http.Request) bool {
 	db, repo, n, err := s.findRepo(project, id)
 	if err != nil {
 		plain(w, http.StatusNotFound, status.Convert(err).Message())
+		return true
+	}
+	permission := downloadPermission
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		permission = uploadPermission
+	}
+	if !s.allowed(w, r, permission, n.String()) {
 		return true
 	}
 	if repo.Format != nat.format {
@@ -283,6 +300,34 @@ func upstreamBase(repo *artifactregistrypb.Repository) (string, error) {
 	switch {
 	case cfg.GetCommonRepository().GetUri() != "":
 		uri = cfg.GetCommonRepository().GetUri()
+	case cfg.GetDockerRepository() != nil:
+		uri = cfg.GetDockerRepository().GetCustomRepository().GetUri()
+		if uri == "" && cfg.GetDockerRepository().GetPublicRepository() == artifactregistrypb.RemoteRepositoryConfig_DockerRepository_DOCKER_HUB {
+			uri = "https://registry-1.docker.io"
+		}
+	case cfg.GetAptRepository() != nil:
+		apt := cfg.GetAptRepository()
+		uri = apt.GetCustomRepository().GetUri()
+		if pub := apt.GetPublicRepository(); pub != nil {
+			path := strings.Trim(pub.GetRepositoryPath(), "/")
+			switch pub.GetRepositoryBase().String() {
+			case "DEBIAN":
+				uri = "http://deb.debian.org"
+				if path == "" {
+					path = "debian"
+				}
+			case "DEBIAN_SNAPSHOT":
+				uri = "https://snapshot.debian.org"
+			case "UBUNTU":
+				uri = "http://archive.ubuntu.com"
+				if path == "" {
+					path = "ubuntu"
+				}
+			}
+			if uri != "" {
+				uri += "/" + path
+			}
+		}
 	case cfg.GetNpmRepository() != nil:
 		uri = cfg.GetNpmRepository().GetCustomRepository().GetUri()
 		if uri == "" && cfg.GetNpmRepository().GetPublicRepository() == artifactregistrypb.RemoteRepositoryConfig_NpmRepository_NPMJS {
@@ -311,7 +356,31 @@ func (a *artReq) remote() bool {
 	return a.repo.Mode == artifactregistrypb.Repository_REMOTE_REPOSITORY
 }
 
-var upstreamClient = &http.Client{Timeout: time.Minute}
+var upstreamClient = &http.Client{
+	Timeout: time.Minute,
+	CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("too many upstream redirects")
+		}
+		if r.URL.Host != via[0].URL.Host || r.URL.Scheme != via[0].URL.Scheme {
+			r.Header.Del("Authorization")
+		}
+		return nil
+	},
+}
+
+// credentials is called outside the registry lock.
+func (a *artReq) credentials() (string, string, error) {
+	creds := a.repo.GetRemoteRepositoryConfig().GetUpstreamCredentials().GetUsernamePasswordCredentials()
+	if creds == nil {
+		return "", "", nil
+	}
+	if a.s.connections.Secret == nil {
+		return "", "", fmt.Errorf("Secret Manager is unavailable")
+	}
+	password, err := a.s.connections.Secret(a.r.Context(), serviceAgent(a.n.Project), creds.GetPasswordSecretVersion())
+	return creds.GetUsername(), string(password), err
+}
 
 // fetch asks a remote repository's upstream for rel (a path under its base
 // URL). The registry's lock is released while it waits. status is 0 when
@@ -327,20 +396,33 @@ func (a *artReq) fetch(rel, accept string) (body []byte, ctype string, code int)
 	if strings.Contains(rel, "://") {
 		target = rel // an absolute URL the upstream gave us
 	}
-	req, err := http.NewRequest(http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(a.r.Context(), http.MethodGet, target, nil)
 	if err != nil {
 		return nil, "", 0
 	}
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
+	root, err := url.Parse(base)
+	if err != nil {
+		return nil, "", 0
+	}
+	if req.URL.Scheme == root.Scheme && req.URL.Host == root.Host {
+		username, password, err := a.credentials()
+		if err != nil {
+			return nil, "", http.StatusForbidden
+		}
+		if username != "" {
+			req.SetBasicAuth(username, password)
+		}
+	}
 	resp, err := upstreamClient.Do(req)
 	if err != nil {
 		return nil, "", 0
 	}
 	defer resp.Body.Close()
-	body, err = io.ReadAll(io.LimitReader(resp.Body, maxUpload))
-	if err != nil {
+	body, err = io.ReadAll(io.LimitReader(resp.Body, maxUpload+1))
+	if err != nil || len(body) > maxUpload {
 		return nil, "", 0
 	}
 	return body, resp.Header.Get("Content-Type"), resp.StatusCode
@@ -357,7 +439,7 @@ func (a *artReq) upstreamDoc(rel, accept string, ttl time.Duration) (body []byte
 	}
 	got, gotType, code := a.fetch(rel, accept)
 	switch {
-	case code == http.StatusOK:
+	case code == http.StatusOK && a.sameRepository():
 		a.db.Exec(`INSERT INTO ar_cache (repo, key, content_type, body, fetched) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (repo, key) DO UPDATE SET content_type = excluded.content_type, body = excluded.body, fetched = excluded.fetched`,
 			a.repo.Name, rel, gotType, got, tstr(a.s.now()))
@@ -379,7 +461,7 @@ func (a *artReq) cachedFile(pkg, version, name, rel string) (fileRow, bool) {
 		return fileRow{}, false
 	}
 	body, _, code := a.fetch(rel, "")
-	if code != http.StatusOK {
+	if code != http.StatusOK || !a.sameRepository() {
 		return fileRow{}, false
 	}
 	if _, err := a.s.putFileLocked(a.db, a.repo.Name, pkg, version, name, body, true); err != nil {
@@ -424,8 +506,21 @@ func uploadParts(r *http.Request, body []byte) (meta map[string]string, data []b
 			var m map[string]any
 			if json.Unmarshal(b, &m) == nil {
 				for k, v := range m {
-					if s, ok := v.(string); ok {
-						meta[k] = s
+					switch v := v.(type) {
+					case string:
+						meta[k] = v
+					case []any:
+						if k == "tags" {
+							var tags []string
+							for _, value := range v {
+								tag, ok := value.(string)
+								if !ok {
+									return nil, nil, "", fmt.Errorf("tags must be strings")
+								}
+								tags = append(tags, tag)
+							}
+							meta[k] = strings.Join(tags, ",")
+						}
 					}
 				}
 			}
@@ -440,7 +535,7 @@ func uploadParts(r *http.Request, body []byte) (meta map[string]string, data []b
 	}
 }
 
-var uploadPath = regexp.MustCompile(`^/upload/v1/(projects/[^/]+/locations/[^/]+/repositories/[^/]+)/(aptArtifacts|yumArtifacts|goModules):create$`)
+var uploadPath = regexp.MustCompile(`^/upload/v1/(projects/[^/]+/locations/[^/]+/repositories/[^/]+)/(aptArtifacts|yumArtifacts|goModules|genericArtifacts|kfpArtifacts):create$`)
 
 // serveUpload takes the media uploads Artifact Registry's REST API has for
 // apt and yum packages and Go modules, and answers with a finished
@@ -448,7 +543,15 @@ var uploadPath = regexp.MustCompile(`^/upload/v1/(projects/[^/]+/locations/[^/]+
 func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request) {
 	m := uploadPath.FindStringSubmatch(r.URL.Path)
 	if m == nil || r.Method != http.MethodPost {
-		plain(w, http.StatusNotFound, "gcp-local takes uploads at /upload/v1/REPOSITORY_NAME/aptArtifacts:create, yumArtifacts:create and goModules:create.")
+		plain(w, http.StatusNotFound, "Unknown Artifact Registry media upload.")
+		return
+	}
+	n, err := parseRepo(m[1])
+	if err != nil {
+		plain(w, http.StatusBadRequest, status.Convert(err).Message())
+		return
+	}
+	if !s.allowed(w, r, uploadPermission, n.String()) {
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxUpload+1))
@@ -463,18 +566,14 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n, err := parseRepo(m[1])
-	if err != nil {
-		plain(w, http.StatusBadRequest, status.Convert(err).Message())
-		return
-	}
 	db, repo, err := s.repoLocked(n.String())
 	if err != nil {
 		plain(w, http.StatusNotFound, status.Convert(err).Message())
 		return
 	}
 	want := map[string]artifactregistrypb.Repository_Format{"aptArtifacts": artifactregistrypb.Repository_APT,
-		"yumArtifacts": artifactregistrypb.Repository_YUM, "goModules": artifactregistrypb.Repository_GO}[m[2]]
+		"yumArtifacts": artifactregistrypb.Repository_YUM, "goModules": artifactregistrypb.Repository_GO,
+		"genericArtifacts": artifactregistrypb.Repository_GENERIC, "kfpArtifacts": artifactregistrypb.Repository_KFP}[m[2]]
 	if repo.Format != want {
 		plain(w, http.StatusBadRequest, fmt.Sprintf("Repository %s is a %s repository: %s go in %s repositories.", n.ID, repo.Format, m[2], want))
 		return
@@ -489,6 +588,12 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request) {
 		res, err = s.uploadApt(db, repo, n, data, filename)
 	case artifactregistrypb.Repository_YUM:
 		res, err = s.uploadYum(db, repo, n, data, filename)
+	case artifactregistrypb.Repository_GENERIC:
+		res, err = s.uploadGeneric(db, n, data, meta, filename)
+	case artifactregistrypb.Repository_KFP:
+		var version string
+		_, version, err = s.uploadKFP(db, n, data, meta)
+		res = &artifactregistrypb.KfpArtifact{Name: n.String() + "/kfpArtifacts/" + version, Version: version}
 	default:
 		res, err = s.uploadGo(db, repo, n, data, meta)
 	}
@@ -502,12 +607,21 @@ func (s *Service) serveUpload(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": status.Convert(err).Message()}})
 		return
 	}
-	op := &longrunningpb.Operation{Name: "projects/" + n.Project + "/locations/" + n.Location + "/operations/" + uuid.NewString()}
-	if err := s.SaveLocked(db, op); err == nil {
-		err = s.FinishLocked(db, op, res, nil)
+	op, err := s.operationLocked(db, n.Project, n.Location, res)
+	if err != nil {
+		plain(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	out, _ := protojson.Marshal(op)
+	out, err := protojson.Marshal(op)
+	if err != nil {
+		plain(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
+	if want == artifactregistrypb.Repository_GENERIC || want == artifactregistrypb.Repository_KFP {
+		json.NewEncoder(w).Encode(map[string]json.RawMessage{"operation": out})
+		return
+	}
 	w.Write(out)
 }
 
@@ -518,4 +632,9 @@ func escapeURLPath(p string) string {
 		parts[i] = url.PathEscape(parts[i])
 	}
 	return strings.Join(parts, "/")
+}
+
+func (a *artReq) sameRepository() bool {
+	_, repo, err := a.s.repoLocked(a.repo.Name)
+	return err == nil && repo.GetCreateTime().AsTime().Equal(a.repo.GetCreateTime().AsTime())
 }

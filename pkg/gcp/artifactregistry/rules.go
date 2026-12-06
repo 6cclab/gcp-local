@@ -62,12 +62,12 @@ func parseRepo(name string) (repoName, error) {
 
 // splitUnder parses REPO/<kind>/<rest>, returning the repository and rest.
 func splitUnder(name, kind string) (repoName, string, error) {
-	i := strings.Index(name, "/"+kind+"/")
-	if i < 0 {
+	parts := strings.SplitN(name, "/", 8)
+	if len(parts) != 8 || parts[6] != kind || parts[7] == "" {
 		return repoName{}, "", status.Errorf(codes.InvalidArgument, "Invalid name %q: use REPOSITORY_NAME/%s/ID.", name, kind)
 	}
-	r, err := parseRepo(name[:i])
-	return r, name[i+len(kind)+2:], err
+	r, err := parseRepo(strings.Join(parts[:6], "/"))
+	return r, parts[7], err
 }
 
 // packageID is how Artifact Registry names an image as a package: its
