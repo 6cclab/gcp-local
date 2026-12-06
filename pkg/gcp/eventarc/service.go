@@ -560,7 +560,7 @@ func (s *Service) serveEvent(w http.ResponseWriter, r *http.Request, name string
 	var body []byte
 	if src.Bucket != "" {
 		headers, body, err = events.FromStorageNotification(push)
-		if err == nil && headers["Ce-Type"] != src.EventType {
+		if err == nil && (headers["Ce-Type"] != src.EventType || (src.NamePattern != "" && !firestore.MatchPathPattern(strings.TrimPrefix(src.NamePattern, "/"), strings.TrimPrefix(headers["Ce-Subject"], "objects/")))) {
 			w.WriteHeader(http.StatusNoContent) // not an event this trigger wants
 			return
 		}

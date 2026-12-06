@@ -272,16 +272,36 @@ must exist in gcp-local's Cloud KMS.
   and a change only affects objects deleted afterwards. Expiry follows gcp-local's clock, and an
   expired object is removed the next time its bucket is used. Until then it stays on disk. Cloud
   Logging's file writes to a bucket keep no soft-deleted copies.
-- **Cloud KMS keys.** `encryption.defaultKmsKeyName` on a bucket, `kmsKeyName` on an upload. The
-  project's Cloud Storage service agent (`google_storage_project_service_account` gives its address)
-  needs `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key. Objects record the key version.
-  Reading or writing with a disabled or destroyed version fails with 400.
-- **Customer-supplied keys.** The `x-goog-encryption-*` headers. The object records the key's SHA-256,
-  and reads need the same key (400 otherwise).
+- **Bucket recovery.** Soft-deleted buckets keep their metadata and soft-deleted objects until
+  expiry. List them with `buckets.list?softDeleted=true` or fetch and restore one by generation.
+  To recover objects after restoring a bucket, use object restore or submit an `objects.bulkRestore`
+  job. Jobs support name globs, creation and deletion time ranges, overwrite control, and source
+  ACL copying. Use `/b/BUCKET/operations` to list, get, or cancel jobs.
+- **Cloud KMS keys.** Set `encryption.defaultKmsKeyName` on a bucket or `kmsKeyName` on an object
+  write. The key must be in the bucket's region or a multi-region that contains it. The project's
+  Cloud Storage service agent needs `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key. Each
+  new generation uses an AES-256-GCM data key wrapped with the chosen KMS version. Disabling or
+  destroying that version prevents data reads.
+- **Customer-supplied keys.** Send the `x-goog-encryption-*` headers to encrypt a generation with
+  AES-256-GCM. Media reads require the key and metadata exposes `customerEncryption.keySha256`.
+  Rewrite can use separate source and destination keys. Compose takes a single CSEK shared by
+  its source components and destination. Generations written before at-rest encryption was
+  implemented keep their original on-disk format until rewritten.
+- **Autoclass.** The service clock moves inactive objects to Nearline after 30 days. With Archive
+  as the terminal class they move to Coldline after 90 days and Archive after 365 days. Reading
+  the data returns the object to Standard.
+- **Hierarchical namespace.** Create an HNS bucket with uniform bucket-level access. Object
+  writes create parent folders. The Storage Control v2 gRPC and REST APIs create, get, list,
+  delete, and rename folders. Rename moves the subtree and its objects atomically. The JSON
+  API also exposes folders on the storage port for Terraform.
+- **Storage Insights.** The storage port serves `/v1/projects/PROJECT/locations/LOCATION/reportConfigs`.
+  Daily and weekly schedules write CSV inventory shards to the configured bucket on the service
+  clock. Parquet reports and the report-details API are outside this implementation.
+- **Anywhere caches.** Create, get, list, update, pause, resume, and disable persist cache
+  configuration and state. All reads come directly from the emulator's single local store.
 
-Neither kind of key encrypts the bytes on disk. A bucket in `US` can use a key from any location. Not
-emulated: Autoclass, Storage Insights, hierarchical namespace, anywhere caches, soft-deleted buckets
-and bulk restore.
+The [Terraform Storage example](examples/gcp/terraform/storage) includes CMEK, Autoclass, soft
+delete, an HNS folder, and an inventory configuration.
 
 ## Pub/Sub
 
@@ -721,6 +741,10 @@ trigger without a topic gets one made for it, and events reach the trigger throu
 subscription you can see on port 9002. A failed delivery is retried with Pub/Sub's backoff, unless
 the trigger's retry policy allows one attempt. The console shows how many events each trigger has
 delivered since gcp-local started, and what the last one got back.
+
+Cloud Storage triggers can limit delivery to object names that match a `name` Eventarc path
+pattern, such as `incoming/**/*.json`. Object ACL changes publish `OBJECT_METADATA_UPDATE`
+and reach matching `google.cloud.storage.object.v1.metadataUpdated` triggers.
 
 ## Workflows
 

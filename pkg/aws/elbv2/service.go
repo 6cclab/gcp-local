@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,11 +37,18 @@ type Lambda interface {
 }
 
 type Options struct {
-	Pick     func(int) int
-	Lambda   Lambda
-	Targets  *awslocal.Targets
-	Cognito  Cognito
-	PortBase int
+	Certificate func(protocol.Caller, string) (*tls.Certificate, error)
+	Objects     interface {
+		PutObject(context.Context, string, string, string, string, []byte) error
+		GetObject(context.Context, string, string, string, string, string) ([]byte, error)
+	}
+
+	Instances InstanceResolver
+	Pick      func(int) int
+	Lambda    Lambda
+	Targets   *awslocal.Targets
+	Cognito   Cognito
+	PortBase  int
 }
 
 type Service struct {
@@ -57,6 +66,8 @@ type Service struct {
 	claimKey     *ecdsa.PrivateKey
 	keyID        string
 	roundRobin   map[string]uint64
+	logMu        sync.Mutex
+	accessLogs   map[logBatch]*logBuffer
 }
 
 type fields map[string]any
@@ -99,6 +110,10 @@ type resource struct {
 }
 
 type target struct {
+	Owner               string
+	BackendHost         string
+	BackendPort         int
+	Host                string `json:"-"`
 	Description         TargetDescription
 	State, Reason       string
 	Registration        string
@@ -245,6 +260,9 @@ func (q session) syncSockets(db *sql.DB) error {
 	for arn, run := range q.listeners {
 		if run.account == q.Account && run.region == q.Region && q.items[arn] == nil {
 			q.stop(arn)
+		} else if item := q.items[arn]; item != nil {
+			run.scheme = strings.ToLower(item.Data.str("Protocol"))
+			run.secure.Store(secure(item.Data.str("Protocol")))
 		}
 	}
 	for arn, ln := range pending {

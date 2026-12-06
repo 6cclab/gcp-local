@@ -906,6 +906,26 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	tick := time.NewTicker(console.SampleEvery)
 	defer tick.Stop()
 	go ui.Metrics.Run(ctx, tick.C)
+	if cfg.Services["storage"].Enabled {
+		worker, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-worker.Done():
+					return
+				case <-ticker.C:
+					if err := store.Tick(); err != nil {
+						fmt.Fprintln(cmd.ErrOrStderr(), "Advance Cloud Storage operations:", err)
+					}
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
 	if cfg.Services["logging"].Enabled {
 		worker, stopWorker := context.WithCancel(ctx)
 		done := make(chan struct{})

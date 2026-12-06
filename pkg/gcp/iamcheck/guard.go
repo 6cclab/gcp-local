@@ -361,6 +361,17 @@ func (g *Guard) Authorize(ctx context.Context, fullMethod string, in proto.Messa
 	if perms[0] == "" {
 		return denial(p, mt.Perm, resource).GRPC()
 	}
+	// A bucket, or a folder in one (the Storage Control API), is checked
+	// against the bucket's policy, as the JSON API's requests are.
+	if rest, isBucket := strings.CutPrefix(resource, "projects/_/buckets/"); isBucket && g.opts.Bucket != nil {
+		bucket, _, _ := strings.Cut(rest, "/")
+		for _, perm := range perms {
+			if allowed, res := g.storageAllowed(p, storageCheck{perm: perm, bucket: bucket}, nil); !allowed {
+				return denial(p, perm, res).GRPC()
+			}
+		}
+		return nil
+	}
 	var change *policyChange
 	if request, ok := in.(*iampb.SetIamPolicyRequest); ok {
 		change = &policyChange{ctx, request}

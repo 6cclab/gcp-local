@@ -31,6 +31,9 @@ func forbidden(msg string) error {
 // bucketRules are the parts of a bucket's configuration that decide what may
 // happen to its objects.
 type bucketRules struct {
+	Location         string
+	Autoclass        autoclassConfig
+	HNS              bool
 	Versioning       bool
 	RetentionPeriod  time.Duration // 0: no retention policy
 	RetentionLocked  bool
@@ -53,7 +56,7 @@ func int64Of(raw json.RawMessage) (int64, bool) {
 // rulesOf reads the rules from a bucket's versioning flag and stored fields.
 // A bucket with no softDeletePolicy has the 7-day default.
 func rulesOf(versioning bool, extra map[string]json.RawMessage) bucketRules {
-	r := bucketRules{Versioning: versioning, SoftDelete: defaultSoftDelete}
+	r := bucketRules{Versioning: versioning, SoftDelete: defaultSoftDelete, Autoclass: autoclassOf(extra), HNS: bucketFeatureEnabled(extra["hierarchicalNamespace"])}
 	var rp struct {
 		RetentionPeriod json.RawMessage `json:"retentionPeriod"`
 		IsLocked        bool            `json:"isLocked"`
@@ -324,14 +327,16 @@ func setEncryption(w *objectWrite, r *http.Request) error {
 	}
 	if key != nil {
 		w.CustomerKeySHA256 = key.SHA256
+		w.customerKey = key
 	}
 	return nil
 }
 
 // customerKey is a customer-supplied key as the x-goog-encryption-* headers
-// give it. Only the hash is kept.
+// give it. The raw key is held for the request and sealed for resumable sessions.
 type customerKey struct {
 	SHA256 string // base64
+	Raw    []byte
 }
 
 // parseCustomerKey reads the encryption headers with prefix "" (the request's
@@ -343,18 +348,18 @@ func parseCustomerKey(h http.Header, prefix string) (*customerKey, error) {
 		return nil, nil
 	}
 	if algo != "AES256" {
-		return nil, badRequest("invalid", "Customer-supplied encryption needs x-goog-"+prefix+"encryption-algorithm: AES256.")
+		return nil, badRequest("customerEncryptionAlgorithmIsInvalid", "Customer-supplied encryption needs x-goog-"+prefix+"encryption-algorithm: AES256.")
 	}
 	raw, err := base64.StdEncoding.DecodeString(key)
 	if err != nil || len(raw) != 32 {
-		return nil, badRequest("invalid", "The encryption key must be a base64-encoded 32-byte AES-256 key.")
+		return nil, badRequest("customerEncryptionKeyFormatIsInvalid", "The encryption key must be a base64-encoded 32-byte AES-256 key.")
 	}
 	sum := sha256.Sum256(raw)
 	want := base64.StdEncoding.EncodeToString(sum[:])
-	if hash != "" && hash != want {
-		return nil, badRequest("invalid", "The encryption key's SHA-256 hash doesn't match the key.")
+	if hash != want {
+		return nil, badRequest("customerEncryptionKeySha256IsInvalid", "Missing a SHA256 hash of the encryption key, or it is not Base64 encoded, or it does not match the encryption key.")
 	}
-	return &customerKey{SHA256: want}, nil
+	return &customerKey{SHA256: want, Raw: raw}, nil
 }
 
 // storedCustomerKeyHash is the hash of the key an object was written with, or "".
@@ -372,9 +377,9 @@ func storedCustomerKeyHash(extra map[string]json.RawMessage) string {
 func checkCustomerKey(stored string, supplied *customerKey) error {
 	switch {
 	case stored != "" && supplied == nil:
-		return badRequest("invalid", "The object is encrypted with a customer-supplied key. Send the key in the x-goog-encryption-* headers.")
+		return badRequest("resourceIsEncryptedWithCustomerEncryptionKey", "The resource is encrypted with a customer-supplied encryption key, but the request did not provide one.")
 	case stored != "" && supplied.SHA256 != stored:
-		return badRequest("invalid", "The encryption key doesn't match the one the object was written with.")
+		return badRequest("customerEncryptionKeyIsIncorrect", "The provided encryption key is incorrect.")
 	case stored == "" && supplied != nil:
 		return badRequest("invalid", "The object isn't encrypted with a customer-supplied key, but the request sent one.")
 	}

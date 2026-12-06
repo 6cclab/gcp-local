@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/md5"
 	"crypto/rand"
 	"database/sql"
@@ -17,6 +18,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+
+	"gcp-local/pkg/seal"
 	"time"
 )
 
@@ -70,19 +73,26 @@ type objectWrite struct {
 	KMSKeyName        string `json:"kmsKeyName,omitempty"`
 	CustomerKeySHA256 string `json:"customerKeySha256,omitempty"`
 	// CopySourceKey is the customer-supplied key for a copy's source. Not stored.
-	CopySourceKey *customerKey `json:"-"`
+	customerKey       *customerKey
+	EncryptedStaging  bool         `json:"encryptedStaging,omitempty"`
+	SealedCustomerKey []byte       `json:"sealedCustomerKey,omitempty"`
+	CopySourceKey     *customerKey `json:"-"`
 	// InPlace replaces the live generation without keeping it, soft-deleted
 	// or noncurrent: for gcp-local's own writes, like a log sink's hourly
 	// file, which is written again for every entry.
-	InPlace bool `json:"-"`
+	InPlace           bool `json:"-"`
+	restoreGeneration int64
+	copySourceACL     bool
 }
 
 // stagedBlob is object data written to a temp file and hashed, not yet committed.
 type stagedBlob struct {
-	path   string
-	size   int64
-	md5    []byte
-	crc32c uint32
+	stagingKey []byte
+	encrypted  bool
+	path       string
+	size       int64
+	md5        []byte
+	crc32c     uint32
 }
 
 func (b *stagedBlob) discard() {
@@ -131,9 +141,11 @@ func (s *Service) stage(bucket string, r io.Reader) (*stagedBlob, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b := &stagedBlob{path: f.Name()}
+	key := make([]byte, 32)
+	rand.Read(key)
+	b := &stagedBlob{path: f.Name(), stagingKey: key}
 	m, c := md5.New(), crc32.New(castagnoli)
-	n, err := io.Copy(io.MultiWriter(f, m, c), r)
+	n, err := io.Copy(io.MultiWriter(&cipher.StreamWriter{S: stagingStream(key, 0), W: f}, m, c), r)
 	if err == nil {
 		err = f.Close()
 	}
@@ -207,8 +219,17 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 		return nil, err
 	}
 
+	var old *objectRecord
+	if w.restoreGeneration != 0 {
+		old, err = s.softDeletedLocked(db, w.Bucket, w.Name, w.restoreGeneration)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var acl []ACLRule
-	if w.PredefinedACL != "" {
+	if old != nil && w.copySourceACL {
+		acl = old.ACL
+	} else if w.PredefinedACL != "" {
 		if acl, err = predefinedObjectACL(w.PredefinedACL, projectNumber(project)); err != nil {
 			return nil, err
 		}
@@ -222,10 +243,11 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.Rename(b.path, dst); err != nil {
+	if err := s.writeBlob(b, dst, w, &attrs); err != nil {
 		return nil, err
 	}
-	b.path = dst // discard now removes the committed path if the transaction fails
+	b.discard()
+	b.path = dst // discard removes the final path if the transaction fails
 
 	metadata, err := json.Marshal(nonNilMap(attrs.Metadata))
 	if err != nil {
@@ -250,6 +272,11 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 			return nil, err
 		}
 	}
+	if rules.HNS {
+		if err := createParents(tx, w.Bucket, w.Name, nowUS); err != nil {
+			return nil, err
+		}
+	}
 	a := attrs
 	if _, err := tx.Exec(`INSERT INTO objects (bucket, name, generation, metageneration, live, size, md5, crc32c,
 		content_type, content_encoding, content_disposition, content_language, cache_control, metadata, created_at, updated_at, extra)
@@ -261,10 +288,18 @@ func (s *Service) commit(w objectWrite, b *stagedBlob) (*objectRecord, error) {
 	if err := replaceACL(tx, "object", w.Bucket, w.Name, gen, acl); err != nil {
 		return nil, err
 	}
+	if old != nil {
+		if err := deleteGeneration(tx, w.Bucket, w.Name, old.Generation); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	committed = true
+	if old != nil {
+		os.Remove(s.blobPath(project, w.Bucket, old.Generation))
+	}
 	if blobGone {
 		os.Remove(s.blobPath(project, w.Bucket, current.Generation))
 	}
@@ -315,6 +350,9 @@ func (s *Service) retireLocked(tx *sql.Tx, bucket string, o *objectRecord, rules
 func (s *Service) protectNew(project string, rules bucketRules, w objectWrite, now time.Time) (objectAttrs, error) {
 	a := w.Attrs
 	extra := mergeExtra(nil, a.Extra)
+	if rules.Autoclass.Enabled {
+		extra = mergeExtra(extra, map[string]json.RawMessage{"storageClass": mustJSON("STANDARD"), autoclassAccess: json.RawMessage("null")})
+	}
 	if _, set := extra["eventBasedHold"]; !set && rules.DefaultEventHold {
 		extra = mergeExtra(extra, map[string]json.RawMessage{"eventBasedHold": json.RawMessage("true")})
 	}
@@ -330,6 +368,9 @@ func (s *Service) protectNew(project string, rules bucketRules, w objectWrite, n
 	case key != "" && w.CustomerKeySHA256 != "":
 		return a, badRequest("invalid", "An object can't use both a Cloud KMS key and a customer-supplied key.")
 	case key != "":
+		if err := checkKeyLocation(rules.Location, key); err != nil {
+			return a, err
+		}
 		version, err := s.checkKey(project, key, true)
 		if err != nil {
 			return a, err
@@ -350,7 +391,7 @@ func mustJSON(v any) json.RawMessage {
 
 // protectionKeys are the stored fields that belong to one generation's
 // protection and encryption: a copy or a restore doesn't carry them over.
-var protectionKeys = []string{"temporaryHold", "eventBasedHold", "retention", "kmsKeyName", "customerEncryption"}
+var protectionKeys = []string{"temporaryHold", "eventBasedHold", "retention", "kmsKeyName", "customerEncryption", blobEncryption}
 
 func withoutProtection(extra map[string]json.RawMessage) map[string]json.RawMessage {
 	patch := map[string]json.RawMessage{}
@@ -360,24 +401,6 @@ func withoutProtection(extra map[string]json.RawMessage) map[string]json.RawMess
 		}
 	}
 	return mergeExtra(extra, patch)
-}
-
-// readable checks that the object's data can be read with the key the request
-// sent (nil if none): a customer-supplied key must match, and a Cloud KMS key
-// must still be usable. Callers don't hold s.mu.
-func (s *Service) readable(o *objectRecord, key *customerKey) error {
-	if err := checkCustomerKey(storedCustomerKeyHash(o.Extra), key); err != nil {
-		return err
-	}
-	var name string
-	json.Unmarshal(o.Extra["kmsKeyName"], &name)
-	if name == "" {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.checkKey(o.Project, name, false)
-	return err
 }
 
 func deleteGeneration(tx *sql.Tx, bucket, name string, generation int64) error {
@@ -459,6 +482,7 @@ func (s *Service) finishObjectLocked(db *sql.DB, o *objectRecord, withACL bool) 
 		return nil, err
 	}
 	rules.withRetention(o)
+	rules.Autoclass.apply(o, s.now())
 	if withACL {
 		if o.ACL, err = loadACL(db, "object", o.Bucket, o.Name, o.Generation); err != nil {
 			return nil, err
@@ -508,13 +532,14 @@ func (s *Service) RestoreObject(bucket, name string, generation int64, conds con
 		return nil, err
 	}
 	old, err := s.softDeletedLocked(db, bucket, name, generation)
-	s.mu.Unlock()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	f, err := os.Open(s.blobPath(old.Project, bucket, old.Generation))
+	s.mu.Unlock()
 	if err != nil {
-		return nil, fmt.Errorf("open blob for %s/%s#%d: %w", bucket, name, old.Generation, err)
+		return nil, err
 	}
 	defer f.Close()
 	b, err := s.stage(bucket, f)
@@ -522,28 +547,15 @@ func (s *Service) RestoreObject(bucket, name string, generation int64, conds con
 		return nil, err
 	}
 	w := objectWrite{Bucket: bucket, Name: name, Conds: conds, Attrs: old.objectAttrs, WantCRC32C: &old.CRC32C, WantMD5: old.MD5,
-		CustomerKeySHA256: storedCustomerKeyHash(old.Extra)}
+		CustomerKeySHA256: storedCustomerKeyHash(old.Extra), restoreGeneration: old.Generation, copySourceACL: copySourceACL}
 	w.Attrs.Extra = withoutProtection(old.Extra)
+	if encrypted := old.Extra[blobEncryption]; encrypted != nil {
+		b.encrypted = true
+		b.size, b.md5, b.crc32c = old.Size, old.MD5, old.CRC32C
+		w.Attrs.Extra[blobEncryption] = encrypted
+	}
 	json.Unmarshal(old.Extra["kmsKeyName"], &w.KMSKeyName)
-	obj, err := s.commit(w, b)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, db, err := s.bucketDB(bucket); err == nil {
-		if tx, err := db.Begin(); err == nil {
-			defer tx.Rollback()
-			if copySourceACL {
-				replaceACL(tx, "object", bucket, name, obj.Generation, old.ACL)
-			}
-			if deleteGeneration(tx, bucket, name, old.Generation) == nil {
-				tx.Commit()
-				os.Remove(s.blobPath(old.Project, bucket, old.Generation))
-			}
-		}
-	}
-	return s.getObjectLocked(db, bucket, name, obj.Generation, true)
+	return s.commit(w, b)
 }
 
 // GetObject returns an object's metadata (generation 0 = the live one).
@@ -563,7 +575,7 @@ func (s *Service) GetObject(bucket, name string, generation int64, conds conditi
 
 // OpenObject returns an object's metadata and an open handle on its data. The
 // file stays readable even if the generation is deleted while it's being served.
-func (s *Service) OpenObject(bucket, name string, generation int64, conds conditions) (*objectRecord, *os.File, error) {
+func (s *Service) OpenObject(bucket, name string, generation int64, conds conditions, keys ...*customerKey) (*objectRecord, readSeekCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, db, err := s.bucketDB(bucket)
@@ -577,9 +589,17 @@ func (s *Service) OpenObject(bucket, name string, generation int64, conds condit
 	if err := conds.check(true, o.Generation, o.Metageneration, true); err != nil {
 		return nil, nil, err
 	}
-	f, err := os.Open(s.blobPath(o.Project, bucket, o.Generation))
+	var supplied *customerKey
+	if len(keys) > 0 {
+		supplied = keys[0]
+	}
+	f, err := s.openBlobLocked(o, supplied)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open blob for %s/%s#%d: %w", bucket, name, o.Generation, err)
+		return nil, nil, err
+	}
+	if err := s.recordAccess(db, o); err != nil {
+		f.Close()
+		return nil, nil, err
 	}
 	return o, f, nil
 }
@@ -622,6 +642,7 @@ func (s *Service) queryObjects(bucket, prefix, where string) ([]*objectRecord, e
 		if err != nil {
 			return nil, err
 		}
+		rules.Autoclass.apply(o, s.now())
 		out = append(out, rules.withRetention(o))
 	}
 	return out, rows.Err()
@@ -796,14 +817,11 @@ func (s *Service) CopyObject(srcBucket, srcName string, srcGen int64, srcConds c
 	if err := validateObjectName(dst.Name); err != nil {
 		return nil, err
 	}
-	src, f, err := s.OpenObject(srcBucket, srcName, srcGen, srcConds)
+	src, f, err := s.OpenObject(srcBucket, srcName, srcGen, srcConds, dst.CopySourceKey)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if err := s.readable(src, dst.CopySourceKey); err != nil {
-		return nil, err
-	}
 	b, err := s.stage(dst.Bucket, f)
 	if err != nil {
 		return nil, err
@@ -877,6 +895,8 @@ func (s *Service) SetACL(t aclTarget, rule ACLRule) (ACLRule, int64, error) {
 	if err := validateRole(rule.Role, t.Scope == "bucket"); err != nil {
 		return ACLRule{}, 0, err
 	}
+	var out []outbound
+	defer s.send(&out)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, t, err := s.resolveACLLocked(t)
@@ -896,11 +916,17 @@ func (s *Service) SetACL(t aclTarget, rule ACLRule) (ACLRule, int64, error) {
 	if err := s.bumpMetagenerationLocked(tx, t); err != nil {
 		return ACLRule{}, 0, err
 	}
-	return rule, t.Generation, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return ACLRule{}, 0, err
+	}
+	s.notifyACLChange(&out, db, t)
+	return rule, t.Generation, nil
 }
 
 // DeleteACL removes one entry of an ACL.
 func (s *Service) DeleteACL(t aclTarget, entity string) error {
+	var out []outbound
+	defer s.send(&out)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	db, t, err := s.resolveACLLocked(t)
@@ -923,7 +949,19 @@ func (s *Service) DeleteACL(t aclTarget, entity string) error {
 	if err := s.bumpMetagenerationLocked(tx, t); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.notifyACLChange(&out, db, t)
+	return nil
+}
+
+func (s *Service) notifyACLChange(out *[]outbound, db *sql.DB, t aclTarget) {
+	if t.Scope == "object" {
+		if o, err := s.getObjectLocked(db, t.Bucket, t.Object, t.Generation, true); err == nil {
+			s.notifyLocked(out, db, EventMetadataUpdate, o, nil)
+		}
+	}
 }
 
 func (s *Service) bumpMetagenerationLocked(tx *sql.Tx, t aclTarget) error {
@@ -945,17 +983,28 @@ func (s *Service) StartUpload(w objectWrite) (string, error) {
 	if err := validateObjectName(w.Name); err != nil {
 		return "", err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := randomID()
+	if w.customerKey != nil {
+		sessionSeal, err := seal.FromFile(filepath.Join(s.stateDir, "storage-upload.key"))
+		if err != nil {
+			return "", err
+		}
+		w.SealedCustomerKey = sessionSeal.Seal(w.customerKey.Raw, id)
+	}
+	w.EncryptedStaging = true
+	if _, err := s.uploadStagingKey(id); err != nil {
+		return "", err
+	}
 	spec, err := json.Marshal(w)
 	if err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	project, db, err := s.bucketDB(w.Bucket)
 	if err != nil {
 		return "", err
 	}
-	id := randomID()
 	path := s.uploadPath(project, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
@@ -972,10 +1021,11 @@ func (s *Service) StartUpload(w objectWrite) (string, error) {
 }
 
 type uploadSession struct {
-	id       string
-	project  string
-	write    objectWrite
-	received int64
+	id         string
+	project    string
+	write      objectWrite
+	received   int64
+	stagingKey []byte
 }
 
 func (s *Service) loadUpload(id string) (*uploadSession, error) {
@@ -994,6 +1044,23 @@ func (s *Service) loadUpload(id string) (*uploadSession, error) {
 		u := &uploadSession{id: id, project: project, received: received}
 		if err := json.Unmarshal([]byte(spec), &u.write); err != nil {
 			return nil, err
+		}
+		if len(u.write.SealedCustomerKey) != 0 {
+			sessionSeal, err := seal.FromFile(filepath.Join(s.stateDir, "storage-upload.key"))
+			if err != nil {
+				return nil, err
+			}
+			raw, err := sessionSeal.Open(u.write.SealedCustomerKey, id)
+			if err != nil {
+				return nil, err
+			}
+			u.write.customerKey = &customerKey{Raw: raw, SHA256: u.write.CustomerKeySHA256}
+		}
+		if u.write.EncryptedStaging {
+			u.stagingKey, err = s.uploadStagingKey(id)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return u, nil
 	}
@@ -1057,7 +1124,7 @@ func (s *Service) UploadChunk(id string, rng uploadRange, body io.Reader, finalC
 		return uploadProgress{Received: u.received}, nil
 	}
 
-	b, err := hashFile(s.uploadPath(u.project, u.id))
+	b, err := hashFile(s.uploadPath(u.project, u.id), u.stagingKey)
 	if err != nil {
 		return uploadProgress{}, err
 	}
@@ -1065,8 +1132,7 @@ func (s *Service) UploadChunk(id string, rng uploadRange, body io.Reader, finalC
 	if finalCRC != nil {
 		w.WantCRC32C = finalCRC
 	}
-	// commit moves the session file into place, or removes it on failure; either
-	// way the session is over, as in GCS.
+	// Commit publishes the generation and consumes the session file.
 	obj, err := s.commit(w, b)
 	s.endUpload(u)
 	s.uploadLocks.Delete(id)
@@ -1098,7 +1164,15 @@ func (s *Service) appendChunk(u *uploadSession, rng uploadRange, body io.Reader)
 		return err
 	}
 	defer f.Close()
-	n, err := io.Copy(f, io.LimitReader(body, want))
+	// Discard any uncommitted bytes left after a process interruption.
+	if err := f.Truncate(u.received); err != nil {
+		return err
+	}
+	var target io.Writer = f
+	if len(u.stagingKey) > 0 {
+		target = &cipher.StreamWriter{S: stagingStream(u.stagingKey, u.received), W: f}
+	}
+	n, err := io.Copy(target, io.LimitReader(body, want))
 	if rng.ToEnd {
 		if err != nil {
 			f.Truncate(u.received)
@@ -1123,8 +1197,9 @@ func (s *Service) appendChunk(u *uploadSession, rng uploadRange, body io.Reader)
 	return nil
 }
 
-func hashFile(path string) (*stagedBlob, error) {
-	f, err := os.Open(path)
+func hashFile(path string, key []byte) (*stagedBlob, error) {
+	b := &stagedBlob{path: path, stagingKey: key}
+	f, err := b.open()
 	if err != nil {
 		return nil, err
 	}
@@ -1134,7 +1209,8 @@ func hashFile(path string) (*stagedBlob, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &stagedBlob{path: path, size: n, md5: m.Sum(nil), crc32c: c.Sum32()}, nil
+	b.size, b.md5, b.crc32c = n, m.Sum(nil), c.Sum32()
+	return b, nil
 }
 
 // CancelUpload ends a resumable session and drops the bytes received so far.

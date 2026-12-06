@@ -87,6 +87,18 @@ var apis = func() map[string]*api {
 	group(&api{prefix: "eventarc", over: map[string]string{"ListMessageBusEnrollments": "eventarc.messageBuses.get"}},
 		"google.cloud.eventarc.v1.Eventarc")
 
+	// Cloud Storage's Control API. Requests come through WrapStorage, which
+	// checks bucket resources against the bucket's policy (checkStorageControl).
+	group(&api{prefix: "storage", over: map[string]string{
+		"DeleteFolderRecursive": "storage.folders.delete", "GetStorageLayout": "storage.objects.list",
+		"GetProjectIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateProjectIntelligenceConfig": "storage.intelligenceConfigs.update",
+		"GetFolderIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateFolderIntelligenceConfig": "storage.intelligenceConfigs.update",
+		"GetOrganizationIntelligenceConfig": "storage.intelligenceConfigs.get", "UpdateOrganizationIntelligenceConfig": "storage.intelligenceConfigs.update",
+		"GetIntelligenceFinding": "storage.buckets.viewIntelligenceDetails", "GetIntelligenceFindingRevision": "storage.buckets.viewIntelligenceDetails",
+		"ListIntelligenceFindings": "storage.buckets.viewIntelligenceDetails", "ListIntelligenceFindingRevisions": "storage.buckets.viewIntelligenceDetails",
+		"SummarizeIntelligenceFindings": "storage.buckets.viewIntelligenceDetails", "ViewObjectFullContext": "storage.objects.get",
+	}}, storageControlService)
+
 	group(&api{prefix: "redis", over: map[string]string{
 		"GetInstanceAuthString": "redis.instances.getAuthString", "RescheduleMaintenance": "redis.instances.rescheduleMaintenance",
 	}}, "google.cloud.redis.v1.CloudRedis")
