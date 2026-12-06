@@ -351,7 +351,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	defer certificates.Close()
 	var lbs *compute.Service
 	if cfg.Services["compute"].Enabled {
-		vm := compute.VMOptions{Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
+		vm := compute.VMOptions{Monitoring: metrics, Logs: logWriter, Account: accounts.Account, Tokens: enforce.tokens}
 		if vm.Tokens == nil {
 			vm.Tokens = iamcheck.NewTokens(nil, nil)
 		}
@@ -456,7 +456,14 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	var gkeSvc *gke.Service
 	var gkeHandler http.Handler
 	if cfg.Services["gke"].Enabled {
-		gkeSvc, err = gke.Open(cfg.StateDir, gke.NewDocker(docker, cfg.StateDir, gke.TokenAuthorizer{Tokens: enforce.tokens, Guard: enforce.guard}), cfg.GKE.MaxNodesPerPool, nil)
+		gkeRuntime := gke.NewDocker(docker, cfg.StateDir, gke.TokenAuthorizer{Tokens: enforce.tokens, Guard: enforce.guard})
+		tokens := enforce.tokens
+		if tokens == nil {
+			tokens = iamcheck.NewTokens(nil, nil)
+		}
+		gkeRuntime.SetWorkloadIdentity(gke.WorkloadIdentity{Tokens: tokens, Policy: accounts.GetIamPolicy})
+		gkeRuntime.SetIngressCompute(lbs)
+		gkeSvc, err = gke.Open(cfg.StateDir, gkeRuntime, cfg.GKE.MaxNodesPerPool, nil)
 		if err != nil {
 			return err
 		}

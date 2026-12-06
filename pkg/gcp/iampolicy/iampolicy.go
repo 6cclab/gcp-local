@@ -200,8 +200,9 @@ func normalize(bindings []*iampb.Binding) []*iampb.Binding {
 }
 
 var (
-	rolePattern   = regexp.MustCompile(`^(roles/[A-Za-z0-9_.]+|(projects|organizations)/[^/]+/roles/[A-Za-z0-9_.]+)$`)
-	memberPattern = regexp.MustCompile(`^((deleted:)?(user|serviceAccount|group):[^:\s]+@[^:\s]+|domain:[^:\s]+|allUsers|allAuthenticatedUsers|principal(Set)?://\S+|project(Owner|Editor|Viewer):[a-z][a-z0-9-]+)$`)
+	workloadMemberPattern = regexp.MustCompile(`^serviceAccount:[a-z][a-z0-9-]*\.svc\.id\.goog\[[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?\]$`)
+	rolePattern           = regexp.MustCompile(`^(roles/[A-Za-z0-9_.]+|(projects|organizations)/[^/]+/roles/[A-Za-z0-9_.]+)$`)
+	memberPattern         = regexp.MustCompile(`^((deleted:)?(user|serviceAccount|group):[^:\s]+@[^:\s]+|domain:[^:\s]+|allUsers|allAuthenticatedUsers|principal(Set)?://\S+|project(Owner|Editor|Viewer):[a-z][a-z0-9-]+)$`)
 )
 
 // Validate checks roles, members and conditions the way IAM rejects them.
@@ -211,7 +212,7 @@ func Validate(p *iampb.Policy) error {
 			return status.Errorf(codes.InvalidArgument, "Invalid role %q: roles look like roles/storage.admin or projects/PROJECT/roles/NAME.", b.Role)
 		}
 		for _, m := range b.Members {
-			if !memberPattern.MatchString(m) {
+			if !memberPattern.MatchString(m) && !workloadMemberPattern.MatchString(m) {
 				return status.Errorf(codes.InvalidArgument, "Invalid member %q in %s: members look like user:EMAIL, serviceAccount:EMAIL, group:EMAIL, domain:DOMAIN, allUsers or allAuthenticatedUsers.", m, b.Role)
 			}
 		}

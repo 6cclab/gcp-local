@@ -70,15 +70,16 @@ type Service struct {
 	pb.UnimplementedWorkflowTemplateServiceServer
 
 	*lro.Store
-	mu       sync.Mutex
-	dbs      map[string]*sql.DB
-	dir      string
-	opts     Options
-	ctx      context.Context
-	close    context.CancelFunc
-	wg       sync.WaitGroup
-	active   map[string]context.CancelFunc
-	batchOps map[string]string
+	mu               sync.Mutex
+	dbs              map[string]*sql.DB
+	dir              string
+	opts             Options
+	ctx              context.Context
+	close            context.CancelFunc
+	wg               sync.WaitGroup
+	active           map[string]context.CancelFunc
+	batchOps         map[string]string
+	operationChanged chan struct{}
 }
 
 func Open(dir string, opts Options) *Service {
@@ -90,7 +91,7 @@ func Open(dir string, opts Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{dir: dir, opts: opts, dbs: map[string]*sql.DB{}, ctx: ctx, close: cancel,
-		active: map[string]context.CancelFunc{}, batchOps: map[string]string{}}
+		active: map[string]context.CancelFunc{}, batchOps: map[string]string{}, operationChanged: make(chan struct{})}
 	s.Store = &lro.Store{Table: "dataproc_operations", Lock: &s.mu, DB: s.db}
 	return s
 }
@@ -283,6 +284,7 @@ func (s *Service) finish(db *sql.DB, op *opb.Operation, result proto.Message, er
 			failed = status.Convert(err)
 		}
 	}
+	defer func() { close(s.operationChanged); s.operationChanged = make(chan struct{}) }()
 	if err := s.FinishLocked(db, op, result, failed); err != nil {
 		log.Printf("save Dataproc operation: %v", err)
 	}
@@ -385,7 +387,11 @@ func (s *Service) CancelOperation(ctx context.Context, r *opb.CancelOperationReq
 	if batch := s.batchOps[name]; batch != "" {
 		return s.cancelBatchLocked(batch)
 	}
-	return nil, status.Error(codes.FailedPrecondition, "Only active batch operations can be cancelled.")
+	if cancel := s.active[name]; cancel != nil {
+		cancel()
+		return &emptypb.Empty{}, nil
+	}
+	return nil, status.Error(codes.FailedPrecondition, "Only active batch and workflow operations can be cancelled.")
 }
 
 func requestTarget(db database, key string) (string, error) {

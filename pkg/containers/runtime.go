@@ -409,10 +409,11 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 
 // Stat is a running container and the memory it uses.
 type Stat struct {
-	Name     string            `json:"name"`
-	Kind     string            `json:"kind"`   // its LabelKind
-	Labels   map[string]string `json:"labels"` // its gcp-local.* labels
-	MemoryMB float64           `json:"memoryMB"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind"`   // its LabelKind
+	Labels     map[string]string `json:"labels"` // its gcp-local.* labels
+	CPUPercent float64           `json:"cpuPercent"`
+	MemoryMB   float64           `json:"memoryMB"`
 }
 
 // Stats lists the running containers with all of these labels, and the
@@ -449,18 +450,22 @@ func (d *Docker) Stats(ctx context.Context, labels map[string]string) ([]Stat, e
 		return stats, nil
 	}
 	out.Reset()
-	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.MemUsage}}`}, names...)...); err != nil {
+	if err := d.run(ctx, &out, append([]string{"stats", "--no-stream", "--format", `{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}`}, names...)...); err != nil {
 		return nil, err
 	}
-	mem := map[string]float64{}
-	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		if name, usage, ok := strings.Cut(line, "\t"); ok {
-			used, _, _ := strings.Cut(usage, "/")
-			mem[name] = ParseMemory(strings.TrimSpace(used))
-		}
-	}
+	byName := make(map[string]*Stat, len(stats))
 	for i := range stats {
-		stats[i].MemoryMB = mem[stats[i].Name]
+		byName[stats[i].Name] = &stats[i]
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 3 || byName[fields[0]] == nil {
+			continue
+		}
+		item := byName[fields[0]]
+		item.CPUPercent, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(fields[1]), "%"), 64)
+		used, _, _ := strings.Cut(fields[2], "/")
+		item.MemoryMB = ParseMemory(strings.TrimSpace(used))
 	}
 	return stats, nil
 }

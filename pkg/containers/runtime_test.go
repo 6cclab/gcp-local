@@ -39,7 +39,7 @@ ps) echo "$@" > "$dir/ps-args"
   printf 'gcp-local-fn-k1-p-eu-f\tgcp-local.function=projects/p/locations/eu/functions/f,gcp-local.kind=function,gcp-local.state=k1,other=x\n'
   printf 'gcp-local-firestore-k1\tgcp-local.kind=firestore,gcp-local.state=k1\n'; exit 0 ;;
 stats) echo "$@" > "$dir/stats-args"
-  printf 'gcp-local-fn-k1-p-eu-f\t72.5MiB / 3.894GiB\ngcp-local-firestore-k1\t1.5GiB / 3.894GiB\n'; exit 0 ;;
+  printf 'gcp-local-fn-k1-p-eu-f\t25.50%%\t72.5MiB / 3.894GiB\ngcp-local-firestore-k1\t0.00%%\t1.5GiB / 3.894GiB\n'; exit 0 ;;
 run)
   [ "$2" = "-d" ] && { echo "$*" > "$dir/run-args"; echo container-id; exit 0; }
   for last; do :; done
@@ -202,7 +202,7 @@ func TestDockerStats(t *testing.T) {
 		t.Errorf("docker %s", ps)
 	}
 	want := []Stat{
-		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, MemoryMB: 72.5},
+		{Name: "gcp-local-fn-k1-p-eu-f", Kind: "function", Labels: map[string]string{"gcp-local.function": "projects/p/locations/eu/functions/f", LabelKind: "function", LabelState: "k1"}, CPUPercent: 25.5, MemoryMB: 72.5},
 		{Name: "gcp-local-firestore-k1", Kind: "firestore", Labels: map[string]string{LabelKind: "firestore", LabelState: "k1"}, MemoryMB: 1536},
 	}
 	if !reflect.DeepEqual(stats, want) {
