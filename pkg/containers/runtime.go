@@ -530,3 +530,25 @@ func LastLines(s string, n int) string {
 func WriteLog(path string, log *bytes.Buffer) {
 	os.WriteFile(path, log.Bytes(), 0o644)
 }
+
+// BuildDockerfile builds an image from a Dockerfile in dir.
+func (d *Docker) BuildDockerfile(ctx context.Context, dir, image string, log *bytes.Buffer) error {
+	return d.run(ctx, log, "build", "-t", image, dir)
+}
+
+// Push publishes an image and returns the digest of its manifest.
+func (d *Docker) Push(ctx context.Context, image string, log *bytes.Buffer) (string, error) {
+	var out bytes.Buffer
+	err := d.run(ctx, &out, "push", image)
+	out.WriteTo(log)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(log.String(), "\n") {
+		_, digest, ok := strings.Cut(line, "digest: ")
+		if fields := strings.Fields(digest); ok && len(fields) > 0 && strings.HasPrefix(fields[0], "sha256:") {
+			return fields[0], nil
+		}
+	}
+	return "", fmt.Errorf("Docker did not report a digest for %s", image)
+}

@@ -201,7 +201,10 @@ func (s *Service) writeMetrics(ctx context.Context, db *sql.DB, region string, i
 	if in.Namespace == "" {
 		return metricInputError("MissingRequiredParameterException", "MissingParameter", "The parameter Namespace is required.")
 	}
-	if !validLabel(in.Namespace, 255) || strings.HasPrefix(in.Namespace, ":") || strings.HasPrefix(in.Namespace, "AWS/") {
+	// EC2 and ELB do not publish these service metrics locally. Accept
+	// samples in their namespaces so local Auto Scaling alarms can use them.
+	reserved := strings.HasPrefix(in.Namespace, "AWS/") && in.Namespace != "AWS/EC2" && in.Namespace != "AWS/ApplicationELB"
+	if !validLabel(in.Namespace, 255) || strings.HasPrefix(in.Namespace, ":") || reserved {
 		return protocol.Invalid("Invalid namespace %q.", in.Namespace)
 	}
 	total := len(in.MetricData)

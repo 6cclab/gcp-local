@@ -16,9 +16,10 @@ import (
 )
 
 type instanceRecord struct {
-	RequestFingerprint [32]byte
-	CpuCredits         string
-	ProfileAssociation *IamInstanceProfileAssociation
+	RequestFingerprint  [32]byte
+	AutoScalingTemplate *LaunchTemplateSpecification
+	CpuCredits          string
+	ProfileAssociation  *IamInstanceProfileAssociation
 	Instance
 	Reservation, NIC, Distribution, BootVolume, ProfileName, PublicKey, ShutdownBehavior string
 	UserScript                                                                           []byte
@@ -122,22 +123,7 @@ func runInstances(r request, in *RunInstancesRequest) (*Reservation, error) {
 		fingerprint = sha256.Sum256(body)
 	}
 
-	if in.LaunchTemplate != nil {
-		if err := applyLaunchTemplate(r, in); err != nil {
-			return nil, err
-		}
-	}
-	minimum, maximum := val(in.MinCount), val(in.MaxCount)
-	if minimum < 1 || maximum < minimum || maximum > 1000 {
-		return nil, invalid("MinCount and MaxCount must be positive, and MaxCount must be greater than or equal to MinCount.")
-	}
-	if in.InstanceMarketOptions != nil {
-		return nil, invalid("InstanceMarketOptions is not supported.")
-	}
-	userData, err := base64.StdEncoding.DecodeString(in.UserData)
-	if err != nil || len(userData) > 16*1024 {
-		return nil, invalid("User data must be base64 encoded and at most 16 KB.")
-	}
+	launch, managed := r.ctx.Value(scalingLaunchKey{}).(scalingLaunch)
 	if in.ClientToken != "" {
 		items, err := records[instanceRecord](r, instances)
 		if err != nil {
@@ -149,6 +135,9 @@ func runInstances(r request, in *RunInstancesRequest) (*Reservation, error) {
 				if item.data.RequestFingerprint != fingerprint {
 					return nil, fault("IdempotentParameterMismatch", "The request uses the same client token as a previous request but the parameters differ.")
 				}
+				if managed {
+					in.LaunchTemplate = item.data.AutoScalingTemplate
+				}
 				out.ReservationId = item.data.Reservation
 				out.Instances = append(out.Instances, item.data.Instance)
 			}
@@ -156,6 +145,25 @@ func runInstances(r request, in *RunInstancesRequest) (*Reservation, error) {
 		if out.ReservationId != "" {
 			return &out, nil
 		}
+	}
+	if in.LaunchTemplate != nil {
+		if err := applyLaunchTemplate(r, in); err != nil {
+			return nil, err
+		}
+	}
+	if managed {
+		applyScalingLaunch(in, launch)
+	}
+	minimum, maximum := val(in.MinCount), val(in.MaxCount)
+	if minimum < 1 || maximum < minimum || maximum > 1000 {
+		return nil, invalid("MinCount and MaxCount must be positive, and MaxCount must be greater than or equal to MinCount.")
+	}
+	if in.InstanceMarketOptions != nil {
+		return nil, invalid("InstanceMarketOptions is not supported.")
+	}
+	userData, err := base64.StdEncoding.DecodeString(in.UserData)
+	if err != nil || len(userData) > 16*1024 {
+		return nil, invalid("User data must be base64 encoded and at most 16 KB.")
 	}
 	im, err := lookupImage(r, in.ImageId)
 	if err != nil {
@@ -176,8 +184,10 @@ func runInstances(r request, in *RunInstancesRequest) (*Reservation, error) {
 		if err != nil {
 			return nil, invalid("Value (%s) for parameter iamInstanceProfile is invalid. %v", profileName, err)
 		}
-		if err := checkProfileRole(r, profile); err != nil {
-			return nil, err
+		if !managed {
+			if err := checkProfileRole(r, profile); err != nil {
+				return nil, err
+			}
 		}
 	}
 	sub, primary, err := instanceSubnet(r, in)
@@ -315,6 +325,9 @@ func launchInstance(r request, in *RunInstancesRequest, sub Subnet, primary *Ins
 			Placement: &Placement{AvailabilityZone: sub.AvailabilityZone, AvailabilityZoneId: sub.AvailabilityZoneId, Tenancy: "default"}, SecurityGroups: n.Groups, SourceDestCheck: ptr(true),
 			EbsOptimized: ptr(val(in.EbsOptimized)), EnaSupport: ptr(true), Monitoring: &Monitoring{State: "disabled"}, MetadataOptions: m,
 			KeyName: in.KeyName, Tags: tagged(in.TagSpecifications, "instance"), PlatformDetails: "Linux/UNIX", UsageOperation: "RunInstances"}}
+	if _, managed := r.ctx.Value(scalingLaunchKey{}).(scalingLaunch); managed {
+		v.AutoScalingTemplate = in.LaunchTemplate
+	}
 	v.PrivateDnsNameOptions = &PrivateDnsNameOptionsResponse{HostnameType: "ip-name", EnableResourceNameDnsARecord: ptr(false), EnableResourceNameDnsAAAARecord: ptr(false)}
 	if in.PrivateDnsNameOptions != nil {
 		dns, err := project[PrivateDnsNameOptionsResponse](in.PrivateDnsNameOptions)
@@ -530,6 +543,13 @@ func describeInstanceStatus(r request, in *DescribeInstanceStatusRequest) (*Desc
 		status := "not-applicable"
 		if v.State.Name == "running" {
 			status = "ok"
+			healthy, err := r.s.runtimeHealthy(r.ctx, v.InstanceId)
+			if err != nil {
+				return nil, err
+			}
+			if !healthy {
+				status = "impaired"
+			}
 		}
 		out.InstanceStatuses = append(out.InstanceStatuses, InstanceStatus{InstanceId: v.InstanceId, InstanceState: v.State, AvailabilityZone: v.Placement.AvailabilityZone, AvailabilityZoneId: v.Placement.AvailabilityZoneId,
 			InstanceStatus: &InstanceStatusSummary{Status: status}, SystemStatus: &InstanceStatusSummary{Status: status}})
@@ -542,6 +562,7 @@ func changeInstances(r request, ids []string, action string) ([]InstanceStateCha
 		return nil, invalid("At least one instance ID is required.")
 	}
 	var out []InstanceStateChange
+	managed, _ := r.ctx.Value(scalingChangeKey{}).(bool)
 	now := r.s.now()
 	for _, id := range ids {
 		v, err := get[instanceRecord](r, instances, id)
@@ -558,7 +579,7 @@ func changeInstances(r request, ids []string, action string) ([]InstanceStateCha
 				next = "pending"
 			}
 		case "stop":
-			if v.DisableStop {
+			if v.DisableStop && !managed {
 				return nil, fault("OperationNotPermitted", "The instance '%s' may not be stopped. Modify its 'disableApiStop' instance attribute and try again.", id)
 			}
 			allowed = slices.Contains([]string{"running", "stopping", "stopped", "pending"}, next)
@@ -566,7 +587,7 @@ func changeInstances(r request, ids []string, action string) ([]InstanceStateCha
 				next = "stopping"
 			}
 		case "terminate":
-			if v.DisableTermination {
+			if v.DisableTermination && !managed {
 				return nil, fault("OperationNotPermitted", "The instance '%s' may not be terminated. Modify its 'disableApiTermination' instance attribute and try again.", id)
 			}
 			if next != "terminated" {
