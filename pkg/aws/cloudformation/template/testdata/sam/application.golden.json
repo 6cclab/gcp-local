@@ -1,0 +1,49 @@
+{
+  "Conditions": {
+    "Always": {
+      "Fn::Equals": [
+        "a",
+        "a"
+      ]
+    }
+  },
+  "Resources": {
+    "Configured": {
+      "Condition": "Always",
+      "DependsOn": "Plain",
+      "Properties": {
+        "NotificationARNs": [
+          "arn:aws:sns:us-east-1:123456789012:t"
+        ],
+        "Parameters": {
+          "Size": "4"
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          },
+          {
+            "Key": "team",
+            "Value": "platform"
+          }
+        ],
+        "TemplateURL": "https://s3.amazonaws.com/templates/child.yaml",
+        "TimeoutInMinutes": 3
+      },
+      "Type": "AWS::CloudFormation::Stack"
+    },
+    "Plain": {
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "TemplateURL": "https://s3.amazonaws.com/templates/child.yaml"
+      },
+      "Type": "AWS::CloudFormation::Stack"
+    }
+  }
+}

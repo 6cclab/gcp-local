@@ -55,6 +55,11 @@ type stackInstanceRec struct {
 	StatusReason             string
 	LastOperationId          string
 	Version                  int
+	// OrganizationalUnitId is the unit the instance was deployed through,
+	// for the instances of a service-managed stack set made from units.
+	OrganizationalUnitId string `json:",omitempty"`
+	DriftStatus          string `json:",omitempty"`
+	LastDriftCheck       *time.Time
 }
 
 type operationTarget struct {
@@ -73,6 +78,8 @@ type operationRec struct {
 	Ended                                     *time.Time
 	AdministrationRoleARN, ExecutionRoleName  string
 	Stop                                      bool
+	// Drift is the outcome of a DETECT_DRIFT operation.
+	Drift *driftDetails `json:",omitempty"`
 }
 
 type stackSetRecord struct {
@@ -89,6 +96,11 @@ type stackSetRecord struct {
 	Version                                       int
 	Instances                                     []*stackInstanceRec
 	Operations                                    []*operationRec
+	// Groups are the organizational units instances were created for, which
+	// auto-deployment keeps in step with the units' accounts.
+	Groups []targetGroup `json:",omitempty"`
+	// Drift is the outcome of the last drift detection.
+	Drift *driftDetails `json:",omitempty"`
 }
 
 func (r *stackSetRecord) arn(c protocol.Caller) string {
@@ -102,6 +114,17 @@ func (r *stackSetRecord) instance(account, region string) *stackInstanceRec {
 		}
 	}
 	return nil
+}
+
+// units are the organizational units the stack set has instances for.
+func (r *stackSetRecord) units() []string {
+	var out []string
+	for _, i := range r.Instances {
+		if i.OrganizationalUnitId != "" && !slices.Contains(out, i.OrganizationalUnitId) {
+			out = append(out, i.OrganizationalUnitId)
+		}
+	}
+	return out
 }
 
 func (r *stackSetRecord) operation(id string) *operationRec {
@@ -225,6 +248,11 @@ type stackSetInput struct {
 	OperationPreferences                                 *operationPreferences
 	DeploymentTargets                                    *deploymentTargets
 	Accounts, Regions                                    []string
+	// StackIds, StackIdsUrl and OrganizationalUnitIds name the stacks
+	// ImportStacksToStackSet adopts.
+	StackIds              []string
+	StackIdsUrl           string
+	OrganizationalUnitIds []string
 }
 
 type stackSetID struct{ StackSetId string }
@@ -249,6 +277,9 @@ func (s *Service) createStackSet(ctx context.Context, in *stackSetInput) (*stack
 		return nil, invalid("AutoDeployment can only be set when PermissionModel is SERVICE_MANAGED")
 	case model == "SERVICE_MANAGED" && (in.AdministrationRoleARN != "" || in.ExecutionRoleName != ""):
 		return nil, invalid("AdministrationRoleARN and ExecutionRoleName can only be set when PermissionModel is SELF_MANAGED")
+	}
+	if err := s.authorizeCallAs(ctx, model, in.CallAs); err != nil {
+		return nil, err
 	}
 	p, err := s.parse(ctx, in.TemplateBody, in.TemplateURL, nil, in.StackSetName)
 	if err != nil {
@@ -301,6 +332,9 @@ type stackSetView struct {
 	PermissionModel       string
 	AutoDeployment        *autoDeployment   `json:",omitempty"`
 	ManagedExecution      *managedExecution `json:",omitempty"`
+	OrganizationalUnitIds []string          `json:",omitempty"`
+
+	StackSetDriftDetectionDetails *driftView
 }
 
 type stackSetResult struct{ StackSet stackSetView }
@@ -317,6 +351,7 @@ func (s *Service) describeStackSet(ctx context.Context, in *stackSetInput) (*sta
 		StackSetName: r.StackSetName, StackSetId: r.StackSetId, Description: r.Description, Status: r.Status, TemplateBody: r.TemplateBody,
 		Parameters: r.Parameters, Capabilities: r.Capabilities, Tags: r.Tags, StackSetARN: r.arn(c), AdministrationRoleARN: r.AdministrationRoleARN,
 		ExecutionRoleName: r.ExecutionRoleName, PermissionModel: r.PermissionModel, AutoDeployment: r.AutoDeployment, ManagedExecution: r.ManagedExecution,
+		OrganizationalUnitIds: r.units(), StackSetDriftDetectionDetails: r.Drift.view(),
 	}}, nil
 }
 
@@ -425,7 +460,10 @@ func (s *Service) updateStackSet(ctx context.Context, in *stackSetInput) (*opera
 	if err != nil {
 		return nil, err
 	}
-	targets, _, err := instanceTargets(in, r, true)
+	if err := s.authorizeCallAs(ctx, r.PermissionModel, in.CallAs); err != nil {
+		return nil, err
+	}
+	targets, _, err := s.instanceTargets(ctx, in, r, true, "UPDATE")
 	if err != nil {
 		return nil, err
 	}
@@ -478,28 +516,71 @@ type instanceKey struct{ Account, Region string }
 
 // instanceTargets lists the stack instances an operation covers, region by
 // region as AWS deploys them. For an update with none named it is every
-// instance of the stack set.
-func instanceTargets(in *stackSetInput, r *stackSetRecord, all bool) ([]instanceKey, []string, error) {
-	accounts := in.Accounts
-	if in.DeploymentTargets != nil {
-		if len(in.DeploymentTargets.OrganizationalUnitIds) > 0 || in.DeploymentTargets.AccountsUrl != "" {
-			return nil, nil, invalid("aws-local has no AWS Organizations. Pass DeploymentTargets.Accounts instead.")
+// instance of the stack set. A service-managed stack set can name
+// organizational units: a create resolves them to the accounts they hold now,
+// and an update or delete picks the instances made through them.
+func (s *Service) instanceTargets(ctx context.Context, in *stackSetInput, r *stackSetRecord, all bool, action string) ([]instanceKey, targetPlan, error) {
+	var plan targetPlan
+	accounts := slices.Clone(in.Accounts)
+	var units []string
+	filter := ""
+	if t := in.DeploymentTargets; t != nil {
+		accounts = append(accounts, t.Accounts...)
+		units, filter = t.OrganizationalUnitIds, t.AccountFilterType
+		if len(units) > 0 || t.AccountsUrl != "" {
+			if r.PermissionModel != "SERVICE_MANAGED" {
+				return nil, plan, invalid("DeploymentTargets.OrganizationalUnitIds and AccountsUrl can only be used when PermissionModel is SERVICE_MANAGED")
+			}
 		}
-		accounts = append(slices.Clone(accounts), in.DeploymentTargets.Accounts...)
+		if t.AccountsUrl != "" {
+			listed, err := s.listedAccounts(ctx, t.AccountsUrl)
+			if err != nil {
+				return nil, plan, err
+			}
+			accounts = append(accounts, listed...)
+		}
+	}
+	for _, a := range accounts {
+		if !accountID.MatchString(a) {
+			return nil, plan, invalid("Account %s isn't a 12 digit account ID", a)
+		}
 	}
 	regions := in.Regions
 	if prefs := in.OperationPreferences; prefs != nil && len(prefs.RegionOrder) > 0 {
 		ordered := slices.Clone(prefs.RegionOrder)
 		for _, region := range regions {
 			if !slices.Contains(ordered, region) {
-				return nil, nil, invalid("OperationPreferences.RegionOrder must contain every region of the operation")
+				return nil, plan, invalid("OperationPreferences.RegionOrder must contain every region of the operation")
 			}
 		}
 		regions = slices.DeleteFunc(ordered, func(region string) bool { return !slices.Contains(regions, region) })
 	}
-	for _, a := range accounts {
-		if !accountID.MatchString(a) {
-			return nil, nil, invalid("Account %s isn't a 12 digit account ID", a)
+	if len(units) > 0 {
+		var members map[string]string
+		if action == "CREATE" {
+			var err error
+			if members, err = s.accountsInUnits(ctx, units); err != nil {
+				return nil, plan, err
+			}
+		} else {
+			members = map[string]string{}
+			for _, i := range r.Instances {
+				if slices.Contains(units, i.OrganizationalUnitId) {
+					members[i.Account] = i.OrganizationalUnitId
+				}
+			}
+		}
+		chosen, err := filterAccounts(sortedKeys(members), filter, accounts)
+		if err != nil {
+			return nil, plan, err
+		}
+		if len(chosen) == 0 {
+			return nil, plan, invalid("The organizational units and account filter select no accounts")
+		}
+		accounts = chosen
+		plan.units = members
+		if action == "CREATE" {
+			plan.group = &targetGroup{OrganizationalUnitIds: units, AccountFilterType: filter, Accounts: slices.Clone(in.DeploymentTargets.Accounts), Regions: slices.Clone(regions)}
 		}
 	}
 	if len(accounts) == 0 && len(regions) == 0 && all {
@@ -507,10 +588,10 @@ func instanceTargets(in *stackSetInput, r *stackSetRecord, all bool) ([]instance
 		for _, i := range r.Instances {
 			keys = append(keys, instanceKey{i.Account, i.Region})
 		}
-		return keys, nil, nil
+		return keys, plan, nil
 	}
 	if len(accounts) == 0 || len(regions) == 0 {
-		return nil, nil, invalid("Specify both Accounts (or DeploymentTargets) and Regions")
+		return nil, plan, invalid("Specify both Accounts (or DeploymentTargets) and Regions")
 	}
 	var keys []instanceKey
 	for _, region := range regions {
@@ -520,7 +601,7 @@ func instanceTargets(in *stackSetInput, r *stackSetRecord, all bool) ([]instance
 			}
 		}
 	}
-	return keys, regions, nil
+	return keys, plan, nil
 }
 
 func (s *Service) createStackInstances(ctx context.Context, in *stackInstancesInput) (*operationID, error) {
@@ -531,7 +612,10 @@ func (s *Service) createStackInstances(ctx context.Context, in *stackInstancesIn
 	if err != nil {
 		return nil, err
 	}
-	targets, _, err := instanceTargets(&in.stackSetInput, r, false)
+	if err := s.authorizeCallAs(ctx, r.PermissionModel, in.CallAs); err != nil {
+		return nil, err
+	}
+	targets, plan, err := s.instanceTargets(ctx, &in.stackSetInput, r, false, "CREATE")
 	if err != nil {
 		return nil, err
 	}
@@ -541,9 +625,23 @@ func (s *Service) createStackInstances(ctx context.Context, in *stackInstancesIn
 		}
 	}
 	overrides := in.ParameterOverrides
-	return s.startOperation(c, r, "CREATE", targets, &in.stackSetInput, false, func(set stackSetRecord, key instanceKey, opID string) (string, error) {
+	op, err := s.startOperation(c, r, "CREATE", targets, &in.stackSetInput, false, func(set stackSetRecord, key instanceKey, opID string) (string, error) {
 		return s.instanceCreate(c, set, key, overrides, opID)
 	}, overrides)
+	if err != nil {
+		return nil, err
+	}
+	// startOperation saved the set; record the units for auto-deployment and
+	// the unit each new instance came through.
+	if plan.group != nil {
+		r.Groups = append(r.Groups, *plan.group)
+	}
+	for _, i := range r.Instances {
+		if unit, ok := plan.units[i.Account]; ok && i.LastOperationId == op.OperationId {
+			i.OrganizationalUnitId = unit
+		}
+	}
+	return op, s.saveSet(c, r)
 }
 
 type stackInstancesInput struct {
@@ -560,7 +658,10 @@ func (s *Service) updateStackInstances(ctx context.Context, in *stackInstancesIn
 	if err != nil {
 		return nil, err
 	}
-	targets, _, err := instanceTargets(&in.stackSetInput, r, false)
+	if err := s.authorizeCallAs(ctx, r.PermissionModel, in.CallAs); err != nil {
+		return nil, err
+	}
+	targets, _, err := s.instanceTargets(ctx, &in.stackSetInput, r, false, "UPDATE")
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +687,10 @@ func (s *Service) deleteStackInstances(ctx context.Context, in *stackInstancesIn
 	if err != nil {
 		return nil, err
 	}
-	targets, _, err := instanceTargets(&in.stackSetInput, r, false)
+	if err := s.authorizeCallAs(ctx, r.PermissionModel, in.CallAs); err != nil {
+		return nil, err
+	}
+	targets, _, err := s.instanceTargets(ctx, &in.stackSetInput, r, false, "DELETE")
 	if err != nil {
 		return nil, err
 	}
@@ -596,6 +700,9 @@ func (s *Service) deleteStackInstances(ctx context.Context, in *stackInstancesIn
 		}
 	}
 	retain := in.RetainStacks
+	if in.DeploymentTargets != nil && len(in.DeploymentTargets.OrganizationalUnitIds) > 0 {
+		r.forgetUnits(in.DeploymentTargets.OrganizationalUnitIds, in.Regions)
+	}
 	return s.startOperation(c, r, "DELETE", targets, &in.stackSetInput, retain, func(set stackSetRecord, key instanceKey, _ string) (string, error) {
 		return "", s.instanceDelete(c, set, key, retain)
 	})
@@ -625,7 +732,7 @@ func (s *Service) startOperation(c protocol.Caller, r *stackSetRecord, action st
 		if action == "CREATE" {
 			r.Instances = append(r.Instances, &stackInstanceRec{Account: key.Account, Region: key.Region, DetailedStatus: "PENDING",
 				LastOperationId: id, Overrides: firstOverrides(overrides)})
-		} else if instance := r.instance(key.Account, key.Region); instance != nil {
+		} else if instance := r.instance(key.Account, key.Region); instance != nil && action != "DETECT_DRIFT" {
 			instance.DetailedStatus, instance.LastOperationId = "PENDING", id
 			if action == "UPDATE" && overrides != nil {
 				instance.Overrides = firstOverrides(overrides)
@@ -696,7 +803,7 @@ func (s *Service) runOperation(c protocol.Caller, setID, opID string, targets []
 		}
 		s.withSet(c, setID, func(r *stackSetRecord) {
 			r.operation(opID).Results[i].Status = "RUNNING"
-			if instance := r.instance(key.Account, key.Region); instance != nil {
+			if instance := r.instance(key.Account, key.Region); instance != nil && r.operation(opID).Action != "DETECT_DRIFT" {
 				instance.DetailedStatus = "RUNNING"
 			}
 		})
@@ -712,7 +819,7 @@ func (s *Service) runOperation(c protocol.Caller, setID, opID string, targets []
 			if workErr != nil {
 				result.Status, result.StatusReason = "FAILED", workErr.Error()
 			}
-			if instance == nil {
+			if instance == nil || r.operation(opID).Action == "DETECT_DRIFT" {
 				return
 			}
 			instance.DetailedStatus, instance.StatusReason = result.Status, result.StatusReason
@@ -731,6 +838,10 @@ func (s *Service) runOperation(c protocol.Caller, setID, opID string, targets []
 		op := r.operation(opID)
 		now := s.now()
 		op.Ended = &now
+		if op.Action == "DETECT_DRIFT" {
+			op.Drift = summarizeDrift(r, op, now, stopped, exceeded)
+			r.Drift = op.Drift
+		}
 		switch {
 		case stopped:
 			op.Status = "STOPPED"
@@ -857,7 +968,9 @@ type stackInstanceView struct {
 	StackInstanceStatus         stackInstanceStatus
 	StatusReason                string `json:",omitempty"`
 	DriftStatus                 string
+	LastDriftCheckTimestamp     *protocol.Time
 	LastOperationId             string `json:",omitempty"`
+	OrganizationalUnitId        string `json:",omitempty"`
 }
 
 func instanceView(r *stackSetRecord, i *stackInstanceRec) stackInstanceView {
@@ -866,8 +979,13 @@ func instanceView(r *stackSetRecord, i *stackInstanceRec) stackInstanceView {
 	case i.DetailedStatus == "FAILED" || i.Version != r.Version:
 		status = "OUTDATED"
 	}
-	return stackInstanceView{StackSetId: r.StackSetId, Region: i.Region, Account: i.Account, StackId: i.StackId, ParameterOverrides: i.Overrides,
-		Status: status, StackInstanceStatus: stackInstanceStatus{i.DetailedStatus}, StatusReason: i.StatusReason, DriftStatus: "NOT_CHECKED", LastOperationId: i.LastOperationId}
+	view := stackInstanceView{StackSetId: r.StackSetId, Region: i.Region, Account: i.Account, StackId: i.StackId, ParameterOverrides: i.Overrides,
+		Status: status, StackInstanceStatus: stackInstanceStatus{i.DetailedStatus}, StatusReason: i.StatusReason, DriftStatus: "NOT_CHECKED",
+		LastDriftCheckTimestamp: timePointer(i.LastDriftCheck), LastOperationId: i.LastOperationId, OrganizationalUnitId: i.OrganizationalUnitId}
+	if i.DriftStatus != "" {
+		view.DriftStatus = i.DriftStatus
+	}
+	return view
 }
 
 type instanceResult struct{ StackInstance stackInstanceView }
@@ -935,6 +1053,7 @@ type operationView struct {
 	DeploymentTargets                       *deploymentTargets `json:",omitempty"`
 	StatusReason                            string             `json:",omitempty"`
 	StatusDetails                           operationStatusDetails
+	StackSetDriftDetectionDetails           *driftView `json:",omitempty"`
 }
 
 type operationSummary struct {
@@ -984,7 +1103,7 @@ func (s *Service) describeOperation(ctx context.Context, in *listInputPaged) (*o
 	return &operationResultView{operationView{OperationId: o.OperationId, StackSetId: r.StackSetId, Action: o.Action, Status: o.Status,
 		OperationPreferences: o.Preferences, RetainStacks: o.RetainStacks, AdministrationRoleARN: o.AdministrationRoleARN, ExecutionRoleName: o.ExecutionRoleName,
 		CreationTimestamp: protocol.At(o.Created), EndTimestamp: timePointer(o.Ended), DeploymentTargets: o.Targets, StatusReason: o.StatusReason,
-		StatusDetails: operationStatusDetails{o.failed()}}}, nil
+		StatusDetails: operationStatusDetails{o.failed()}, StackSetDriftDetectionDetails: operationDrift(o)}}, nil
 }
 
 func (s *Service) listOperations(ctx context.Context, in *listInputPaged) (*operationsResult, error) {
@@ -1066,4 +1185,5 @@ func (s *Service) registerStackSets() {
 	protocol.Register(t, "ListStackSetOperations", s.listOperations)
 	protocol.Register(t, "ListStackSetOperationResults", s.listOperationResults)
 	protocol.Register(t, "StopStackSetOperation", s.stopOperation)
+	s.registerStackSetDrift()
 }

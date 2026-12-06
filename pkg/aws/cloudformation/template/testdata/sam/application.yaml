@@ -1,0 +1,18 @@
+Transform: AWS::Serverless-2016-10-31
+Conditions:
+  Always: !Equals [a, a]
+Resources:
+  Plain:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: "https://s3.amazonaws.com/templates/child.yaml"
+  Configured:
+    Type: AWS::Serverless::Application
+    DependsOn: Plain
+    Condition: Always
+    Properties:
+      Location: "https://s3.amazonaws.com/templates/child.yaml"
+      NotificationARNs: ["arn:aws:sns:us-east-1:123456789012:t"]
+      Parameters: {Size: "4"}
+      TimeoutInMinutes: 3
+      Tags: {team: platform}

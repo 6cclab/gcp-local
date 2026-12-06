@@ -8,7 +8,7 @@ import (
 
 var functionProperties = strings.Fields(`Architectures AssumeRolePolicyDocument AutoPublishAlias AutoPublishAliasAllProperties
 	AutoPublishCodeSha256 CodeSigningConfigArn CodeUri DeadLetterQueue Description Environment EphemeralStorage Events
-	FileSystemConfigs FunctionName FunctionUrlConfig Handler ImageConfig ImageUri InlineCode KmsKeyArn Layers LoggingConfig
+	EventInvokeConfig FileSystemConfigs FunctionName FunctionUrlConfig Handler ImageConfig ImageUri InlineCode KmsKeyArn Layers LoggingConfig
 	MemorySize PackageType PermissionsBoundary Policies ProvisionedConcurrencyConfig RecursiveLoop ReservedConcurrentExecutions
 	Role RolePath Runtime RuntimeManagementConfig SnapStart Tags Timeout Tracing VersionDescription VersionDeletionPolicy VpcConfig`)
 
@@ -29,6 +29,8 @@ type fnContext struct {
 	attrs Object
 	// managed policies the events attach to the generated execution role.
 	managed []any
+	// invokePolicies are the inline policies EventInvokeConfig destinations add to the role.
+	invokePolicies []any
 }
 
 func (s *sam) function(id string, r Object) error {
@@ -39,10 +41,8 @@ func (s *sam) function(id string, r Object) error {
 	if err := checkProperties(id, "AWS::Serverless::Function", props, functionProperties...); err != nil {
 		return err
 	}
-	for _, name := range []string{"DeploymentPreference", "EventInvokeConfig"} {
-		if _, ok := props[name]; ok {
-			return samError(id, "aws-local doesn't support the %s property of AWS::Serverless::Function.", name)
-		}
+	if _, ok := props["DeploymentPreference"]; ok {
+		return samError(id, "aws-local doesn't support the DeploymentPreference property of AWS::Serverless::Function. It needs CodeDeploy to shift traffic between versions, and aws-local doesn't emulate CodeDeploy.")
 	}
 	lambda := Object{}
 	for _, name := range functionPassthrough {
@@ -77,15 +77,24 @@ func (s *sam) function(id string, r Object) error {
 		lambda["Role"] = attr(id+"Role", "Arn")
 	}
 
+	var aliasName, aliasID string
 	if alias, ok := props["AutoPublishAlias"]; ok {
 		name, isString := alias.(string)
 		if !isString || name == "" {
 			return samError(id, "AutoPublishAlias must be a plain alias name.")
 		}
-		versionID := id + "Version" + digest10(versionData(lambda, props))
 		if hash, ok := props["AutoPublishCodeSha256"].(string); ok && hash != "" {
-			versionID = id + "Version" + digest10(hash)
+			// Lambda publishes no new version when the code is unchanged, so the hash goes in the description.
+			switch description := lambda["Description"].(type) {
+			case nil:
+				lambda["Description"] = hash
+			case string:
+				lambda["Description"] = description + " " + hash
+			default:
+				lambda["Description"] = Object{"Fn::Join": []any{" ", []any{description, hash}}}
+			}
 		}
+		versionID := id + "Version" + versionHash(lambda, props)
 		version := Object{"FunctionName": ref(id)}
 		if v := props["VersionDescription"]; v != nil {
 			version["Description"] = v
@@ -94,7 +103,7 @@ func (s *sam) function(id string, r Object) error {
 		if policy == nil {
 			policy = "Retain"
 		}
-		aliasID := id + "Alias" + strings.NewReplacer("-", "D", "_", "U").Replace(name)
+		aliasName, aliasID = name, id+"Alias"+strings.NewReplacer("-", "D", "_", "U").Replace(name)
 		aliasProps := Object{"Name": name, "FunctionName": ref(id), "FunctionVersion": attr(versionID, "Version")}
 		if v := props["ProvisionedConcurrencyConfig"]; v != nil {
 			aliasProps["ProvisionedConcurrencyConfig"] = v
@@ -111,6 +120,9 @@ func (s *sam) function(id string, r Object) error {
 	}
 
 	if err := s.functionURL(f, props); err != nil {
+		return err
+	}
+	if err := s.eventInvokeConfig(f, props, aliasName, aliasID); err != nil {
 		return err
 	}
 	events := obj(props["Events"])
@@ -133,20 +145,44 @@ func (s *sam) function(id string, r Object) error {
 	return s.add(id, "AWS::Lambda::Function", lambda, attributes(r, mainAttributes...))
 }
 
-func versionData(lambda, props Object) Object {
-	data := Object{}
-	for k, v := range obj(lambda["Code"]) {
-		data[k] = v
+// versionHash is the suffix of a function version's logical ID, as the SAM
+// translator makes it. It is AutoPublishCodeSha256's first ten characters
+// when the template gives one. Otherwise it hashes the function's code
+// location, environment and memory size (and SnapStart, when on), or, with
+// AutoPublishAliasAllProperties, all of the function's properties.
+func versionHash(lambda, props Object) string {
+	if hash, ok := props["AutoPublishCodeSha256"].(string); ok && hash != "" {
+		return hash[:min(10, len(hash))]
 	}
-	if env := obj(lambda["Environment"]); env != nil {
-		for k, v := range env {
+	var data Object
+	if all, _ := props["AutoPublishAliasAllProperties"].(bool); all {
+		// The role SAM generates is made after the version, so it isn't hashed.
+		data = Object{}
+		for k, v := range lambda {
 			data[k] = v
 		}
+		if props["Role"] == nil {
+			delete(data, "Role")
+		}
+	} else {
+		data = Object{}
+		for k, v := range obj(lambda["Code"]) {
+			data[k] = v
+		}
+		for k, v := range obj(lambda["Environment"]) {
+			data[k] = v
+		}
+		if memory := lambda["MemorySize"]; memory != nil && memory != 0 && memory != 0.0 {
+			data["MemorySize"] = memory
+		}
+		if snap := obj(lambda["SnapStart"]); snap != nil && snap["ApplyOn"] != nil && snap["ApplyOn"] != "None" {
+			data["SnapStart"] = snap
+		}
 	}
-	if lambda["MemorySize"] != nil {
-		data["MemorySize"] = lambda["MemorySize"]
+	if len(data) == 0 {
+		return ""
 	}
-	return data
+	return digest10(data)
 }
 
 func functionCode(id string, props Object) (Object, error) {
@@ -220,6 +256,7 @@ func (s *sam) executionRole(f *fnContext, props, lambda Object) (Object, error) 
 			"Version": "2012-10-17", "Statement": []any{Object{"Action": action, "Resource": dlq["TargetArn"], "Effect": "Allow"}},
 		}})
 	}
+	inline = append(inline, f.invokePolicies...)
 	roleID := f.id + "Role"
 	managed, inline, err := s.rolePolicies(f.id, roleID, props["Policies"], managed, inline)
 	if err != nil {

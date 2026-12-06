@@ -1,0 +1,10 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Http:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Domain:
+        DomainName: http.example.com
+        CertificateArn: arn:aws:acm:us-east-1:123456789012:certificate/abc
+        BasePath: v2
+        Route53: {HostedZoneName: example.com.}

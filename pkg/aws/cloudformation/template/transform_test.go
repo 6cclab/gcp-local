@@ -166,7 +166,7 @@ func TestSAMRejectsWhatItDoesNotEmulate(t *testing.T) {
 		"property": "Resources: {Fn: {Type: AWS::Serverless::Function, Properties: {Handler: a.b, Runtime: x, InlineCode: x, DeploymentPreference: {Type: Linear10PercentEvery1Minute}}}}",
 		"unknown":  "Resources: {Fn: {Type: AWS::Serverless::Function, Properties: {Handler: a.b, Runtime: x, InlineCode: x, Nope: 1}}}",
 		"event":    "Resources: {Fn: {Type: AWS::Serverless::Function, Properties: {Handler: a.b, Runtime: x, InlineCode: x, Events: {E: {Type: IoTRule, Properties: {}}}}}}",
-		"type":     "Resources: {App: {Type: AWS::Serverless::Application, Properties: {Location: x}}}",
+		"type":     "Resources: {App: {Type: AWS::Serverless::Application, Properties: {Location: {ApplicationId: arn, SemanticVersion: 1.0.0}}}}",
 		"api":      "Resources: {Api: {Type: AWS::Serverless::Api, Properties: {StageName: p, Auth: {DefaultAuthorizer: x}}}}",
 	} {
 		if _, err := Transform("Transform: AWS::Serverless-2016-10-31\n"+body, TransformOptions{}); err == nil || !strings.Contains(err.Error(), "Invalid Serverless Application Specification document") {

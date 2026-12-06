@@ -31,6 +31,8 @@ func init() {
 		}
 		s.OnTick(svc)
 		s.Targets.Register("lambda", svc)
+		// Destinations of async invocations; without this they only work with IAM enforcement on.
+		svc.SetDestinationTargets(s.Targets)
 		s.OnClose(svc.Close)
 		s.Provide("lambda", svc)
 		return nil

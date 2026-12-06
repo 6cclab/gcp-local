@@ -98,7 +98,7 @@ func versionID(n int) string { return fmt.Sprintf("%08d", n) }
 
 // builtInTypes are the resource types aws-local creates, as public types.
 func builtInTypes(c protocol.Caller, now time.Time) []*registeredType {
-	kinds := append(providers.Kinds(), "AWS::CloudFormation::Stack", "AWS::CloudFormation::WaitCondition", "AWS::CloudFormation::WaitConditionHandle", "AWS::CloudFormation::CustomResource")
+	kinds := append(providers.Kinds(), "AWS::CloudFormation::Stack", "AWS::CloudFormation::WaitCondition", "AWS::CloudFormation::WaitConditionHandle", "AWS::CloudFormation::CustomResource", macroKind)
 	slices.Sort(kinds)
 	var out []*registeredType
 	for _, kind := range kinds {

@@ -1,0 +1,46 @@
+# Logical IDs with a hash: <Function>Version<hash>.
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Zipped:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      CodeUri: s3://code-bucket/zipped.zip
+      MemorySize: 256
+      Environment:
+        Variables: {STAGE: prod, NAME: "café <&>"}
+      AutoPublishAlias: live
+  Versioned:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      CodeUri: {Bucket: code-bucket, Key: versioned.zip, Version: abc123}
+      AutoPublishAlias: stable
+      VersionDescription: first
+  Pinned:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      InlineCode: "def handler(e, c): return e"
+      AutoPublishAlias: pinned
+      AutoPublishCodeSha256: 0123456789abcdef0123456789abcdef
+  Everything:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      CodeUri: s3://code-bucket/everything.zip
+      Timeout: 9
+      AutoPublishAlias: all
+      AutoPublishAliasAllProperties: true
+  Snapped:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: java21
+      Handler: index.handler
+      CodeUri: s3://code-bucket/snapped.zip
+      SnapStart: {ApplyOn: PublishedVersions}
+      AutoPublishAlias: snap

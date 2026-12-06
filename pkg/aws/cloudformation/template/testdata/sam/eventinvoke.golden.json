@@ -1,0 +1,315 @@
+{
+  "Resources": {
+    "Fn": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "DeadLetterConfig": {
+          "TargetArn": "arn:aws:sqs:us-east-1:123456789012:dlq"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "FnRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "FnEventInvokeConfig": {
+      "Properties": {
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": {
+              "Fn::GetAtt": [
+                "FnEventInvokeConfigOnFailureQueue",
+                "Arn"
+              ]
+            }
+          },
+          "OnSuccess": {
+            "Destination": {
+              "Fn::GetAtt": [
+                "Other",
+                "Arn"
+              ]
+            }
+          }
+        },
+        "FunctionName": {
+          "Ref": "Fn"
+        },
+        "MaximumEventAgeInSeconds": 600,
+        "MaximumRetryAttempts": 0,
+        "Qualifier": "$LATEST"
+      },
+      "Type": "AWS::Lambda::EventInvokeConfig"
+    },
+    "FnEventInvokeConfigOnFailureQueue": {
+      "Properties": {},
+      "Type": "AWS::SQS::Queue"
+    },
+    "FnRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Policies": [
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "sqs:SendMessage",
+                  "Effect": "Allow",
+                  "Resource": "arn:aws:sqs:us-east-1:123456789012:dlq"
+                }
+              ],
+              "Version": "2012-10-17"
+            },
+            "PolicyName": "DeadLetterQueuePolicy"
+          },
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "lambda:InvokeFunction",
+                  "Effect": "Allow",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Other",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            },
+            "PolicyName": "FnEventInvokeConfigOnSuccessLambdaPolicy"
+          },
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "sqs:SendMessage",
+                  "Effect": "Allow",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "FnEventInvokeConfigOnFailureQueue",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            },
+            "PolicyName": "FnEventInvokeConfigOnFailureSQSPolicy"
+          },
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "s3:*",
+                  "Effect": "Allow",
+                  "Resource": "*"
+                }
+              ]
+            },
+            "PolicyName": "FnRolePolicy0"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "Other": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "OtherRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "OtherAliaslive": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Other"
+        },
+        "FunctionVersion": {
+          "Fn::GetAtt": [
+            "OtherVersion2eca00dece",
+            "Version"
+          ]
+        },
+        "Name": "live"
+      },
+      "Type": "AWS::Lambda::Alias"
+    },
+    "OtherEventInvokeConfig": {
+      "DependsOn": [
+        "OtherAliaslive"
+      ],
+      "Properties": {
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": "arn:aws:events:us-east-1:123456789012:event-bus/default"
+          },
+          "OnSuccess": {
+            "Destination": {
+              "Ref": "OtherEventInvokeConfigOnSuccessTopic"
+            }
+          }
+        },
+        "FunctionName": {
+          "Ref": "Other"
+        },
+        "MaximumRetryAttempts": 1,
+        "Qualifier": "live"
+      },
+      "Type": "AWS::Lambda::EventInvokeConfig"
+    },
+    "OtherEventInvokeConfigOnSuccessTopic": {
+      "Properties": {},
+      "Type": "AWS::SNS::Topic"
+    },
+    "OtherRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Policies": [
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "sns:publish",
+                  "Effect": "Allow",
+                  "Resource": {
+                    "Ref": "OtherEventInvokeConfigOnSuccessTopic"
+                  }
+                }
+              ]
+            },
+            "PolicyName": "OtherEventInvokeConfigOnSuccessSNSPolicy"
+          },
+          {
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Action": "events:PutEvents",
+                  "Effect": "Allow",
+                  "Resource": "arn:aws:events:us-east-1:123456789012:event-bus/default"
+                }
+              ]
+            },
+            "PolicyName": "OtherEventInvokeConfigOnFailureEventBridgePolicy"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "OtherVersion2eca00dece": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Other"
+        }
+      },
+      "Type": "AWS::Lambda::Version"
+    },
+    "OwnRole": {
+      "Properties": {
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::123456789012:role/mine",
+        "Runtime": "python3.13",
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "OwnRoleEventInvokeConfig": {
+      "Properties": {
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": "arn:aws:sns:us-east-1:123456789012:t"
+          }
+        },
+        "FunctionName": {
+          "Ref": "OwnRole"
+        },
+        "Qualifier": "$LATEST"
+      },
+      "Type": "AWS::Lambda::EventInvokeConfig"
+    }
+  }
+}
