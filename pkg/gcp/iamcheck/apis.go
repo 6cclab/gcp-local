@@ -189,8 +189,8 @@ var apis = func() map[string]*api {
 	}}, "google.firestore.admin.v1.FirestoreAdmin", "google.datastore.admin.v1.DatastoreAdmin")
 
 	group(&api{
-		prefix: "bigtable", collections: []string{"instances", "tables", "backups"},
-		iam: map[string]string{"instances": "bigtable.instances", "tables": "bigtable.tables", "backups": "bigtable.backups"},
+		prefix: "bigtable", collections: []string{"instances", "tables", "authorizedViews", "backups"},
+		iam: map[string]string{"instances": "bigtable.instances", "tables": "bigtable.tables", "authorizedViews": "bigtable.authorizedViews", "backups": "bigtable.backups"},
 		over: map[string]string{
 			"PartialUpdateCluster": "bigtable.clusters.update", "PartialUpdateInstance": "bigtable.instances.update",
 			"CheckConsistency": "bigtable.tables.checkConsistency", "GenerateConsistencyToken": "bigtable.tables.generateConsistencyToken",

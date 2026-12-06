@@ -561,14 +561,16 @@ Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lack
   and when gcp-local stops, then loaded back once the databases exist again, in both SQL dialects.
   If gcp-local is killed instead of stopped, the last few seconds of writes are lost. Saving 10,000
   rows took about 0.1 s and loading them 0.4 s (5 columns, 1.5 MB). Snapshots include the rows.
-- Updating an instance (a label, display name or node count), which Terraform does. gcp-local
-  keeps the instance's settings; the emulator doesn't use them.
-- IAM policies on instances and databases, over REST, for `google_spanner_instance_iam_*` and
-  `google_spanner_database_iam_*`. They're stored and returned, and checked when
-  [IAM is enforced](#enforcing-iam).
+- Common regional and multi-region instance configs, plus stored custom configs. Instance
+  updates and moves preserve the selected config while the emulator uses a single local
+  placement. Instance lists support `name:`, `labels.KEY:` and `state:` filters.
+- IAM policies on instances, databases and backups over gRPC and REST. Resource-level grants
+  count when [IAM is enforced](#enforcing-iam).
+- Backups capture the database DDL and rows. You can copy a backup, change its expiration, and
+  restore it to a new database. Backup schedules run in UTC and expired backups are removed
+  according to the local service clock.
 
-Any instance config name works (`regional-europe-west1`), and the instance has one emulator-sized
-capacity whatever its nodes. [BRIEF.md](BRIEF.md) lists what isn't emulated.
+[BRIEF.md](BRIEF.md) lists the remaining emulator limits.
 
 ## Bigtable
 
@@ -586,6 +588,15 @@ the Instance Admin API itself:
   once the tables exist. A kill instead of a stop loses the last few seconds of writes. Saving or
   loading 10,000 rows took under 0.1 s. Snapshots include the rows.
 - Tables need an instance, as in Bigtable: create it with Terraform or `InstanceAdminClient` first.
+
+- Backups and snapshots capture schema and cells with their timestamps. Restore creates a
+  new table. Automated backup policies and expiration use the local service clock.
+- Authorized views restrict rows by prefix and cells by family and qualifier. Requests for
+  rows or mutations outside the subset return `PERMISSION_DENIED`. Table, authorized-view
+  and backup IAM policies count when [IAM is enforced](#enforcing-iam).
+- Change streams expose one partition per table and retain writes received by the proxy for the
+  configured duration. Logical-view SQL, materialized-view SQL, schema bundles and row key
+  schemas are stored definitions. The emulator does not execute Bigtable SQL or materialize views.
 
 Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `gcp-local terraform` sets it for
 Terraform, since the provider reaches instances and tables over gRPC.
