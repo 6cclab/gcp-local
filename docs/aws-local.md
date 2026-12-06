@@ -193,9 +193,15 @@ the acceptance tests in `cmd/aws-local` check that.
 
 ## The console
 
-`http://localhost:4566/_aws-local/` opens the console. gcp-local serves the same app, and the cloud
-picker in the top bar switches between them: it opens the other cloud's console, or says that cloud
-isn't running and how to start it. The account and region pickers set the scope.
+`http://localhost:4566/_aws-local/` opens the console. gcp-local serves the same app. It opens on a
+page that lists every account of aws-local and every project of gcp-local, with a search box; an
+account opens in the console's default region. A cloud that isn't running shows the command that
+starts it, with a copy button, and the page looks again when you return to the window. The logo goes
+to this page.
+
+The Cloud menu in the top bar switches between the two: it opens the other cloud's console at its
+default project or account, or shows the command that starts it, and links to the page of all
+projects and accounts. The account and region pickers set the scope.
 
 - **Overview**: the services, resource counts, errors in logs in the last hour, and container and state-directory metrics.
 - **Resources**: list, open, edit in place or as JSON, create and delete. Changes run the service's

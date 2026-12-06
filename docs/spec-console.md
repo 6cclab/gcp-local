@@ -31,6 +31,14 @@ browser ── /_gcp-local/            SPA (static files embedded in the binary)
   - `GET services`: name, port, URL and status of each running service (from the run state and each
     server's health endpoint, as `gcp-local status` does).
   - `GET projects`: the projects that have state, and the default one.
+  - `GET clouds`: both consoles (`gcp`, `aws`), for the top bar's Cloud menu and the picker page:
+    `name`, `title`, `current` (the console that answered), `running`, `url` and `command` (what
+    starts it). A running cloud also has `scopes`, where its console can open: for this console, its
+    own list (GCP's `projects` and `default`, AWS's `accounts`, `defaultAccount` and
+    `defaultRegion`); for the other, what that console's `api/v1/projects` or `api/v1/accounts`
+    answers. The other cloud counts as running when its health endpoint answers with the pid in its
+    run state. `scopes` is left out when the cloud isn't running or its list can't be read
+    (`pkg/console/clouds.go`).
   - `GET projects/P/summary`: what each service holds for a project, with the facts its API
     doesn't return (a subscription's backlog, a trigger's deliveries, a SQL instance's address): the
     old dashboard's data as JSON. The overview's resource counts come from it.
@@ -81,6 +89,11 @@ As drawn in the studio, one route each:
 6. **Invoke** (functions and Cloud Run services): send an event or request, see the result, the
    call's log entries and recent calls.
 7. **Logs** (`/projects/P/logs`): Logging filter, entries, one entry's JSON.
+8. **Projects and accounts** (the console root): the picker page. It lists the projects and accounts
+   from `GET clouds` with a search box; an AWS account opens in its console's default region. A
+   cloud that isn't running shows its start command, and the page reloads the list when the window
+   regains focus. The top bar's Cloud menu opens the other cloud's default project or account
+   (its root if `scopes` is missing) and links here, as the logo does.
 
 Curated forms and actions, first round: Cloud Storage (buckets; objects: browse, upload, download,
 delete), Pub/Sub (publish, pull, ack), Secret Manager (add and read versions), Cloud Run jobs (run,
