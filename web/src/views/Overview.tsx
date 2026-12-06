@@ -196,7 +196,7 @@ export function Overview() {
               <CardTitle>Containers</CardTitle>
               <CardDescription className="ml-auto">{containers.length} running, by memory</CardDescription>
             </CardHeader>
-            {metrics.data?.dockerError && <Empty tone="error" role={undefined}>{metrics.data.dockerError}</Empty>}
+            {metrics.data?.dockerError && <Empty tone="error">{metrics.data.dockerError}</Empty>}
             {!metrics.data?.dockerError && containers.length === 0 && <Empty>No containers yet. Emulators and functions start with their first request.</Empty>}
             {containers.slice(0, 7).map((c) => (
               <div key={c.name} className="grid h-[38px] grid-cols-[minmax(0,1fr)_52px_60px] items-center gap-3 border-b px-4 last:border-b-0" title={c.name}>
@@ -224,7 +224,7 @@ export function Overview() {
                 <LogLine key={e.id || i} time={clock(e.at)} source={e.source}>{e.text}</LogLine>
               ))}
               {recent.data && recent.data.length === 0 && <Empty><span>No log entries in {scopeLabel(scope)} yet.</span></Empty>}
-              {recent.error && <Empty tone="error" role={undefined}>{recent.error}</Empty>}
+              {recent.error && <Empty tone="error">{recent.error}</Empty>}
             </CardContent>
           </Card>
         </div>

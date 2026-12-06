@@ -3,19 +3,19 @@
 // design-studio: local-stack / Console {"screen":"home"}
 // design-studio: local-stack / Console {"screen":"home-aws-off"}
 
-import { Building2Icon, ChevronRightIcon, CopyIcon, SearchIcon } from "lucide-react";
+import { Building2Icon, ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useFetch } from "../api";
 import { cardMatches, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
 import { CloudTile } from "@/components/cloud-tile";
+import { CopyCommand } from "@/components/copy-command";
 import { Page } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { navigate, notify } from "../ui";
+import { navigate } from "../ui";
 
 export function Picker() {
   const clouds = useFetch(() => api<CloudInfo[]>("clouds"), []);
@@ -37,7 +37,7 @@ export function Picker() {
           <CloudGroup key={c.name} c={c} q={q} />
         ))}
         {clouds.loading && !clouds.data && <Empty className="p-0 text-base">Loading…</Empty>}
-        {clouds.error && <Empty tone="error" className="p-0" role={undefined}>{clouds.error}</Empty>}
+        {clouds.error && <Empty tone="error" className="p-0">{clouds.error}</Empty>}
       </div>
     </Page>
   );
@@ -66,7 +66,7 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
           <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
             <span className="flex items-center gap-2 text-md/[normal] font-semibold text-foreground">{cloudNames[c.name].binary} isn't running</span>
             <span className="text-base/[normal] text-muted-foreground">Start it in a terminal, and its {kind} show here when you come back.</span>
-            <StartCommand text={c.command} />
+            <CopyCommand text={c.command} className="max-w-[320px]" />
           </span>
         </Card>
       ) : all.length === 0 ? (
@@ -118,22 +118,5 @@ function ScopeLink({ c, card }: { c: CloudInfo; card: ScopeCard }) {
         <ChevronRightIcon size={16} />
       </span>
     </a>
-  );
-}
-
-function StartCommand({ text }: { text: string }) {
-  const copy = () =>
-    navigator.clipboard.writeText(text).then(
-      () => notify(`Copied ${text}.`),
-      (e) => notify(`Couldn't copy: ${(e as Error).message}`, true),
-    );
-  return (
-    <span className="mt-2 flex h-8 max-w-[320px] items-center gap-2 rounded-[7px] bg-background pr-1 pl-2.5 font-mono text-sm/[normal] text-foreground ring-1 ring-border ring-inset">
-      <span className="text-faint">$</span>
-      {text}
-      <Button variant="secondary" size="icon-sm" className="ml-auto rounded-[5px] border-0 p-0 [&_svg]:size-[13px] [&_svg]:text-muted-foreground hover:bg-secondary hover:[&_svg]:text-foreground" onClick={copy} title="Copy" aria-label={`Copy ${text}`}>
-        <CopyIcon data-icon="inline-end" />
-      </Button>
-    </span>
   );
 }

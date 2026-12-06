@@ -1,7 +1,5 @@
-// Shared pieces: links that route without a reload, the toast, and the
-// dialog.
+// Shared pieces: links that route without a reload, and the toast.
 
-import { CopyIcon } from "lucide-react";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { toast } from "@/components/ui/toast";
 import { href, type Route } from "./lib/routes";
@@ -49,26 +47,3 @@ export function notify(text: string, bad = false) {
   toast.add({ title: text, type: bad ? "error" : undefined, priority: bad ? "high" : "low", timeout: bad ? 8000 : 3000 });
 }
 
-/** A command to run in a terminal, with a button that copies it. */
-export function Command({ text }: { text: string }) {
-  const copy = () =>
-    navigator.clipboard.writeText(text).then(
-      () => notify(`Copied ${text}.`),
-      (e) => notify(`Couldn't copy: ${(e as Error).message}`, true),
-    );
-  return (
-    <span className="cmd">
-      <span className="faint">$</span>
-      {text}
-      <button className="copy" onClick={copy} title="Copy" aria-label={`Copy ${text}`}>
-        <CopyIcon size={13} />
-      </button>
-    </span>
-  );
-}
-
-export function Loading({ error, loading }: { error?: string; loading: boolean }) {
-  if (error) return <div className="empty err">{error}</div>;
-  if (loading) return <div className="empty">Loading…</div>;
-  return null;
-}

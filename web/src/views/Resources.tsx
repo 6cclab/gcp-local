@@ -107,7 +107,7 @@ function Datastore() {
         description={`${kinds.length} kinds with entities. Read and write entities with the Datastore client libraries.`}
       />
       <Card className="flex-none">
-        {summary.loading && <Empty>Loading…</Empty>}
+        {summary.loading && !summary.error && <Empty>Loading…</Empty>}
         {summary.error && <Empty tone="error">{summary.error}</Empty>}
         {summary.data?.Datastore?.Error && <Empty tone="error">{summary.data.Datastore.Error}</Empty>}
         {kinds.length > 0 && (

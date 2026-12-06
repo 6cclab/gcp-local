@@ -13,13 +13,14 @@ import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/r
 import { serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
 import { CloudTile } from "@/components/cloud-tile";
+import { CopyCommand } from "@/components/copy-command";
 import { Page } from "@/components/page";
 import { Empty } from "@/components/ui/empty";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { Command, Link, navigate, routeClick, useLocation } from "./ui";
+import { Link, navigate, routeClick, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
@@ -157,7 +158,7 @@ export function App() {
         <Picker />
       ) : failed ? (
         <Page>
-          <Empty tone="error" className="p-0" role={undefined}>
+          <Empty tone="error" className="p-0">
             <span>The console couldn't reach {cloudNames[cloud].binary}: {failed}</span>
           </Empty>
         </Page>
@@ -338,7 +339,7 @@ function CloudRow({ c }: { c: CloudInfo }) {
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         {name}
         <span className="mt-0.5 text-sm text-muted-foreground">Start it in a terminal, then pick it here.</span>
-        <Command text={c.command} />
+        <CopyCommand text={c.command} />
       </span>
     </DropdownMenuItem>
   );

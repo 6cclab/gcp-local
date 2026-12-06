@@ -45,7 +45,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
         actions={<Button onClick={() => setRules(true)}>Rules</Button>}
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-        <Card aria-label="Children">
+        <Card>
           <CardHeader>
             <CardTitle>Children</CardTitle>
             {node.data !== undefined && <span className="font-mono text-xs text-faint">{all.length > limit ? `first ${limit} keys` : keys(rows.length)}</span>}
@@ -63,7 +63,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
           </CardHeader>
           <CardContent>
             {rows.length > 0 && (
-              <Table aria-label="Keys">
+              <Table aria-label="Children">
                 <colgroup>
                   <col className="w-[40px]" />
                   <col className="w-[142px]" />

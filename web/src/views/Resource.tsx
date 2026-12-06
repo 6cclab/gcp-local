@@ -468,7 +468,7 @@ function Activity({ service, type: t, id, item }: { service: string; type: Type;
         </CardHeader>
         <CardContent>
           {!filter && <Empty>gcp-local doesn't write log entries for {typeTitle(t)}.</Empty>}
-          {entries.loading && <Empty>Loading…</Empty>}
+          {entries.loading && !entries.error && <Empty>Loading…</Empty>}
           {entries.error && <Empty tone="error">{entries.error}</Empty>}
           {(entries.data?.entries ?? []).map((e, i) => (
             <LogLine key={e.insertId ?? i} time={clock(e.timestamp)} source={source(e)}>{message(e)}</LogLine>
@@ -502,7 +502,7 @@ function AwsActivity({ group }: { group: string }) {
           <Link to={{ page: "logs", scope, filter: "" }} className="ml-auto font-mono text-xs text-faint">Open in Logs</Link>
         </CardHeader>
         <CardContent>
-          {entries.loading && <Empty>Loading…</Empty>}
+          {entries.loading && !entries.error && <Empty>Loading…</Empty>}
           {entries.error && <Empty tone="error">{entries.error}</Empty>}
           {(entries.data?.entries ?? []).map((e) => (
             <LogLine key={e.id} time={clock(new Date(e.timestamp).toISOString())} source={e.stream}>{e.message.replace(/\s+$/, "")}</LogLine>

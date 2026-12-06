@@ -22,7 +22,7 @@ export function BillingSpend() {
           <Button onClick={spend.reload}>Refresh spend</Button>
         </CardAction>
       </CardHeader>
-      {spend.error && <Empty tone="error" className="p-0" role={undefined}>{spend.error}</Empty>}
+      {spend.error && <Empty tone="error" className="p-0">{spend.error}</Empty>}
       {spend.loading && !spend.data && <Empty className="p-0 text-base">Loading spend…</Empty>}
       {spend.data && (spend.data.length === 0 ? <Empty className="p-0 text-base">No spend recorded.</Empty> : (
         <table aria-label="Estimated spend" className="w-full text-left">

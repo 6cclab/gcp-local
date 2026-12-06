@@ -2,7 +2,7 @@
 // new one. What differs between stores is how the value is read and written.
 
 import { DownloadIcon, UploadIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -22,6 +22,7 @@ export function ValueEditor({ read, write, valueLabel, savedMessage }: {
 }) {
   const [value, setValue] = useState<string | null>(null);
   const [next, setNext] = useState("");
+  const id = useId();
   const get = async () => {
     const out = await attempt(read);
     if (out !== undefined) setValue(out);
@@ -52,8 +53,8 @@ export function ValueEditor({ read, write, valueLabel, savedMessage }: {
         <FieldGroup>
           {value !== null && <pre aria-label={valueLabel} className="m-0 overflow-hidden px-4 py-3 font-mono text-sm/5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{value}</pre>}
           <Field>
-            <FieldLabel htmlFor="new-value">new value</FieldLabel>
-            <Textarea id="new-value" rows={3} value={next} onChange={(e) => setNext(e.target.value)} />
+            <FieldLabel htmlFor={id}>new value</FieldLabel>
+            <Textarea id={id} rows={3} value={next} onChange={(e) => setNext(e.target.value)} />
           </Field>
           <Button variant="default" size="block" disabled={next === ""} onClick={put}>
             Save value

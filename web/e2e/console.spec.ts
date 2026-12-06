@@ -102,7 +102,7 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   const file = { u_1041: { name: "Ada", plan: "pro" }, u_1042: { name: "Lin", plan: "free" } };
   // The first request starts the emulator.
   await page.goto(url(`/projects/my-project/database/data?path=${node}`));
-  await expect(page.getByLabel("Children")).toContainText(`No data at /${node}`);
+  await expect(page.getByText(`No data at /${node}`)).toBeVisible();
   await page.getByRole("button", { name: "Import JSON" }).click();
   await page.getByLabel("JSON file to import").setInputFiles({ name: "users.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.getByRole("dialog", { name: `Import JSON into /${node}` })).toContainText("u_1041 to u_1042");

@@ -365,7 +365,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
           </CardAction>
         </CardHeader>
         <CardContent>
-          {items.loading && <Empty>Loading…</Empty>}
+          {items.loading && !items.error && <Empty>Loading…</Empty>}
           {items.error && <Empty tone="error">{items.error}</Empty>}
           {rows.length > 0 && (
             <Table aria-label={`Items in ${table}`}>

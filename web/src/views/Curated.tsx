@@ -24,7 +24,7 @@ import { type Field as BQField, type Row as BQRow, resultTable, rowCount } from 
 import type { Params } from "../lib/catalog";
 import { clock, when } from "../lib/logs";
 import { decodeText, encodeText, parsePairs } from "../lib/text";
-import { navigate, notify } from "../ui";
+import { Link, notify } from "../ui";
 
 interface Received {
   ackId: string;
@@ -167,7 +167,7 @@ export function Versions({ secret }: { secret: string }) {
         <CardDescription className="ml-auto">{versions.length}</CardDescription>
       </CardHeader>
       <CardContent>
-        {list.loading && <Empty>Loading…</Empty>}
+        {list.loading && !list.error && <Empty>Loading…</Empty>}
         {list.error && <Empty tone="error">{list.error}</Empty>}
         {versions.map((v) => (
           <div key={v.name} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3">
@@ -238,7 +238,7 @@ export function JobRuns({ job, params }: { job: string; params: Params }) {
         </CardAction>
       </CardHeader>
       <CardContent>
-        {list.loading && <Empty>Loading…</Empty>}
+        {list.loading && !list.error && <Empty>Loading…</Empty>}
         {list.error && <Empty tone="error">{list.error}</Empty>}
         {executions.length > 0 && (
           <Table aria-label="Executions">
@@ -253,13 +253,14 @@ export function JobRuns({ job, params }: { job: string; params: Params }) {
                 const status: [string, "info" | "destructive" | "ok" | "outline"] = x.runningCount ? ["running", "info"] : x.failedCount ? ["failed", "destructive"] : x.completionTime ? ["succeeded", "ok"] : ["starting", "outline"];
                 const eid = x.name.split("/").pop()!;
                 return (
-                  <TableRow
-                    key={x.name}
-                    className="cursor-pointer hover:bg-accent"
-                    onClick={() => navigate({ page: "resource", scope, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" })}
-                  >
+                  // The ID is a real link (keyboard, open in a new tab), stretched over the row.
+                  <TableRow key={x.name} className="relative hover:bg-accent">
                     <TableCell className="font-mono text-faint">{clock(x.createTime)}</TableCell>
-                    <TableCell className="font-mono">{eid}</TableCell>
+                    <TableCell className="font-mono">
+                      <Link to={{ page: "resource", scope, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" }} className="after:absolute after:inset-0">
+                        {eid}
+                      </Link>
+                    </TableCell>
                     <TableCell>
                       <Badge variant={status[1]}>{status[0]}</Badge>
                     </TableCell>
@@ -366,7 +367,7 @@ export function TableRows({ project, dataset, table, fields }: { project: string
         <CardTitle>Rows</CardTitle>
         {shown && <CardDescription className="ml-auto">{rowCount(shown.rows.length, res.data?.totalRows)}</CardDescription>}
       </CardHeader>
-      {res.loading && <Empty>Loading…</Empty>}
+      {res.loading && !res.error && <Empty>Loading…</Empty>}
       {res.error && <Empty tone="error">{res.error}</Empty>}
       {shown && shown.rows.length === 0 && <Empty>No rows yet. Stream rows in, or load them from Cloud Storage.</Empty>}
       {shown && shown.rows.length > 0 && <Rows header={shown.header} rows={shown.rows} />}
@@ -405,7 +406,7 @@ export function Incidents({ policy }: { policy: string }) {
         </CardAction>
       </CardHeader>
       <CardContent>
-        {list.loading && <Empty>Loading…</Empty>}
+        {list.loading && !list.error && <Empty>Loading…</Empty>}
         {list.error && <Empty tone="error">{list.error}</Empty>}
         {(list.data ?? []).length > 0 && (
           <Table aria-label="Incidents">
@@ -432,7 +433,7 @@ export function Incidents({ policy }: { policy: string }) {
       <CardHeader>
         <CardTitle>Notification outbox</CardTitle>
       </CardHeader>
-      {outbox.loading && <Empty>Loading…</Empty>}
+      {outbox.loading && !outbox.error && <Empty>Loading…</Empty>}
       {outbox.error && <Empty tone="error">{outbox.error}</Empty>}
       {outbox.data?.map((item) => (
         <details key={item.id}>
