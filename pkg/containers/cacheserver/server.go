@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"strings"
@@ -24,6 +25,7 @@ type Config struct {
 	StrictPort                                                bool
 	Args                                                      []string
 	ACLUsers                                                  []ACLUser
+	Mounts                                                    map[string]string
 }
 
 type Server struct {
@@ -58,7 +60,11 @@ func (s Server) Start(ctx context.Context, cfg Config) (string, error) {
 			if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 				return "", err
 			}
-			c.Mounts = map[string]string{cfg.DataDir: "/data"}
+			c.Mounts = maps.Clone(cfg.Mounts)
+			if c.Mounts == nil {
+				c.Mounts = map[string]string{}
+			}
+			c.Mounts[cfg.DataDir] = "/data"
 			c.User = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 		}
 	}

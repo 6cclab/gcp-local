@@ -58,6 +58,9 @@ var emulated = map[string]struct{ service, path string }{
 	"dataproc_custom_endpoint":                {"dataproc", "/v1/"},
 	"alloydb_custom_endpoint":                 {"alloydb", "/v1/"},
 	"spanner_custom_endpoint":                 {"spanner", "/v1/"},
+	"bigquery_connection_custom_endpoint":     {"bigquery", "/v1/"},
+	"bigquery_data_transfer_custom_endpoint":  {"bigquery", "/v1/"},
+	"bigquery_reservation_custom_endpoint":    {"bigquery", "/v1/"},
 	"big_query_custom_endpoint":               {"bigquery", "/bigquery/v2/"},
 	"workflows_custom_endpoint":               {"workflows", "/v1/"},
 	"bigtable_custom_endpoint":                {"bigtable", "/v2/"},              // app profiles over REST; instances and tables are gRPC, found through BIGTABLE_EMULATOR_HOST
