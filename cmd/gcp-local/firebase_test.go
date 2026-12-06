@@ -63,7 +63,7 @@ func TestFirebaseConfig(t *testing.T) {
 		t.Errorf("usage %v, motd %v", conf.Usage, conf.Motd)
 	}
 	for _, p := range []string{"my-project", "other"} {
-		if !conf.Cache[p]["cloudbuild.googleapis.com"] || !conf.Cache[p]["cloudscheduler.googleapis.com"] || conf.Cache[p][runtimeConfigAPI] {
+		if !conf.Cache[p]["cloudbuild.googleapis.com"] || !conf.Cache[p]["cloudscheduler.googleapis.com"] || !conf.Cache[p][runtimeConfigAPI] {
 			t.Errorf("%s: %v", p, conf.Cache[p])
 		}
 	}

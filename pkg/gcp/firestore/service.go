@@ -82,6 +82,8 @@ CREATE TABLE fs_restore_requests (name TEXT PRIMARY KEY, spec TEXT NOT NULL);
 
 // Options wires the service to the rest of gcp-local.
 type Options struct {
+	// RulesGuard enforces IAM on the Firebase Rules management API.
+	RulesGuard *iamcheck.Guard
 	// EventClient sends matched events to their destinations.
 	EventClient *http.Client
 	Runtime     containers.Runtime

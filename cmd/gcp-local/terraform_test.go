@@ -193,6 +193,20 @@ var examples = []example{
 		afterApply: checkFirestore,
 	},
 	{
+		dir: "firebase", files: []string{"main.tf"}, resources: 8,
+		imports: []importCheck{
+			{"google_firebase_hosting_site.example", "projects/my-project/sites/my-project-preview", []string{"my-project-preview"}},
+			{"google_firebase_hosting_version.example", "output.version_name", []string{"/index.html"}},
+			{"google_firebase_hosting_release.example", "output.release_name", []string{"Example release"}},
+			{"google_runtimeconfig_config.example", "projects/my-project/configs/example", []string{"Example first-generation function configuration"}},
+			{"google_runtimeconfig_variable.greeting", "projects/my-project/configs/example/variables/greeting", []string{"(sensitive value)"}},
+		},
+		leftURL: func(base int) string {
+			return fmt.Sprintf("http://localhost:%d/runtimeconfig/v1beta1/projects/my-project/configs", base)
+		},
+		listKey: "configs",
+	},
+	{
 		dir: "run", files: []string{"main.tf"}, resources: 6, docker: true,
 		imports: []importCheck{{"google_cloud_run_v2_service.web", "projects/my-project/locations/europe-west1/services/web",
 			[]string{`"us-docker.pkg.dev/cloudrun/container/hello"`, `"APP_ENV"`, `"api-key"`}}},

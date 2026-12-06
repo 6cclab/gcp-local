@@ -41,6 +41,7 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/gke"
 	"gcp-local/pkg/gcp/hierarchy"
+	"gcp-local/pkg/gcp/hosting"
 	"gcp-local/pkg/gcp/iam"
 	"gcp-local/pkg/gcp/iamcheck"
 	"gcp-local/pkg/gcp/kms"
@@ -233,7 +234,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	if cfg.Services["firestore"].Enabled || cfg.Services["datastore"].Enabled {
 		// The emulator posts trigger events to the Firestore port, which
 		// passes them to functions and Eventarc triggers.
-		fsOpts := firestore.Options{Runtime: docker, EventClient: internalClient(&http.Client{Timeout: 5 * time.Minute}), Tokens: enforce.tokens, SkipIndexChecks: !cfg.Firestore.IndexesRequired(), Image: os.Getenv(envFirestoreImage)}
+		fsOpts := firestore.Options{Runtime: docker, RulesGuard: enforce.guard, EventClient: internalClient(&http.Client{Timeout: 5 * time.Minute}), Tokens: enforce.tokens, SkipIndexChecks: !cfg.Firestore.IndexesRequired(), Image: os.Getenv(envFirestoreImage)}
 		if cfg.Services["firestore"].Enabled {
 			fsOpts.EventsHost = "host.docker.internal:" + strconv.Itoa(cfg.Services["firestore"].Port)
 		}
@@ -295,9 +296,12 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		base := "http://host.docker.internal:" + strconv.Itoa(cfg.Services["functions"].Port)
 		serviceContainerEnv["GCP_LOCAL_FUNCTIONS_INTERNAL_URL"] = run.ContainerEndpoint(base, runInternalKey)
 	}
+	gw := gateway.New(cfg.StateDir)
+	defer gw.Close()
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		Invoker: enforce.guard, IDTokens: idSigner, InternalKey: runInternalKey,
-		Metrics: recordMetric, BaseURL: functionsURL,
+		RuntimeConfig: gw.RuntimeConfig,
+		Metrics:       recordMetric, BaseURL: functionsURL,
 		StorageURL:   cfg.Services["storage"].EndpointURL(),
 		Runtime:      docker,
 		Storage:      store,
@@ -690,12 +694,10 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 			return err
 		}
 	}
-	gw := gateway.New(cfg.StateDir)
 	if lbs != nil {
 		gw.Mount("iap", lbs.IAPHandler())
 	}
 	gw.SetHierarchy(hier)
-	defer gw.Close()
 	billOptions := billing.Options{Ancestors: hier.Ancestors, Dataset: cfg.Billing.ExportDataset}
 	if cfg.Services["pubsub"].Enabled {
 		billOptions.Publish = billingPublisher(ps, enforce)
@@ -764,10 +766,49 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("network_connectivityv1", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
-	if cfg.Services["firestore"].Enabled {
-		gw.Mount("firebaserules", fsSvc.RulesHandler())
+	rulesService := fsSvc
+	if rulesService == nil && cfg.Services["storage"].Enabled {
+		rulesService, err = firestore.Open(cfg.StateDir, firestore.Options{RulesGuard: enforce.guard})
+		if err != nil {
+			return fmt.Errorf("open Firebase Rules state: %w", err)
+		}
+		defer rulesService.Close()
+	}
+	if rulesService != nil {
+		gw.Mount("firebaserules", rulesService.RulesHandler())
 	}
 	gw.Mount("firebase_extensions", gw.FirebaseExtensionsHandler())
+	gw.Mount("runtimeconfig", gw.RuntimeConfigHandler())
+	gw.Mount("firebasedatabase", gw.FirebaseDatabaseHandler())
+	gw.Mount("firebase_database_rules", gw.FirebaseDatabaseRulesHandler())
+	gw.Mount("firebasestorage", gw.FirebaseStorageHandler())
+	gw.MountFirebaseHosting(nil, func(w http.ResponseWriter, r *http.Request, project string, target hosting.Rewrite) {
+		region, id := target.FunctionRegion, target.Function
+		if target.Run != nil {
+			region, id = target.Run.Region, target.Run.ServiceID
+		}
+		if region == "" {
+			region = "us-central1"
+		}
+		if target.Run != nil && cfg.Services["run"].Enabled {
+			service, err := runSvc.GetService(r.Context(), &runpb.GetServiceRequest{Name: "projects/" + project + "/locations/" + region + "/services/" + id})
+			if err == nil && service != nil {
+				if target.Run.Tag != "" {
+					id = target.Run.Tag + "---" + id
+				}
+				req := r.Clone(r.Context())
+				req.URL.Path = "/" + project + "/" + region + "/" + id + r.URL.Path
+				req.URL.RawPath = ""
+				run.LoadBalancer(runHandler).ServeHTTP(w, req)
+				return
+			}
+		}
+		if cfg.Services["functions"].Enabled {
+			fns.ServeHosting(w, r, project, region, id, target.Run != nil)
+			return
+		}
+		http.NotFound(w, r)
+	})
 	enforce.mount(gw, idSigner)
 	dash := &gcpconsole.Services{}
 	// The console shows a disabled service as not running.
@@ -856,7 +897,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	}
 	handlers := map[string]http.Handler{
 		"dataproc":         enforce.wrap(dataprocHandler),
-		"gateway":          ops.mount(billingGateway(gw, ui.Mount(gw))),
+		"gateway":          gw.WithHosting(ops.mount(billingGateway(gw, ui.Mount(gw)))),
 		"storage":          enforce.storage(store.MetricsHandler(recordMetric)),
 		"pubsub":           enforce.wrap(psHandler),
 		"iam":              enforce.wrap(iamHandler),

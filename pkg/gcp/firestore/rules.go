@@ -9,12 +9,14 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"text/scanner"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/gcp/iamcheck"
 )
 
 func rulesPath(path string) (string, bool) {
@@ -157,7 +159,7 @@ type rulesetRecord struct {
 
 // RulesHandler serves the Firebase Rules ruleset and release resources.
 func (s *Service) RulesHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	return iamcheck.FirebaseRules(s.opts.RulesGuard, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		out, err := s.firebaseRules(req)
 		if err != nil {
 			fail(w, req, err)
@@ -165,7 +167,7 @@ func (s *Service) RulesHandler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
-	})
+	}))
 }
 
 func rulesJSON(db *sql.DB, table, name string) (json.RawMessage, error) {
@@ -189,6 +191,9 @@ func (s *Service) firebaseRules(req *http.Request) (any, error) {
 			var test struct{ Source json.RawMessage }
 			if json.Unmarshal(data, &test) != nil || len(test.Source) == 0 {
 				return nil, status.Error(codes.InvalidArgument, "A rules test needs a source.")
+			}
+			if storageRulesSource(test.Source) {
+				return struct{}{}, nil
 			}
 			result, _, err := s.compileRules(req.Context(), project, test.Source)
 			return json.RawMessage(result), err
@@ -245,15 +250,17 @@ func (s *Service) firebaseRules(req *http.Request) (any, error) {
 			if json.Unmarshal(data, record) != nil || len(record.Source) == 0 || string(record.Source) == "null" {
 				return nil, status.Error(codes.InvalidArgument, "A ruleset needs a source.")
 			}
-			body, valid, err := s.compileRules(req.Context(), project, record.Source)
-			if err != nil {
-				return nil, err
-			}
-			if !valid {
-				return nil, status.Errorf(codes.InvalidArgument, "The emulator rejected these rules: %s", body)
+			if !storageRulesSource(record.Source) {
+				body, valid, err := s.compileRules(req.Context(), project, record.Source)
+				if err != nil {
+					return nil, err
+				}
+				if !valid {
+					return nil, status.Errorf(codes.InvalidArgument, "The emulator rejected these rules: %s", body)
+				}
 			}
 			record.Name, record.CreateTime = name+"/"+randomUUID(), now
-			body, _ = json.Marshal(record)
+			body, _ := json.Marshal(record)
 			_, err = db.Exec(`INSERT INTO fs_rulesets(name, body) VALUES (?, ?)`, record.Name, body)
 			return record, err
 		}
@@ -289,12 +296,6 @@ func (s *Service) firebaseRules(req *http.Request) (any, error) {
 		if err := json.Unmarshal(rules, &record); err != nil {
 			return nil, err
 		}
-		ctx, cancel := context.WithTimeout(req.Context(), startWait)
-		defer cancel()
-		addr, err := s.wait(ctx)
-		if err != nil {
-			return nil, status.Error(codes.Unavailable, err.Error())
-		}
 		s.rulesMu.Lock()
 		defer s.rulesMu.Unlock()
 		release.CreateTime, release.UpdateTime = now, now
@@ -311,6 +312,17 @@ func (s *Service) firebaseRules(req *http.Request) (any, error) {
 				return nil, err
 			}
 			release.CreateTime = existing.CreateTime
+		}
+		if path == "" {
+			body, _ := json.Marshal(release)
+			_, err := db.Exec(`INSERT INTO fs_releases(name, body) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET body = excluded.body`, release.Name, body)
+			return release, err
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), startWait)
+		defer cancel()
+		addr, err := s.wait(ctx)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, err.Error())
 		}
 		rules, _ = json.Marshal(map[string]json.RawMessage{"rules": record.Source})
 		_, response, accepted, err := s.applyRules(ctx, addr, path, rules)
@@ -362,6 +374,9 @@ func (s *Service) firebaseRules(req *http.Request) (any, error) {
 
 func releaseRulesPath(parent, name string) (string, error) {
 	release, ok := strings.CutPrefix(name, parent+"/releases/")
+	if bucket, storage := strings.CutPrefix(release, "firebase.storage/"); ok && storage && bucket != "" && !strings.Contains(bucket, "/") {
+		return "", nil
+	}
 	id := "(default)"
 	if release != "cloud.firestore" {
 		id, ok = strings.CutPrefix(release, "cloud.firestore/")
@@ -370,6 +385,27 @@ func releaseRulesPath(parent, name string) (string, error) {
 		return "", status.Errorf(codes.InvalidArgument, "Invalid Firestore release name %q.", name)
 	}
 	return "/emulator/v1/" + parent + "/databases/" + id + ":securityRules", nil
+}
+
+// Cloud Storage stores the source and release without running a rules compiler.
+func storageRulesSource(source json.RawMessage) bool {
+	var files struct{ Files []struct{ Content string } }
+	if json.Unmarshal(source, &files) != nil {
+		return false
+	}
+	for _, file := range files.Files {
+		var tokens scanner.Scanner
+		tokens.Init(strings.NewReader(file.Content))
+		tokens.Error = func(*scanner.Scanner, string) {}
+		for token := tokens.Scan(); token != scanner.EOF; token = tokens.Scan() {
+			if token == scanner.Ident && tokens.TokenText() == "service" {
+				return tokens.Scan() == scanner.Ident && tokens.TokenText() == "firebase" &&
+					tokens.Scan() == '.' && tokens.Scan() == scanner.Ident && tokens.TokenText() == "storage" && tokens.Scan() == '{'
+			}
+		}
+	}
+
+	return false
 }
 
 func (s *Service) compileRules(ctx context.Context, project string, source json.RawMessage) ([]byte, bool, error) {
@@ -389,6 +425,15 @@ func (s *Service) compileRules(ctx context.Context, project string, source json.
 func (s *Service) deleteRelease(ctx context.Context, db *sql.DB, parent, name string) error {
 	path, err := releaseRulesPath(parent, name)
 	if err != nil {
+		return err
+	}
+	if path == "" {
+		s.rulesMu.Lock()
+		defer s.rulesMu.Unlock()
+		if _, err := rulesJSON(db, "fs_releases", name); err != nil {
+			return err
+		}
+		_, err := db.Exec(`DELETE FROM fs_releases WHERE name = ?`, name)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, startWait)

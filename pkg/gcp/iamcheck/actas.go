@@ -18,6 +18,8 @@ const ActAsPermission = "iam.serviceAccounts.actAs"
 // them needs iam.serviceAccounts.actAs on that account for the caller, as
 // in Google Cloud. The test checks every path against the request's proto.
 var actAsFields = map[string][]string{
+	"google.cloud.functions.v1.CloudFunctionsService.CreateFunction":                 {"function.service_account_email", "function.build_service_account"},
+	"google.cloud.functions.v1.CloudFunctionsService.UpdateFunction":                 {"function.service_account_email", "function.build_service_account"},
 	"google.cloud.bigquery.datatransfer.v1.DataTransferService.CreateTransferConfig": {"service_account_name"},
 	"google.cloud.bigquery.datatransfer.v1.DataTransferService.UpdateTransferConfig": {"service_account_name"},
 	"google.cloud.run.v2.Services.CreateService":                                     {"service.template.service_account"},

@@ -3,6 +3,7 @@ package functions
 import (
 	"crypto/sha256"
 	"fmt"
+	"gcp-local/pkg/gcp/run"
 	"net/http"
 	"strings"
 )
@@ -38,4 +39,26 @@ func (s *Service) hostFunction(host string) (functionName, bool) {
 		}
 	}
 	return functionName{}, false
+}
+
+// ServeHosting forwards the original path and query through the invocation checks.
+func (s *Service) ServeHosting(w http.ResponseWriter, r *http.Request, project, region, id string, serviceID bool) {
+	n := functionName{Project: project, Location: region, ID: id}
+	if serviceID {
+		s.mu.Lock()
+		db, err := s.db(project)
+		if err == nil {
+			recs, _ := s.listLocked(db, n.parent()+"/functions/")
+			for _, rec := range recs {
+				if target, err := parseFunctionName(rec.fn.Name); err == nil && target.serviceID() == id {
+					n = target
+					break
+				}
+			}
+		}
+		s.mu.Unlock()
+	}
+	run.LoadBalancer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.serveHTTPBody(w, r, n, r.URL.Path)
+	})).ServeHTTP(w, r)
 }

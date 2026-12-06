@@ -37,6 +37,7 @@ var emulated = map[string]struct{ service, path string }{
 	"iam_beta_custom_endpoint":                {"iam", "/v1/"}, // service accounts, despite the name
 	"secret_manager_custom_endpoint":          {"secretmanager", "/v1/"},
 	"secret_manager_regional_custom_endpoint": {"secretmanager", "/v1/"}, // regional secrets: the same service, on regional names
+	"cloud_functions_custom_endpoint":         {"functions", "/v1/"},
 	"cloudfunctions2_custom_endpoint":         {"functions", "/v2/"},
 	"cloud_run_custom_endpoint":               {"run", "/"},
 	"cloud_run_v2_custom_endpoint":            {"run", "/v2/"},
@@ -72,6 +73,8 @@ var emulated = map[string]struct{ service, path string }{
 	"vpc_access_custom_endpoint":              {"gateway", "/vpc_access/v1/"},
 	"network_connectivity_custom_endpoint":    {"gateway", "/network_connectivity/v1/"},
 	"network_connectivityv1_custom_endpoint":  {"gateway", "/network_connectivityv1/v1/"},
+	"firebase_hosting_custom_endpoint":        {"gateway", "/firebasehosting/v1beta1/"},
+	"runtime_config_custom_endpoint":          {"gateway", "/runtimeconfig/v1beta1/"},
 	"firebaserules_custom_endpoint":           {"gateway", "/firebaserules/v1/"},
 }
 

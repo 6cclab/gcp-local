@@ -184,7 +184,9 @@ func computeServiceAccount(project string) string {
 // function. baseURL is the functions port's URL; rev numbers the revision.
 func fillDefaults(f *functionspb.Function, n functionName, baseURL string, rev int, now time.Time) {
 	f.Name = n.String()
-	f.Environment = functionspb.Environment_GEN_2
+	if f.Environment != functionspb.Environment_GEN_1 {
+		f.Environment = functionspb.Environment_GEN_2
+	}
 	f.UpdateTime = timestampOf(now)
 	if f.CreateTime == nil {
 		f.CreateTime = timestampOf(now)
@@ -243,6 +245,9 @@ func functionURL(baseURL string, n functionName) string {
 // with: event-triggered functions take CloudEvents.
 func signatureType(f *functionspb.Function) string {
 	if f.GetEventTrigger() != nil {
+		if f.Environment == functionspb.Environment_GEN_1 {
+			return "event"
+		}
 		return "cloudevent"
 	}
 	return "http"

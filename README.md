@@ -292,16 +292,34 @@ a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/g
 
 ## Firebase
 
-Deploy your Firebase functions with the Firebase CLI, unchanged:
+Use your installed Firebase CLI with a running gcp-local stack:
 
 ```sh
-gcp-local firebase deploy --only functions
+gcp-local firebase deploy --only firestore:rules,firestore:indexes,storage,database,hosting,functions
 ```
 
-`gcp-local firebase …` runs your `firebase` (`npm install -g firebase-tools`) with every Google API
-it calls pointed at gcp-local. It doesn't use your Firebase login, and calls to other hosts are
-blocked. 2nd gen HTTP, Pub/Sub, scheduled, Cloud Storage and Firestore functions deploy; the
-[Firebase example](examples/gcp/firebase) shows each and what's different from Google Cloud.
+Firestore rules are applied by the emulator and restored after restart. Firestore composite indexes
+and field overrides use the local Firestore Admin API. Firebase Storage rulesets and releases are
+stored without enforcement. Realtime Database rules are stored without a Realtime Database data
+service.
+
+Hosting serves the live release at `http://SITE.web.app.localhost:9000` using the gateway port.
+Preview channels use `http://SITE--CHANNEL.web.app.localhost:9000`. Releases serve uploaded files
+and apply redirects, headers, static URL options, and rewrites to files, functions and Cloud Run.
+Hosting rewrites preserve the original request path and query.
+
+First- and second-generation functions build and run in Docker. First-generation HTTP, Pub/Sub,
+Storage, and Firestore functions use the v1 API. First-generation deployments snapshot Runtime Config
+into `CLOUD_RUNTIME_CONFIG`. Use `gcp-local firebase functions:config:set` and `functions:config:get`
+to manage it. Firebase CLI versions that gate these commands require
+`FIREBASE_CLI_EXPERIMENTS=legacyRuntimeConfigCommands`.
+
+`gcp-local firebase ext:install publisher/extension@version` stores an instance without consulting the
+publisher registry. A local directory with an `extension.yaml` also works. Use `gcp-local firebase
+ext:list` to list the instances. Extensions do not run.
+
+The wrapper uses isolated CLI settings and local API endpoints. With IAM enforcement enabled it
+deploys as `gcp-local:admin`. See the [Firebase example](examples/gcp/firebase) for setup and requests.
 
 ## Cloud Storage data protection
 
@@ -2129,7 +2147,7 @@ gcp-local reset [--project P]   # delete stored state, function images and lefto
                                 # (while running: services restart for a moment; asks first)
 gcp-local terraform …           # run Terraform against gcp-local
 gcp-local tofu …                # run OpenTofu against gcp-local
-gcp-local firebase …            # run the Firebase CLI against gcp-local (deploy functions)
+gcp-local firebase …            # run the Firebase CLI against gcp-local
 gcp-local snapshot save|restore|list|delete   # save a project's state, put it back
 gcp-local mcp                   # serve gcp-local to coding agents (stdio)
 ```

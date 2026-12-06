@@ -1,3 +1,17 @@
 {
-  "functions": [{ "source": "functions", "codebase": "default", "ignore": ["node_modules"] }]
+  "functions": [{ "source": "functions", "codebase": "default", "ignore": ["node_modules"] }],
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
+  "storage": { "rules": "storage.rules" },
+  "database": { "rules": "database.rules.json" },
+  "hosting": {
+    "public": "public",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "redirects": [{ "source": "/old/:page", "destination": "/:page", "type": 301 }],
+    "headers": [{ "source": "**", "headers": [{ "key": "X-Example", "value": "firebase" }] }],
+    "rewrites": [
+      { "source": "/api/legacy", "function": { "functionId": "legacy", "region": "europe-west1" } },
+      { "source": "/api/hello", "function": { "functionId": "hello", "region": "europe-west1" } }
+    ]
+  }
 }

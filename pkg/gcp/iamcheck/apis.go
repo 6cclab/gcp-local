@@ -112,7 +112,7 @@ var apis = func() map[string]*api {
 			"GenerateUploadUrl": "cloudfunctions.functions.sourceCodeSet", "GenerateDownloadUrl": "cloudfunctions.functions.sourceCodeGet",
 			"ListRuntimes": callerOnly,
 		},
-	}, "google.cloud.functions.v2.FunctionService")
+	}, "google.cloud.functions.v2.FunctionService", "google.cloud.functions.v1.CloudFunctionsService")
 
 	group(&api{prefix: "cloudscheduler", over: map[string]string{"ResumeJob": "cloudscheduler.jobs.enable"}},
 		"google.cloud.scheduler.v1.CloudScheduler")
