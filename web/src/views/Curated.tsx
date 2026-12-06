@@ -7,14 +7,24 @@ import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon } 
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { JsonField, JsonViewer, SqlField } from "@/components/code-editor";
-import { RowCheckbox } from "@/components/row-checkbox";
+import { MessageCard } from "@/components/message-card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { attempt, useRun } from "@/lib/run";
 import { useSelection } from "@/lib/selection";
+import { cn } from "@/lib/utils";
 import { useApp } from "../App";
-import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
+import { type Field as BQField, type Row as BQRow, resultTable, rowCount } from "../lib/bigquery";
 import type { Params } from "../lib/catalog";
 import { clock, when } from "../lib/logs";
 import { decodeText, encodeText, parsePairs } from "../lib/text";
-import { Link, Loading, notify } from "../ui";
+import { navigate, notify } from "../ui";
 
 interface Received {
   ackId: string;
@@ -27,71 +37,64 @@ export function Messages({ subscription }: { subscription: string }) {
   const [msgs, setMsgs] = useState<Received[] | null>(null);
   const { sel, toggle, clear } = useSelection<string>();
   const pull = async () => {
-    try {
-      const res = await gcp<{ receivedMessages?: Received[] }>("pubsub", `${subscription}:pull`, "POST", { maxMessages: 20, returnImmediately: true });
-      setMsgs(res.receivedMessages ?? []);
-      clear();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+    const res = await attempt(() => gcp<{ receivedMessages?: Received[] }>("pubsub", `${subscription}:pull`, "POST", { maxMessages: 20, returnImmediately: true }));
+    if (!res) return;
+    setMsgs(res.receivedMessages ?? []);
+    clear();
   };
   const ack = async () => {
-    try {
+    const acked = await attempt(async () => {
       await gcp("pubsub", `${subscription}:acknowledge`, "POST", { ackIds: [...sel] });
-      setMsgs((m) => (m ?? []).filter((x) => !sel.has(x.ackId)));
-      notify(sel.size === 1 ? "Acked 1 message." : `Acked ${sel.size} messages.`);
-      clear();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+      return true;
+    });
+    if (!acked) return;
+    setMsgs((m) => (m ?? []).filter((x) => !sel.has(x.ackId)));
+    notify(sel.size === 1 ? "Acked 1 message." : `Acked ${sel.size} messages.`);
+    clear();
   };
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Messages</h2>
-        {sel.size > 0 && <span className="faint mono" style={{ fontSize: 11 }}>{sel.size} selected</span>}
-        <span className="spacer"></span>
-        <button className="btn" disabled={sel.size === 0} onClick={ack}>
-          Ack
-          <CheckIcon />
-        </button>
-        <button className="btn" onClick={pull}>
-          Pull
-          <DownloadIcon />
-        </button>
-      </div>
-      <div className="scroll">
-        {msgs === null && <div className="empty">Pull to see waiting messages. Messages you don't ack come back after the ack deadline.</div>}
-        {msgs?.length === 0 && <div className="empty">No messages waiting.</div>}
+    <Card>
+      <CardHeader>
+        <CardTitle>Messages</CardTitle>
+        {sel.size > 0 && <CardDescription>{sel.size} selected</CardDescription>}
+        <CardAction>
+          <Button disabled={sel.size === 0} onClick={ack}>
+            Ack
+            <CheckIcon data-icon="inline-end" />
+          </Button>
+          <Button onClick={pull}>
+            Pull
+            <DownloadIcon data-icon="inline-end" />
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {msgs === null && <Empty>Pull to see waiting messages. Messages you don't ack come back after the ack deadline.</Empty>}
+        {msgs?.length === 0 && <Empty>No messages waiting.</Empty>}
         {msgs?.map((m) => {
-          const on = sel.has(m.ackId);
           const text = m.message.data ? decodeText(m.message.data) : "";
           return (
-            <div
+            <MessageCard
               key={m.ackId}
-              className={"msg" + (on ? " sel" : "")}
-              onClick={() =>
-                toggle(m.ackId)
-              }
-            >
-              <RowCheckbox checked={on} onToggle={() => toggle(m.ackId)} label={`Select message ${m.message.messageId}`} />
-              <div style={{ minWidth: 0 }}>
-                <div className="top2">
+              pick={{ checked: sel.has(m.ackId), onToggle: () => toggle(m.ackId), label: `Select message ${m.message.messageId}` }}
+              meta={
+                <>
                   <span>{m.message.messageId}</span>
                   <span>{clock(m.message.publishTime)}</span>
-                  <span className="spacer"></span>
+                  <span className="flex-1" />
                   {Object.entries(m.message.attributes ?? {}).map(([k, v]) => (
-                    <span key={k} className="chip plain">{k}={v}</span>
+                    <Badge key={k}>{k}={v}</Badge>
                   ))}
                   {m.deliveryAttempt ? <span>attempt {m.deliveryAttempt}</span> : null}
-                </div>
-                <pre>{text ?? `(binary) ${m.message.data}`}</pre>
-              </div>
-            </div>
+                </>
+              }
+            >
+              {text ?? `(binary) ${m.message.data}`}
+            </MessageCard>
           );
         })}
-      </div>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -99,40 +102,33 @@ export function Messages({ subscription }: { subscription: string }) {
 export function Publish({ topic }: { topic: string }) {
   const [data, setData] = useState('{\n  "hello": "world"\n}');
   const [attrs, setAttrs] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useRun();
   const publish = async () => {
-    setBusy(true);
-    try {
-      const res = await gcp<{ messageIds: string[] }>("pubsub", `${topic}:publish`, "POST", { messages: [{ data: encodeText(data), attributes: parsePairs(attrs) }] });
-      notify(`Published message ${res.messageIds[0]}.`);
-    } catch (e) {
-      notify((e as Error).message, true);
-    } finally {
-      setBusy(false);
-    }
+    const res = await run(() => gcp<{ messageIds: string[] }>("pubsub", `${topic}:publish`, "POST", { messages: [{ data: encodeText(data), attributes: parsePairs(attrs) }] }));
+    if (res) notify(`Published message ${res.messageIds[0]}.`);
   };
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Publish a message</h2>
-      </div>
-      <div className="form scroll">
-        <label className="field">
-          <span className="label">data</span>
-          <JsonField label="data" value={data} onChange={setData} />
-        </label>
-        <label className="field">
-          <span className="label">attributes</span>
-          <div className="input mono">
-            <input value={attrs} onChange={(e) => setAttrs(e.target.value)} placeholder="region=eu, kind=order" />
-          </div>
-        </label>
-        <button className="btn primary block" disabled={busy} onClick={publish}>
-          Publish
-          <SendIcon />
-        </button>
-      </div>
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle>Publish a message</CardTitle>
+      </CardHeader>
+      <CardContent className="p-4">
+        <FieldGroup>
+          <Field>
+            <FieldLabel>data</FieldLabel>
+            <JsonField label="data" value={data} onChange={setData} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="publish-attributes">attributes</FieldLabel>
+            <Input id="publish-attributes" className="font-mono" value={attrs} onChange={(e) => setAttrs(e.target.value)} placeholder="region=eu, kind=order" />
+          </Field>
+          <Button variant="default" size="block" disabled={busy} onClick={publish}>
+            Publish
+            <SendIcon data-icon="inline-end" />
+          </Button>
+        </FieldGroup>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -149,14 +145,11 @@ export function Versions({ secret }: { secret: string }) {
   const [value, setValue] = useState("");
   const versions = [...(list.data?.versions ?? [])].sort((a, b) => Number(b.name.split("/").pop()) - Number(a.name.split("/").pop()));
   const add = async () => {
-    try {
-      const v = await gcp<Version>("secretmanager", `/v1/${secret}:addVersion`, "POST", { payload: { data: encodeText(value) } });
-      setValue("");
-      notify(`Added version ${v.name.split("/").pop()}.`);
-      list.reload();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+    const v = await attempt(() => gcp<Version>("secretmanager", `/v1/${secret}:addVersion`, "POST", { payload: { data: encodeText(value) } }));
+    if (!v) return;
+    setValue("");
+    notify(`Added version ${v.name.split("/").pop()}.`);
+    list.reload();
   };
   const reveal = async (name: string) => {
     if (shown[name] !== undefined) {
@@ -164,49 +157,46 @@ export function Versions({ secret }: { secret: string }) {
       setShown(rest);
       return;
     }
-    try {
-      const res = await gcp<{ payload: { data: string } }>("secretmanager", `/v1/${name}:access`);
-      setShown({ ...shown, [name]: decodeText(res.payload.data) ?? `(binary) ${res.payload.data}` });
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+    const res = await attempt(() => gcp<{ payload: { data: string } }>("secretmanager", `/v1/${name}:access`));
+    if (res) setShown({ ...shown, [name]: decodeText(res.payload.data) ?? `(binary) ${res.payload.data}` });
   };
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Versions</h2>
-        <span className="meta">{versions.length}</span>
-      </div>
-      <div className="scroll">
-        <Loading {...list} />
+    <Card>
+      <CardHeader>
+        <CardTitle>Versions</CardTitle>
+        <CardDescription className="ml-auto">{versions.length}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {list.loading && <Empty>Loading…</Empty>}
+        {list.error && <Empty tone="error">{list.error}</Empty>}
         {versions.map((v) => (
-          <div key={v.name} className="msg" style={{ gridTemplateColumns: "minmax(0,1fr) auto", cursor: "default" }}>
-            <div style={{ minWidth: 0 }}>
-              <div className="top2">
+          <div key={v.name} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 font-mono text-xs text-faint">
                 <span>version {v.name.split("/").pop()}</span>
                 <span>{clock(v.createTime)}</span>
-                <span className={`chip ${v.state === "ENABLED" ? "ok" : "plain"}`}>{v.state.toLowerCase()}</span>
+                <Badge variant={v.state === "ENABLED" ? "ok" : "outline"}>{v.state.toLowerCase()}</Badge>
               </div>
-              {shown[v.name] !== undefined && <pre>{shown[v.name]}</pre>}
+              {shown[v.name] !== undefined && <pre className="m-0 mt-1.5 font-mono text-sm leading-normal whitespace-pre-wrap text-foreground">{shown[v.name]}</pre>}
             </div>
             {v.state === "ENABLED" && (
-              <button className="btn" onClick={() => reveal(v.name)}>{shown[v.name] !== undefined ? "Hide" : "Show value"}</button>
+              <Button onClick={() => reveal(v.name)}>{shown[v.name] !== undefined ? "Hide" : "Show value"}</Button>
             )}
           </div>
         ))}
-        {list.data && versions.length === 0 && <div className="empty">No versions yet.</div>}
-      </div>
-      <div className="foot" style={{ flexDirection: "column", alignItems: "stretch" }}>
-        <label className="field">
-          <span className="label">new version</span>
-          <textarea className="area" style={{ minHeight: 64 }} value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} aria-label="New version's value" />
-        </label>
-        <button className="btn primary block" disabled={!value} onClick={add}>
+        {list.data && versions.length === 0 && <Empty>No versions yet.</Empty>}
+      </CardContent>
+      <CardFooter className="flex-col items-stretch">
+        <Field>
+          <FieldLabel htmlFor="new-version">new version</FieldLabel>
+          <Textarea id="new-version" className="min-h-16" value={value} onChange={(e) => setValue(e.target.value)} aria-label="New version's value" />
+        </Field>
+        <Button variant="default" size="block" disabled={!value} onClick={add}>
           Add version
-          <PlusIcon />
-        </button>
-      </div>
-    </section>
+          <PlusIcon data-icon="inline-end" />
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -224,44 +214,65 @@ interface Execution {
 export function JobRuns({ job, params }: { job: string; params: Params }) {
   const { scope } = useApp();
   const list = useFetch(() => gcp<{ executions?: Execution[] }>("run", `/v2/${job}/executions`), [job]);
-  const run = async () => {
-    try {
+  const start = async () => {
+    const started = await attempt(async () => {
       await gcp("run", `/v2/${job}:run`, "POST", {});
-      notify("Started an execution.");
-      list.reload();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+      return true;
+    });
+    if (!started) return;
+    notify("Started an execution.");
+    list.reload();
   };
   const id = job.split("/").pop()!;
+  const executions = list.data?.executions ?? [];
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Executions</h2>
-        <span className="spacer"></span>
-        <button className="btn" onClick={list.reload} title="Refresh"><RefreshCwIcon /></button>
-        <button className="btn primary" onClick={run}>
-          Run
-          <PlayIcon />
-        </button>
-      </div>
-      <div className="table scroll calls">
-        <Loading {...list} />
-        {(list.data?.executions ?? []).map((x) => {
-          const status = x.runningCount ? ["running", "info"] : x.failedCount ? ["failed", "bad"] : x.completionTime ? ["succeeded", "ok"] : ["starting", "plain"];
-          const eid = x.name.split("/").pop()!;
-          return (
-            <Link key={x.name} className="tr click" to={{ page: "resource", scope, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" }}>
-              <span className="mono faint">{clock(x.createTime)}</span>
-              <span className="mono ell">{eid}</span>
-              <span><span className={`chip ${status[1]}`}>{status[0]}</span></span>
-              <span className="mono num r muted">{x.succeededCount ?? 0}/{x.taskCount ?? 0}</span>
-            </Link>
-          );
-        })}
-        {list.data && !list.data.executions?.length && <div className="empty">No executions yet.</div>}
-      </div>
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle>Executions</CardTitle>
+        <CardAction>
+          <Button onClick={list.reload} title="Refresh"><RefreshCwIcon /></Button>
+          <Button variant="default" onClick={start}>
+            Run
+            <PlayIcon data-icon="inline-end" />
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {list.loading && <Empty>Loading…</Empty>}
+        {list.error && <Empty tone="error">{list.error}</Empty>}
+        {executions.length > 0 && (
+          <Table aria-label="Executions">
+            <colgroup>
+              <col className="w-[94px]" />
+              <col />
+              <col className="w-[108px]" />
+              <col className="w-[86px]" />
+            </colgroup>
+            <TableBody>
+              {executions.map((x) => {
+                const status: [string, "info" | "destructive" | "ok" | "outline"] = x.runningCount ? ["running", "info"] : x.failedCount ? ["failed", "destructive"] : x.completionTime ? ["succeeded", "ok"] : ["starting", "outline"];
+                const eid = x.name.split("/").pop()!;
+                return (
+                  <TableRow
+                    key={x.name}
+                    className="cursor-pointer hover:bg-accent"
+                    onClick={() => navigate({ page: "resource", scope, service: "run", type: "projects.locations.jobs.executions", id: eid, params: { ...params, jobsId: id }, tab: "" })}
+                  >
+                    <TableCell className="font-mono text-faint">{clock(x.createTime)}</TableCell>
+                    <TableCell className="font-mono">{eid}</TableCell>
+                    <TableCell>
+                      <Badge variant={status[1]}>{status[0]}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-muted-foreground tabular-nums">{x.succeededCount ?? 0}/{x.taskCount ?? 0}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {list.data && !list.data.executions?.length && <Empty>No executions yet.</Empty>}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -269,87 +280,97 @@ export function JobRuns({ job, params }: { job: string; params: Params }) {
 export function TaskLog({ task }: { task: string }) {
   const log = useFetch(() => api<string>(`task-log?task=${encodeURIComponent(task)}`), [task]);
   return (
-    <section className="panel">
-      <div className="ph"><h2>Task log</h2></div>
-      <div className="entry scroll">{log.data ?? log.error ?? "Loading…"}</div>
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle>Task log</CardTitle>
+      </CardHeader>
+      <CardContent className="px-4 py-3 font-mono text-sm/5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{log.data ?? log.error ?? "Loading…"}</CardContent>
+    </Card>
   );
 }
 
-/** A result's rows as a table. */
+/** A result's rows as a table. Each column is at least 96px wide. */
 function Rows({ header, rows }: { header: string[]; rows: string[][] }) {
-  const cols = { gridTemplateColumns: `repeat(${Math.max(header.length, 1)}, minmax(96px, 1fr))` };
+  const last = header.length - 1;
   return (
-    <div className="bqrows scroll">
-      <div className="tr th" style={cols}>
-        {header.map((h) => <span key={h} className="ell">{h}</span>)}
-      </div>
-      {rows.map((r, i) => (
-        <div key={i} className="tr" style={cols}>
-          {r.map((c, j) => <span key={j} className={"ell mono" + (c === "NULL" ? " faint" : "")} title={c}>{c}</span>)}
-        </div>
-      ))}
-    </div>
+    <CardContent className="max-h-[420px] border-t">
+      <Table>
+        <colgroup>
+          {header.map((h, i) => <col key={h} className={i === 0 || i === last ? "w-[118px]" : "w-[108px]"} />)}
+        </colgroup>
+        <TableHeader>
+          <TableRow className="h-8">
+            {header.map((h) => <TableHead key={h} className="sticky top-0 h-8 truncate bg-card text-muted-foreground">{h}</TableHead>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r, i) => (
+            <TableRow key={i} className="h-8">
+              {r.map((c, j) => <TableCell key={j} className={cn("font-mono text-sm", c === "NULL" && "text-faint")} title={c}>{c}</TableCell>)}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </CardContent>
   );
 }
 
 /** Run a query with a dataset as its default, and see the rows. */
 export function Query({ project, dataset }: { project: string; dataset: string }) {
   const [sql, setSql] = useState("SELECT 1 AS answer");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useRun();
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ header: string[]; rows: string[][]; total: string } | null>(null);
-  const run = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await gcp<{ schema?: { fields: Field[] }; rows?: BQRow[]; totalRows?: string; jobComplete?: boolean }>("bigquery", `/bigquery/v2/projects/${project}/queries`, "POST", {
-        query: sql, useLegacySql: false, defaultDataset: { projectId: project, datasetId: dataset }, maxResults: 100,
-      });
-      setResult({ ...resultTable(res.schema?.fields, res.rows), total: res.totalRows ?? "0" });
-    } catch (e) {
-      setResult(null);
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const query = () =>
+    run(async () => {
+      setError("");
+      try {
+        const res = await gcp<{ schema?: { fields: BQField[] }; rows?: BQRow[]; totalRows?: string; jobComplete?: boolean }>("bigquery", `/bigquery/v2/projects/${project}/queries`, "POST", {
+          query: sql, useLegacySql: false, defaultDataset: { projectId: project, datasetId: dataset }, maxResults: 100,
+        });
+        setResult({ ...resultTable(res.schema?.fields, res.rows), total: res.totalRows ?? "0" });
+      } catch (e) {
+        setResult(null);
+        setError((e as Error).message);
+      }
+    });
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Query</h2>
-        {result && <span className="meta">{rowCount(result.rows.length, result.total)}</span>}
-      </div>
-      <div className="form">
-        <label className="field">
-          <span className="label">GoogleSQL, with {dataset} as the default dataset</span>
-          <SqlField label={`GoogleSQL, with ${dataset} as the default dataset`} value={sql} onChange={setSql} onSave={run} />
-        </label>
-        <button className="btn primary block" disabled={busy} onClick={run}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Query</CardTitle>
+        {result && <CardDescription className="ml-auto">{rowCount(result.rows.length, result.total)}</CardDescription>}
+      </CardHeader>
+      <FieldGroup className="p-4">
+        <Field>
+          <FieldLabel>GoogleSQL, with {dataset} as the default dataset</FieldLabel>
+          <SqlField label={`GoogleSQL, with ${dataset} as the default dataset`} value={sql} onChange={setSql} onSave={query} />
+        </Field>
+        <Button variant="default" size="block" disabled={busy} onClick={query}>
           {busy ? "Running…" : "Run query"}
-          <PlayIcon />
-        </button>
-        {error && <p className="err">{error}</p>}
-      </div>
+          <PlayIcon data-icon="inline-end" />
+        </Button>
+        {error && <Empty tone="error" className="p-0">{error}</Empty>}
+      </FieldGroup>
       {result && <Rows header={result.header} rows={result.rows} />}
-    </section>
+    </Card>
   );
 }
 
 /** A table's first rows. */
-export function TableRows({ project, dataset, table, fields }: { project: string; dataset: string; table: string; fields: Field[] }) {
+export function TableRows({ project, dataset, table, fields }: { project: string; dataset: string; table: string; fields: BQField[] }) {
   const res = useFetch(() => gcp<{ rows?: BQRow[]; totalRows?: string }>("bigquery", `/bigquery/v2/projects/${project}/datasets/${dataset}/tables/${table}/data?maxResults=50`), [project, dataset, table]);
   const shown = res.data ? resultTable(fields, res.data.rows) : null;
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Rows</h2>
-        {shown && <span className="meta">{rowCount(shown.rows.length, res.data?.totalRows)}</span>}
-      </div>
-      <Loading loading={res.loading} error={res.error} />
-      {shown && shown.rows.length === 0 && <div className="empty">No rows yet. Stream rows in, or load them from Cloud Storage.</div>}
+    <Card>
+      <CardHeader>
+        <CardTitle>Rows</CardTitle>
+        {shown && <CardDescription className="ml-auto">{rowCount(shown.rows.length, res.data?.totalRows)}</CardDescription>}
+      </CardHeader>
+      {res.loading && <Empty>Loading…</Empty>}
+      {res.error && <Empty tone="error">{res.error}</Empty>}
+      {shown && shown.rows.length === 0 && <Empty>No rows yet. Stream rows in, or load them from Cloud Storage.</Empty>}
       {shown && shown.rows.length > 0 && <Rows header={shown.header} rows={shown.rows} />}
-    </section>
+    </Card>
   );
 }
 
@@ -376,33 +397,50 @@ export function Incidents({ policy }: { policy: string }) {
   const list = useFetch(() => api<Incident[]>(`incidents?policy=${encodeURIComponent(policy)}`), [policy]);
   const outbox = useFetch(() => api<Notification[]>(`monitoring-outbox?policy=${encodeURIComponent(policy)}`), [policy]);
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Incidents</h2>
-        <span className="spacer"></span>
-        <button className="btn" onClick={() => { list.reload(); outbox.reload(); }} title="Refresh"><RefreshCwIcon /></button>
-      </div>
-      <div className="table scroll">
-        <Loading {...list} />
-        {(list.data ?? []).map((x) => (
-          <div key={x.ID} className="tr" style={{ gridTemplateColumns: "auto 1fr" }} title={x.Summary}>
-            <span><span className={`chip ${x.State === "open" ? "bad" : "ok"}`}>{x.State}</span></span>
-            <span className="ell">
-              {x.Condition} <span className="mono faint">{x.State === "open" ? `since ${when(x.Opened)}` : `${when(x.Opened)} to ${when(x.Closed)}`}</span>
-            </span>
-          </div>
-        ))}
-        {list.data && list.data.length === 0 && <div className="empty">No incidents. One opens when a condition is met for its whole duration.</div>}
-      </div>
-      <div className="ph"><h2>Notification outbox</h2></div>
-      <Loading {...outbox} />
+    <Card>
+      <CardHeader>
+        <CardTitle>Incidents</CardTitle>
+        <CardAction>
+          <Button onClick={() => { list.reload(); outbox.reload(); }} title="Refresh"><RefreshCwIcon /></Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {list.loading && <Empty>Loading…</Empty>}
+        {list.error && <Empty tone="error">{list.error}</Empty>}
+        {(list.data ?? []).length > 0 && (
+          <Table aria-label="Incidents">
+            <colgroup>
+              <col className="w-[78px]" />
+              <col />
+            </colgroup>
+            <TableBody>
+              {(list.data ?? []).map((x) => (
+                <TableRow key={x.ID} title={x.Summary}>
+                  <TableCell>
+                    <Badge variant={x.State === "open" ? "destructive" : "ok"}>{x.State}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    {x.Condition} <span className="font-mono text-faint">{x.State === "open" ? `since ${when(x.Opened)}` : `${when(x.Opened)} to ${when(x.Closed)}`}</span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {list.data && list.data.length === 0 && <Empty>No incidents. One opens when a condition is met for its whole duration.</Empty>}
+      </CardContent>
+      <CardHeader>
+        <CardTitle>Notification outbox</CardTitle>
+      </CardHeader>
+      {outbox.loading && <Empty>Loading…</Empty>}
+      {outbox.error && <Empty tone="error">{outbox.error}</Empty>}
       {outbox.data?.map((item) => (
         <details key={item.id}>
-          <summary>{item.type} {item.recipient} <span className="mono faint">{when(item.time)}</span></summary>
+          <summary>{item.type} {item.recipient} <span className="font-mono text-faint">{when(item.time)}</span></summary>
           <JsonViewer value={item.payload} label={`${item.type} payload`} className="max-h-[320px] border-y bg-background" />
         </details>
       ))}
-      {outbox.data?.length === 0 && <div className="empty">No notifications recorded.</div>}
-    </section>
+      {outbox.data?.length === 0 && <Empty>No notifications recorded.</Empty>}
+    </Card>
   );
 }
