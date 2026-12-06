@@ -121,6 +121,8 @@ const (
 	Resource = "resource-based policy"
 	Boundary = "permissions boundary"
 	Session  = "session policy"
+	SCP      = "service control policy"
+	RCP      = "resource control policy"
 )
 
 func (r Result) Reason(action string) string {
@@ -134,6 +136,9 @@ type Policies struct {
 	Identity, Resource []Document
 	// Nil means no limit. A present empty slice allows nothing.
 	Boundary, Session []Document
+	// Each inner slice holds the policies attached at one level of the hierarchy.
+	SCP, RCP          [][]Document
+	ManagementAccount string
 }
 
 func Evaluate(req Request, policies Policies) Result {
@@ -165,6 +170,9 @@ func Evaluate(req Request, policies Policies) Result {
 			}
 		}
 	}
+	if result := organizationLimits(req, policies); !result.Allowed {
+		return result
+	}
 	sameAccount := req.ResourceAccount == "" || req.Account == req.ResourceAccount
 	service := req.PrincipalType == "Service" || req.PrincipalType == "Federated" || req.PrincipalType == "Anonymous"
 	if service || sameAccount && allows[Resource] {
@@ -183,6 +191,56 @@ func Evaluate(req Request, policies Policies) Result {
 		return Result{Policy: Resource}
 	}
 	return Result{Allowed: true}
+}
+
+func organizationLimits(req Request, policies Policies) Result {
+	serviceLinked := isServiceLinkedRole(req.PrincipalARN, req.Account)
+	service := req.PrincipalType == "Service" || req.PrincipalType == "Anonymous" || req.PrincipalType == "Federated"
+	actionService, _, _ := strings.Cut(req.Action, ":")
+	rcpSupported := slices.Contains([]string{"s3", "sts", "kms", "sqs", "secretsmanager"}, strings.ToLower(actionService))
+	serviceLinkedTrust := req.PrincipalType == "Service" && strings.EqualFold(req.Action, "sts:AssumeRole") &&
+		isServiceLinkedRole(req.Resource, req.ResourceAccount)
+	groups := []struct {
+		name   string
+		levels [][]Document
+		exempt bool
+	}{
+		{SCP, policies.SCP, serviceLinked || service || req.Account == "" || req.Account == policies.ManagementAccount},
+		{RCP, policies.RCP, serviceLinked || serviceLinkedTrust || strings.EqualFold(req.Action, "kms:RetireGrant") || !rcpSupported || req.ResourceAccount == "" || req.ResourceAccount == policies.ManagementAccount},
+	}
+	var implicit string
+	for _, group := range groups {
+		if group.exempt || group.levels == nil {
+			continue
+		}
+		if len(group.levels) == 0 && implicit == "" {
+			implicit = group.name
+		}
+		for _, level := range group.levels {
+			allowed := false
+			for _, document := range level {
+				for _, stmt := range document {
+					if !stmt.matches(req, group.name == RCP) {
+						continue
+					}
+					switch stmt.Effect {
+					case "Deny":
+						return Result{Explicit: true, Policy: group.name}
+					case "Allow":
+						allowed = true
+					}
+				}
+			}
+			if !allowed && implicit == "" {
+				implicit = group.name
+			}
+		}
+	}
+	return Result{Allowed: implicit == "", Policy: implicit}
+}
+
+func isServiceLinkedRole(arn, account string) bool {
+	return strings.HasPrefix(arn, "arn:aws:iam::"+account+":role/aws-service-role/")
 }
 
 func (s Statement) matches(r Request, resourcePolicy bool) bool {

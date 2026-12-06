@@ -30,6 +30,21 @@ func resourceFields(service, operation string, input map[string]any) map[string]
 		}
 	}
 	switch service {
+	case "sso":
+		alias("AccountId", "TargetId")
+		if arn, ok := fields["InstanceArn"].(string); ok {
+			fields["InstanceId"] = strings.TrimPrefix(arn, "arn:aws:sso:::instance/")
+		}
+		if arn, ok := fields["PermissionSetArn"].(string); ok {
+			fields["PermissionSetId"] = arn[strings.LastIndex(arn, "/")+1:]
+		}
+		if operation == "CreatePermissionSet" {
+			fields["PermissionSetId"] = "*"
+		}
+	case "organizations":
+		if inputType, ok := fields["PolicyType"].(string); ok && inputType != "" {
+			fields["PolicyType"] = strings.ToLower(inputType)
+		}
 	case "scheduler":
 		switch operation {
 		case "CreateScheduleGroup", "GetScheduleGroup", "DeleteScheduleGroup":

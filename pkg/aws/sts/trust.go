@@ -86,3 +86,18 @@ func WithCognitoIdentity(ctx context.Context, pool, identity string, authenticat
 		"cognito-identity.amazonaws.com:amr": {method},
 	})
 }
+
+// IssueIdentityCenterCredentials exchanges an assignment validated by the local
+// Identity Center portal for role credentials.
+func (s *Service) IssueIdentityCenterCredentials(ctx context.Context, roleARN, account, session string, duration int) (Credentials, error) {
+	if s.trust != nil {
+		req := TrustRequest{Action: "sts:AssumeRoleWithSAML", RoleARN: roleARN,
+			Principal: "arn:aws:iam::" + account + ":saml-provider/AWSSSO_aws-local", PrincipalType: "Federated",
+			Context: map[string][]string{"SAML:aud": {"https://signin.aws.amazon.com/saml"}}}
+		if err := s.trust(ctx, req); err != nil {
+			return Credentials{}, err
+		}
+	}
+	_, credentials, err := s.assume(ctx, roleARN, session, duration, awslocal.Session{})
+	return credentials, err
+}
