@@ -879,7 +879,16 @@ func (s *Service) multipartUpload(r *http.Request, bucket string, q url.Values) 
 }
 
 func readMultipartMetadata(r *http.Request, body io.Reader) (*multipart.Reader, objectMetaJSON, error) {
-	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	contentType := r.Header.Get("Content-Type")
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		// gcloud's multipart uploader sometimes single-quotes the boundary.
+		if base, quoted, ok := strings.Cut(contentType, "; boundary='"); ok {
+			if boundary, ok := strings.CutSuffix(quoted, "'"); ok && !strings.ContainsAny(boundary, "'\r\n") {
+				mediaType, params, err = mime.ParseMediaType(base + "; boundary=" + strconv.Quote(boundary))
+			}
+		}
+	}
 	if err != nil || !strings.HasPrefix(mediaType, "multipart/") || params["boundary"] == "" {
 		return nil, objectMetaJSON{}, badRequest("invalid", "Multipart uploads need a multipart/related Content-Type with a boundary.")
 	}

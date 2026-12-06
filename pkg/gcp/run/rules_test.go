@@ -29,11 +29,11 @@ func TestValidateService(t *testing.T) {
 		}, codes.InvalidArgument},
 		"sidecar": {func(s *runpb.Service) {
 			s.Template.Containers = append(s.Template.Containers, &runpb.Container{Image: "proxy"})
-		}, codes.Unimplemented},
-		"volume": {func(s *runpb.Service) { s.Template.Volumes = []*runpb.Volume{{Name: "v"}} }, codes.Unimplemented},
+		}, codes.InvalidArgument},
+		"volume": {func(s *runpb.Service) { s.Template.Volumes = []*runpb.Volume{{Name: "v"}} }, codes.InvalidArgument},
 		"secret volume": {func(s *runpb.Service) {
 			s.Template.Volumes = []*runpb.Volume{{Name: "v", VolumeType: &runpb.Volume_Secret{Secret: &runpb.SecretVolumeSource{Secret: "s"}}}}
-		}, codes.Unimplemented},
+		}, codes.OK},
 		"bad connection name": {func(s *runpb.Service) {
 			s.Template.Volumes = []*runpb.Volume{sqlVolume("cloudsql", "orders-db")}
 		}, codes.InvalidArgument},
@@ -47,17 +47,17 @@ func TestValidateService(t *testing.T) {
 		"two mount paths": {func(s *runpb.Service) {
 			s.Template.Volumes = []*runpb.Volume{sqlVolume("a", "my-project:europe-west1:orders-db"), sqlVolume("b", "my-project:europe-west1:reports-db")}
 			s.Template.Containers[0].VolumeMounts = []*runpb.VolumeMount{{Name: "a", MountPath: "/a"}, {Name: "b", MountPath: "/b"}}
-		}, codes.Unimplemented},
+		}, codes.OK},
 		"split traffic": {func(s *runpb.Service) {
 			s.Traffic = []*runpb.TrafficTarget{
 				{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST, Percent: 50},
 				{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION, Revision: "x", Percent: 50},
 			}
-		}, codes.Unimplemented},
+		}, codes.OK},
 		"latest below 100": {func(s *runpb.Service) {
 			s.Traffic = []*runpb.TrafficTarget{{Type: runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST, Percent: 50}}
-		}, codes.Unimplemented},
-		"source build": {func(s *runpb.Service) { s.BuildConfig = &runpb.BuildConfig{SourceLocation: "gs://b/src.zip"} }, codes.Unimplemented},
+		}, codes.InvalidArgument},
+		"source build": {func(s *runpb.Service) { s.BuildConfig = &runpb.BuildConfig{SourceLocation: "gs://b/src.zip"} }, codes.OK},
 	}
 	for name, c := range cases {
 		s := webService("img")
