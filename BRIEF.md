@@ -698,9 +698,8 @@ Built:
 - **IaC**: `examples/gcp/terraform/logging`: sinks to Pub/Sub, Cloud Storage and a log bucket with the
   IAM their writers need, a view, an exclusion, `_Default` retention, a log-based metric.
 
-Not emulated: folders, organizations and billing accounts, sinks to another
-project, CMEK, log analytics links, `CopyLogEntries` and the 7-day soft delete of log buckets. Log
-metric values are read through Cloud Monitoring (Phase 17).
+Phase 43 extends Logging to hierarchy scopes, cross-project routing, copy operations, bucket
+undelete, CMEK validation and analytics. Cloud Monitoring reads the log-based metric values.
 
 ### Phase 17: Cloud Monitoring
 - **Metrics and alerting config** for what clients write and Terraform manages
@@ -1544,6 +1543,29 @@ Built:
 
 The Admin API stores PITR and CMEK settings for IaC. MongoDB compatibility, point-in-time reads,
 and CMEK encryption are outside this phase.
+
+### Phase 43: Cloud Logging hierarchy, storage and analytics
+
+Built:
+
+- Projects, folders, organizations and billing accounts own Logging resources and settings.
+  Organization and folder sinks can aggregate descendants and intercept matching entries,
+  preserving the source's `_Required` route. The REST API supports `interceptChildren` and
+  `defaultSinkConfig`, which the Logging Go protobuf does not expose. Built-in resources snapshot
+  inherited defaults at first Logging use.
+- Cross-project sinks check destination permissions as their writer identity when IAM enforcement
+  is on. Sinks can forward to another project's router for one hop. Delivery errors appear in the
+  sink owner's logs. Copy operations export filtered entries to the same hourly Cloud Storage
+  layout as sinks. Bucket deletion retains the bucket and name for the seven-day undelete window
+  on the local clock.
+- Logging validates configured CMEK keys and checks the bucket's key on delivery. Entries remain
+  plaintext. Router settings validate keys at configuration time.
+- Project bucket links expose `_AllLogs` as a read-only BigQuery view over a fresh snapshot.
+  The local `queryData` REST endpoint runs GoogleSQL over analytics-enabled buckets and views
+  through the same emulator. Both paths use a subset of the analytics schema and limit expanded
+  SQL to 1 MB. BigQuery exposes only the linked `_AllLogs` view.
+- The Logging Terraform example includes an organization sink, a folder exclusion, a
+  cross-project sink with its IAM grant and a linked dataset.
 
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation

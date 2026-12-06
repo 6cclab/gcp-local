@@ -5,6 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"gcp-local/pkg/gcp/gateway"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/hierarchy"
@@ -106,4 +109,17 @@ func (e *enforcement) pubsubExportAllowed(member, permission, resource string) b
 		return e.guard.AllowedOnBucket(member, permission, bucket)
 	}
 	return e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "tables"}) == nil
+}
+
+func (e *enforcement) loggingSinkAllowed(member, permission, resource string) error {
+	if bucket, ok := strings.CutPrefix(resource, "projects/_/buckets/"); ok {
+		if e.guard.AllowedOnBucket(member, permission, bucket) {
+			return nil
+		}
+		return status.Errorf(codes.PermissionDenied, "Permission '%s' denied on resource '%s'.", permission, resource)
+	}
+	if err := e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "topics", "locations", "buckets"}); err != nil {
+		return err.GRPC()
+	}
+	return nil
 }

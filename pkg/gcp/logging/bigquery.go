@@ -28,6 +28,7 @@ var timeColumns = []string{"timestamp", "receiveTimestamp"}
 
 // bigqueryRows are rows for one table.
 type bigqueryRows struct {
+	source         routedSink
 	dataset, table string
 	partitioned    bool
 	rows           []map[string]any
@@ -127,6 +128,7 @@ func (s *Service) deliverBigQuery(queue chan []bigqueryRows) {
 			cancel()
 			if err != nil {
 				log.Printf("logging: sink to BigQuery %s, table %s: %v", b.dataset, b.table, err)
+				s.recordSinkError(b.source, err)
 			} else if skipped > 0 {
 				log.Printf("logging: sink to BigQuery %s, table %s: %d entries left out, their fields don't match the table's columns", b.dataset, b.table, skipped)
 			}
@@ -148,12 +150,12 @@ func groupBigQuery(out []delivery) []bigqueryRows {
 			continue
 		}
 		table := sinkTable(d.logID, d.entry.GetTimestamp().AsTime(), d.partitioned)
-		key := d.dest.name + " " + table
+		key := sinkKey(d.source.parent, d.source.sink.GetName()) + " " + d.dest.name + " " + table
 		i, ok := index[key]
 		if !ok {
 			i = len(batches)
 			index[key] = i
-			batches = append(batches, bigqueryRows{dataset: d.dest.name, table: table, partitioned: d.partitioned})
+			batches = append(batches, bigqueryRows{source: d.source, dataset: d.dest.name, table: table, partitioned: d.partitioned})
 		}
 		batches[i].rows = append(batches[i].rows, row)
 	}

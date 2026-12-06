@@ -41,6 +41,8 @@ type Store struct {
 	Table string
 	// ProjectScoped uses projects/P/operations/ID names.
 	ProjectScoped bool
+	// ScopedProject optionally resolves the parent of a regional operation to a database key.
+	ScopedProject func(string) (string, error)
 	Lock          sync.Locker
 	DB            func(project string) (*sql.DB, error)
 
@@ -126,10 +128,17 @@ func (st *Store) projectDB(name string, parts int) (*sql.DB, error) {
 		}
 		return st.DB(p[1])
 	}
-	if len(p) != parts || p[0] != "projects" || p[2] == "" || p[3] == "" || (parts == 6 && p[4] != "operations") {
+	if len(p) != parts || p[2] == "" || p[3] == "" || (parts == 6 && p[4] != "operations") {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid name %q.", name)
 	}
-	if gcplocal.ValidateProjectID(p[1]) != nil {
+	if st.ScopedProject != nil {
+		key, err := st.ScopedProject(strings.Join(p[:2], "/"))
+		if err != nil {
+			return nil, err
+		}
+		return st.DB(key)
+	}
+	if p[0] != "projects" || gcplocal.ValidateProjectID(p[1]) != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "Invalid project ID in %q.", name)
 	}
 	return st.DB(p[1])
