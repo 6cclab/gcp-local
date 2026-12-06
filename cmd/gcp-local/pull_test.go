@@ -28,10 +28,11 @@ func TestPullPlan(t *testing.T) {
 		"gcr.io/cloud-spanner-emulator/emulator:1.5.59 spanner\n" +
 		"ghcr.io/goccy/bigquery-emulator:0.8.1 bigquery\n" +
 		"redis:7.2 redis\n" +
-		"postgres:16 sql,alloydb\n" +
-		"mysql:8.0 sql\n" +
+		"postgres:16.14 sql\n" +
+		"mysql:8.0.46 sql\n" +
 		"postgres:14 alloydb\n" +
-		"postgres:15 alloydb"
+		"postgres:15 alloydb\n" +
+		"postgres:16 alloydb"
 	if got := show(plan); got != want {
 		t.Errorf("all:\n%s\nwant:\n%s", got, want)
 	}

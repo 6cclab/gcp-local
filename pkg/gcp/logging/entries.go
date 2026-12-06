@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +21,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"gcp-local/pkg/gcp/storage"
 )
 
 // purgeEvery is how often old entries are removed from a project, as its
@@ -49,6 +53,7 @@ func entryMap(e *loggingpb.LogEntry) map[string]any {
 // delivery is an entry for a Pub/Sub topic or Cloud Storage bucket, sent
 // once the service's lock is released.
 type delivery struct {
+	source      routedSink
 	dest        destination
 	logID       string
 	entry       *loggingpb.LogEntry
@@ -107,69 +112,65 @@ func (s *Service) WriteLogEntries(ctx context.Context, r *loggingpb.WriteLogEntr
 
 	var out []delivery
 	s.mu.Lock()
-	type route struct {
-		sinks      []*loggingpb.LogSink
-		exclusions []*loggingpb.LogExclusion
-	}
-	routes := map[string]*route{}
+	routes := map[string][]route{}
 	for _, p := range entries {
-		rt := routes[p.project]
-		if rt == nil {
-			sinks, err := listLocked(s, p.project, kindSink, "projects/"+p.project+"/sinks/", func() *loggingpb.LogSink { return &loggingpb.LogSink{} })
+		chain, ok := routes[p.project]
+		if !ok {
+			var err error
+			chain, err = s.routesLocked(p.project)
 			if err != nil {
 				s.mu.Unlock()
 				return nil, err
 			}
-			excl, err := listLocked(s, p.project, kindExclusion, "projects/"+p.project+"/exclusions/", func() *loggingpb.LogExclusion { return &loggingpb.LogExclusion{} })
-			if err != nil {
-				s.mu.Unlock()
-				return nil, err
-			}
-			rt = &route{sinks, excl}
-			routes[p.project] = rt
+			routes[p.project] = chain
 			s.purgeLocked(p.project, now)
 		}
 		m := entryMap(p.entry)
-		var landed []string // buckets, as project/bucket
-		for _, sink := range rt.sinks {
-			if sink.Disabled || !s.matchesLocked(sink.Filter, m) {
-				continue
-			}
-			excluded := false
-			for _, x := range sink.Exclusions {
-				if !x.Disabled && x.Filter != "" && s.matchesLocked(x.Filter, m) {
-					excluded = true
-				}
-			}
-			if sink.Name == defaultID {
-				for _, x := range rt.exclusions {
-					if !x.Disabled && x.Filter != "" && s.matchesLocked(x.Filter, m) {
-						excluded = true
-					}
-				}
-			}
-			if excluded {
-				continue
-			}
+		var landed []string
+		pending := matchingSinks(chain, func(q string) bool { return s.matchesLocked(q, m) })
+		for len(pending) > 0 {
+			target := pending[0]
+			pending = pending[1:]
+			sink := target.sink
 			dest, err := parseDestination(sink.Destination)
+			if err == nil && sink.WriterIdentity != "" {
+				err = s.authorize(sink.WriterIdentity, dest)
+			}
 			if err != nil {
+				s.recordSinkErrorLocked(target, err)
 				continue
 			}
 			switch dest.kind {
+			case "project":
+				if target.forwarded || scopeName(target.parent) == dest.name {
+					continue
+				}
+				next, err := s.routeLocked(strings.TrimPrefix(dest.name, "projects/"))
+				if err != nil {
+					s.recordSinkErrorLocked(target, err)
+					continue
+				}
+				for _, forwarded := range matchingSinks([]route{next}, func(q string) bool { return s.matchesLocked(q, m) }) {
+					if forwarded.sink.Name != requiredID {
+						forwarded.forwarded = true
+						pending = append(pending, forwarded)
+					}
+				}
 			case "bucket":
-				if s.storeLocked(dest.name, p.entry) {
+				if slices.Contains(landed, dest.name) {
+					continue
+				}
+				if err := s.storeLocked(dest.name, p.entry); err != nil {
+					s.recordSinkErrorLocked(target, err)
+				} else {
 					landed = append(landed, dest.name)
 				}
-			case "pubsub", "storage":
-				out = append(out, delivery{dest: dest, logID: p.id, entry: p.entry})
-			case "bigquery":
-				if s.opts.BigQuery != nil {
-					out = append(out, delivery{dest: dest, logID: p.id, entry: p.entry, partitioned: sink.GetBigqueryOptions().GetUsePartitionedTables()})
-				}
+			case "pubsub", "storage", "bigquery":
+				out = append(out, delivery{dest: dest, logID: p.id, entry: p.entry, source: target, partitioned: sink.GetBigqueryOptions().GetUsePartitionedTables()})
 			}
 		}
 		if len(landed) > 0 {
-			s.tailLocked(p.project, landed, m, p.entry)
+			s.tailLocked(landed, m, p.entry)
 		}
 	}
 	s.mu.Unlock()
@@ -184,27 +185,30 @@ func (s *Service) matchesLocked(q string, m map[string]any) bool {
 	return err == nil && (f == nil || f.match(m))
 }
 
-// storeLocked keeps an entry in a log bucket, which may be another
-// project's. It reports whether the bucket exists.
-func (s *Service) storeLocked(bucket string, e *loggingpb.LogEntry) bool {
+// storeLocked keeps an entry in an existing log bucket. Sinks keep
+// delivering during the bucket’s undelete window.
+func (s *Service) storeLocked(bucket string, e *loggingpb.LogEntry) error {
 	project, _, _, err := parseBucketName(bucket)
 	if err != nil {
-		return false
+		return err
 	}
-	b := &loggingpb.LogBucket{}
-	if ok, err := s.getLocked(project, kindBucket, bucket, b); !ok || err != nil {
-		return false
+	b, err := s.bucketLocked(project, bucket)
+	if err != nil {
+		return err
+	}
+	if err := s.checkKey(b.GetCmekSettings().GetKmsKeyName()); err != nil {
+		return err
 	}
 	db, err := s.db(project)
 	if err != nil {
-		return false
+		return err
 	}
 	raw, err := proto.Marshal(e)
 	if err != nil {
-		return false
+		return err
 	}
 	_, err = db.Exec(`INSERT INTO logging_entries (bucket, log_name, ts, entry) VALUES (?, ?, ?, ?)`, bucket, e.LogName, e.Timestamp.AsTime().UnixNano(), raw)
-	return err == nil
+	return err
 }
 
 // purgeLocked removes entries older than their bucket's retention, and
@@ -214,7 +218,7 @@ func (s *Service) purgeLocked(project string, now time.Time) {
 		return
 	}
 	s.purged[project] = now
-	buckets, err := listLocked(s, project, kindBucket, "projects/"+project+"/locations/", func() *loggingpb.LogBucket { return &loggingpb.LogBucket{} })
+	buckets, err := listLocked(s, project, kindBucket, scopeName(project)+"/locations/", func() *loggingpb.LogBucket { return &loggingpb.LogBucket{} })
 	db, derr := s.db(project)
 	if err != nil || derr != nil {
 		return
@@ -222,13 +226,16 @@ func (s *Service) purgeLocked(project string, now time.Time) {
 	names := []any{}
 	marks := []string{}
 	for _, b := range buckets {
+		names = append(names, b.Name)
+		marks = append(marks, "?")
+		if b.LifecycleState == loggingpb.LifecycleState_DELETE_REQUESTED {
+			continue
+		}
 		days := b.RetentionDays
 		if days <= 0 {
 			days = 30
 		}
 		db.Exec(`DELETE FROM logging_entries WHERE bucket = ? AND ts < ?`, b.Name, now.AddDate(0, 0, -int(days)).UnixNano())
-		names = append(names, b.Name)
-		marks = append(marks, "?")
 	}
 	db.Exec(`DELETE FROM logging_entries WHERE bucket NOT IN (`+strings.Join(marks, ",")+`)`, names...)
 }
@@ -238,7 +245,7 @@ func (s *Service) purgeLocked(project string, now time.Time) {
 // Failures (a topic that's gone) drop the entry, as a sink's errors don't
 // reach the writer in Cloud Logging either.
 func (s *Service) deliver(ctx context.Context, out []delivery) {
-	if b := groupBigQuery(out); len(b) > 0 {
+	if b := groupBigQuery(out); len(b) > 0 && s.opts.BigQuery != nil {
 		s.queueBigQuery(b)
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -252,31 +259,37 @@ func (s *Service) deliver(ctx context.Context, out []delivery) {
 		switch d.dest.kind {
 		case "pubsub":
 			if s.opts.PubSub != nil {
-				s.opts.PubSub.Publish(ctx, &pubsubpb.PublishRequest{Topic: d.dest.name, Messages: []*pubsubpb.PubsubMessage{{
+				_, err := s.opts.PubSub.Publish(ctx, &pubsubpb.PublishRequest{Topic: d.dest.name, Messages: []*pubsubpb.PubsubMessage{{
 					Data:       data,
 					Attributes: map[string]string{"logging.googleapis.com/timestamp": d.entry.Timestamp.AsTime().UTC().Format(time.RFC3339Nano)},
 				}}})
+				s.recordSinkError(d.source, err)
 			}
 		case "storage":
 			if s.opts.Storage != nil {
-				s.appendObject(d.dest.name, storageObjectName(d.logID, d.entry), data)
+				s.recordSinkError(d.source, s.appendObject(d.dest.name, storageObjectName(d.logID, d.entry), data))
 			}
 		}
 	}
 }
 
 // appendObject adds a line to a Cloud Storage sink's file for the hour.
-func (s *Service) appendObject(bucket, name string, line []byte) {
+func (s *Service) appendObject(bucket, name string, line []byte) error {
 	s.sinkMu.Lock()
 	defer s.sinkMu.Unlock()
 	var buf bytes.Buffer
-	if rc, _, err := s.opts.Storage.ReadObject(bucket, name, 0); err == nil {
-		io.Copy(&buf, rc)
-		rc.Close()
+	rc, _, err := s.opts.Storage.ReadObject(bucket, name, 0)
+	if err == nil {
+		_, err = io.Copy(&buf, rc)
+		if err = errors.Join(err, rc.Close()); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return err
 	}
 	buf.Write(line)
 	buf.WriteByte('\n')
-	s.opts.Storage.WriteObject(bucket, name, "application/json", &buf)
+	return s.opts.Storage.WriteObject(bucket, name, "application/json", &buf)
 }
 
 // ---- Reading ----
@@ -291,7 +304,7 @@ type scope struct {
 
 func (s *Service) scopeLocked(resource string) (scope, error) {
 	if !strings.Contains(resource, "/locations/") {
-		project, err := parseProject(resource)
+		project, err := parseScope(resource)
 		return scope{project: project}, err
 	}
 	i := strings.Index(resource, "/views/")
@@ -300,6 +313,9 @@ func (s *Service) scopeLocked(resource string) (scope, error) {
 	}
 	project, _, _, err := parseBucketName(resource[:i])
 	if err != nil {
+		return scope{}, err
+	}
+	if _, err := s.bucketLocked(project, resource[:i]); err != nil {
 		return scope{}, err
 	}
 	v := &loggingpb.LogView{}
@@ -363,6 +379,7 @@ func (s *Service) ListLogEntries(_ context.Context, r *loggingpb.ListLogEntriesR
 		if err != nil {
 			return nil, err
 		}
+		s.purgeLocked(sc.project, s.opts.Now())
 		q, args := `SELECT ts, entry FROM logging_entries ORDER BY ts, seq`, []any{}
 		if sc.bucket != "" {
 			q, args = `SELECT ts, entry FROM logging_entries WHERE bucket = ? ORDER BY ts, seq`, []any{sc.bucket}
@@ -374,7 +391,10 @@ func (s *Service) ListLogEntries(_ context.Context, r *loggingpb.ListLogEntriesR
 		for rows.Next() {
 			var ts int64
 			var raw []byte
-			rows.Scan(&ts, &raw)
+			if err := rows.Scan(&ts, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
 			e := &loggingpb.LogEntry{}
 			if proto.Unmarshal(raw, e) != nil {
 				continue
@@ -392,6 +412,9 @@ func (s *Service) ListLogEntries(_ context.Context, r *loggingpb.ListLogEntriesR
 			all = append(all, found{ts, e})
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if desc {
@@ -410,26 +433,71 @@ func (s *Service) ListLogEntries(_ context.Context, r *loggingpb.ListLogEntriesR
 }
 
 func (s *Service) ListLogs(_ context.Context, r *loggingpb.ListLogsRequest) (*loggingpb.ListLogsResponse, error) {
-	project, err := parseProject(r.Parent)
-	if err != nil {
-		return nil, err
+	resources := r.ResourceNames
+	if len(resources) == 0 {
+		resources = []string{r.Parent}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	db, err := s.db(project)
-	if err != nil {
-		return nil, err
+	names := map[string]bool{}
+	for _, resource := range resources {
+		sc, err := s.scopeLocked(resource)
+		if err != nil {
+			return nil, err
+		}
+		s.purgeLocked(sc.project, s.opts.Now())
+		db, err := s.db(sc.project)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := db.Query(`SELECT log_name, entry FROM logging_entries WHERE (? = '' OR bucket = ?)`, sc.bucket, sc.bucket)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var name string
+			var raw []byte
+			if err := rows.Scan(&name, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if sc.view != nil {
+				e := &loggingpb.LogEntry{}
+				if proto.Unmarshal(raw, e) != nil || !sc.view.match(entryMap(e)) {
+					continue
+				}
+			}
+			names[name] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
-	rows, err := db.Query(`SELECT DISTINCT log_name FROM logging_entries ORDER BY log_name`)
-	if err != nil {
-		return nil, err
+	sorted := make([]string, 0, len(names))
+	for name := range names {
+		sorted = append(sorted, name)
 	}
-	defer rows.Close()
-	resp := &loggingpb.ListLogsResponse{}
-	for rows.Next() {
-		var n string
-		rows.Scan(&n)
-		resp.LogNames = append(resp.LogNames, n)
+	sort.Strings(sorted)
+	offset := 0
+	if r.PageToken != "" {
+		var err error
+		offset, err = strconv.Atoi(r.PageToken)
+		if err != nil || offset < 0 || offset > len(sorted) {
+			return nil, status.Error(codes.InvalidArgument, "Invalid page token.")
+		}
+	}
+	size := int(r.PageSize)
+	if size < 0 {
+		return nil, status.Error(codes.InvalidArgument, "Page size cannot be negative.")
+	}
+	if size == 0 {
+		size = 1000
+	}
+	end := offset + min(size, len(sorted)-offset)
+	resp := &loggingpb.ListLogsResponse{LogNames: sorted[offset:end]}
+	if end < len(sorted) {
+		resp.NextPageToken = strconv.Itoa(end)
 	}
 	return resp, nil
 }
@@ -476,15 +544,15 @@ type tail struct {
 
 // tailLocked passes a new entry to the streams it's for. A stream that
 // isn't keeping up loses entries, and is told how many.
-func (s *Service) tailLocked(project string, buckets []string, m map[string]any, e *loggingpb.LogEntry) {
+func (s *Service) tailLocked(buckets []string, m map[string]any, e *loggingpb.LogEntry) {
 	for t := range s.tails {
 		in := false
 		for _, sc := range t.scopes {
-			if sc.project != project || (sc.view != nil && !sc.view.match(m)) {
+			if sc.view != nil && !sc.view.match(m) {
 				continue
 			}
 			for _, b := range buckets {
-				if sc.bucket == "" || sc.bucket == b {
+				if (sc.bucket == "" && strings.HasPrefix(b, scopeName(sc.project)+"/locations/")) || sc.bucket == b {
 					in = true
 				}
 			}

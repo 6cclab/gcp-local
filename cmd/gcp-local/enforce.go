@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
@@ -222,4 +224,17 @@ func (e *enforcement) pubsubExportAllowed(member, permission, resource string) b
 		return e.guard.AllowedOnBucket(member, permission, bucket)
 	}
 	return e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "tables"}) == nil
+}
+
+func (e *enforcement) loggingSinkAllowed(member, permission, resource string) error {
+	if bucket, ok := strings.CutPrefix(resource, "projects/_/buckets/"); ok {
+		if e.guard.AllowedOnBucket(member, permission, bucket) {
+			return nil
+		}
+		return status.Errorf(codes.PermissionDenied, "Permission '%s' denied on resource '%s'.", permission, resource)
+	}
+	if err := e.guard.Check(iamcheck.Principal{Member: member}, permission, resource, []string{"datasets", "topics", "locations", "buckets"}); err != nil {
+		return err.GRPC()
+	}
+	return nil
 }

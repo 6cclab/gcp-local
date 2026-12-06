@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/pubsub"
 	"gcp-local/pkg/gcp/storage"
 )
@@ -60,6 +61,7 @@ type env struct {
 	config *vkit.ConfigClient
 	rest   *vkit.Client
 	addr   string // for gRPC clients
+	url    string
 }
 
 func newEnv(t *testing.T) *env {
@@ -86,6 +88,7 @@ func newEnv(t *testing.T) *env {
 	srv.Config.Protocols.SetUnencryptedHTTP2(true)
 	srv.Start()
 	e.addr = srv.Listener.Addr().String()
+	e.url = srv.URL + "/"
 	grpcOpts := []option.ClientOption{option.WithEndpoint(srv.Listener.Addr().String()), option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	if e.writer, err = logging.NewClient(e.ctx, "projects/"+project, grpcOpts...); err != nil {
@@ -242,7 +245,7 @@ func TestWriteAndRead(t *testing.T) {
 		{},
 		{ResourceNames: []string{"projects/" + project}, Filter: "severity="},
 		{ResourceNames: []string{"projects/" + project}, OrderBy: "severity"},
-		{ResourceNames: []string{"folders/1"}},
+		{ResourceNames: []string{"folders/invalid"}},
 	} {
 		if _, err := e.svc.ListLogEntries(e.ctx, bad); err == nil {
 			t.Errorf("%v: accepted", bad)
@@ -447,9 +450,7 @@ func ignore[T any](_ T, err error) error { return err }
 func resourceNames(names ...string) logadmin.EntriesOption { return logadmin.ResourceNames(names) }
 
 func projectNumber() string {
-	s, _ := (&Service{}).GetSettings(context.Background(), &loggingpb.GetSettingsRequest{Name: "projects/" + project + "/settings"})
-	id := s.KmsServiceAccountId
-	return strings.TrimSuffix(strings.TrimPrefix(id, "service-"), "@gcp-sa-logging.iam.gserviceaccount.com")
+	return gcplocal.ProjectNumber(project)
 }
 
 func TestBucketsAndRetention(t *testing.T) {
@@ -523,8 +524,8 @@ func TestBucketsAndRetention(t *testing.T) {
 	if err := e.config.DeleteBucket(e.ctx, &loggingpb.DeleteBucketRequest{Name: scratch}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.config.GetView(e.ctx, &loggingpb.GetViewRequest{Name: scratch + "/views/errors"}); status.Code(err) != codes.NotFound {
-		t.Errorf("view after its bucket: %v", err)
+	if _, err := e.config.GetView(e.ctx, &loggingpb.GetViewRequest{Name: scratch + "/views/errors"}); err != nil {
+		t.Errorf("view during bucket undelete window: %v", err)
 	}
 	if got := payloads(e.read(`textPayload="boom"`)); got != "boom" { // still in _Default
 		t.Errorf("after deleting scratch: %s", got)

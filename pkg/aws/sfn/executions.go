@@ -12,17 +12,18 @@ import (
 )
 
 type execution struct {
-	store      store
-	data       document
-	machine    document
-	history    []document
-	run        *asl.Run
-	deadline   time.Time
-	logging    int
-	logTail    chan struct{}
-	dirty      bool
-	temporary  bool
-	inspection document
+	store          store
+	data           document
+	machine        document
+	history        []document
+	run            *asl.Run
+	deadline       time.Time
+	logging        int
+	logTail        chan struct{}
+	dirty          bool
+	temporary      bool
+	inspection     document
+	pendingMetrics []string
 }
 
 func (s *Service) registerExecutions() {
@@ -139,6 +140,7 @@ func (s *Service) start(d store, in document, syncExecution bool) (*execution, e
 	if err := s.initRun(execution, input, now); err != nil {
 		return nil, err
 	}
+	execution.pendingMetrics = append(execution.pendingMetrics, "ExecutionsStarted")
 	execution.event(now, "ExecutionStarted", document{"input": input, "roleArn": machine["roleArn"], "stateMachineVersionArn": data["stateMachineVersionArn"], "stateMachineAliasArn": data["stateMachineAliasArn"]})
 	if err := s.save(execution); err != nil {
 		return nil, err
@@ -249,6 +251,10 @@ func (s *Service) finish(e *execution, now time.Time, status, kind string, failu
 		e.data["outputDetails"] = document{"included": true}
 	}
 	e.event(now, kind, details)
+	name := map[string]string{"SUCCEEDED": "ExecutionsSucceeded", "FAILED": "ExecutionsFailed", "TIMED_OUT": "ExecutionsTimedOut", "ABORTED": "ExecutionsAborted"}[status]
+	if name != "" && !e.temporary {
+		e.pendingMetrics = append(e.pendingMetrics, name)
+	}
 }
 
 func (e *execution) event(now time.Time, kind string, details document) int {
@@ -303,6 +309,7 @@ func (s *Service) save(e *execution) error {
 		}
 		e.dirty = false
 	}
+	s.executionMetrics(e)
 	s.flushLogs(e)
 	if e.data["status"] != "RUNNING" {
 		delete(s.active, asl.String(e.data, "executionArn"))

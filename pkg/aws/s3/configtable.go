@@ -31,6 +31,7 @@ type bucketConfigOutput struct {
 }
 
 func (s *Service) registerBucketConfigs(t *protocol.Table) {
+	s.registerMetricConfigs(t)
 	protocol.Register(t, "ListObjectVersions", func(ctx context.Context, in *objectVersionsInput) (*objectVersionsOutput, error) {
 		q := url.Values{"versions": {""}, "prefix": {in.Prefix}, "key-marker": {in.KeyMarker}, "version-id-marker": {in.VersionIdMarker}}
 		w := s.call(ctx, http.MethodGet, in.Bucket, "", q, nil, nil)
