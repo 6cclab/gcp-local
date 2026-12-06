@@ -1,8 +1,3 @@
-# An ordinary GCP config for AlloyDB: a cluster with a primary instance, a
-# database user for the orders service, and a backup taken before a release.
-# Nothing in it knows about gcp-local, which runs the PostgreSQL server in
-# Docker and reports its host and port as the instance's ip_address.
-
 terraform {
   required_providers {
     google = {
@@ -42,6 +37,23 @@ resource "google_alloydb_cluster" "orders" {
     recovery_window_days = 7
   }
 
+  automated_backup_policy {
+    enabled       = true
+    backup_window = "3600s"
+
+    weekly_schedule {
+      days_of_week = ["SUNDAY"]
+
+      start_times {
+        hours = 3
+      }
+    }
+
+    quantity_based_retention {
+      count = 4
+    }
+  }
+
   labels = {
     team = "orders"
   }
@@ -51,6 +63,10 @@ resource "google_alloydb_instance" "primary" {
   cluster       = google_alloydb_cluster.orders.name
   instance_id   = "orders-primary"
   instance_type = "PRIMARY"
+
+  database_flags = {
+    work_mem = "8192"
+  }
 
   machine_config {
     cpu_count = 2
@@ -65,6 +81,60 @@ resource "google_alloydb_user" "orders_app" {
   database_roles = ["alloydbsuperuser"]
 
   depends_on = [google_alloydb_instance.primary]
+}
+
+resource "google_alloydb_user" "iam_app" {
+  cluster        = google_alloydb_cluster.orders.name
+  user_id        = "orders-iam@example.com"
+  user_type      = "ALLOYDB_IAM_USER"
+  database_roles = ["alloydbsuperuser"]
+
+  depends_on = [google_alloydb_instance.primary]
+}
+
+resource "google_alloydb_instance" "readers" {
+  cluster       = google_alloydb_cluster.orders.name
+  instance_id   = "orders-readers"
+  instance_type = "READ_POOL"
+
+  machine_config {
+    cpu_count = 2
+  }
+
+  read_pool_config {
+    node_count = 2
+  }
+
+  depends_on = [google_alloydb_instance.primary]
+}
+
+resource "google_alloydb_cluster" "standby" {
+  cluster_id          = "orders-standby"
+  location            = "europe-west4"
+  cluster_type        = "SECONDARY"
+  database_version    = "POSTGRES_15"
+  deletion_policy     = "FORCE"
+  deletion_protection = false
+
+  network_config {
+    network = "projects/${var.project}/global/networks/default"
+  }
+
+  secondary_config {
+    primary_cluster_name = google_alloydb_cluster.orders.name
+  }
+
+  depends_on = [google_alloydb_instance.primary]
+}
+
+resource "google_alloydb_instance" "standby" {
+  cluster       = google_alloydb_cluster.standby.name
+  instance_id   = "orders-secondary"
+  instance_type = "SECONDARY"
+
+  machine_config {
+    cpu_count = 2
+  }
 }
 
 resource "google_alloydb_backup" "release" {

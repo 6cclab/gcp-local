@@ -1,7 +1,13 @@
 # Run aws-local terraform apply, then send a message through the deployed API:
 #   curl -X POST --data 'hello' "$(aws-local terraform output -raw jobs_url)"
-# GET /whoami requires a JWT from the members user pool. Set edge_url to the
-# aws-local endpoint when it uses a port other than 4566.
+# GET /whoami requires a JWT from the members user pool. GET /private goes
+# through a VPC link to the instances of a Cloud Map service. The instance
+# registered here has nothing behind it: register one that answers, then call
+# the route:
+#   aws servicediscovery register-instance --service-id "$(aws-local terraform output -raw private_service_id)" \
+#     --instance-id local --attributes AWS_INSTANCE_IPV4=127.0.0.1,AWS_INSTANCE_PORT=8080
+#   curl "$(aws-local terraform output -raw private_url)"
+# Set edge_url to the aws-local endpoint when it uses a port other than 4566.
 
 terraform {
   required_providers {
@@ -169,6 +175,65 @@ resource "aws_apigatewayv2_route" "jobs" {
   target    = "integrations/${aws_apigatewayv2_integration.jobs.id}"
 }
 
+# A private integration: the VPC link reaches the instances that Cloud Map
+# holds for a service. The VPC link's subnets are stored, not used.
+resource "aws_vpc" "private" {
+  cidr_block = "10.50.0.0/16"
+}
+
+data "aws_availability_zones" "local" {}
+
+resource "aws_subnet" "private" {
+  vpc_id            = aws_vpc.private.id
+  cidr_block        = "10.50.1.0/24"
+  availability_zone = data.aws_availability_zones.local.names[0]
+}
+
+resource "aws_security_group" "private" {
+  name   = "http-example-vpc-link"
+  vpc_id = aws_vpc.private.id
+}
+
+resource "aws_apigatewayv2_vpc_link" "private" {
+  name               = "http-example"
+  subnet_ids         = [aws_subnet.private.id]
+  security_group_ids = [aws_security_group.private.id]
+}
+
+resource "aws_service_discovery_http_namespace" "private" {
+  name = "http-example"
+}
+
+resource "aws_service_discovery_service" "private" {
+  name         = "backend"
+  namespace_id = aws_service_discovery_http_namespace.private.id
+}
+
+resource "aws_service_discovery_instance" "private" {
+  instance_id = "backend-1"
+  service_id  = aws_service_discovery_service.private.id
+  attributes = {
+    AWS_INSTANCE_IPV4 = "127.0.0.1"
+    AWS_INSTANCE_PORT = "8080"
+  }
+}
+
+resource "aws_apigatewayv2_integration" "private" {
+  api_id                 = aws_apigatewayv2_api.example.id
+  integration_type       = "HTTP_PROXY"
+  integration_method     = "ANY"
+  integration_uri        = aws_service_discovery_service.private.arn
+  connection_type        = "VPC_LINK"
+  connection_id          = aws_apigatewayv2_vpc_link.private.id
+  payload_format_version = "1.0"
+}
+
+resource "aws_apigatewayv2_route" "private" {
+  api_id    = aws_apigatewayv2_api.example.id
+  route_key = "GET /private"
+  target    = "integrations/${aws_apigatewayv2_integration.private.id}"
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.example.id
   name        = "$default"
@@ -194,4 +259,16 @@ output "stage_import_id" {
 
 output "jobs_url" {
   value = "${var.edge_url}/_aws-local/execute-api/${aws_apigatewayv2_api.example.id}/jobs"
+}
+
+output "private_service_id" {
+  value = aws_service_discovery_service.private.id
+}
+
+output "private_instance_import_id" {
+  value = "${aws_service_discovery_service.private.id}/${aws_service_discovery_instance.private.instance_id}"
+}
+
+output "private_url" {
+  value = "${var.edge_url}/_aws-local/execute-api/${aws_apigatewayv2_api.example.id}/private"
 }

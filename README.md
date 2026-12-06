@@ -95,7 +95,7 @@ State: /Users/you/.gcp-local
 | 9021 | Datastore (Google's Firestore emulator in Datastore mode) | `DATASTORE_EMULATOR_HOST` |
 | 9022 | BigQuery (the open-source bigquery-emulator, with dataset access lists, IAM and Cloud Storage loads added) | `BIGQUERY_EMULATOR_HOST` (Python, Node.js); endpoint option (Go) |
 | 9023 | Cloud Workflows: the Workflows API and the Workflow Executions API (gRPC and REST) | endpoint option |
-| 9024 | AlloyDB Admin API (v1, gRPC and REST). Each cluster's database server listens on its own port, in the instance's `ipAddress` | endpoint option |
+| 9024 | AlloyDB Admin API (v1, gRPC and REST). The connector listens on 5433, and direct PostgreSQL addresses are in each instance's `ipAddress` | endpoint option |
 | 9025 | Vertex AI generative inference (REST and gRPC) | `GOOGLE_VERTEX_BASE_URL` (Go Gen AI SDK) |
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9027 | Dataproc v1 REST and gRPC | endpoint option |
@@ -1364,48 +1364,60 @@ time beyond this Spark setup.
 
 ## AlloyDB
 
-The AlloyDB Admin API (v1, gRPC and REST) runs on its own port. Each cluster's primary instance is a
-real PostgreSQL server in a Docker container: `postgres:14`, `15` or `16` for `POSTGRES_14` to
-`POSTGRES_16`, and `POSTGRES_16` for a cluster without a `database_version`. `gcp-local pull alloydb`
-fetches the images. Data lives under the state directory and is there again when gcp-local restarts.
-Deleting the primary instance keeps the cluster's data for the next primary, and deleting the cluster
-removes it.
+Each AlloyDB cluster runs PostgreSQL in Docker. Set `database_version` to `POSTGRES_13` through
+`POSTGRES_18`. New clusters default to PostgreSQL 16. `gcp-local pull alloydb` fetches the images.
+Cluster data persists across emulator restarts. Deleting a primary instance keeps its data for the
+next primary. Deleting the cluster removes its data.
 
-Terraform's `google_alloydb_cluster`, `google_alloydb_instance`, `google_alloydb_user` and
-`google_alloydb_backup` work through `gcp-local terraform`, which sets `alloydb_custom_endpoint`; see
-[`examples/gcp/terraform/alloydb`](examples/gcp/terraform/alloydb). In Go, use
-`alloydb.NewAlloyDBAdminRESTClient(ctx, ep.REST("alloydb")...)`, or `NewAlloyDBAdminClient` with
-`ep.GRPC("alloydb")`. `eval "$(gcp-local env)"` sets gcloud's `alloydb` endpoint too; `gcloud alloydb
-clusters create` and `list` and `instances create` work (gcloud 594).
+The Admin API serves v1 over gRPC and REST. Terraform uses `alloydb_custom_endpoint`. The
+[AlloyDB example](examples/gcp/terraform/alloydb) creates a primary, read pool, cross-region
+secondary, built-in and IAM users, and backup policies. In Go, use
+`alloydb.NewAlloyDBAdminRESTClient(ctx, ep.REST("alloydb")...)` or
+`alloydb.NewAlloyDBAdminClient(ctx, ep.GRPC("alloydb")...)`.
 
-**Connecting.** The AlloyDB Auth Proxy and the language connectors aren't emulated. Read the address
-from `instances.getConnectionInfo` (or the instance's `ipAddress`) and connect with any PostgreSQL
-driver. The API has no field for a port, so `ipAddress` and `publicIpAddress` hold `host:port`, such as
-`127.0.0.1:5432`. A cluster asks for port 5432 first, takes another free port when that's taken (Cloud
-SQL's server may have it), and keeps its port across restarts. There is no TLS.
+**Direct PostgreSQL.** Read the local `host:port` from the instance's `ipAddress` or the v1
+`GetConnectionInfo` response. Use `sslmode=disable` on this loopback connection. A built-in user
+logs in with its PostgreSQL password. An `ALLOYDB_IAM_USER` logs in with a local OAuth token as its
+password. With IAM enforcement enabled, the token's principal needs `alloydb.users.login`.
 
 ```go
 info, _ := client.GetConnectionInfo(ctx, &alloydbpb.GetConnectionInfoRequest{Parent: instanceName})
 db, _ := sql.Open("pgx", "postgres://app:secret@"+info.IpAddress+"/postgres?sslmode=disable")
 ```
 
-- **Clusters**: create, get, list, update, delete (with `force`) and restore from a backup. The
-  initial user (`postgres` unless set) is created in PostgreSQL with its password. Network config,
-  labels, `continuousBackupConfig` and `automatedBackupPolicy` are stored and returned.
-- **Instances**: a PRIMARY instance starts the cluster's server. READ_POOL instances answer with the
-  primary's address, since no second server replicates the data. `failover`, `restart` and
-  `injectFault` finish at once and change nothing.
-- **Users**: built-in users (`ALLOYDB_BUILT_IN`) are PostgreSQL logins with their passwords and
-  `databaseRoles` (the `alloydbsuperuser` role exists). An update changes the password and the roles.
-- **Backups**: an on-demand backup copies the cluster's data (`pg_dumpall` in a container of the same
-  image). Restoring a cluster from it loads that data, users included, into the new cluster's server.
-  The backup's `gcp-local.dev/data` annotation says `copied`, or why not.
+**Auth Proxy and connectors.** The v1alpha and v1beta connector methods return a
+`<instance-uid>.alloydb.localhost` hostname, also available as `pscDnsName`. Point the connector
+at the local Admin API and make sure the hostname resolves to loopback. The listener on port 5433
+uses mTLS with a per-cluster CA and checks `alloydb.instances.connect` when IAM enforcement is enabled.
+For a Go connector with a custom TCP dialer, route the socket to `127.0.0.1:5433` and let the connector
+use the reported hostname for TLS. Set `GCP_LOCAL_ALLOYDB_CONNECTOR_PORT` to change the listener port.
 
-Not emulated: the Auth Proxy and connectors, read replication, secondary clusters, cross-region
-replication, promote and switchover, IAM database users, continuous backups and restore to a point in
-time, scheduled backups (the policy is kept and no backup runs), export and import, upgrade,
-`executeSql`, database flags (kept, not applied), machine sizes (kept, the container isn't limited), and
-PostgreSQL 13, 17 and 18.
+```sh
+alloydb-auth-proxy --alloydbadmin-api-endpoint http://127.0.0.1:9024 \
+  --disable-built-in-telemetry --token gcp-local:user:dev@example.com --port 5544 \
+  projects/my-project/locations/europe-west1/clusters/orders/instances/orders-primary
+```
+
+- **Replicas.** Each read-pool node streams WAL from PostgreSQL. Its instance address distributes
+  connections across the nodes. A secondary cluster in the same project streams from its primary.
+  Promote makes it writable. Switchover fences the old primary, waits for WAL replay, then promotes the
+  secondary and seeds the old primary as its standby.
+- **Backups.** On-demand and scheduled backups use PostgreSQL dumps. Enabled weekly schedules run in UTC
+  on the service clock and honor time-based or quantity-based retention. Continuous backups use a
+  physical base copy and archived WAL. Restore a cluster at a timestamp within its recovery window,
+  then create its primary instance. The recovery window limits eligible timestamps. WAL files for
+  the current base copy are kept on disk with the cluster.
+- **Data operations.** Export and import SQL or CSV through local Cloud Storage, including gzip.
+  `executeSql` authenticates as the supplied database user and returns statement results.
+  Major-version upgrades use dump and restore and require the primary to have no replicas.
+- **Instance settings.** `ListSupportedDatabaseFlags` lists `max_connections`,
+  `log_min_duration_statement`, and `work_mem`. Flag changes reload or restart PostgreSQL according
+  to the setting. Docker applies the CPU quota and an 8 GiB-per-vCPU memory limit from
+  `machine_config.cpu_count`.
+
+Network and maintenance settings are stored for API round trips. HA failover, fault injection, actual
+PSC endpoints, AlloyDB Omni, the columnar engine, AI features, and query insights are outside the
+emulation.
 
 ## Vertex AI
 

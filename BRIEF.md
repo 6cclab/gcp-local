@@ -1041,7 +1041,7 @@ Built:
   Actions: objects (browse, upload, download, delete), publish, pull and ack, secret versions, job
   runs and task output, Firestore documents.
 - **Terraform**: `gcp-local terraform` and `tofu` record each configuration directory; the
-  console reads its `gcp-local.tfstate` (scalars only, sensitive attributes left out) and matches
+  console reads its `gcp-local.tfstate` (including blocks and maps, with sensitive values left out) and matches
   resources by id, self link, or a short id on a type of the same name.
 - **Later additions**: Workflows (with each workflow's executions), AlloyDB (clusters, instances,
   users and backups) and Pub/Sub snapshots and schemas, which brings the catalog to 87 resource
@@ -1054,13 +1054,37 @@ Built:
   `kill(pid, 0)`, so `start` now removes its run state file as its very last step and `stop`
   takes that as stopped.
 
-Built later (wave 2): lists load a page at a time with Load more (`web/src/lib/paging.ts`); the
-Terraform drift diff covers nested blocks and maps (`web/src/lib/terraform.ts`), with
-`/_gcp-local/api/v1/terraform` returning nested state values minus sensitive paths
-(`pkg/console/terraform.go`); an alert policy's page lists its incidents (`incidents?policy=`).
+Built later (wave 2): lists load a page at a time with Load more (`web/src/lib/paging.ts`), and an
+alert policy's page lists its incidents (`incidents?policy=`). Both consoles compare live API values
+against local Terraform state and show the HCL diff on a managed resource's page. The editor uses the
+same comparison for its pre-save warning. The Terraform and OpenTofu wrappers cache each installed
+provider's resource schema so the console can derive attribute and block names, including singular
+blocks, wrap nested API objects, and skip computed-only and sensitive values. API fields without a
+Terraform counterpart and state fields unavailable from API reads are excluded. The comparison recognizes
+Google resource links and names, durations in seconds, and maps such as tags and labels. Firewall
+rules, bucket lifecycle rules, secondary subnet ranges, Cloud Run env vars, IAM bindings, and EC2
+security group rules use their identities. Other lists use position, with scalar provider sets
+compared by value.
 
-Not built: no sign-in, like every gcp-local API. The drift diff matches list elements by position, and
-maps only a bucket's `lifecycle` to `lifecycle_rule` among API fields Terraform names differently.
+The comparison covers the resource types matched in `web/src/lib/terraform.ts`:
+
+- **Google**: Storage, Pub/Sub, Cloud Functions (both generations), IAM service accounts and custom
+  roles, Secret Manager, Cloud Run, Firestore, Compute, Cloud Tasks, Cloud Scheduler, Cloud KMS,
+  Artifact Registry, Eventarc, Logging, Monitoring, Cloud DNS, Redis, Cloud SQL, Spanner, Bigtable,
+  Datastore, BigQuery, Workflows, AlloyDB, and Cloud Billing.
+- **AWS**: S3 buckets, SQS queues, SNS topics and subscriptions, Secrets Manager secrets, SSM
+  parameters, KMS keys and aliases, DynamoDB tables, IAM roles, users and policies, CloudWatch Logs
+  groups and streams, EventBridge buses and rules, Data Firehose delivery streams, Kinesis streams,
+  Lambda functions, and EC2 security groups.
+
+Known differences from a provider refresh: optional computed defaults can still appear as drift
+when a provider canonicalizes the API value. Cloud Run v1 metadata annotations and compound
+DynamoDB index and Firehose destination settings are examples where provider-specific transformations
+can affect the comparison. AWS settings exposed only by separate read operations, such as KMS
+rotation and resource tags on APIs that return them separately, aren't compared. Existing state
+without a cached schema uses its saved attribute names until the next wrapped Terraform command.
+
+Not built: no sign-in, like every gcp-local API.
 
 ### Phase 24: BigQuery
 - **BigQuery** through `ghcr.io/goccy/bigquery-emulator` (ZetaSQL on SQLite), with what Terraform,
@@ -1231,39 +1255,29 @@ callback requests are checked for `workflows.callbacks.send` on the workflow.
 Not emulated: CMEK (accepted, not used), custom list ordering and quotas.
 
 ### Phase 29: AlloyDB
-- **AlloyDB** (`pkg/gcp/alloydb`, service `alloydb`, port index 24): clusters with a real PostgreSQL server
 
 Built:
-- **Admin API v1** over gRPC and REST (`pkg/gcp/rest` transcoding from the proto's `google.api.http`
-  annotations; operations under `/v1/projects/*/locations/*/operations/*`). Clusters, instances, users
-  and backups, as LROs or calls on one `Service`, stored per project in SQLite (`alloydb_clusters`,
-  `alloydb_instances`, `alloydb_backups`, `alloydb_operations`).
-- **Servers**: a cluster's PRIMARY instance runs `postgres:14`, `15` or `16` in Docker (`POSTGRES_16` when
-  `database_version` is empty), labelled `gcp-local.kind=alloydb`. Data lives in
-  `projects/<p>/alloydb/<location>/<cluster>/data` and outlives the primary. The setup script on first
-  start creates the `alloydbsuperuser` role (owner of the `postgres` database) and the initial user.
-  `pkg/gcp/cloudsql` exports `DialPostgres`, `ExecFormat`, `PostgresErr` and `AdminUser`, which the package
-  shares with Cloud SQL.
-- **Address**: `getConnectionInfo` and `Instance.ipAddress` carry `127.0.0.1:port`, as the API has no
-  field for a port. The cluster asks for 5432 first and keeps the port it gets.
-- **Users** are read from and written to PostgreSQL (`pg_roles`, `pg_auth_members`).
-- **Backups**: `pg_dumpall` in a one-shot container into `projects/<p>/alloydb-backups/...`. A restore
-  puts the dump in the new server's init directory as `restore.dump` with a `10-restore.sh` (not
-  `*.sql`, which the image would run and stop on its first error). The backup's `gcp-local.dev/data`
-  annotation says `copied` or why not.
-- **Local restarts**: primaries restart on `Open` (instance state MAINTENANCE until the server answers).
-  Creates and backups that gcp-local stopped in the middle of fail with ABORTED and are removed.
-- **IaC**: `alloydb_custom_endpoint`; `examples/gcp/terraform/alloydb` (cluster, primary, user, backup), with
-  an acceptance check that logs in with pgx. `Cluster.etag` is left empty, because the Terraform provider
-  treats it as a setting and plans to remove it.
-- **gcloud**: the `alloydb` endpoint override; `gcloud alloydb clusters create` and `list` and
-  `instances create` checked with gcloud 594.
-- **Console**: clusters, instances, users and backups, and an overview count (Phase 23).
-
-Not emulated: the Auth Proxy and connectors; read replication (a read pool answers with the primary's
-address); secondary clusters, promote, switchover; IAM users; point-in-time restore and continuous
-backups; scheduled backups; export, import, upgrade and `executeSql`; applying database flags; machine
-sizes; PostgreSQL 13, 17 and 18.
+- **Admin API** (`pkg/gcp/alloydb`, service `alloydb`, port index 24) serves v1 REST and gRPC.
+  Clusters, instances, backups, operations and connector CAs persist in per-project SQLite.
+  Connector methods also serve v1alpha and v1beta. The mTLS listener on 5433 handles metadata
+  exchange and checks `alloydb.instances.connect` under enforcement.
+- **PostgreSQL servers** run in Docker on PostgreSQL 13 through 18, with 16 as the default.
+  Read pools expose one endpoint for multiple physical standbys. Secondary clusters can be
+  promoted or switched over after the source flushes WAL and the standby replays it.
+- **Database users and SQL** use PostgreSQL roles. IAM database users authenticate with local
+  OAuth tokens and `alloydb.users.login` under enforcement. `executeSql` returns PostgreSQL
+  results over the Admin API.
+- **Backups and data operations** include on-demand and scheduled logical backups, continuous
+  WAL archiving and point-in-time restore, SQL and CSV transfer through local Cloud Storage,
+  and dump-and-restore major upgrades for primaries without replicas.
+- **Shared PostgreSQL tooling** lives in `pkg/gcp/postgres` and `pkg/containers/dbserver`.
+  Cloud SQL and AlloyDB share physical seeding, logical dump and restore tooling, flag
+  definitions, connector transport, certificate handling, and helpers for IAM logins.
+- **Settings** apply supported PostgreSQL flags and Docker CPU and memory limits.
+  Network and maintenance configuration round-trip through the API.
+- **IaC** uses `alloydb_custom_endpoint`. The Terraform example covers primary and secondary
+  instances, read pools, IAM users, backup policies, and flags. Docker tests exercise the Go
+  connector and physical replication, restoration, and SQL operations.
 
 ### Phase 30: Snapshots, MCP and the env guard
 - **Developer tooling**: reset a test suite to a known state, let a coding agent see the stack, and keep

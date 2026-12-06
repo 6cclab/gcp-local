@@ -18,18 +18,21 @@ type taskRecord struct {
 	DrainUntil                     time.Time
 	TargetsRegistered              bool
 	TargetHealthy, TargetUnhealthy bool
-	Data                           document
-	Definition                     document
-	Next                           time.Time
-	Runtime                        bool
-	NetworkStarted                 bool
-	OwnerStarted                   bool
-	Started                        map[string]bool
-	LogOffsets                     map[string]int
-	Service                        string
-	Deployment                     string
-	CredentialToken                string
-	ExecRequests                   []document
+	// Registered maps the Cloud Map services this task is registered in, by
+	// service ARN, to what was registered (see service_registries.go).
+	Registered      map[string]string
+	Data            document
+	Definition      document
+	Next            time.Time
+	Runtime         bool
+	NetworkStarted  bool
+	OwnerStarted    bool
+	Started         map[string]bool
+	LogOffsets      map[string]int
+	Service         string
+	Deployment      string
+	CredentialToken string
+	ExecRequests    []document
 }
 
 type runRequest struct {

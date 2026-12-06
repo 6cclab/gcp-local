@@ -181,7 +181,6 @@ export function DriftDialog({ tf, name, changed, before, after, onCancel, onSave
             {d.drift.length === 1 && typeof d.drift[0].from !== "object" && <> to {JSON.stringify(d.drift[0].from)}</>}.
           </>
         )}
-        {d.unknown.length > 0 && <> Terraform's state doesn't show {d.unknown.join(", ")}; the next apply may change {d.unknown.length === 1 ? "it" : "them"} too.</>}
       </p>
       {d.drift.length > 0 && (
         <div className="diff">

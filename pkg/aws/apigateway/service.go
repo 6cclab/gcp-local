@@ -15,6 +15,7 @@ package apigateway
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,13 @@ type Options struct {
 	// VPCEndpoint says whether a VPC endpoint exists in EC2, and which VPC it
 	// is in. A nil func accepts any endpoint ID and knows no VPC.
 	VPCEndpoint func(account, region, id string) (vpcID string, ok bool)
+	// Targets resolves what a VPC link integration points at, when it is
+	// called: load balancers and Cloud Map. A nil func, or a nil result, sends
+	// the integration to its URI.
+	Targets func() PrivateTargets
+	// TrustedRoots lists CA certificates, besides the system's, that an
+	// account's integrations trust when they call HTTPS targets.
+	TrustedRoots func(account string) []*x509.Certificate
 }
 
 // Service is API Gateway.

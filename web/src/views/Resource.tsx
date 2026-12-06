@@ -15,7 +15,7 @@ import { changedFields, saveRequest, type Obj } from "../lib/edit";
 import { clock, message, resourceFilter, source, type LogEntry } from "../lib/logs";
 import { scopeLabel, type Route, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
-import { drift, flattenAttributes, managedBy, managedByAws, type TFResource } from "../lib/terraform";
+import { drift, flattenAttributes, hclDiff, liveDrift, managedBy, managedByAws, type TFResource } from "../lib/terraform";
 import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
 import { Actions, awsLogGroup, hasActions } from "./Actions";
 import { DriftDialog, Editor } from "./Editor";
@@ -104,7 +104,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
   const requestSave = async (after: Obj) => {
     if (tf) {
       const d = drift(tf, changedFields(view(item!), view(after)), view(after), view(item!));
-      if (d.drift.length + d.unknown.length > 0) {
+      if (d.drift.length > 0) {
         setPending(after);
         return;
       }
@@ -158,6 +158,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         <Seg options={tabs} value={tab} onChange={setTab} />
       </div>
       {tf && <TFBanner tf={tf} />}
+      {tf && item && <TerraformDrift tf={tf} item={view(item)} />}
       {res.error && <p className="err">{res.error}</p>}
       {item && tab === "fields" && (
         <div className="detail" style={curated.includes(`${service}/${t.key}`) || children(svc, t.key).length > 0 || (aws && hasActions(service, t.key)) ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
@@ -192,6 +193,23 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         </Dialog>
       )}
     </Work>
+  );
+}
+
+function TerraformDrift({ tf, item }: { tf: TFResource; item: Obj }) {
+  const changes = liveDrift(tf, item);
+  if (!changes.length) return <p className="muted">No Terraform drift detected.</p>;
+  return (
+    <details className="banner">
+      <summary>Terraform drift in {changes.length === 1 ? "1 attribute" : `${changes.length} attributes`}</summary>
+      <div className="diff">
+        {hclDiff(changes).lines.map((line, i) => (
+          <div key={i} className={line.sign === "-" ? "rm" : line.sign === "+" ? "add" : undefined}>
+            {line.sign === " " ? "\u00a0" : line.sign}{line.text}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 

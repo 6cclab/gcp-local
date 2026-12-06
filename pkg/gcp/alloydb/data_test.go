@@ -69,7 +69,7 @@ func TestUsers(t *testing.T) {
 	_, err = e.client.GetUser(e.ctx, &alloydbpb.GetUserRequest{Name: clusterPath + "/users/ghost"})
 	wantCode(t, err, codes.NotFound, "User ghost doesn't exist") // a user whose roles failed isn't left behind
 	_, err = user("iam", &alloydbpb.User{UserType: alloydbpb.User_ALLOYDB_IAM_USER})
-	wantCode(t, err, codes.InvalidArgument, "IAM database users")
+	wantCode(t, err, codes.InvalidArgument, "Invalid user ID")
 	for _, id := range []string{"gcp_local_admin", "pg_monitor", "9lives"} {
 		_, err = user(id, &alloydbpb.User{Password: "pw"})
 		wantCode(t, err, codes.InvalidArgument, "Invalid user ID")

@@ -3,11 +3,17 @@
 
 import type { Obj } from "./edit";
 import { apiRoot } from "./catalog";
+import { listKey, object as isObj, project, snake, type ProjectionContext, type SchemaBlock } from "./terraformFields";
+import { diffLists } from "./terraformLists";
+
+export { snake };
 
 export interface TFResource {
   address: string;
   dir: string;
   type: string;
+  schema?: SchemaBlock;
+  sensitive_paths?: string[][];
   attributes: Record<string, unknown>; // as the state has them: nested blocks are lists of objects
 }
 
@@ -37,12 +43,16 @@ const prefixes: [string, string][] = [
   ["google_bigtable_", "bigtable"],
   ["google_datastore_", "datastore"],
   ["google_bigquery_", "bigquery"],
+  ["google_workflows_", "workflows"],
+  ["google_alloydb_", "alloydb"],
+  ["google_billing_", "billing"],
 ];
 
 /** Terraform resource types by the aws-local console type that shows them:
  *  [Terraform type, service, type key]. Only these are matched; the provider
  *  has hundreds more, which aws-local doesn't serve or the console doesn't list. */
 const awsTypes: [string, string, string][] = [
+  ["aws_security_group", "ec2", "securityGroups"],
   ["aws_s3_bucket", "s3", "buckets"],
   ["aws_sqs_queue", "sqs", "queues"],
   ["aws_sns_topic", "sns", "topics"],
@@ -137,11 +147,6 @@ export function managedBy(rs: TFResource[], service: string, typeName: string, g
   });
 }
 
-/** "ackDeadlineSeconds" → "ack_deadline_seconds". */
-export function snake(s: string): string {
-  return s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-}
-
 export interface Drift {
   field: string; // the API's name
   attribute: string; // Terraform's
@@ -149,8 +154,6 @@ export interface Drift {
   to: unknown; // what the edit sets the field to
   keep: unknown; // the state's value with the edit applied, as Terraform has it
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Deep equality, whatever the order of an object's keys. */
 export function same(a: unknown, b: unknown): boolean {
@@ -162,99 +165,110 @@ export function same(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-/** API fields Terraform names or nests differently, by Terraform type:
- *  the attribute, and where in the API's value the attribute's value is. */
-const aliases: Record<string, Record<string, { attribute: string; path: string[] }>> = {
-  google_storage_bucket: { lifecycle: { attribute: "lifecycle_rule", path: ["rule"] } },
-  aws_sqs_queue: attributes({
-    VisibilityTimeout: "visibility_timeout_seconds", DelaySeconds: "delay_seconds", MaximumMessageSize: "max_message_size",
-    MessageRetentionPeriod: "message_retention_seconds", ReceiveMessageWaitTimeSeconds: "receive_wait_time_seconds", KmsMasterKeyId: "kms_master_key_id",
-    KmsDataKeyReusePeriodSeconds: "kms_data_key_reuse_period_seconds", ContentBasedDeduplication: "content_based_deduplication", FifoQueue: "fifo_queue",
-    SqsManagedSseEnabled: "sqs_managed_sse_enabled", RedrivePolicy: "redrive_policy", Policy: "policy",
-  }),
-  aws_sns_topic: attributes({ DisplayName: "display_name", Policy: "policy", DeliveryPolicy: "delivery_policy", KmsMasterKeyId: "kms_master_key_id", FifoTopic: "fifo_topic", ContentBasedDeduplication: "content_based_deduplication" }),
-};
-
-/** Aliases for the API fields that are Terraform attributes under another name. */
-function attributes(names: Record<string, string>): Record<string, { attribute: string; path: string[] }> {
-  return Object.fromEntries(Object.entries(names).map(([field, attribute]) => [field, { attribute, path: [] }]));
+/** The two forms of a Google resource reference. Keep the full resource path
+ *  when both sides supply one, so a change of project or region is visible. */
+function reference(value: string): string | undefined {
+  const relative = value.replace(/^https?:\/\/[^/]+\.googleapis\.com\/(?:[^/]+\/)*?(?=projects\/)/, "");
+  return /^projects\/[^/]+\/.+\/[^/]+$/.test(relative) ? relative : undefined;
 }
 
-const pick = (v: unknown, path: string[]) => path.reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), v);
-
-/** An API value as Terraform's state has it, following the shape of g (the
- *  state's value at that place, if it has one). Terraform keeps a nested
- *  block as a list of objects with snake_case names; a map keeps its keys as
- *  they are. `block` says v is the body of a block. */
-function toState(v: unknown, g: unknown, block = false): unknown {
-  if (Array.isArray(v)) return v.map((e, i) => toState(e, Array.isArray(g) ? g[i] : undefined, true));
-  if (isObj(v)) {
-    const body = (guide: Record<string, unknown> | undefined, snakeKeys: boolean) =>
-      Object.fromEntries(
-        Object.entries(v)
-          .filter(([, x]) => x !== undefined)
-          .map(([k, x]) => {
-            const key = guide && k in guide ? k : snakeKeys ? snake(k) : k;
-            return [key, toState(x, guide?.[key])];
-          }),
-      );
-    if (block) return body(isObj(g) ? g : undefined, true);
-    if (isBlockList(g)) return [body(isObj(g[0]) ? g[0] : undefined, true)];
-    if (isObj(g)) return body(g, false);
-    return [body(undefined, true)]; // no state to go by: a block
-  }
-  // The API sends 64-bit numbers as strings.
-  if (typeof g === "number" && typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) return Number(v);
-  return v;
-}
-
-/** A single nested block: a list of at most one object. */
-const isBlockList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length <= 1 && (v.length === 0 || isObj(v[0]));
-
-/** The state's value with the edit (before → after, in the API's shape)
- *  applied to it: only what the edit changed, so the API's defaults that the
- *  state doesn't have don't show as changes. List elements are matched by
- *  position. */
-function applyEdit(state: unknown, before: unknown, after: unknown, block = false): unknown {
-  if (same(before, after)) return state;
-  if (after === undefined) return undefined;
-  if (isObj(before) && isObj(after) && (isObj(state) || isBlockList(state))) {
-    const wrapped = !isObj(state);
-    const guide = wrapped ? (state as unknown[])[0] : state;
-    const g = isObj(guide) ? guide : undefined;
-    const snakeKeys = wrapped || block;
-    const out: Record<string, unknown> = { ...g };
-    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      const key = g && k in g ? k : snakeKeys ? snake(k) : k;
-      if (after[k] === undefined) delete out[key];
-      else out[key] = applyEdit(g?.[key], before[k], after[k]);
+function equivalent(a: unknown, b: unknown): boolean {
+  if (same(a, b)) return true;
+  if (typeof a === "string" && typeof b === "string") {
+    const left = reference(a);
+    const right = reference(b);
+    if (left && right) return left === right;
+    if (left && !b.includes("/")) return left.endsWith("/" + b);
+    if (right && !a.includes("/")) return right.endsWith("/" + a);
+    if (/^[{[]/.test(a.trim()) && /^[{[]/.test(b.trim())) {
+      try {
+        return same(JSON.parse(a), JSON.parse(b));
+      } catch {
+        return false;
+      }
     }
-    return wrapped ? [out] : out;
   }
-  if (Array.isArray(before) && Array.isArray(after) && Array.isArray(state)) {
-    return after.map((e, i) => (i < before.length && i < state.length ? applyEdit(state[i], before[i], e, true) : toState(e, state[i], true)));
-  }
-  return toState(after, state, block);
+  const seconds = (v: unknown) => typeof v === "string" && /^-?\d+(?:\.\d+)?s$/.test(v) ? Number(v.slice(0, -1)) : v;
+  return seconds(a) === seconds(b);
 }
 
-/** The changed fields Terraform has a value for: the next apply sets each
- *  back, if the configuration sets it. A field whose state already has the
- *  edit's value isn't one. before is the resource as the API has it now. */
-export function drift(r: TFResource, changed: string[], after: Obj, before: Obj): { drift: Drift[]; unknown: string[] } {
+function reconcile(state: unknown, before: unknown, after: unknown, path: string, c: ProjectionContext): unknown {
+  if (equivalent(before, after) || equivalent(state, after)) return state;
+  if (after === undefined) return c.live ? state : undefined;
+  if (isObj(after) && (isObj(before) || isObj(state))) {
+    const old = isObj(before) ? before : {};
+    const saved = isObj(state) ? state : {};
+    const out = { ...saved };
+    for (const name of new Set([...Object.keys(old), ...Object.keys(after)])) {
+      const value = c.maps.has(path) && !Object.hasOwn(after, name)
+        ? undefined
+        : reconcile(saved[name], old[name], after[name], path + "." + name, c);
+      if (value === undefined) delete out[name];
+      else out[name] = value;
+    }
+    return out;
+  }
+  if (Array.isArray(after) && Array.isArray(state)) {
+    const old = Array.isArray(before) ? before : [];
+    const field = path.slice(path.lastIndexOf(".") + 1);
+    const key = listKey(c.type, field) ?? (c.sets.has(path) ? (value: unknown) => {
+      // Scalar Terraform sets have identity by value. Object sets need a
+      // provider-specific key because their fields can also change.
+      return isObj(value) || Array.isArray(value) ? undefined : JSON.stringify(value);
+    } : undefined);
+    const edits = diffLists(old, after, equivalent, key);
+    const byState = new Map(diffLists(state, old, equivalent, key).matched.map((pair) => [pair.before, pair.after]));
+    const removed = new Set(edits.removed);
+    const changed = new Map(edits.changed.map((pair) => [pair.before, pair.after]));
+    const matchedOld = new Set(byState.values());
+    const keep = state.flatMap((value, index) => {
+      const previous = byState.get(index);
+      if (previous === undefined) return [value];
+      if (removed.has(previous)) return [];
+      const next = changed.get(previous);
+      return [next === undefined ? value : reconcile(value, old[previous], after[next], path, c)];
+    });
+    for (const { before: previous, after: next } of edits.changed) {
+      if (!matchedOld.has(previous)) keep.push(after[next]);
+    }
+    return keep.concat(edits.added.map((index) => after[index]));
+  }
+  return after;
+}
+
+/** Drift from state for either an API document or a proposed console edit.
+ *  A live read can only compare the fields the API exposes. */
+/** Null, an empty list and an empty map: the API omits what Terraform stores
+ *  as empty, and the reverse, so they aren't drift. */
+const empty = (v: unknown) => v === null || v === undefined || (Array.isArray(v) && v.length === 0) || (isObj(v) && Object.keys(v).length === 0);
+
+function compare(r: TFResource, after: Obj, before?: Obj): Drift[] {
+  const c: ProjectionContext = {
+    type: r.type, live: before === undefined, sets: new Set(), maps: new Set(),
+    sensitive: new Set(r.sensitive_paths?.map((path) => [r.type, ...path].join("."))),
+  };
+  const next = project(c, after, r.attributes, r.schema);
+  const old = before ? project(c, before, r.attributes, r.schema) : undefined;
   const out: Drift[] = [];
-  const unknown: string[] = [];
-  for (const f of changed) {
-    const alias = aliases[r.type]?.[f];
-    const a = alias?.attribute ?? snake(f);
-    if (!(a in r.attributes)) {
-      unknown.push(f);
-      continue;
-    }
-    const from = r.attributes[a];
-    const keep = applyEdit(from, alias ? pick(before[f], alias.path) : before[f], alias ? pick(after[f], alias.path) : after[f]);
-    if (!same(from, keep)) out.push({ field: f, attribute: a, from, to: after[f], keep });
+  for (const attribute of new Set([...Object.keys(old?.values ?? {}), ...Object.keys(next.values)])) {
+    const from = r.attributes[attribute];
+    const value = next.values[attribute];
+    if (!old && (value === null || value === undefined || (from === undefined && same(value, [])))) continue;
+    const field = next.fields[attribute] ?? old?.fields[attribute] ?? attribute;
+    const keep = reconcile(from, old ? old.values[attribute] : from, value, r.type + "." + attribute, c);
+    if (!same(from, keep) && !(empty(from) && empty(keep))) out.push({ field, attribute, from, to: after[field], keep });
   }
-  return { drift: out, unknown };
+  return out;
+}
+
+export function liveDrift(r: TFResource, api: Obj): Drift[] {
+  return compare(r, api);
+}
+
+export function drift(r: TFResource, changed: string[], after: Obj, before: Obj): { drift: Drift[] } {
+  const fields = new Set(changed);
+  const pick = (doc: Obj) => Object.fromEntries(Object.entries(doc).filter(([name]) => fields.has(name)));
+  return { drift: compare(r, pick(after), pick(before)) };
 }
 
 /** One HCL value, as a configuration would write it. */
