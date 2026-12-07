@@ -25,7 +25,10 @@ export function envFor(dir: string) {
     GCP_LOCAL_PORT_BASE: String(p.gcp),
     AWS_LOCAL_PORT: String(p.aws),
     AWS_LOCAL_DNS_PORT: "0",
+    // Any free port: the defaults (5433 for AlloyDB) would clash with a
+    // gcp-local already running on this machine.
     GCP_LOCAL_SQL_CONNECTOR_PORT: "0",
+    GCP_LOCAL_ALLOYDB_CONNECTOR_PORT: "0",
     GCP_LOCAL_DEFAULT_PROJECT: "my-project",
   };
 }

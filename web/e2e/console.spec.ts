@@ -146,3 +146,19 @@ test("invokes a function and shows the call's log entry", async ({ page }) => {
   const order = await page.request.get(url(`/api/v1/proxy/storage/storage/v1/b/my-project-orders/o/orders%2F${id}.json?alt=media`));
   expect(await order.text()).toBe('{\n  "hello": "world"\n}');
 });
+
+test("the sidebar expands, navigates and stays expanded after a reload", async ({ page }) => {
+  await page.goto(url("/projects/my-project"));
+  const nav = page.getByRole("navigation");
+  await nav.getByRole("button", { name: "Expand sidebar" }).click();
+  const collapse = nav.getByRole("button", { name: "Collapse sidebar" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(collapse).toContainText("Collapse");
+  await nav.getByRole("link", { name: "Terraform" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Terraform" })).toBeVisible();
+  // Remembered per browser.
+  await page.reload();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
+  await expect(nav.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+});

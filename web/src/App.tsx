@@ -1,9 +1,10 @@
 // design-studio: local-stack / Console {"screen":"overview"}
+// design-studio: local-stack / Console {"screen":"overview-wide"}
 // The shell every screen shares: the logo, the search, the stack's state,
 // the cloud picker, the scope picker (a project for GCP, an account and a
 // region for AWS) and the rail; and the router.
 
-import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
@@ -71,6 +72,27 @@ function defaultScope(cloud: Cloud, projects?: Projects, accounts?: Accounts): S
   return accounts && awsScope(accounts.defaultAccount, accounts.defaultRegion);
 }
 
+/** Whether the rail shows its labels; remembered per browser. Storage can
+ *  be blocked (a private window), so it falls back to narrow. */
+function useWideRail(): [boolean, (v: boolean) => void] {
+  const [wide, setWide] = useState(() => {
+    try {
+      return localStorage.getItem("console.rail") === "wide";
+    } catch {
+      return false;
+    }
+  });
+  const set = (v: boolean) => {
+    setWide(v);
+    try {
+      localStorage.setItem("console.rail", v ? "wide" : "narrow");
+    } catch {
+      // Not remembered; the rail still works for this visit.
+    }
+  };
+  return [wide, set];
+}
+
 export function App() {
   const loc = useLocation();
   const route = parse(loc.pathname, loc.search);
@@ -81,6 +103,7 @@ export function App() {
   const services = useFetch(() => api<ServiceHealth[]>("services"), []);
   const tf = useFetch(() => api<{ resources: TFResource[] }>("terraform"), []);
   const [palette, setPalette] = useState(false);
+  const [wide, setWide] = useWideRail();
   const fallback = defaultScope(cloud, projects.data, accounts.data);
 
   useEffect(() => {
@@ -108,17 +131,25 @@ export function App() {
   const failed = cat.error || projects.error || accounts.error;
   const pid = services.data?.find((s) => s.pid)?.pid;
   const isHome = route.page === "home";
+  // The projects page has no rail, so it stays narrow there.
+  const open = wide && !isHome;
   const area = route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
   const first = serviceMeta.find((s) => s.group)?.name ?? "";
 
   return (
-    <div className="relative grid h-screen w-screen grid-cols-[56px_1fr] grid-rows-[56px_1fr] overflow-hidden bg-background font-sans text-base text-foreground">
-      <div className="flex items-center justify-center border-r border-b">
-        <Link to={{ page: "home", cloud }} className="flex" title="All projects and accounts">
+    <div
+      className={cn(
+        "relative grid h-screen w-screen grid-rows-[56px_1fr] overflow-hidden bg-background font-sans text-base text-foreground transition-[grid-template-columns] duration-150 ease-out motion-reduce:transition-none",
+        open ? "grid-cols-[208px_1fr]" : "grid-cols-[56px_1fr]",
+      )}
+    >
+      <div className={cn("flex items-center overflow-hidden border-r border-b", open ? "gap-2.5 pl-3" : "justify-center")}>
+        <Link to={{ page: "home", cloud }} className="flex flex-none" title="All projects and accounts">
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <LayersIcon size={17} />
           </span>
         </Link>
+        {open && <span className="truncate font-medium whitespace-nowrap">{cloudNames[cloud].binary}</span>}
       </div>
       {isHome ? (
         <header className="flex items-center gap-2.5 border-b px-5">
@@ -146,7 +177,7 @@ export function App() {
       </header>
       )}
       {!isHome && (
-      <nav className="row-start-2 flex flex-col items-center gap-1.5 border-r py-3">
+      <nav className={cn("row-start-2 flex min-w-0 flex-col gap-1.5 overflow-hidden border-r py-3", open ? "items-stretch px-2.5" : "items-center")}>
         {scope &&
           (
             [
@@ -156,10 +187,30 @@ export function App() {
               ["terraform", FileCode2Icon, "Terraform", { page: "terraform", scope }],
             ] as [string, LucideIcon, string, Route][]
           ).map(([id, RailIcon, label, to]) => (
-            <Link key={id} to={to} className={cn("flex size-9 items-center justify-center rounded-lg text-faint", id === area && "bg-secondary text-foreground ring-1 ring-border ring-inset")} title={label}>
-              <RailIcon size={17} />
+            <Link
+              key={id}
+              to={to}
+              className={cn(
+                "flex items-center rounded-lg hover:text-foreground",
+                open ? "h-9 gap-2.5 px-[9.5px] text-muted-foreground" : "size-9 justify-center text-faint",
+                id === area && "bg-secondary text-foreground ring-1 ring-border ring-inset",
+              )}
+              title={open ? undefined : label}
+            >
+              <RailIcon size={17} className="flex-none" />
+              <span className={open ? "truncate whitespace-nowrap" : "sr-only"}>{label}</span>
             </Link>
           ))}
+        <button
+          className={cn("mt-auto flex items-center rounded-lg text-faint hover:text-foreground", open ? "h-9 gap-2.5 px-[9.5px] text-muted-foreground" : "size-9 justify-center")}
+          onClick={() => setWide(!wide)}
+          aria-expanded={wide}
+          aria-label={wide ? "Collapse sidebar" : "Expand sidebar"}
+          title={wide ? undefined : "Expand sidebar"}
+        >
+          {wide ? <PanelLeftCloseIcon size={17} className="flex-none" /> : <PanelLeftOpenIcon size={17} className="flex-none" />}
+          {wide && <span className="truncate whitespace-nowrap">Collapse</span>}
+        </button>
       </nav>
       )}
       {isHome ? (
