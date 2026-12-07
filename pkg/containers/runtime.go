@@ -249,6 +249,12 @@ func (d *Docker) Start(ctx context.Context, c Container) (string, error) {
 		var err error
 		addr, err = d.HostPort(ctx, c.Name, port)
 		if err != nil {
+			// The container most likely exited as it started. What it
+			// printed says why; a container started with --rm may be gone
+			// already, so only a retained one (KeepOnExit) is sure to have it.
+			if logs := d.ContainerLogs(ctx, c.Name); logs != "" {
+				err = fmt.Errorf("%w\nThe container's last output:\n%s", err, logs)
+			}
 			return "", err
 		}
 	}

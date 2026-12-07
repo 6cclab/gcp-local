@@ -120,12 +120,9 @@ func runTerraform(cmd *cobra.Command, binary, display string, args []string) err
 	}
 
 	if !isInit {
-		var stderr bytes.Buffer
-		schema := exec.Command(bin, "providers", "schema", "-json")
-		schema.Dir, schema.Env, schema.Stderr = dir, env, &stderr
-		out, err := schema.Output()
+		out, err := iac.ProviderSchema(bin, dir, terraformDataDir, env)
 		if err != nil {
-			return fmt.Errorf("couldn't read the provider schema. Run `gcp-local %s init` first.\n%s", binary, strings.TrimSpace(stderr.String()))
+			return fmt.Errorf("couldn't read the provider schema. Run `gcp-local %s init` first.\n%v", binary, err)
 		}
 		if err := console.RecordTerraformSchema(dir, terraformDataDir, out); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "Couldn't save the provider schema the console uses for drift (%v). The console may show differences that aren't drift.\n", err)

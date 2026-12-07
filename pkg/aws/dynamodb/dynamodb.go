@@ -177,11 +177,20 @@ func (s *Service) start() error {
 		Image: s.opts.Image, Name: s.containerName(), Port: localPort, Labels: s.containerLabels(),
 		Args:   []string{"-jar", "DynamoDBLocal.jar", "-dbPath", dataMount},
 		Mounts: map[string]string{DataDir(s.stateDir): dataMount},
+		// Kept after it exits, so a failed start can say what it printed;
+		// Close removes it, and the next start removes a crash's leftover.
+		KeepOnExit: true,
 	}
 	if runtime.GOOS == "linux" {
 		// Docker Desktop and OrbStack map file ownership on mounts; Linux
-		// doesn't, so run as the user who owns the state directory.
-		c.User = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+		// doesn't, so the image's user (uid 1000) can't write a state
+		// directory someone else owns. Running as the host's user doesn't
+		// work either: the jar is in /home/dynamodblocal, which only uid 1000
+		// can enter. Root can do both. DynamoDB Local writes one plain file
+		// per account and Region, which the host can still read and, since
+		// it owns the directory, delete; rootless Docker and Podman map root
+		// to the host's user anyway.
+		c.User = "0:0"
 	}
 	addr, err := rt.Start(s.ctx, c)
 	if err != nil {

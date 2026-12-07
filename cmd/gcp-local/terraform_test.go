@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,16 +57,44 @@ const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
 
 func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
-		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (15 minutes or more). CI runs them nightly.")
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 17 minutes). CI runs them nightly.")
 	}
-	tools := []string{"terraform", "tofu"}
+	var tools []string
+	for _, tool := range []string{"terraform", "tofu"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Run(tool, func(t *testing.T) { t.Skipf("%s isn't installed", tool) })
+			continue
+		}
+		tools = append(tools, tool)
+	}
+	// The examples run in lanes, side by side: each lane is a stack that
+	// runs its share of the examples one after another (some restart the
+	// stack, or check that destroy left the project empty). Most of an
+	// example's time is the provider waiting out Google's eventual
+	// consistency, not work: iam's apply spends 21 of 22.5 seconds in the
+	// provider's own waits after gcp-local has answered. Slots 1 to
+	// iacLaneSlots are free while this test runs, shared out between the
+	// installed tools.
+	lanes := iacLaneSlots / max(len(tools), 1)
 	for i, tool := range tools {
 		t.Run(tool, func(t *testing.T) {
-			t.Parallel() // separate stacks (slots) and plugin caches
-			if _, err := exec.LookPath(tool); err != nil {
-				t.Skipf("%s isn't installed", tool)
+			t.Parallel()
+			active := activeExamples(t, tool)
+			cache := pluginCacheDir(t, tool)
+			for lane := range lanes {
+				var share []example
+				for j := lane; j < len(active); j += lanes {
+					share = append(share, active[j])
+				}
+				if len(share) == 0 {
+					continue
+				}
+				slot := 1 + i*lanes + lane
+				t.Run(fmt.Sprintf("lane-%d", lane+1), func(t *testing.T) {
+					t.Parallel()
+					iacAcceptance(t, tool, slot, cache, share)
+				})
 			}
-			iacAcceptance(t, tool, 1+i)
 		})
 	}
 }
@@ -828,10 +857,20 @@ func checkTasks(t *testing.T, base int, output func(string) string) {
 // checkNetwork reads what Terraform built: the peering is active on both
 // sides, and the internal address came from the subnetwork.
 func checkNetwork(t *testing.T, base int, output func(string) string) {
-	if ip := output("db_proxy_ip"); ip != "10.10.0.2" {
-		t.Errorf("db_proxy_ip: %s", ip)
+	// The address and the PSC forwarding rule both take an IP from the
+	// workloads subnetwork, created at the same time: between them they hold
+	// the first two after the gateway, in whichever order Terraform made them.
+	res, err := http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/regions/europe-west1/forwardingRules/psc-producer", base+8))
+	if err != nil {
+		t.Fatal(err)
 	}
-	res, err := http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8))
+	var rule struct{ IPAddress string }
+	json.NewDecoder(res.Body).Decode(&rule)
+	res.Body.Close()
+	if got := []string{output("db_proxy_ip"), rule.IPAddress}; !slices.Equal(got, []string{"10.10.0.2", "10.10.0.3"}) && !slices.Equal(got, []string{"10.10.0.3", "10.10.0.2"}) {
+		t.Errorf("db_proxy_ip and the PSC forwarding rule's IP: %v, want 10.10.0.2 and 10.10.0.3", got)
+	}
+	res, err = http.Get(fmt.Sprintf("http://localhost:%d/compute/v1/projects/my-project/global/networks", base+8))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1366,20 +1405,84 @@ func waitForObject(t *testing.T, objectURL string) string {
 	}
 }
 
-func iacAcceptance(t *testing.T, tool string, slot int) {
-	s := newStack(t, slot)
+// inShard reports whether the i-th example (0-based) belongs to this run:
+// GCP_LOCAL_IAC_SHARD=k/n runs every n-th example from the k-th (1-based),
+// so CI can spread a tool's examples over n runners. Unset, it's every
+// example.
+func inShard(t *testing.T, i int) bool {
+	v := os.Getenv("GCP_LOCAL_IAC_SHARD")
+	if v == "" {
+		return true
+	}
+	var k, n int
+	if _, err := fmt.Sscanf(v, "%d/%d", &k, &n); err != nil || n < 1 || k < 1 || k > n {
+		t.Fatalf("GCP_LOCAL_IAC_SHARD=%q: want k/n, such as 2/3", v)
+	}
+	return i%n == k-1
+}
+
+// iacLaneSlots is how many stacks the acceptance test runs at once, on
+// slots 1 to 4: a TEST_PORT_OFFSET's range has room for five.
+const iacLaneSlots = 4
+
+// activeExamples are the examples a tool runs: this shard's, but not the ones
+// that build containers (GCP_LOCAL_DOCKER_TESTS=1, Terraform only), narrowed
+// by TEST_EXAMPLES=alloydb,sql while working on one.
+func activeExamples(t *testing.T, tool string) []example {
+	var active []example
+	only := strings.Split(os.Getenv("TEST_EXAMPLES"), ",")
+	for i, ex := range examples {
+		if !inShard(t, i) {
+			continue
+		}
+		if os.Getenv("TEST_EXAMPLES") != "" && !slices.Contains(only, ex.dir) {
+			continue
+		}
+		if !ex.docker || (os.Getenv("GCP_LOCAL_DOCKER_TESTS") == "1" && tool == "terraform") {
+			active = append(active, ex)
+		}
+	}
+	return active
+}
+
+// pluginCacheDir is a tool's Terraform plugin cache, one per concurrent copy
+// of the suite (TEST_PORT_OFFSET). Its lanes share it: lockPluginCache keeps
+// their inits from writing it at once.
+func pluginCacheDir(t *testing.T, tool string) string {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Terraform's plugin cache isn't safe for concurrent use, so each tool, and
-	// each concurrent copy of the suite (one per TEST_PORT_OFFSET), gets its own.
-	pluginCache := filepath.Join(cache, "gcp-local-tests", "plugins-"+tool+"-"+firstNonEmptyEnv("TEST_PORT_OFFSET", "0"))
-	os.MkdirAll(pluginCache, 0o755)
+	dir := filepath.Join(cache, "gcp-local-tests", "plugins-"+tool+"-"+firstNonEmptyEnv("TEST_PORT_OFFSET", "0"))
+	os.MkdirAll(dir, 0o755)
+	return dir
+}
+
+// lockPluginCache holds an exclusive lock on a plugin cache while init fills
+// it: two inits writing the same provider at once corrupt it.
+func lockPluginCache(t *testing.T, dir string) (unlock func()) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	return func() {
+		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		f.Close()
+	}
+}
+
+// iacAcceptance runs examples one after another on one stack.
+func iacAcceptance(t *testing.T, tool string, slot int, pluginCache string, active []example) {
+	s := newStack(t, slot)
 	s.env = append(s.env, "TF_PLUGIN_CACHE_DIR="+pluginCache, "TF_IN_AUTOMATION=1",
 		// With no lock file, Terraform's init reinstalls the provider into
-		// the cache each time (1.2 s per example, measured); this reuses it.
-		// It's safe to share here because every init runs before any apply.
+		// the cache each time (1.2 s per example, measured), rewriting in
+		// place a file other lanes are running; this reuses it untouched.
 		"TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true",
 		// Variables examples declare for local URLs; Terraform ignores the
 		// ones a config doesn't declare.
@@ -1389,17 +1492,6 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		"TF_VAR_check_path=/v3/projects/my-project/alertPolicies",
 		fmt.Sprintf("TF_VAR_archive_url=http://localhost:%d/upload/storage/v1/b/my-project-order-archive/o?uploadType=media&name=latest.json", s.base+1))
 
-	var active []example
-	// TEST_EXAMPLES=alloydb,sql runs only those examples, while working on one.
-	only := strings.Split(os.Getenv("TEST_EXAMPLES"), ",")
-	for _, ex := range examples {
-		if os.Getenv("TEST_EXAMPLES") != "" && !slices.Contains(only, ex.dir) {
-			continue
-		}
-		if !ex.docker || (os.Getenv("GCP_LOCAL_DOCKER_TESTS") == "1" && tool == "terraform") {
-			active = append(active, ex)
-		}
-	}
 	dirs := map[string]string{}
 	for _, ex := range active {
 		dir := t.TempDir()
@@ -1427,16 +1519,19 @@ func iacAcceptance(t *testing.T, tool string, slot int) {
 		}
 	}
 
-	for _, ex := range active {
-		_, mustTF := tfIn(dirs[ex.dir])
-		mustTF("init", "-input=false")
-		if ex.docker {
-			// Registered before start, so it runs after the stack is killed:
-			// removes containers and function images even when the test fails
-			// before destroy.
-			t.Cleanup(func() { s.runErr("reset", "--yes") })
+	func() {
+		defer lockPluginCache(t, pluginCache)() // released even if an init fails the test
+		for _, ex := range active {
+			_, mustTF := tfIn(dirs[ex.dir])
+			mustTF("init", "-input=false")
+			if ex.docker {
+				// Registered before start, so it runs after the stack is killed:
+				// removes containers and function images even when the test fails
+				// before destroy.
+				t.Cleanup(func() { s.runErr("reset", "--yes") })
+			}
 		}
-	}
+	}()
 	config := map[string]any{}
 	if slices.ContainsFunc(active, func(ex example) bool { return ex.disableVMContainers }) {
 		config["compute"] = map[string]any{"vm_containers": "off"}
@@ -1598,4 +1693,23 @@ func firstNonEmptyEnv(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func TestInShardSplitsEveryExampleOnce(t *testing.T) {
+	for i := range 10 {
+		hits := 0
+		for k := 1; k <= 3; k++ {
+			t.Setenv("GCP_LOCAL_IAC_SHARD", fmt.Sprintf("%d/3", k))
+			if inShard(t, i) {
+				hits++
+			}
+		}
+		if hits != 1 {
+			t.Errorf("example %d is in %d of 3 shards, want 1", i, hits)
+		}
+	}
+	t.Setenv("GCP_LOCAL_IAC_SHARD", "")
+	if !inShard(t, 7) {
+		t.Error("without a shard, every example runs")
+	}
 }

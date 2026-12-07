@@ -174,6 +174,11 @@ terraform {
 		for _, s := range p.EndpointSettings {
 			fmt.Fprintf(&b, "  %-*s = %q\n", width, s, Endpoint(s, services))
 		}
+		// The provider holds project IAM and Service Usage calls for 3
+		// seconds (batching.send_after) to send them together, a saving
+		// against Google's quotas that only adds waiting here: 3 to 9 seconds
+		// per apply or destroy that enables services or grants project roles.
+		b.WriteString("\n  batching {\n    enable_batching = false\n  }\n")
 		b.WriteString("}\n")
 	}
 	return []byte(b.String())

@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   iac:
-    name: ${{ matrix.binary }} / ${{ matrix.tool }}
+    name: ${{ matrix.binary }} / ${{ matrix.tool }} / ${{ matrix.shard }} of 3
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, 6cclab]
     timeout-minutes: 90
@@ -50,6 +50,9 @@ jobs:
       matrix:
         binary: [gcp-local, aws-local]
         tool: [terraform, tofu]
+        # Each binary and tool's examples spread over three runners: the
+        # providers use real CPU, and one runner's cores were the limit.
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -73,7 +76,17 @@ jobs:
           tofu_version: 1.13.11
           tofu_wrapper: false
 
+      # S3 Control calls go to <account>.localhost: macOS resolves every
+      # subdomain of localhost, a plain Linux container doesn't.
+      - name: Resolve the account's localhost name
+        run: echo "127.0.0.1 000000000000.localhost" | sudo tee -a /etc/hosts
+
       - name: Run the acceptance test
         env:
+          # Docker runs in a sidecar container that shares only the work
+          # directory, so the state directories emulators bind-mount
+          # (DynamoDB Local, Redis) have to live under it, at the same path.
+          TMPDIR: ${{ runner.temp }}
           GCP_LOCAL_IAC_TESTS: "1"
+          GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
         run: go test -v -count=1 -timeout 80m -run '^TestIaCAcceptance$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/

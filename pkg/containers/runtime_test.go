@@ -33,7 +33,8 @@ dir="` + dir + `"
 [ "$1" = run ] && echo "$@" > "$dir/run-args"
 case "$1" in
 rm) touch "$dir/removed-$3"; exit 0 ;;
-port) echo "127.0.0.1:32768"; exit 0 ;;
+port) [ -e "$dir/no-port" ] && { echo "Error: No public port '$3' published for $2" >&2; exit 1; }
+  echo "127.0.0.1:32768"; exit 0 ;;
 network) echo "$*" >> "$dir/network-args"
   case "$2" in
   ls) [ -e "$dir/no-networks" ] || printf 'net-a\nnet-b\n'; exit 0 ;;
@@ -253,5 +254,16 @@ func TestRemoveNetworks(t *testing.T) {
 	}
 	if args, _ := os.ReadFile(filepath.Join(dir, "network-args")); strings.Contains(string(args), "network rm") {
 		t.Errorf("removed with no networks listed: %s", args)
+	}
+}
+
+// A container that exits as it starts has no published port: Start says what
+// it printed, which a retained container (KeepOnExit) still has.
+func TestDockerStartReportsAnExitedContainersOutput(t *testing.T) {
+	d, dir := fakeDocker(t)
+	os.WriteFile(filepath.Join(dir, "no-port"), nil, 0o644)
+	_, err := d.Start(context.Background(), Container{Name: "db", Image: "img", Port: "8000", KeepOnExit: true})
+	if err == nil || !strings.Contains(err.Error(), "No public port '8000/tcp' published for db") || !strings.Contains(err.Error(), "listening") {
+		t.Fatalf("err = %v, want the port error and the container's output", err)
 	}
 }

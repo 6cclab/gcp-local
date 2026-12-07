@@ -8,10 +8,12 @@ package main
 // runs reuse it from a plugin cache in the user cache dir.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -54,7 +56,7 @@ const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
 
 func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
-		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (15 minutes or more). CI runs them nightly.")
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 17 minutes). CI runs them nightly.")
 	}
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
@@ -62,11 +64,52 @@ func TestIaCAcceptance(t *testing.T) {
 			if _, err := exec.LookPath(tool); err != nil {
 				t.Skipf("%s isn't installed", tool)
 			}
-			for _, ex := range awsExamples {
-				t.Run(ex.dir, func(t *testing.T) { acceptance(t, tool, ex) })
+			// Examples run side by side, each against its own instance, so a
+			// tool takes about as long as its slowest examples, not their sum.
+			workers := make(chan struct{}, iacWorkers(t))
+			for i, ex := range awsExamples {
+				if !inShard(t, i) {
+					continue
+				}
+				t.Run(ex.dir, func(t *testing.T) {
+					t.Parallel()
+					workers <- struct{}{}
+					defer func() { <-workers }()
+					acceptance(t, tool, ex)
+				})
 			}
 		})
 	}
+}
+
+// inShard reports whether the i-th example (0-based) belongs to this run:
+// GCP_LOCAL_IAC_SHARD=k/n runs every n-th example from the k-th (1-based),
+// so CI can spread a tool's examples over n runners. Unset, it's every
+// example.
+func inShard(t *testing.T, i int) bool {
+	v := os.Getenv("GCP_LOCAL_IAC_SHARD")
+	if v == "" {
+		return true
+	}
+	var k, n int
+	if _, err := fmt.Sscanf(v, "%d/%d", &k, &n); err != nil || n < 1 || k < 1 || k > n {
+		t.Fatalf("GCP_LOCAL_IAC_SHARD=%q: want k/n, such as 2/3", v)
+	}
+	return i%n == k-1
+}
+
+// iacWorkers is how many examples a tool runs at once: GCP_LOCAL_IAC_WORKERS,
+// or 4.
+func iacWorkers(t *testing.T) int {
+	v := os.Getenv("GCP_LOCAL_IAC_WORKERS")
+	if v == "" {
+		return 4
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		t.Fatalf("GCP_LOCAL_IAC_WORKERS=%q: want a number of examples to run at once, 1 or more", v)
+	}
+	return n
 }
 
 func pluginCache(t *testing.T, tool string) string {
@@ -156,9 +199,10 @@ func acceptance(t *testing.T, tool string, ex awsExample) {
 		return out
 	}
 
-	unlock := lockCache(t, tool)
-	tf("init", "-no-color", "-input=false")
-	unlock()
+	func() {
+		defer lockCache(t, tool)() // released even if init fails the test, or the other examples wait forever
+		tf("init", "-no-color", "-input=false")
+	}()
 	out := tf("apply", "-auto-approve", "-no-color", "-input=false")
 	if !strings.Contains(out, "Apply complete!") {
 		t.Fatalf("apply:\n%s", out)
@@ -265,5 +309,24 @@ data "aws_caller_identity" "real" {
 	out, err = inst.run(t, dir, tool, "plan", "-no-color", "-input=false")
 	if err == nil || !strings.Contains(out, "aws-local blocked a call to sts.amazonaws.com") {
 		t.Errorf("plan with a provider aimed at AWS (%v):\n%s", err, out)
+	}
+}
+
+func TestInShardSplitsEveryExampleOnce(t *testing.T) {
+	for i := range 10 {
+		hits := 0
+		for k := 1; k <= 3; k++ {
+			t.Setenv("GCP_LOCAL_IAC_SHARD", fmt.Sprintf("%d/3", k))
+			if inShard(t, i) {
+				hits++
+			}
+		}
+		if hits != 1 {
+			t.Errorf("example %d is in %d of 3 shards, want 1", i, hits)
+		}
+	}
+	t.Setenv("GCP_LOCAL_IAC_SHARD", "")
+	if !inShard(t, 7) {
+		t.Error("without a shard, every example runs")
 	}
 }
