@@ -20,6 +20,7 @@ func init() {
 			{"google_artifact_registry_repository.maven_releases", "projects/my-project/locations/europe-west1/repositories/maven-releases",
 				[]string{`"RELEASE"`}},
 		},
+		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/repositories", base+12)
 		},

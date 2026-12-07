@@ -1,6 +1,10 @@
-// Package iactest holds what both binaries' IaC acceptance tests use to check
-// imports: they take resources out of state and bring them all back in one
-// apply with import blocks, then read each one's state from one `show`.
+// Package iactest holds what aws-local's IaC acceptance test uses to check
+// imports: it takes resources out of state and brings them all back in one
+// apply with import blocks, then reads each one's state from one `show`.
+// gcp-local's test still imports one resource at a time: in one apply, the
+// Google provider also writes back what an import can't read, and for some
+// resources that fails (a Pub/Sub subscription's labels go as an update with
+// an empty update mask) or replaces them (a monitoring SLO).
 package iactest
 
 import (

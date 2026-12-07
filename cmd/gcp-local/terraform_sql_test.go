@@ -24,6 +24,7 @@ func init() {
 			{"google_sql_user.orders_app", "my-project/orders-db/orders-app", []string{`"orders-app"`}},
 			{"google_sql_user.orders_iam", "my-project/orders-db/orders-dev@example.com", []string{`"CLOUD_IAM_USER"`}},
 		},
+		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/sql/v1beta4/projects/my-project/instances", sqlBase(base))
 		},

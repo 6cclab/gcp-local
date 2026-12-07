@@ -18,6 +18,7 @@ func init() {
 			{"google_eventarc_channel.partner", "projects/my-project/locations/europe-west1/channels/partner-events",
 				[]string{`"partner-events"`, `"projects/my-project/locations/europe-west1/providers/datadog"`}},
 		},
+		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/triggers", base+13)
 		},
