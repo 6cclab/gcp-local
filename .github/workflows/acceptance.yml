@@ -7,6 +7,7 @@
 #
 #   - every night, on main;
 #   - from the Actions tab (Run workflow), on any branch;
+#   - on a push to main, only to save the Go cache the other runs restore;
 #   - on pull requests that change what it tests directly: the examples or
 #     the Terraform glue. Changes to the services and dependency bumps are
 #     covered by the nightly run.
@@ -22,6 +23,9 @@ on:
   schedule:
     - cron: "23 7 * * *" # every night, 07:23 UTC
   workflow_dispatch:
+  # A push to main runs only go-cache (below), so pull requests start warm.
+  push:
+    branches: [main]
   pull_request:
     paths:
       - "examples/**"
@@ -34,13 +38,52 @@ permissions:
 
 # A newer push to a pull request makes its running check redundant.
 concurrency:
-  group: acceptance-${{ github.event.pull_request.number || github.ref }}
+  group: acceptance-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # The runners keep nothing between jobs, so without this every job
+  # downloaded 150 modules and compiled the repository from scratch (3.5 of
+  # a 9.5 minute job), and every job then uploaded its own cache (1 to 2
+  # minutes more). This saves one cache from main; the test jobs only
+  # restore it.
+  go-cache:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, 6cclab]
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+      - name: Download modules and compile the acceptance tests
+        run: |
+          go mod download
+          go test -count=1 -run '^$' ./cmd/gcp-local/ ./cmd/aws-local/
+          go build -o /dev/null ./cmd/gcp-local/
+          go build -o /dev/null ./cmd/aws-local/
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
   iac:
     name: ${{ matrix.binary }} / ${{ matrix.tool }} / ${{ matrix.shard }} of 3
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, 6cclab]
     timeout-minutes: 90
     strategy:
@@ -57,6 +100,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
 
       - uses: hashicorp/setup-terraform@v3
         if: matrix.tool == 'terraform'

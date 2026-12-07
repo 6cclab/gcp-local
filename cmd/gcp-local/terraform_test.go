@@ -57,7 +57,7 @@ const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
 
 func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
-		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 17 minutes). CI runs them nightly.")
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 6 minutes). CI runs them nightly.")
 	}
 	var tools []string
 	for _, tool := range []string{"terraform", "tofu"} {

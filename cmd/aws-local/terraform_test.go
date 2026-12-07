@@ -8,6 +8,7 @@ package main
 // runs reuse it from a plugin cache in the user cache dir.
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,7 +57,7 @@ const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"
 
 func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
-		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 17 minutes). CI runs them nightly.")
+		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 6 minutes). CI runs them nightly.")
 	}
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
@@ -99,11 +100,14 @@ func inShard(t *testing.T, i int) bool {
 }
 
 // iacWorkers is how many examples a tool runs at once: GCP_LOCAL_IAC_WORKERS,
-// or 4.
+// or 16. An example spends most of its time in the AWS provider's own waits
+// (an SQS queue: 25 s after create, 42 s after delete), not on the CPU, so
+// running many at once costs little: on an 18-core laptop all 31 at once
+// took 285 s against 536 s four at a time, using under 6 cores.
 func iacWorkers(t *testing.T) int {
 	v := os.Getenv("GCP_LOCAL_IAC_WORKERS")
 	if v == "" {
-		return 4
+		return 16
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
@@ -153,6 +157,71 @@ func lockCache(t *testing.T, tool string) (unlock func()) {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		f.Close()
 	}
+}
+
+// importAll takes the resources out of state and brings them back with
+// import blocks, all in one apply: the provider's import and read are the
+// same as `terraform import`'s, without three commands (and their provider
+// starts) for each resource. Then it checks each one's state shows what it
+// should.
+func importAll(t *testing.T, dir string, imports []importCheck, tf func(...string) string) {
+	t.Helper()
+	var outputs map[string]struct{ Value any }
+	addrs := make([]string, len(imports))
+	var blocks strings.Builder
+	for i, imp := range imports {
+		addrs[i] = imp.addr
+		id := imp.id
+		if name, ok := strings.CutPrefix(id, "output:"); ok {
+			if outputs == nil {
+				if err := json.Unmarshal([]byte(tf("output", "-json")), &outputs); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id = fmt.Sprint(outputs[name].Value)
+		}
+		fmt.Fprintf(&blocks, "import {\n  to = %s\n  id = %s\n}\n", imp.addr, hclString(id))
+	}
+	tf(append([]string{"state", "rm"}, addrs...)...)
+	file := filepath.Join(dir, "acceptance_imports.tf")
+	if err := os.WriteFile(file, []byte(blocks.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := tf("apply", "-auto-approve", "-no-color", "-input=false")
+	os.Remove(file)
+	if want := fmt.Sprintf("%d imported, 0 added, 0 changed, 0 destroyed", len(imports)); !strings.Contains(out, want) {
+		t.Errorf("import apply didn't say %q:\n%s", want, out)
+	}
+	shown := resourceBlocks(tf("show", "-no-color"))
+	for _, imp := range imports {
+		for _, want := range imp.shows {
+			if !strings.Contains(shown[imp.addr], want) {
+				t.Errorf("%s after import lacks %s:\n%s", imp.addr, want, shown[imp.addr])
+			}
+		}
+	}
+}
+
+// hclString quotes s as an HCL string, with interpolation markers escaped.
+func hclString(s string) string {
+	q, _ := json.Marshal(s)
+	return strings.NewReplacer("${", "$${", "%{", "%%{").Replace(string(q))
+}
+
+// resourceBlocks splits `show` output into each resource's block, by the
+// "# <address>:" line it starts with.
+func resourceBlocks(show string) map[string]string {
+	blocks := map[string]string{}
+	var addr string
+	for _, line := range strings.SplitAfter(show, "\n") {
+		if a, ok := strings.CutPrefix(line, "# "); ok && strings.HasSuffix(strings.TrimSpace(a), ":") {
+			addr = strings.TrimSuffix(strings.TrimSpace(a), ":")
+		}
+		if addr != "" {
+			blocks[addr] += line
+		}
+	}
+	return blocks
 }
 
 func copyDir(t *testing.T, src, dst string) {
@@ -225,21 +294,8 @@ func acceptance(t *testing.T, tool string, ex awsExample) {
 		ex.check(t, inst, tf)
 	}
 
-	for _, imp := range ex.imports {
-		tf("state", "rm", imp.addr)
-		id := imp.id
-		if output, ok := strings.CutPrefix(id, "output:"); ok {
-			id = strings.TrimSpace(tf("output", "-raw", output))
-		}
-		tf("import", "-no-color", "-input=false", imp.addr, id)
-		shown := tf("state", "show", "-no-color", imp.addr)
-		for _, want := range imp.shows {
-			if !strings.Contains(shown, want) {
-				t.Errorf("%s after import lacks %s:\n%s", imp.addr, want, shown)
-			}
-		}
-	}
 	if len(ex.imports) > 0 {
+		importAll(t, dir, ex.imports, tf)
 		if out, err := inst.run(t, dir, tool, "plan", "-detailed-exitcode", "-no-color", "-input=false"); err != nil {
 			t.Errorf("plan after import isn't empty (%v):\n%s", err, out)
 		}
