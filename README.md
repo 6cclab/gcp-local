@@ -2307,8 +2307,8 @@ shared out between the installed tools), aws-local's four at a time per tool, ea
 gcp-local and 17 for aws-local on a laptop. `GCP_LOCAL_IAC_SHARD=2/3` runs every third example from
 the second, to spread them over machines. The
 [Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
-runners, and on pull requests that change the examples, the Terraform glue or the dependencies; run
-it from the Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite
+runners, and on pull requests that change the examples or the Terraform glue; run it from the
+Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite
 at once.
 
 The repo builds two binaries from one module:

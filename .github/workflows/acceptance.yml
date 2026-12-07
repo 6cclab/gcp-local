@@ -7,9 +7,9 @@
 #
 #   - every night, on main;
 #   - from the Actions tab (Run workflow), on any branch;
-#   - on pull requests that change what it tests directly: the examples, the
-#     Terraform glue, or the dependencies. Changes to the services themselves
-#     are covered by the nightly run.
+#   - on pull requests that change what it tests directly: the examples or
+#     the Terraform glue. Changes to the services and dependency bumps are
+#     covered by the nightly run.
 #
 # It runs on the self-hosted runners (label 6cclab), which have Docker for the
 # emulators that need it (DynamoDB Local, Firestore). This repository is
@@ -27,8 +27,6 @@ on:
       - "examples/**"
       - "cmd/*/terraform*.go"
       - "pkg/iac/**"
-      - "go.mod"
-      - "go.sum"
       - ".github/workflows/acceptance.yml"
 
 permissions:
