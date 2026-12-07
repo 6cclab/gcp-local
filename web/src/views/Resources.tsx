@@ -1,5 +1,9 @@
 // design-studio: local-stack / Console {"screen":"resources"}
 // design-studio: local-stack / Console {"screen":"aws-resources"}
+// design-studio: local-stack / Console {"screen":"aws-resources-empty"}
+// design-studio: local-stack / Console {"screen":"resources-empty"}
+// design-studio: local-stack / Console {"screen":"aws-resources-error"}
+// design-studio: local-stack / Console {"screen":"aws-unmanaged"}
 // A service's resources: the side list of services, a type's resources
 // from its list call, and creating one (a form for buckets, the editor for
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place
@@ -9,7 +13,9 @@ import { ArrowUpRightIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-re
 import { BillingSpend } from "./BillingSpend";
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
+import { CopyCommand } from "@/components/copy-command";
 import { ConfirmDialog } from "@/components/dialogs";
+import { EmptyState, StackArt, UnpluggedArt } from "@/components/empty-state";
 import { Segmented, SegmentTabs } from "@/components/segmented";
 import { Page, PageHeader } from "@/components/page";
 import { RowCheckbox } from "@/components/row-checkbox";
@@ -27,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { useApp } from "../App";
 import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion, shown } from "../lib/aws";
 import { cloudNames } from "../lib/cloud";
+import { emptyActions, unmanagedHelp } from "../lib/empty";
 import {
   type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, http, idParam, isAws, isProjectParam, itemParams, referenceStart, resolve,
   listNeeds, listURL, singular, typeTitle,
@@ -80,14 +87,19 @@ export function Work({ service, children: body }: { service: string; children: R
 /** A service's page: its first resource type's list (Datastore, which has
  *  no admin resources, lists its kinds). */
 export function ServicePage({ service }: { service: string }) {
-  const { catalog } = useApp();
+  const { catalog, cloud, scope } = useApp();
   const svc = catalog.services.find((s) => s.name === service);
   if (service === "datastore") return <Datastore />;
   if (service === "database") return <Realtime instance="" path="" keyName="" />;
   if (!svc) {
+    const { title } = meta(service);
+    const help = unmanagedHelp(cloud, service, title);
     return (
       <Work service={service}>
-        <p className="text-muted-foreground">The console doesn't manage {meta(service).title} resources.</p>
+        <PageHeader crumb={`${scopeLabel(scope)} / ${title}`} title={title} />
+        <EmptyState art={<UnpluggedArt />} title={`The console has no pages for ${title}`} actions={help.command && <CopyCommand text={help.command} />}>
+          {help.line}
+        </EmptyState>
       </Work>
     );
   }
@@ -99,6 +111,7 @@ function Datastore() {
   const { project } = useApp();
   const summary = useFetch(() => api<{ Datastore?: { Kinds?: string[]; State?: string; Error?: string } }>(`projects/${project}/summary`), [project]);
   const kinds = summary.data?.Datastore?.Kinds ?? [];
+  const failed = summary.error || summary.data?.Datastore?.Error;
   return (
     <Work service="datastore">
       <PageHeader
@@ -106,10 +119,13 @@ function Datastore() {
         title="Kinds"
         description={`${kinds.length} kinds with entities. Read and write entities with the Datastore client libraries.`}
       />
-      <Card className="flex-none">
+      <Card className={cn(kinds.length > 0 ? "flex-none" : "flex-1")}>
         {summary.loading && !summary.error && <Empty>Loading…</Empty>}
-        {summary.error && <Empty tone="error">{summary.error}</Empty>}
-        {summary.data?.Datastore?.Error && <Empty tone="error">{summary.data.Datastore.Error}</Empty>}
+        {failed && (
+          <EmptyState art={<StackArt icon={meta("datastore").icon} error />} title="Couldn't load kinds" mono actions={<Button onClick={summary.reload}>Try again<RefreshCwIcon data-icon="inline-end" /></Button>}>
+            {failed}
+          </EmptyState>
+        )}
         {kinds.length > 0 && (
           <Table aria-label="Kinds">
             <TableBody>
@@ -121,7 +137,11 @@ function Datastore() {
             </TableBody>
           </Table>
         )}
-        {summary.data && kinds.length === 0 && <Empty>No entities in {project} yet. The emulator starts with the first request.</Empty>}
+        {summary.data && !failed && kinds.length === 0 && (
+          <EmptyState art={<StackArt icon={meta("datastore").icon} />} title={`No entities in ${project}`}>
+            The emulator starts with the first request.
+          </EmptyState>
+        )}
       </Card>
     </Work>
   );
@@ -266,6 +286,14 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   };
   const canCreate = !!createNeeds(t, params);
   const curatedCreate = service === "storage" && t.key === "buckets";
+  // A list that read nothing and has an error failed; any other errors stay as lines under the rows.
+  const readErrors = [...(list.data?.errors ?? []), ...later.errors];
+  const failed = list.error || (items.length === 0 ? readErrors[0] : undefined);
+  const otherErrors = list.error || items.length > 0 ? readErrors : readErrors.slice(1);
+  const empty = !!list.data && items.length === 0 && !failed;
+  const emptyHelp = emptyActions(cloud, service, t.key, canCreate || curatedCreate);
+  // The panel beside the list is the bucket form; any other type's form is its Create page.
+  const startCreate = () => (curatedCreate ? document.getElementById("bucket-name")?.focus() : navigate({ page: "new", scope, service, type: t.key, params }));
   // The name column takes twice a value column's share of what the fixed ones leave.
   const nameWidth = cols.length > 0 ? `calc((100% - 92px) * ${(2 / (2 + cols.length)).toFixed(4)})` : undefined;
 
@@ -327,7 +355,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
               <Button onClick={list.reload} title="Refresh">
                 <RefreshCwIcon />
               </Button>
-              {canCreate && !curatedCreate && (
+              {canCreate && !curatedCreate && !failed && (
                 <Link to={{ page: "new", scope, service, type: t.key, params }} className={buttonVariants({ variant: "default" })}>
                   Create
                   <PlusIcon data-icon="inline-end" />
@@ -336,7 +364,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
             </CardAction>
           </CardHeader>
           <CardContent>
-            <Table aria-label={capital(typeTitle(t))}>
+            {items.length > 0 && <Table aria-label={capital(typeTitle(t))}>
               <colgroup>
                 <col className="w-[36px]" />
                 <col style={nameWidth ? { width: nameWidth } : undefined} />
@@ -369,9 +397,29 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-            {list.data && items.length === 0 && <Empty>No {typeTitle(t)} in {scopeLabel(scope)}{parentId ? ` under ${parentId}` : ""}.</Empty>}
-            {[...(list.data?.errors ?? []), ...later.errors].map((e, i) => <Empty key={i + e} tone="error">{e}</Empty>)}
+            </Table>}
+            {empty && (
+              <EmptyState
+                art={<StackArt icon={meta(service).icon} />}
+                title={`No ${typeTitle(t)} in ${scopeLabel(scope)}${parentId ? ` under ${parentId}` : ""}`}
+                actions={
+                  (emptyHelp.command || emptyHelp.create) && (
+                    <>
+                      {emptyHelp.command && <CopyCommand text={emptyHelp.command} />}
+                      {emptyHelp.create && <Button variant="default" onClick={startCreate}>Create {singular(typeTitle(t))}</Button>}
+                    </>
+                  )
+                }
+              >
+                {emptyHelp.line}
+              </EmptyState>
+            )}
+            {failed && (
+              <EmptyState art={<StackArt icon={meta(service).icon} error />} title={`Couldn't load ${typeTitle(t)}`} mono actions={<Button onClick={list.reload}>Try again<RefreshCwIcon data-icon="inline-end" /></Button>}>
+                {failed}
+              </EmptyState>
+            )}
+            {otherErrors.map((e, i) => <Empty key={i + e} tone="error">{e}</Empty>)}
             {cursors.length > 0 && (
               <Empty className="items-start">
                 <Button onClick={loadMore} disabled={loadingMore}>
@@ -379,7 +427,6 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                 </Button>
               </Empty>
             )}
-            {list.error && <Empty tone="error">{list.error}</Empty>}
           </CardContent>
         </Card>
         {curatedCreate && <CreateBucket onCreated={list.reload} />}
