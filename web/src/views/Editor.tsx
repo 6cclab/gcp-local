@@ -64,11 +64,11 @@ export function Editor(props: {
         <CardContent>
           {[...docs].sort((a, b) => Number(b.name === current) - Number(a.name === current)).map((d) => (
             <div key={d.name} className={cn("border-b px-4 py-3", d.name === current && "bg-secondary")}>
-              <div className="flex items-center gap-2 font-mono text-sm">
+              <div className="flex items-center gap-2 font-mono text-sm leading-[normal]">
                 <span>{d.name}</span>
                 <span className="ml-auto text-xs text-faint">{d.type}</span>
               </div>
-              {d.doc && <p className="mt-1 text-sm text-pretty text-muted-foreground">{d.doc.length > 280 ? d.doc.slice(0, 277) + "…" : d.doc}</p>}
+              {d.doc && <p className="mt-1 text-sm/[1.45] text-pretty text-muted-foreground">{d.doc.length > 280 ? d.doc.slice(0, 277) + "…" : d.doc}</p>}
             </div>
           ))}
           {docs.length === 0 && <Empty>The API's docs don't describe this resource's fields.</Empty>}

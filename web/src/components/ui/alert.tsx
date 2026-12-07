@@ -6,13 +6,13 @@ import { cn } from "cn"
 // title in the tone's color, the description muted. info is the Terraform
 // note on a resource.
 const alertVariants = cva(
-  "group/alert relative flex w-full items-center gap-2.5 rounded-[10px] border px-3.5 py-2.5 text-left text-sm [&>svg]:size-[15px] [&>svg]:flex-none",
+  "group/alert relative flex w-full items-center gap-2.5 rounded-[10px] inset-ring px-3.5 py-2.5 text-left text-sm/[1.45] [&>svg]:size-[15px] [&>svg]:flex-none",
   {
     variants: {
       variant: {
-        default: "border-border bg-card text-card-foreground",
-        info: "border-info/22 bg-info/10 text-info",
-        destructive: "border-destructive/30 bg-destructive/10 text-destructive",
+        default: "inset-ring-border bg-card text-card-foreground",
+        info: "inset-ring-info/22 bg-info/10 text-info",
+        destructive: "inset-ring-destructive/30 bg-destructive/10 text-destructive",
       },
     },
     defaultVariants: {
@@ -37,7 +37,7 @@ function Alert({
 }
 
 function AlertTitle({ className, ...props }: React.ComponentProps<"span">) {
-  return <span data-slot="alert-title" className={cn("min-w-0 [&_.font-mono]:text-foreground", className)} {...props} />
+  return <span data-slot="alert-title" className={cn("min-w-0 [&_.font-mono]:text-foreground [&_.font-mono:last-child]:text-muted-foreground", className)} {...props} />
 }
 
 function AlertDescription({ className, ...props }: React.ComponentProps<"span">) {

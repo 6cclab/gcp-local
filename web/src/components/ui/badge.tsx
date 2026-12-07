@@ -6,7 +6,7 @@ import { cn } from "cn"
 // The console's status chips: 11px mono on a 14% tint of the status color.
 // outline is the plain chip (muted text, hairline border).
 const badgeVariants = cva(
-  "group/badge inline-flex w-fit shrink-0 items-center gap-1.5 overflow-hidden rounded-md border border-transparent px-2 font-mono text-xs whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "group/badge inline-flex w-fit shrink-0 items-center gap-1.5 overflow-hidden rounded-md px-2 font-mono text-xs whitespace-nowrap transition-colors focus-visible:inset-ring focus-visible:inset-ring-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       variant: {
@@ -15,11 +15,13 @@ const badgeVariants = cva(
         info: "bg-info/14 text-info",
         warn: "bg-warn/14 text-warn",
         destructive: "bg-destructive/14 text-destructive",
-        outline: "border-border text-muted-foreground [a]:hover:bg-accent [a]:hover:text-foreground",
+        outline: "inset-ring inset-ring-border text-muted-foreground [a]:hover:bg-accent [a]:hover:text-foreground",
       },
       size: {
         default: "h-[22px]",
         sm: "h-[18px]",
+        // The old tf chip: 10px mono, 1px 5px padding, 4px radius.
+        xs: "h-auto rounded-sm px-[5px] py-px text-2xs",
       },
     },
     defaultVariants: {

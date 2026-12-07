@@ -10,7 +10,7 @@ export function PathBreadcrumb({ root, segments, onPick, label = "Path" }: { roo
   const steps = [root, ...segments];
   return (
     <Breadcrumb aria-label={label}>
-      <BreadcrumbList className="gap-1.5 font-mono text-sm text-muted-foreground">
+      <BreadcrumbList className="gap-1.5 font-mono text-sm leading-[normal] text-muted-foreground">
         {steps.map((s, i) => (
           <Fragment key={i}>
             {i > 0 && <BreadcrumbSeparator className="text-faint">/</BreadcrumbSeparator>}

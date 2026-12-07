@@ -51,7 +51,7 @@ export function ValueEditor({ read, write, valueLabel, savedMessage }: {
       </CardHeader>
       <CardContent className="p-4">
         <FieldGroup>
-          {value !== null && <pre aria-label={valueLabel} className="m-0 overflow-hidden px-4 py-3 font-mono text-sm/5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{value}</pre>}
+          {value !== null && <pre aria-label={valueLabel} className="my-[1em] overflow-hidden px-4 py-3 font-mono text-sm/5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{value}</pre>}
           <Field>
             <FieldLabel htmlFor={id}>new value</FieldLabel>
             <Textarea id={id} rows={3} value={next} onChange={(e) => setNext(e.target.value)} />

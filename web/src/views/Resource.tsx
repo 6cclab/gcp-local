@@ -216,7 +216,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
 
 function TerraformDrift({ tf, item }: { tf: TFResource; item: Obj }) {
   const changes = liveDrift(tf, item);
-  if (!changes.length) return <p className="text-muted-foreground">No Terraform drift detected.</p>;
+  if (!changes.length) return <p className="my-[1em] text-muted-foreground">No Terraform drift detected.</p>;
   return (
     <Alert variant="info">
       <details className="w-full">

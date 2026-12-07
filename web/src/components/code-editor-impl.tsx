@@ -147,7 +147,7 @@ export function CodeEditor({ value, onChange, label, language = "json", original
         "min-h-0 overflow-hidden",
         variant === "panel" && "flex-1 [&_.cm-editor]:h-full",
         variant === "field" &&
-          "min-h-[132px] rounded-lg border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/25 [&_.cm-content]:px-2 [&_.cm-editor]:min-h-[130px]",
+          "min-h-[132px] rounded-lg border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/25 [&_.cm-content]:px-2! [&_.cm-editor]:min-h-[130px]",
         className,
       )}
     />

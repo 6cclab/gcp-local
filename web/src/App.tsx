@@ -31,7 +31,11 @@ import { Documents } from "./views/Firestore";
 import { Realtime } from "./views/Realtime";
 import { Picker } from "./views/Picker";
 
-const Palette = lazy(() => import("./views/Palette"));
+// The palette is its own chunk (cmdk brings its own dialog code). It's
+// fetched once the app has rendered, so the first ⌘K opens at once and the
+// first keys typed into it aren't lost.
+const loadPalette = () => import("./views/Palette");
+const Palette = lazy(loadPalette);
 
 export interface Ctx {
   cloud: Cloud;
@@ -78,6 +82,10 @@ export function App() {
   const tf = useFetch(() => api<{ resources: TFResource[] }>("terraform"), []);
   const [palette, setPalette] = useState(false);
   const fallback = defaultScope(cloud, projects.data, accounts.data);
+
+  useEffect(() => {
+    void loadPalette();
+  }, []);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {

@@ -267,7 +267,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   const canCreate = !!createNeeds(t, params);
   const curatedCreate = service === "storage" && t.key === "buckets";
   // The name column takes twice a value column's share of what the fixed ones leave.
-  const nameWidth = cols.length > 0 ? `${(200 / (2 + cols.length)).toFixed(1)}%` : undefined;
+  const nameWidth = cols.length > 0 ? `calc((100% - 92px) * ${(2 / (2 + cols.length)).toFixed(4)})` : undefined;
 
   return (
     <Work service={service}>
@@ -365,7 +365,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                     {cols.map((c) => (
                       <TableCell key={c} className="font-mono text-muted-foreground">{cellText(aws ? shown(resolve(catalog, service, itemProps[c]), r.item[c]) : r.item[c])}</TableCell>
                     ))}
-                    <TableCell className="text-right">{r.tf && <Badge variant="outline" size="sm" title={r.tf.address}>tf</Badge>}</TableCell>
+                    <TableCell className="text-right">{r.tf && <Badge variant="outline" size="xs" title={r.tf.address}>tf</Badge>}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -462,7 +462,7 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
             <FieldLabel htmlFor="bucket-labels" className="font-mono text-xs font-normal text-faint">labels</FieldLabel>
             <Input id="bucket-labels" className="font-mono" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="team=data" />
           </Field>
-          <p className="m-0 text-sm text-pretty text-muted-foreground">Terraform won't manage buckets created here.</p>
+          <p className="my-[1em] text-sm text-pretty text-muted-foreground">Terraform won't manage buckets created here.</p>
           <Button variant="default" size="block" disabled={!name || busy} onClick={create}>Create bucket</Button>
           <Link to={{ page: "new", scope, service: "storage", type: "buckets", params: {} }} className="text-center text-sm text-muted-foreground">Edit as JSON</Link>
         </FieldGroup>

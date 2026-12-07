@@ -31,7 +31,7 @@ export function JsonField(props: Omit<CodeEditorProps, "language" | "variant">) 
  *  wrapped. Takes a value, or text that's already JSON. */
 export function JsonViewer({ value, label, className }: { value: unknown; label: string; className?: string }) {
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  return <CodeEditor value={text} label={label} readOnly lineNumbers={false} wrap className={className} />;
+  return <CodeEditor value={text} label={label} readOnly lineNumbers={false} wrap className={cn("[&_.cm-content]:py-3! [&_.cm-content]:pl-3! [&_.cm-editor]:text-sm! [&_.cm-scroller]:leading-5!", className)} />;
 }
 
 /** SQL in a form field. */

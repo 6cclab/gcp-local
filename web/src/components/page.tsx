@@ -33,7 +33,7 @@ export function PageHeader({ crumb, title, mono, description, below, actions, cl
         {description && <p className="m-0 mt-1 text-muted-foreground">{description}</p>}
         {below && <div className="mt-1.5">{below}</div>}
       </div>
-      {actions && <div className="ml-auto flex flex-none items-center gap-2">{actions}</div>}
+      {actions && <div className="ml-auto flex flex-none items-center gap-3">{actions}</div>}
     </div>
   );
 }

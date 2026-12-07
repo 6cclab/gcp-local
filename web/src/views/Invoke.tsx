@@ -158,7 +158,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
                 <Input id="invoke-attributes" className="font-mono" value={attrs} onChange={(e) => setAttrs(e.target.value)} placeholder="region=eu" />
               </Field>
             )}
-            <p className="m-0 text-sm text-pretty text-muted-foreground">
+            <p className="my-[1em] text-sm text-pretty text-muted-foreground">
               {kind === "pubsub" && <>Sent straight to the function as a Pub/Sub CloudEvent, as Eventarc delivers it. Nothing is published to <span className="font-mono">{String((item.eventTrigger as Obj).pubsubTopic).split("/").pop()}</span>.</>}
               {kind === "storage" && <>Sent straight to the function as the Cloud Storage CloudEvent Eventarc delivers. The bucket isn't changed.</>}
               {kind === "http" && <>Sent to {url || "its URL"} through the console.</>}

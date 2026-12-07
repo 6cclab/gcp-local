@@ -20,7 +20,7 @@ function Command({
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex size-full max-h-[420px] flex-col overflow-hidden bg-card text-card-foreground",
+        "flex size-full max-h-[420px] flex-col overflow-hidden text-card-foreground",
         className
       )}
       {...props}
@@ -67,11 +67,11 @@ function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="p-3">
-      <InputGroup className="has-[[data-slot=command-input]:focus]:border-ring has-[[data-slot=command-input]:focus]:ring-3 has-[[data-slot=command-input]:focus]:ring-ring/50">
+      <InputGroup className="has-[[data-slot=command-input]:focus]:border-ring has-[[data-slot=command-input]:focus]:ring-3 has-[[data-slot=command-input]:focus]:ring-ring/25">
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "h-full w-full bg-transparent px-2.5 text-base outline-hidden placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50",
+            "h-full w-full bg-transparent px-[9px] text-base outline-hidden placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50",
             className
           )}
           {...props}

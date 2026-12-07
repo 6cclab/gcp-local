@@ -45,7 +45,7 @@ export function Terraform() {
         <Card key={d} className="flex-none">
           <CardHeader>
             <FileCode2Icon />
-            <CardTitle className="font-mono font-medium">{d}</CardTitle>
+            <CardTitle className="font-medium">{d}</CardTitle>
             <CardDescription className="ml-auto">{rs.filter((r) => r.dir === d).length} resources</CardDescription>
           </CardHeader>
           <Table aria-label={`Resources in ${d}`}>

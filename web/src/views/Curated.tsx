@@ -189,7 +189,7 @@ export function Versions({ secret }: { secret: string }) {
       <CardFooter className="flex-col items-stretch">
         <Field>
           <FieldLabel htmlFor="new-version">new version</FieldLabel>
-          <Textarea id="new-version" className="min-h-16" value={value} onChange={(e) => setValue(e.target.value)} aria-label="New version's value" />
+          <Textarea id="new-version" rows={1} className="min-h-16" value={value} onChange={(e) => setValue(e.target.value)} aria-label="New version's value" />
         </Field>
         <Button variant="default" size="block" disabled={!value} onClick={add}>
           Add version

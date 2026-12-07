@@ -68,7 +68,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
                   <col className="w-[40px]" />
                   <col className="w-[142px]" />
                   <col />
-                  <col className="w-[120px]" />
+                  <col className="w-[94px]" />
                 </colgroup>
                 <TableBody>
                   {rows.map((c) => (

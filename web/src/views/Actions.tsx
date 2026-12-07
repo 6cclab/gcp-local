@@ -370,7 +370,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
           {rows.length > 0 && (
             <Table aria-label={`Items in ${table}`}>
               <colgroup>
-                <col className="w-[36px]" />
+                <col className="w-[31px]" />
                 {cols.map((c) => <col key={c} />)}
               </colgroup>
               <TableHeader>
@@ -404,7 +404,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
               <FieldLabel>item</FieldLabel>
               <JsonField label="item" value={draft} onChange={setDraft} parseErrors />
             </Field>
-            <p className="m-0 text-sm text-pretty text-muted-foreground">Write the attributes with their types, as DynamoDB JSON: {"{"}"id": {"{"}"S": "1"{"}"}{"}"}.</p>
+            <p className="my-[1em] text-sm text-pretty text-muted-foreground">Write the attributes with their types, as DynamoDB JSON: {"{"}"id": {"{"}"S": "1"{"}"}{"}"}.</p>
             <Button variant="default" size="block" onClick={add}>
               Save item
               <PlusIcon data-icon="inline-end" />
