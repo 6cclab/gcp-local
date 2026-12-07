@@ -356,7 +356,8 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                 <RefreshCwIcon />
               </Button>
               {canCreate && !curatedCreate && !failed && (
-                <Link to={{ page: "new", scope, service, type: t.key, params }} className={buttonVariants({ variant: "default" })}>
+                // An empty list's own Create button is the one accent; this one steps back.
+                <Link to={{ page: "new", scope, service, type: t.key, params }} className={buttonVariants({ variant: empty && emptyHelp.create ? "outline" : "default" })}>
                   Create
                   <PlusIcon data-icon="inline-end" />
                 </Link>

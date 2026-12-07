@@ -1,5 +1,6 @@
 // design-studio: local-stack / Console {"screen":"resource"}
 // design-studio: local-stack / Console {"screen":"aws-invoke"}
+// design-studio: local-stack / Console {"screen":"aws-object-preview"}
 // The actions an AWS resource has beside its fields: upload and download
 // objects, send and receive queue messages, publish, put and get values, scan
 // and change table items, invoke a function, put a Firehose record. Each one
@@ -164,7 +165,7 @@ function S3Object({ bucket, keyName, item }: { bucket: string; keyName: string; 
         </CardHeader>
         <ObjectPreview key={JSON.stringify([account, region, bucket, keyName, version, etag, size, contentType])}
           name={keyName} contentType={contentType} size={size} kind={kind} load={load}
-          meta={[["Last modified", lastModified], ["ETag", etag], ["Storage class", storageClass]]}
+          meta={[["last modified", lastModified], ["etag", etag], ["storage class", storageClass]]}
           maxBytes={size > S3_PREVIEW_MAX_BYTES ? S3_PREVIEW_MAX_BYTES : TEXT_PREVIEW_MAX_BYTES}
           onDownload={download} downloading={busy} />
       </Card>

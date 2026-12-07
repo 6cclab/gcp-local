@@ -75,6 +75,11 @@ test("creates a bucket and uploads an object to it", async ({ page }) => {
   await expect(row).toContainText("22 B");
   const href = await row.getByTitle("Download hello.txt").getAttribute("href");
   expect(await (await page.request.get(new URL(href!, url("/")).toString())).text()).toBe("hello from the console");
+  // Clicking the object previews it beside the list.
+  await row.getByRole("button", { name: "hello.txt" }).click();
+  await expect(page.getByLabel("hello.txt", { exact: true })).toContainText("hello from the console");
+  await page.getByRole("button", { name: "Close preview" }).click();
+  await expect(page.getByRole("button", { name: "Close preview" })).toHaveCount(0);
 });
 
 test("imports a JSON file into a collection and downloads it back", async ({ page }) => {

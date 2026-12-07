@@ -1,4 +1,8 @@
 // design-studio: local-stack / Console {"screen":"resources"}
+// design-studio: local-stack / Console {"screen":"objects-preview"}
+// design-studio: local-stack / Console {"screen":"objects-preview-text"}
+// design-studio: local-stack / Console {"screen":"objects-preview-none"}
+// design-studio: local-stack / Console {"screen":"objects-preview-large"}
 // A bucket's objects: browse by folder, upload, download, delete.
 
 import { DownloadIcon, FileIcon, FolderIcon, RefreshCwIcon, Trash2Icon, UploadIcon, XIcon } from "lucide-react";
@@ -174,7 +178,7 @@ export function Objects({ bucket, prefix }: { bucket: string; prefix: string }) 
               </TableBody>
             </Table>
             {list.error ? (
-              <EmptyState art={<StackArt icon={FileIcon} error />} title="Could not load objects" mono
+              <EmptyState art={<StackArt icon={FileIcon} error />} title="Couldn't load objects" mono
                 actions={<Button variant="secondary" onClick={list.reload}>Try again</Button>}>
                 {list.error}
               </EmptyState>
@@ -223,7 +227,7 @@ function ObjectPane({ bucket, object, onClose }: { bucket: string; object: Obj; 
       </CardHeader>
       <ObjectPreview name={name} contentType={contentType} size={size}
         kind={previewKind(contentType, name, size, { text: TEXT_PREVIEW_MAX_BYTES })} load={url}
-        meta={[["Updated", updated && when(updated)], ["Generation", generation], ["Storage class", storageClass]]}
+        meta={[["updated", updated && when(updated)], ["generation", generation], ["storage class", storageClass]]}
         onDownload={() => download.current?.click()} />
     </Card>
   );

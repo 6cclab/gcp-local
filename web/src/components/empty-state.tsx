@@ -1,6 +1,3 @@
-// design-studio: local-stack / Console {"screen":"resources-empty"}
-// design-studio: local-stack / Console {"screen":"aws-unmanaged"}
-// design-studio: local-stack / Console {"screen":"aws-resources-error"}
 // A centred state for a list or a page with nothing to show: a line drawing,
 // a title, one line, and what to do next (a command to copy, a button).
 

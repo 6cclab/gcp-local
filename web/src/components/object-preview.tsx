@@ -76,7 +76,7 @@ function PreviewContent({ name, type, kind, load, onRetry }: {
       let bytes: ArrayBuffer;
       if (typeof load === "string") {
         const response = await fetch(load, { signal });
-        if (!response.ok) throw new Error(`Could not load the object (HTTP ${response.status}).`);
+        if (!response.ok) throw new Error(`Couldn't load the object: HTTP ${response.status}.`);
         bytes = await response.arrayBuffer();
       } else {
         bytes = await load(signal);
@@ -101,9 +101,9 @@ function PreviewContent({ name, type, kind, load, onRetry }: {
   const error = result && "error" in result ? result.error : undefined;
   if (error !== undefined || mediaError) {
     return (
-      <EmptyState className="px-4 py-5" art={<StackArt icon={FileIcon} error />} title="Could not load preview" mono
+      <EmptyState className="px-4 py-5" art={<StackArt icon={FileIcon} error />} title="Couldn't load the preview" mono
         actions={<Button variant="secondary" onClick={onRetry}>Try again</Button>}>
-        {error ?? "The browser could not load this media."}
+        {error ?? "The browser can't show this file."}
       </EmptyState>
     );
   }
