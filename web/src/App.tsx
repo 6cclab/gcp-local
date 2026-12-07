@@ -1,9 +1,10 @@
 // design-studio: local-stack / Console {"screen":"overview"}
+// design-studio: local-stack / Console {"screen":"overview-wide"}
 // The shell every screen shares: the logo, the search, the stack's state,
 // the cloud picker, the scope picker (a project for GCP, an account and a
 // region for AWS) and the rail; and the router.
 
-import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, CloudIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
@@ -12,11 +13,15 @@ import { regionOptions } from "./lib/regions";
 import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/routes";
 import { serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
+import { CloudTile } from "@/components/cloud-tile";
+import { CopyCommand } from "@/components/copy-command";
+import { Page } from "@/components/page";
+import { Empty } from "@/components/ui/empty";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { Command, Link, navigate, routeClick, useLocation } from "./ui";
+import { Link, navigate, routeClick, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
@@ -27,7 +32,11 @@ import { Documents } from "./views/Firestore";
 import { Realtime } from "./views/Realtime";
 import { Picker } from "./views/Picker";
 
-const Palette = lazy(() => import("./views/Palette"));
+// The palette is its own chunk (cmdk brings its own dialog code). It's
+// fetched once the app has rendered, so the first ⌘K opens at once and the
+// first keys typed into it aren't lost.
+const loadPalette = () => import("./views/Palette");
+const Palette = lazy(loadPalette);
 
 export interface Ctx {
   cloud: Cloud;
@@ -63,6 +72,27 @@ function defaultScope(cloud: Cloud, projects?: Projects, accounts?: Accounts): S
   return accounts && awsScope(accounts.defaultAccount, accounts.defaultRegion);
 }
 
+/** Whether the rail shows its labels; remembered per browser. Storage can
+ *  be blocked (a private window), so it falls back to narrow. */
+function useWideRail(): [boolean, (v: boolean) => void] {
+  const [wide, setWide] = useState(() => {
+    try {
+      return localStorage.getItem("console.rail") === "wide";
+    } catch {
+      return false;
+    }
+  });
+  const set = (v: boolean) => {
+    setWide(v);
+    try {
+      localStorage.setItem("console.rail", v ? "wide" : "narrow");
+    } catch {
+      // Not remembered; the rail still works for this visit.
+    }
+  };
+  return [wide, set];
+}
+
 export function App() {
   const loc = useLocation();
   const route = parse(loc.pathname, loc.search);
@@ -73,7 +103,19 @@ export function App() {
   const services = useFetch(() => api<ServiceHealth[]>("services"), []);
   const tf = useFetch(() => api<{ resources: TFResource[] }>("terraform"), []);
   const [palette, setPalette] = useState(false);
+  const [wide, setWide] = useWideRail();
   const fallback = defaultScope(cloud, projects.data, accounts.data);
+
+  useEffect(() => {
+    void loadPalette();
+  }, []);
+
+  // The tab says which console it is: its binary's name, and the favicon's
+  // dot in the cloud's colour.
+  useEffect(() => {
+    document.title = cloudNames[cloud].binary;
+    document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.setAttribute("href", `${import.meta.env.BASE_URL}favicon-${cloud}.svg`);
+  }, [cloud]);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -96,41 +138,45 @@ export function App() {
   const failed = cat.error || projects.error || accounts.error;
   const pid = services.data?.find((s) => s.pid)?.pid;
   const isHome = route.page === "home";
+  // The projects page has no rail, so it stays narrow there.
+  const open = wide && !isHome;
   const area = route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
   const first = serviceMeta.find((s) => s.group)?.name ?? "";
 
   return (
-    <div className="app">
-      <div className="logo">
-        <Link to={{ page: "home", cloud }} title="All projects and accounts">
-          <span>
+    <div
+      className={cn(
+        "relative grid h-screen w-screen grid-rows-[56px_1fr] overflow-hidden bg-background font-sans text-base text-foreground transition-[grid-template-columns] duration-150 ease-out motion-reduce:transition-none",
+        open ? "grid-cols-[208px_1fr]" : "grid-cols-[56px_1fr]",
+      )}
+    >
+      <div className={cn("flex items-center overflow-hidden border-r border-b", open ? "gap-2.5 pl-3" : "justify-center")}>
+        <Link to={{ page: "home", cloud }} className="flex flex-none" title="All projects and accounts">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <LayersIcon size={17} />
           </span>
         </Link>
+        {open && <span className="truncate font-medium whitespace-nowrap">{cloudNames[cloud].binary}</span>}
       </div>
       {isHome ? (
-        <header className="top">
-          <span className="hcrumb">Projects and accounts</span>
+        <header className="flex items-center gap-2.5 border-b px-5">
+          <span className="text-base/[normal] font-medium text-muted-foreground">Projects and accounts</span>
         </header>
       ) : (
-      <header className="top">
-        <button className="search" onClick={() => setPalette(true)} aria-label="Search services and resource types">
-          <SearchIcon />
-          <span className="grow" style={{ textAlign: "left" }}>
+      <header className="flex items-center gap-2.5 border-b px-5">
+        <button className="flex h-8 w-[360px] items-center gap-2 rounded-lg bg-card pr-1.5 pl-2.5 text-faint ring-1 ring-border ring-inset" onClick={() => setPalette(true)} aria-label="Search services and resource types">
+          <SearchIcon className="size-[15px] flex-none" />
+          <span className="flex-1 text-left">
             Search services and resources
           </span>
-          <span className="kbd">⌘K</span>
+          <span className="rounded-[5px] bg-secondary px-1.5 py-0.5 font-mono text-xs/[normal] text-muted-foreground ring-1 ring-border ring-inset">⌘K</span>
         </button>
-        <div className="spacer"></div>
+        <div className="flex-1" />
         {services.data &&
           (pid ? (
-            <span className="chip ok">
-              <span className="dot"></span>running · pid {pid}
-            </span>
+            <Badge variant="ok" dot>running · pid {pid}</Badge>
           ) : (
-            <span className="chip bad">
-              <span className="dot"></span>not responding
-            </span>
+            <Badge variant="destructive" dot>not responding</Badge>
           ))}
         <CloudPicker cloud={cloud} />
         {scope?.cloud === "gcp" && projects.data && <ProjectPicker project={scope.project} projects={projects.data.projects} route={route} />}
@@ -138,7 +184,7 @@ export function App() {
       </header>
       )}
       {!isHome && (
-      <nav className="rail">
+      <nav className={cn("row-start-2 flex min-w-0 flex-col gap-1.5 overflow-hidden border-r py-3", open ? "items-stretch px-2.5" : "items-center")}>
         {scope &&
           (
             [
@@ -148,21 +194,43 @@ export function App() {
               ["terraform", FileCode2Icon, "Terraform", { page: "terraform", scope }],
             ] as [string, LucideIcon, string, Route][]
           ).map(([id, RailIcon, label, to]) => (
-            <Link key={id} to={to} className={id === area ? "on" : ""} title={label}>
-              <RailIcon size={17} />
+            <Link
+              key={id}
+              to={to}
+              className={cn(
+                "flex items-center rounded-lg hover:text-foreground",
+                open ? "h-9 gap-2.5 px-[9.5px] text-muted-foreground" : "size-9 justify-center text-faint",
+                id === area && "bg-secondary text-foreground ring-1 ring-border ring-inset",
+              )}
+              title={open ? undefined : label}
+            >
+              <RailIcon size={17} className="flex-none" />
+              <span className={open ? "truncate whitespace-nowrap" : "sr-only"}>{label}</span>
             </Link>
           ))}
+        <button
+          className={cn("mt-auto flex items-center rounded-lg text-faint hover:text-foreground", open ? "h-9 gap-2.5 px-[9.5px] text-muted-foreground" : "size-9 justify-center")}
+          onClick={() => setWide(!wide)}
+          aria-expanded={wide}
+          aria-label={wide ? "Collapse sidebar" : "Expand sidebar"}
+          title={wide ? undefined : "Expand sidebar"}
+        >
+          {wide ? <PanelLeftCloseIcon size={17} className="flex-none" /> : <PanelLeftOpenIcon size={17} className="flex-none" />}
+          {wide && <span className="truncate whitespace-nowrap">Collapse</span>}
+        </button>
       </nav>
       )}
       {isHome ? (
         <Picker />
       ) : failed ? (
-        <main className="main">
-          <p className="err">The console couldn't reach {cloudNames[cloud].binary}: {failed}</p>
-        </main>
+        <Page>
+          <Empty tone="error" className="p-0">
+            <span>The console couldn't reach {cloudNames[cloud].binary}: {failed}</span>
+          </Empty>
+        </Page>
       ) : ctx ? (
         <AppContext.Provider value={ctx}>
-          <Page route={route} />
+          <RoutePage route={route} />
           {palette && (
             <Suspense fallback={null}>
               <Palette onClose={() => setPalette(false)} />
@@ -170,15 +238,15 @@ export function App() {
           )}
         </AppContext.Provider>
       ) : (
-        <main className="main">
-          <p className="muted">Loading…</p>
-        </main>
+        <Page>
+          <Empty className="p-0 text-base">Loading…</Empty>
+        </Page>
       )}
     </div>
   );
 }
 
-function Page({ route }: { route: Route }) {
+function RoutePage({ route }: { route: Route }) {
   const { cloud } = useApp();
   switch (route.page) {
     case "overview":
@@ -203,9 +271,9 @@ function Page({ route }: { route: Route }) {
       return null;
     default:
       return (
-        <main className="main">
-          <p className="muted">There's no page at this address.</p>
-        </main>
+        <Page>
+          <Empty className="p-0 text-base">There's no page at this address.</Empty>
+        </Page>
       );
   }
 }
@@ -266,7 +334,6 @@ function AwsScopePicker({ scope, accounts, route }: { scope: Extract<Scope, { cl
     </>
   );
 }
-
 // design-studio: local-stack / Console {"screen":"clouds"}
 // design-studio: local-stack / Console {"screen":"clouds-on"}
 /** The other cloud's console, one click away. When its binary isn't running
@@ -278,10 +345,8 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
   const home = href({ page: "home", cloud });
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger render={<Button className="cloudbtn pl-1.5" aria-label="Cloud" />}>
-        <span className={`ct ${cloud}`}>
-          <CloudIcon />
-        </span>
+      <DropdownMenuTrigger render={<Button className="pl-1.5" aria-label="Cloud" />}>
+        <CloudTile cloud={cloud} size="sm" />
         {cloudNames[cloud].title}
         <ChevronsUpDownIcon data-icon="inline-end" />
       </DropdownMenuTrigger>
@@ -307,11 +372,7 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
 const cloudRow = "h-auto items-start gap-3 rounded-lg p-2.5 text-base [&+&]:mt-0.5";
 
 function CloudRow({ c }: { c: CloudInfo }) {
-  const tile = (
-    <span className={`ct ${c.name}${c.running ? "" : " dim"}`}>
-      <CloudIcon />
-    </span>
-  );
+  const tile = <CloudTile cloud={c.name} dim={!c.running} />;
   const name = <span className="flex h-6 items-center gap-2 font-medium text-foreground">{c.title}{!c.running && <Badge>not running</Badge>}</span>;
   if (c.running && c.current) {
     return (
@@ -344,7 +405,7 @@ function CloudRow({ c }: { c: CloudInfo }) {
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         {name}
         <span className="mt-0.5 text-sm text-muted-foreground">Start it in a terminal, then pick it here.</span>
-        <Command text={c.command} />
+        <CopyCommand text={c.command} />
       </span>
     </DropdownMenuItem>
   );

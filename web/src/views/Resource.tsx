@@ -10,7 +10,18 @@ import { useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
 import { ConfirmDialog } from "@/components/dialogs";
 import { HclDiff } from "@/components/hcl-diff";
+import { LogLine } from "@/components/log-line";
+import { PageHeader } from "@/components/page";
 import { SegmentTabs } from "@/components/segmented";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { useRun } from "@/lib/run";
+import { cn } from "@/lib/utils";
 import { useApp } from "../App";
 import { canChange, deleteCall, describe as describeAws, getCall, resourceOf, saveCalls, scheduledDeletion, shortId, shown } from "../lib/aws";
 import { type AwsLogEntry, logsPath } from "../lib/awslogs";
@@ -21,7 +32,7 @@ import { clock, message, resourceFilter, source, type LogEntry } from "../lib/lo
 import { scopeLabel, type Route, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { drift, flattenAttributes, hclDiff, liveDrift, managedBy, managedByAws, type TFResource } from "../lib/terraform";
-import { Link, Loading, navigate, notify } from "../ui";
+import { Link, navigate, notify } from "../ui";
 import { Actions, awsLogGroup, hasActions } from "./Actions";
 import { DriftDialog, Editor } from "./Editor";
 import { Invoke } from "./Invoke";
@@ -31,6 +42,11 @@ import type { Field } from "../lib/bigquery";
 import { Incidents, JobRuns, Messages, Publish, Query, TableRows, TaskLog, Versions } from "./Curated";
 
 type ResourceRoute = Extract<Route, { page: "resource" }>;
+
+/** The grid under a resource's header: panels side by side. */
+const detail = "grid min-h-0 flex-1 gap-3";
+/** Panels stacked in one column of it. */
+const stack = "flex min-w-0 flex-col gap-4";
 
 /** Reads an AWS resource: its get operation, or, for a type that has none, its
  *  item in the list. */
@@ -73,7 +89,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
     },
     [aws ? JSON.stringify([scope, params, route.type]) : getPath],
   );
-  if (!found || !t) return <Work service={service}><p className="muted">{meta(service).title} has no resource type {route.type}.</p></Work>;
+  if (!found || !t) return <Work service={service}><p className="text-muted-foreground">{meta(service).title} has no resource type {route.type}.</p></Work>;
   const { svc } = found;
   const item = res.data;
   const tf = item ? (aws ? managedByAws(terraform, service, t.key, route.id, item) : managedBy(terraform, service, t.name, getPath, item)) : undefined;
@@ -136,9 +152,10 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
 
   return (
     <Work service={service}>
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <div className="crumb">
+      <PageHeader
+        mono
+        crumb={
+          <>
             {scopeLabel(scope)} / {meta(service).title}
             {parentType && (
               <>
@@ -148,24 +165,27 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
             )}
             {" / "}
             <Link to={{ page: "list", scope, service, type: t.key, params: route.params }}>{typeTitle(t)}</Link>
-          </div>
-          <h1 className="id ell" title={route.id}>{aws ? shortId(route.id) : route.id}</h1>
-          <p className="ell">{item ? (aws ? describeAws(item) : describe(service, t, item)) : res.error ? "" : "Loading…"}</p>
-        </div>
-        <div className="spacer"></div>
-        {t.methods.delete && (
-          <button className="btn danger" onClick={() => setConfirmDelete(true)}>
-            Delete
-            <Trash2Icon />
-          </button>
-        )}
-        <SegmentTabs label="Resource views" options={tabs} value={tab} onChange={setTab} />
-      </div>
+          </>
+        }
+        title={<span className="block truncate" title={route.id}>{aws ? shortId(route.id) : route.id}</span>}
+        description={<span className="block truncate">{item ? (aws ? describeAws(item) : describe(service, t, item)) : res.error ? "" : "Loading…"}</span>}
+        actions={
+          <>
+            {t.methods.delete && (
+              <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+                Delete
+                <Trash2Icon data-icon="inline-end" />
+              </Button>
+            )}
+            <SegmentTabs label="Resource views" options={tabs} value={tab} onChange={setTab} />
+          </>
+        }
+      />
       {tf && <TFBanner tf={tf} />}
       {tf && item && <TerraformDrift tf={tf} item={view(item)} />}
-      {res.error && <p className="err">{res.error}</p>}
+      {res.error && <Empty tone="error">{res.error}</Empty>}
       {item && tab === "fields" && (
-        <div className="detail" style={curated.includes(`${service}/${t.key}`) || children(svc, t.key).length > 0 || (aws && hasActions(service, t.key)) ? undefined : { gridTemplateColumns: "minmax(0,1fr)" }}>
+        <div className={cn(detail, curated.includes(`${service}/${t.key}`) || children(svc, t.key).length > 0 || (aws && hasActions(service, t.key)) ? "grid-cols-[minmax(0,1fr)_500px]" : "grid-cols-[minmax(0,1fr)]")}>
           <Fields key={JSON.stringify(item)} service={service} type={t} item={item} onSave={requestSave} />
           <Side service={service} type={t} params={params} item={item} getPath={getPath} />
         </div>
@@ -196,24 +216,26 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
 
 function TerraformDrift({ tf, item }: { tf: TFResource; item: Obj }) {
   const changes = liveDrift(tf, item);
-  if (!changes.length) return <p className="muted">No Terraform drift detected.</p>;
+  if (!changes.length) return <p className="my-[1em] text-muted-foreground">No Terraform drift detected.</p>;
   return (
-    <details className="banner">
-      <summary>Terraform drift in {changes.length === 1 ? "1 attribute" : `${changes.length} attributes`}</summary>
-      <HclDiff lines={hclDiff(changes).lines} />
-    </details>
+    <Alert variant="info">
+      <details className="w-full">
+        <summary>Terraform drift in {changes.length === 1 ? "1 attribute" : `${changes.length} attributes`}</summary>
+        <HclDiff lines={hclDiff(changes).lines} />
+      </details>
+    </Alert>
   );
 }
 
 export function TFBanner({ tf }: { tf: TFResource }) {
   return (
-    <div className="banner">
+    <Alert variant="info">
       <FileCode2Icon />
-      <span>
-        Managed by Terraform: <span className="mono">{tf.address}</span> in <span className="mono">{tf.dir}</span>.
-      </span>
-      <span>terraform apply will revert changes made here.</span>
-    </div>
+      <AlertTitle>
+        Managed by Terraform: <span className="font-mono">{tf.address}</span> in <span className="font-mono">{tf.dir}</span>.
+      </AlertTitle>
+      <AlertDescription>terraform apply will revert changes made here.</AlertDescription>
+    </Alert>
   );
 }
 
@@ -248,7 +270,7 @@ function Side({ service, type: t, params, item, getPath }: { service: string; ty
   const { project, catalog, cloud } = useApp();
   if (cloud === "aws" && hasActions(service, t.key)) {
     return (
-      <div className="stack">
+      <div className={stack}>
         <Actions service={service} type={t} params={params} item={item} />
         <Kids service={service} type={t} params={params} />
       </div>
@@ -272,7 +294,7 @@ function Side({ service, type: t, params, item, getPath }: { service: string; ty
   if (kids.length === 0) return null;
   const query = service === "bigquery" && t.key === "datasets" ? <Query project={project} dataset={params.datasetsId} /> : null;
   return (
-    <div className="stack">
+    <div className={stack}>
       {query}
       <InThis service={service} type={t} kids={kids} params={params} />
     </div>
@@ -289,17 +311,25 @@ function Kids({ service, type: t, params }: { service: string; type: Type; param
 function InThis({ service, type: t, kids, params }: { service: string; type: Type; kids: Type[]; params: Params }) {
   const { scope } = useApp();
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>In this {singular(typeTitle(t))}</h2>
-      </div>
-      {kids.map((k) => (
-        <Link key={k.key} to={{ page: "list", scope, service, type: k.key, params }} className="tr click" style={{ gridTemplateColumns: "1fr 20px" }}>
-          <span>{capital(typeTitle(k))}</span>
-          <ChevronRightIcon />
-        </Link>
-      ))}
-    </section>
+    <Card className="flex-none">
+      <CardHeader>
+        <CardTitle>In this {singular(typeTitle(t))}</CardTitle>
+      </CardHeader>
+      <Table aria-label={`In this ${singular(typeTitle(t))}`}>
+        <TableBody>
+          {kids.map((k) => (
+            <TableRow key={k.key} className="hover:bg-accent">
+              <TableCell className="p-0 first:pl-0 last:pr-0">
+                <Link to={{ page: "list", scope, service, type: k.key, params }} className="flex h-10 items-center justify-between px-4">
+                  <span>{capital(typeTitle(k))}</span>
+                  <ChevronRightIcon />
+                </Link>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
   );
 }
 
@@ -308,7 +338,7 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
   const { catalog } = useApp();
   const [draft, setDraft] = useState<Obj>(item);
   const [editing, setEditing] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useRun();
   const props = catalog.schemas[service]?.[t.schema]?.properties ?? {};
   const changed = changedFields(item, draft);
   const aws = isAws(t);
@@ -329,71 +359,86 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
   const attrs = aws && typeof item.Attributes === "object" && item.Attributes !== null && !Array.isArray(item.Attributes) ? (item.Attributes as Obj) : undefined;
   const keys = (aws ? [...new Set([...Object.keys(item), ...Object.keys(props).filter(editable)])] : Object.keys(item)).filter((k) => !(attrs && k === "Attributes"));
   return (
-    <section className="panel kv">
-      <div className="ph">
-        <h2>Fields</h2>
-        <span className="meta">{t.schema}</span>
-      </div>
-      <div className="table scroll">
-        {keys.map((k) => (
-          <div key={k} className="tr">
-            <span className="mono faint ell" title={k}>{k}</span>
-            {editing === k ? (
-              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span className="input mono" style={{ width: 240 }}>
-                  {resolve(catalog, service, props[k])?.type === "boolean" ? (
-                    <select autoFocus value={String(draft[k] ?? false)} onChange={(e) => set(k, e.target.value)} onBlur={() => setEditing("")}>
-                      <option>true</option>
-                      <option>false</option>
-                    </select>
-                  ) : (
-                    <input autoFocus aria-label={k} value={String(draft[k] ?? "")} onChange={(e) => set(k, e.target.value)} onBlur={() => setEditing("")} onKeyDown={(e) => e.key === "Enter" && setEditing("")} />
+    <Card>
+      <CardHeader>
+        <CardTitle>Fields</CardTitle>
+        <CardDescription className="ml-auto">{t.schema}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table aria-label="Fields">
+          <colgroup>
+            <col className="w-[172px]" />
+            <col />
+            <col className="w-[42px]" />
+          </colgroup>
+          <TableBody>
+            {keys.map((k) => (
+              <TableRow key={k} className="h-11">
+                <TableCell className="font-mono text-faint" title={k}>{k}</TableCell>
+                {editing === k ? (
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      {resolve(catalog, service, props[k])?.type === "boolean" ? (
+                        <Select
+                          defaultOpen
+                          value={String(draft[k] ?? false)}
+                          onValueChange={(v) => {
+                            if (v) set(k, v);
+                            setEditing("");
+                          }}
+                          onOpenChange={(open) => {
+                            if (!open) setEditing("");
+                          }}
+                        >
+                          <SelectTrigger aria-label={k} autoFocus className="h-[30px] w-60 font-mono">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="true">true</SelectItem>
+                            <SelectItem value="false">false</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input autoFocus aria-label={k} className="h-[30px] w-60 font-mono" value={String(draft[k] ?? "")} onChange={(e) => set(k, e.target.value)} onBlur={() => setEditing("")} onKeyDown={(e) => e.key === "Enter" && setEditing("")} />
+                      )}
+                      {draft[k] !== item[k] && <span className="font-mono text-xs text-faint">was {String(item[k] ?? "unset")}</span>}
+                    </span>
+                  </TableCell>
+                ) : (
+                  <TableCell className="font-mono" title={fmt(draft[k])}>
+                    {fmt(aws ? shown(resolve(catalog, service, props[k]), draft[k]) : draft[k])}
+                    {draft[k] !== item[k] && <span className="text-xs text-faint"> (was {String(item[k] ?? "unset")})</span>}
+                  </TableCell>
+                )}
+                <TableCell>
+                  {editable(k) && (
+                    <button type="button" className="flex text-faint" title={`Edit ${k}`} aria-label={`Edit ${k}`} onClick={() => setEditing(k)}>
+                      <PencilIcon className="size-[13px]" />
+                    </button>
                   )}
-                </span>
-                {draft[k] !== item[k] && <span className="faint mono" style={{ fontSize: 11 }}>was {String(item[k] ?? "unset")}</span>}
-              </span>
-            ) : (
-              <span className="mono ell" title={fmt(draft[k])}>
-                {fmt(aws ? shown(resolve(catalog, service, props[k]), draft[k]) : draft[k])}
-                {draft[k] !== item[k] && <span className="faint" style={{ fontSize: 11 }}> (was {String(item[k] ?? "unset")})</span>}
-              </span>
-            )}
-            <span>
-              {editable(k) && (
-                <button title={`Edit ${k}`} aria-label={`Edit ${k}`} onClick={() => setEditing(k)}>
-                  <PencilIcon />
-                </button>
-              )}
-            </span>
-          </div>
-        ))}
-        {attrs && Object.entries(attrs).map(([k, v]) => (
-          <div key={`attribute ${k}`} className="tr">
-            <span className="mono faint ell" title={k}>{k}</span>
-            <span className="mono ell" title={fmt(v)}>{fmt(v)}</span>
-            <span></span>
-          </div>
-        ))}
-      </div>
+                </TableCell>
+              </TableRow>
+            ))}
+            {attrs && Object.entries(attrs).map(([k, v]) => (
+              <TableRow key={`attribute ${k}`} className="h-11">
+                <TableCell className="font-mono text-faint" title={k}>{k}</TableCell>
+                <TableCell className="font-mono" title={fmt(v)}>{fmt(v)}</TableCell>
+                <TableCell />
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
       {changed.length > 0 && (
-        <div className="foot">
-          <span className="faint mono" style={{ fontSize: 11 }}>{changed.length === 1 ? "1 change" : `${changed.length} changes`}</span>
-          <span className="spacer"></span>
-          <button className="btn" onClick={() => setDraft(item)}>Revert</button>
-          <button
-            className="btn primary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await onSave(draft);
-              setBusy(false);
-            }}
-          >
+        <CardFooter>
+          <span className="font-mono text-xs text-faint">{changed.length === 1 ? "1 change" : `${changed.length} changes`}</span>
+          <Button className="ml-auto" onClick={() => setDraft(item)}>Revert</Button>
+          <Button variant="default" disabled={busy} onClick={() => run(() => onSave(draft))}>
             Save
-          </button>
-        </div>
+          </Button>
+        </CardFooter>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -415,31 +460,27 @@ function Activity({ service, type: t, id, item }: { service: string; type: Type;
   const build = useFetch(() => (isFunction ? api<string>(`build-log?function=${encodeURIComponent(String(item.name))}`) : Promise.resolve("")), [isFunction, item.name]);
   const isTask = service === "run" && t.name === "tasks";
   return (
-    <div className="detail" style={{ gridTemplateColumns: isFunction || isTask ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,1fr)" }}>
-      <section className="panel">
-        <div className="ph">
-          <h2>Log entries</h2>
-          {filter && <Link to={{ page: "logs", scope, filter }} className="meta">Open in Logs</Link>}
-        </div>
-        <div className="scroll">
-          {!filter && <div className="empty">gcp-local doesn't write log entries for {typeTitle(t)}.</div>}
-          <Loading {...entries} />
+    <div className={cn(detail, isFunction || isTask ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]")}>
+      <Card>
+        <CardHeader>
+          <CardTitle>Log entries</CardTitle>
+          {filter && <Link to={{ page: "logs", scope, filter }} className="ml-auto font-mono text-xs text-faint">Open in Logs</Link>}
+        </CardHeader>
+        <CardContent>
+          {!filter && <Empty>gcp-local doesn't write log entries for {typeTitle(t)}.</Empty>}
+          {entries.loading && !entries.error && <Empty>Loading…</Empty>}
+          {entries.error && <Empty tone="error">{entries.error}</Empty>}
           {(entries.data?.entries ?? []).map((e, i) => (
-            <div key={e.insertId ?? i} className="log">
-              <span className="t">{clock(e.timestamp)}</span>
-              <span className="ell">
-                <b>{source(e)}</b> {message(e)}
-              </span>
-            </div>
+            <LogLine key={e.insertId ?? i} time={clock(e.timestamp)} source={source(e)}>{message(e)}</LogLine>
           ))}
-          {filter && entries.data && !entries.data.entries?.length && <div className="empty">No entries about {id} yet.</div>}
-        </div>
-      </section>
+          {filter && entries.data && !entries.data.entries?.length && <Empty>No entries about {id} yet.</Empty>}
+        </CardContent>
+      </Card>
       {isFunction && (
-        <section className="panel">
-          <div className="ph"><h2>Build log</h2></div>
-          <div className="entry scroll">{build.data || (build.error ?? (build.loading ? "Loading…" : ""))}</div>
-        </section>
+        <Card>
+          <CardHeader><CardTitle>Build log</CardTitle></CardHeader>
+          <CardContent className="block px-4 py-3 font-mono text-sm leading-5 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{build.data || (build.error ?? (build.loading ? "Loading…" : ""))}</CardContent>
+        </Card>
       )}
       {isTask && <TaskLog task={String(item.name)} />}
     </div>
@@ -454,25 +495,21 @@ function AwsActivity({ group }: { group: string }) {
     [group, JSON.stringify(scope)],
   );
   return (
-    <div className="detail" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
-      <section className="panel">
-        <div className="ph">
-          <h2>Log events</h2>
-          <Link to={{ page: "logs", scope, filter: "" }} className="meta">Open in Logs</Link>
-        </div>
-        <div className="scroll">
-          <Loading {...entries} />
+    <div className={cn(detail, "grid-cols-[minmax(0,1fr)]")}>
+      <Card>
+        <CardHeader>
+          <CardTitle>Log events</CardTitle>
+          <Link to={{ page: "logs", scope, filter: "" }} className="ml-auto font-mono text-xs text-faint">Open in Logs</Link>
+        </CardHeader>
+        <CardContent>
+          {entries.loading && !entries.error && <Empty>Loading…</Empty>}
+          {entries.error && <Empty tone="error">{entries.error}</Empty>}
           {(entries.data?.entries ?? []).map((e) => (
-            <div key={e.id} className="log">
-              <span className="t">{clock(new Date(e.timestamp).toISOString())}</span>
-              <span className="ell">
-                <b>{e.stream}</b> {e.message.replace(/\s+$/, "")}
-              </span>
-            </div>
+            <LogLine key={e.id} time={clock(new Date(e.timestamp).toISOString())} source={e.stream}>{e.message.replace(/\s+$/, "")}</LogLine>
           ))}
-          {entries.data && entries.data.entries.length === 0 && <div className="empty">No events in {group} yet.</div>}
-        </div>
-      </section>
+          {entries.data && entries.data.entries.length === 0 && <Empty>No events in {group} yet.</Empty>}
+        </CardContent>
+      </Card>
     </div>
   );
 }

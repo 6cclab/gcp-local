@@ -2,6 +2,10 @@
 // `gcp-local terraform` or `aws-local terraform` has run in.
 
 import { FileCode2Icon } from "lucide-react";
+import { Page, PageHeader } from "@/components/page";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { api, useFetch } from "../api";
 import { useApp } from "../App";
 import { cloudNames } from "../lib/cloud";
@@ -17,44 +21,51 @@ export function Terraform() {
   const rs = (tf.data?.resources ?? []).filter((r) => scope.cloud === "aws" || !r.attributes.project || r.attributes.project === scope.project);
   const dirs = [...new Set(rs.map((r) => r.dir))];
   return (
-    <main className="main">
-      <div className="head">
-        <div>
-          <div className="crumb">{scopeLabel(scope)} / Terraform</div>
-          <h1>Terraform</h1>
-          <p>
+    <Page>
+      <PageHeader
+        crumb={`${scopeLabel(scope)} / Terraform`}
+        title="Terraform"
+        description={
+          <>
             {rs.length} resources in {dirs.length === 1 ? "1 configuration" : `${dirs.length} configurations`}, read from the state{" "}
-            <span className="mono">{binary} terraform</span> keeps.
-          </p>
-        </div>
-      </div>
-      {tf.data?.errors.map((e) => <p key={e} className="err">{e}</p>)}
-      {tf.error && <p className="err">{tf.error}</p>}
+            <span className="font-mono">{binary} terraform</span> keeps.
+          </>
+        }
+      />
+      {tf.data?.errors.map((e) => <Empty key={e} tone="error">{e}</Empty>)}
+      {tf.error && <Empty tone="error">{tf.error}</Empty>}
       {tf.data && dirs.length === 0 && (
-        <section className="panel">
-          <div className="empty">
-            No Terraform state yet. Run <span className="mono">{binary} terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
-          </div>
-        </section>
+        <Card>
+          <Empty>
+            No Terraform state yet. Run <span className="font-mono">{binary} terraform apply</span> in a configuration and its resources show here, marked tf in the lists.
+          </Empty>
+        </Card>
       )}
       {dirs.map((d) => (
-        <section key={d} className="panel" style={{ flex: "none" }}>
-          <div className="ph">
+        <Card key={d} className="flex-none">
+          <CardHeader>
             <FileCode2Icon />
-            <h2 className="mono" style={{ fontWeight: 500 }}>{d}</h2>
-            <span className="meta">{rs.filter((r) => r.dir === d).length} resources</span>
-          </div>
-          <div className="table">
-            {rs.filter((r) => r.dir === d).map((r) => (
-              <div key={r.address} className="tr" style={{ gridTemplateColumns: "minmax(0,1fr) 180px minmax(0,1fr)" }}>
-                <span className="mono ell">{r.address}</span>
-                <span className="muted ell">{meta(serviceOf(r.type)).title}</span>
-                <span className="mono faint ell">{String(r.attributes.id ?? "")}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+            <CardTitle className="font-medium">{d}</CardTitle>
+            <CardDescription className="ml-auto">{rs.filter((r) => r.dir === d).length} resources</CardDescription>
+          </CardHeader>
+          <Table aria-label={`Resources in ${d}`}>
+            <colgroup>
+              <col />
+              <col className="w-[192px]" />
+              <col />
+            </colgroup>
+            <TableBody>
+              {rs.filter((r) => r.dir === d).map((r) => (
+                <TableRow key={r.address}>
+                  <TableCell className="font-mono">{r.address}</TableCell>
+                  <TableCell className="text-muted-foreground">{meta(serviceOf(r.type)).title}</TableCell>
+                  <TableCell className="font-mono text-faint">{String(r.attributes.id ?? "")}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       ))}
-    </main>
+    </Page>
   );
 }

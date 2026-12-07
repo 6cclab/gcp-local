@@ -16,6 +16,10 @@ test("opens the other cloud's console from either one", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Account" })).toHaveText("000000000000");
   await expect(page.getByRole("button", { name: "Region" })).toHaveText("us-east-1");
+  // The tab names the console and shows its cloud's icon.
+  await expect(page).toHaveTitle("aws-local");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /favicon-aws\.svg$/);
+  expect((await page.request.get(new URL(process.env.AWS_CONSOLE_URL!).origin + "/_console/favicon-aws.svg")).headers()["content-type"]).toContain("image/svg+xml");
   await page.getByRole("button", { name: "Cloud" }).click();
   await page.getByRole("menuitem", { name: "GCP" }).click();
   await expect(page).toHaveURL(/\/_gcp-local\/projects\/my-project$/);
@@ -26,11 +30,11 @@ test("lists both clouds' projects and accounts, and opens one", async ({ page })
   await page.goto(process.env.CONSOLE_URL + "/");
   const gcp = page.getByRole("region", { name: "GCP" });
   const aws = page.getByRole("region", { name: "AWS" });
-  await expect(gcp.locator(".card", { hasText: "my-project" })).toContainText("default project");
-  await expect(aws.locator(".card", { hasText: "000000000000" })).toContainText("default account · us-east-1");
+  await expect(gcp.getByRole("link").filter({ hasText: "my-project" })).toContainText("default project");
+  await expect(aws.getByRole("link").filter({ hasText: "000000000000" })).toContainText("default account · us-east-1");
   await page.getByLabel("Search projects and accounts").fill("0000");
   await expect(gcp).toContainText('No projects match "0000".');
-  await aws.locator(".card", { hasText: "000000000000" }).click();
+  await aws.getByRole("link").filter({ hasText: "000000000000" }).click();
   await expect(page).toHaveURL(/\/_aws-local\/accounts\/000000000000\/regions\/us-east-1$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   // The switcher goes back to the page.
@@ -39,7 +43,7 @@ test("lists both clouds' projects and accounts, and opens one", async ({ page })
   await expect(page).toHaveURL(/\/_aws-local\/$/);
   await expect(page.getByRole("region", { name: "AWS" })).toContainText("000000000000");
   // The AWS console reads GCP's projects from GCP's console.
-  await expect(page.getByRole("region", { name: "GCP" }).locator(".card", { hasText: "my-project" })).toContainText("default project");
+  await expect(page.getByRole("region", { name: "GCP" }).getByRole("link").filter({ hasText: "my-project" })).toContainText("default project");
 });
 
 test("says the other cloud isn't running, and how to start it", async ({ page }) => {

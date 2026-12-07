@@ -10,9 +10,13 @@ import { JsonViewer } from "@/components/code-editor";
 import { AppDialog, ConfirmDialog } from "@/components/dialogs";
 import { ImportJsonDialog } from "@/components/import-json-dialog";
 import { JsonEditPanel } from "@/components/json-edit-panel";
+import { PageHeader } from "@/components/page";
+import { PathBreadcrumb } from "@/components/path-breadcrumb";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { saveFile } from "@/lib/download";
 import { useApp } from "../App";
 import { children, downloadName, importChildren, join, keys, nodePath } from "../lib/rtdb";
 import { navigate, notify } from "../ui";
@@ -34,67 +38,69 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
   const rows = all.slice(0, limit);
   return (
     <Work service="database">
-      <div className="head">
-        <div style={{ minWidth: 0 }}>
-          <div className="crumb">{project} / Realtime Database / {ns}</div>
-          <h1>{segs.length ? segs[segs.length - 1] : ns}</h1>
-          <div className="objpath" style={{ marginTop: 6 }}>
-            <a onClick={() => go("")}>root</a>
-            {segs.map((s, i) => (
-              <span key={i} style={{ display: "contents" }}>
-                <span className="faint">/</span>
-                <a onClick={() => go(segs.slice(0, i + 1).join("/"))}>{s}</a>
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="spacer"></div>
-        <button className="btn" onClick={() => setRules(true)}>
-          Rules
-        </button>
-      </div>
-      <div className="rt">
-        <section className="panel rtkids">
-          <div className="ph">
-            <h2>Children</h2>
-            {node.data !== undefined && <span className="faint mono" style={{ fontSize: 11 }}>{all.length > limit ? `first ${limit} keys` : keys(rows.length)}</span>}
-            <span className="spacer"></span>
-            <button className="btn" onClick={node.reload} title="Refresh"><RefreshCwIcon /></button>
-            <button className="btn" onClick={() => download(ns, path).catch((e) => notify((e as Error).message, true))} title="Download this node and everything under it as JSON">
-              Download JSON
-              <DownloadIcon />
-            </button>
-            <button className="btn" onClick={() => setImporting(true)}>
-              Import JSON
-              <UploadIcon />
-            </button>
-          </div>
-          <div className="table scroll">
-            {rows.map((c) => (
-              <div key={c.key} className={"tr click" + (c.key === keyName ? " sel" : "")} onClick={() => go(path, c.key)}>
-                {c.count === null ? <FileIcon size={14} /> : <FolderIcon size={14} />}
-                <span className="mono ell">{c.key}</span>
-                <span className="mono faint ell">{c.preview}</span>
-                {c.count === null ? (
-                  <span className="n">value</span>
-                ) : (
-                  <button className="btn iconbtn" title={`Open ${join(path, c.key)}`} aria-label={`Open ${join(path, c.key)}`} onClick={(e) => { e.stopPropagation(); go(join(path, c.key)); }}>
-                    {keys(c.count)}
-                    <ChevronRightIcon />
-                  </button>
-                )}
-              </div>
-            ))}
-            {node.data !== undefined && rows.length === 0 && <div className="empty">No data at /{path}. Import a JSON file, or write with a client.</div>}
-            {node.error && <div className="empty err">{node.error}</div>}
-          </div>
-        </section>
+      <PageHeader
+        crumb={`${project} / Realtime Database / ${ns}`}
+        title={segs.length ? segs[segs.length - 1] : ns}
+        below={<PathBreadcrumb root="root" segments={segs} onPick={(n) => go(segs.slice(0, n).join("/"))} />}
+        actions={<Button onClick={() => setRules(true)}>Rules</Button>}
+      />
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Children</CardTitle>
+            {node.data !== undefined && <span className="font-mono text-xs text-faint">{all.length > limit ? `first ${limit} keys` : keys(rows.length)}</span>}
+            <CardAction>
+              <Button onClick={node.reload} title="Refresh"><RefreshCwIcon /></Button>
+              <Button onClick={() => download(ns, path).catch((e) => notify((e as Error).message, true))} title="Download this node and everything under it as JSON">
+                Download JSON
+                <DownloadIcon data-icon="inline-end" />
+              </Button>
+              <Button onClick={() => setImporting(true)}>
+                Import JSON
+                <UploadIcon data-icon="inline-end" />
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            {rows.length > 0 && (
+              <Table aria-label="Children">
+                <colgroup>
+                  <col className="w-[40px]" />
+                  <col className="w-[142px]" />
+                  <col />
+                  <col className="w-[94px]" />
+                </colgroup>
+                <TableBody>
+                  {rows.map((c) => (
+                    <TableRow key={c.key} className="h-11 cursor-pointer hover:bg-accent" data-state={c.key === keyName ? "selected" : undefined} onClick={() => go(path, c.key)}>
+                      <TableCell>{c.count === null ? <FileIcon className="size-3.5 text-faint" /> : <FolderIcon className="size-3.5 text-faint" />}</TableCell>
+                      <TableCell className="font-mono">{c.key}</TableCell>
+                      <TableCell className="font-mono text-faint">{c.preview}</TableCell>
+                      <TableCell className="text-right">
+                        {c.count === null ? (
+                          <span className="font-mono text-xs text-faint">value</span>
+                        ) : (
+                          <Button size="sm" className="pr-1.5" title={`Open ${join(path, c.key)}`} aria-label={`Open ${join(path, c.key)}`} onClick={(e) => { e.stopPropagation(); go(join(path, c.key)); }}>
+                            {keys(c.count)}
+                            <ChevronRightIcon data-icon="inline-end" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {node.data !== undefined && rows.length === 0 && <Empty>No data at /{path}. Import a JSON file, or write with a client.</Empty>}
+            {node.error && <Empty tone="error">{node.error}</Empty>}
+          </CardContent>
+        </Card>
         {keyName ? (
           <Value key={join(path, keyName)} ns={ns} path={join(path, keyName)} onChange={node.reload} onDeleted={() => { node.reload(); go(path); }} />
         ) : (
-          <section className="panel">
-            <div className="empty">Pick a key to see its value.</div>
-          </section>
+          <Card>
+            <Empty>Pick a key to see its value.</Empty>
+          </Card>
         )}
       </div>
       {rules && <Rules ns={ns} onClose={() => setRules(false)} />}
@@ -156,12 +162,7 @@ function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; on
 /** Saves a node and everything under it as one JSON file. */
 async function download(ns: string, path: string) {
   const data = await gcp<unknown>("database", nodePath(ns, path));
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data ?? {}, null, 2)], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = downloadName(ns, path);
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile(JSON.stringify(data ?? {}, null, 2), downloadName(ns, path));
 }
 
 /** Writes a JSON file's keys as children of a node, in one update: each

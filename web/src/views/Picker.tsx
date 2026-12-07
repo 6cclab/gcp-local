@@ -3,11 +3,19 @@
 // design-studio: local-stack / Console {"screen":"home"}
 // design-studio: local-stack / Console {"screen":"home-aws-off"}
 
-import { Building2Icon, ChevronRightIcon, CloudIcon, SearchIcon } from "lucide-react";
+import { Building2Icon, ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useFetch } from "../api";
 import { cardMatches, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
-import { Command, navigate } from "../ui";
+import { CloudTile } from "@/components/cloud-tile";
+import { CopyCommand } from "@/components/copy-command";
+import { Page } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { navigate } from "../ui";
 
 export function Picker() {
   const clouds = useFetch(() => api<CloudInfo[]>("clouds"), []);
@@ -19,19 +27,19 @@ export function Picker() {
     return () => window.removeEventListener("focus", on);
   }, [clouds.reload]);
   return (
-    <main className="home">
-      <div className="home-in">
-        <label className="hsearch">
-          <SearchIcon size={15} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects and accounts" aria-label="Search projects and accounts" autoFocus />
+    <Page className="col-span-full col-start-1 flex-row justify-center gap-0 px-6 py-12">
+      <div className="flex w-full max-w-[980px] flex-col gap-[30px]">
+        <label className="flex h-10 w-[440px] max-w-full shrink-0 items-center gap-2.5 self-center rounded-[10px] bg-card px-3 text-faint ring-1 ring-border ring-inset focus-within:ring-primary focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]">
+          <SearchIcon className="size-[15px] shrink-0" />
+          <Input className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 [line-height:normal] focus-visible:ring-0" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects and accounts" aria-label="Search projects and accounts" autoFocus />
         </label>
         {(clouds.data ?? []).map((c) => (
           <CloudGroup key={c.name} c={c} q={q} />
         ))}
-        {clouds.loading && !clouds.data && <p className="muted">Loading…</p>}
-        {clouds.error && <p className="err">{clouds.error}</p>}
+        {clouds.loading && !clouds.data && <Empty className="p-0 text-base">Loading…</Empty>}
+        {clouds.error && <Empty tone="error" className="p-0">{clouds.error}</Empty>}
       </div>
-    </main>
+    </Page>
   );
 }
 
@@ -40,41 +48,37 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
   const all = scopeCards(c);
   const cards = all.filter((x) => cardMatches(x, q));
   return (
-    <section className="hg" aria-label={c.title}>
-      <div className="hgh">
-        <span className={`ct ${c.name}${c.running ? "" : " dim"}`}>
-          <CloudIcon />
-        </span>
-        <span className="hn">{c.title}</span>
+    <section className="flex flex-col gap-3" aria-label={c.title}>
+      <div className="flex items-center gap-2.5 px-1">
+        <CloudTile cloud={c.name} dim={!c.running} />
+        <span className="text-md/[normal] font-semibold">{c.title}</span>
         {c.running ? (
           <>
-            <span className="chip ok">
-              <span className="dot"></span>running
-            </span>
-            <span className="cs">{cloudWhere(c)}</span>
+            <Badge variant="ok" dot>running</Badge>
+            <span className="font-mono text-xs/[normal] text-faint">{cloudWhere(c)}</span>
           </>
         ) : (
-          <span className="chip plain">not running</span>
+          <Badge>not running</Badge>
         )}
       </div>
       {!c.running ? (
-        <div className="card off">
-          <span className="cx">
-            <span className="nm">{cloudNames[c.name].binary} isn't running</span>
-            <span className="hint">Start it in a terminal, and its {kind} show here when you come back.</span>
-            <Command text={c.command} />
+        <Card className="max-w-[485px] rounded-2xl border border-dashed bg-transparent px-5 py-[18px] ring-0">
+          <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            <span className="flex items-center gap-2 text-md/[normal] font-semibold text-foreground">{cloudNames[c.name].binary} isn't running</span>
+            <span className="text-base/[normal] text-muted-foreground">Start it in a terminal, and its {kind} show here when you come back.</span>
+            <CopyCommand text={c.command} className="max-w-[320px]" />
           </span>
-        </div>
+        </Card>
       ) : all.length === 0 ? (
-        <p className="faint">
+        <p className="text-faint">
           Its {kind} couldn't be listed. <a href={c.url}>Open its console</a>.
         </p>
       ) : cards.length === 0 ? (
-        <p className="faint">No {kind} match "{q.trim()}".</p>
+        <p className="text-faint">No {kind} match "{q.trim()}".</p>
       ) : (
-        <div className="cards">
+        <div className="grid grid-cols-2 gap-2.5">
           {cards.map((card) => (
-            <Card key={card.name} c={c} card={card} />
+            <ScopeLink key={card.name} c={c} card={card} />
           ))}
         </div>
       )}
@@ -82,14 +86,17 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
   );
 }
 
-function Card({ c, card }: { c: CloudInfo; card: ScopeCard }) {
+function ScopeLink({ c, card }: { c: CloudInfo; card: ScopeCard }) {
   const url = new URL(card.href, location.href);
   // This console's own pages open without a reload; the other cloud's
   // console is another server.
   const sameOrigin = url.origin === location.origin;
   return (
     <a
-      className={"card" + (card.isDefault ? " def" : "")}
+      className={cn(
+        "flex h-20 items-center gap-3.5 rounded-2xl bg-card px-5 text-foreground ring-1 ring-border ring-inset hover:bg-accent",
+        card.isDefault && "ring-[#33333b]",
+      )}
       href={card.href}
       onClick={(e) => {
         if (!sameOrigin || e.metaKey || e.ctrlKey) return;
@@ -97,12 +104,17 @@ function Card({ c, card }: { c: CloudInfo; card: ScopeCard }) {
         navigate(url.pathname);
       }}
     >
-      <span className={`av ${c.name}`}>{c.name === "gcp" ? card.name[0].toUpperCase() : <Building2Icon size={18} />}</span>
-      <span className="cx">
-        <span className="nm">{card.name}</span>
-        <span className="csub">{card.sub}</span>
+      <span className={cn(
+        "flex size-[42px] flex-none items-center justify-center rounded-full text-[15px] [line-height:normal] font-semibold ring-[1.5px] ring-inset",
+        c.name === "gcp"
+          ? "bg-[color-mix(in_oklab,var(--gcp)_14%,var(--secondary))] text-[#93b7ff] ring-gcp/45"
+          : "bg-[color-mix(in_oklab,var(--aws)_12%,var(--secondary))] text-[#f4b860] ring-aws/42",
+      )}>{c.name === "gcp" ? card.name[0].toUpperCase() : <Building2Icon size={18} />}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <span className="flex items-center gap-2 text-md/[normal] font-semibold text-foreground">{card.name}</span>
+        <span className="font-mono text-sm/[normal] text-faint">{card.sub}</span>
       </span>
-      <span className="go">
+      <span className="ml-auto flex text-faint">
         <ChevronRightIcon size={16} />
       </span>
     </a>

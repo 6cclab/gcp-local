@@ -1,21 +1,39 @@
 // design-studio: local-stack / Console {"screen":"resources"}
 // design-studio: local-stack / Console {"screen":"aws-resources"}
+// design-studio: local-stack / Console {"screen":"aws-resources-empty"}
+// design-studio: local-stack / Console {"screen":"resources-empty"}
+// design-studio: local-stack / Console {"screen":"aws-resources-error"}
+// design-studio: local-stack / Console {"screen":"aws-unmanaged"}
 // A service's resources: the side list of services, a type's resources
 // from its list call, and creating one (a form for buckets, the editor for
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place
 // of HTTP calls.
 
-import { ArrowUpRightIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { ArrowUpRightIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { BillingSpend } from "./BillingSpend";
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
+import { CopyCommand } from "@/components/copy-command";
 import { ConfirmDialog } from "@/components/dialogs";
+import { EmptyState, StackArt, UnpluggedArt } from "@/components/empty-state";
 import { Segmented, SegmentTabs } from "@/components/segmented";
+import { Page, PageHeader } from "@/components/page";
 import { RowCheckbox } from "@/components/row-checkbox";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useRun } from "@/lib/run";
 import { useSelection } from "@/lib/selection";
+import { cn } from "@/lib/utils";
 import { useApp } from "../App";
 import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion, shown } from "../lib/aws";
 import { cloudNames } from "../lib/cloud";
+import { emptyActions, unmanagedHelp } from "../lib/empty";
 import {
   type Params, type Type, cellText, columns, countOf, createNeeds, createURL, displayName, fillPath, findType, http, idParam, isAws, isProjectParam, itemParams, referenceStart, resolve,
   listNeeds, listURL, singular, typeTitle,
@@ -25,7 +43,7 @@ import { type Cursor, firstCursors, nextCursors } from "../lib/paging";
 import { scopeLabel, type Scope } from "../lib/routes";
 import { groups, meta, serviceMeta } from "../lib/services";
 import { managedBy, managedByAws } from "../lib/terraform";
-import { Link, Loading, navigate, notify } from "../ui";
+import { Link, navigate, notify } from "../ui";
 import { Editor } from "./Editor";
 import { Objects } from "./Storage";
 import { Realtime } from "./Realtime";
@@ -36,47 +54,52 @@ export function SvcList({ active }: { active: string }) {
   const summary = useFetch(() => api<Record<string, unknown>>(summaryPath(scope)), [JSON.stringify(scope)]);
   const counts = summary.data ? countsOf(scope, summary.data) : {};
   return (
-    <section className="panel svclist scroll">
+    <Card className="flex-1 overflow-auto p-2">
       {groups.map((g) => (
         <div key={g}>
-          <div className="grp">{g}</div>
+          <div className="px-2 pt-2.5 pb-1 font-mono text-xs text-faint">{g}</div>
           {serviceMeta
             .filter((s) => s.group === g && (catalog.services.some((c) => c.name === s.name) || s.name === "datastore" || (s.name === "database" && services.some((h) => h.name === "database"))))
             .map((s) => (
-              <Link key={s.name} to={{ page: "service", scope, service: s.name }} className={"si" + (s.name === active ? " on" : "")}>
-                <s.icon />
-                <span className="ell">{s.title}</span>
-                <span className="n num">{summary.data ? counts[s.name] ?? "" : ""}</span>
+              <Link key={s.name} to={{ page: "service", scope, service: s.name }} className={cn("flex h-7 items-center gap-2.5 rounded-md px-2 text-muted-foreground hover:bg-accent", s.name === active && "bg-secondary text-foreground ring-1 ring-border ring-inset")}>
+                <s.icon className="size-3.5 flex-none" />
+                <span className="truncate">{s.title}</span>
+                <span className="ml-auto font-mono text-xs text-faint tabular-nums">{summary.data ? counts[s.name] ?? "" : ""}</span>
               </Link>
             ))}
         </div>
       ))}
-    </section>
+    </Card>
   );
 }
 
 export function Work({ service, children: body }: { service: string; children: React.ReactNode }) {
   return (
-    <main className="main">
-      <div className="work">
+    <Page>
+      <div className="grid min-h-0 flex-1 grid-cols-[232px_minmax(0,1fr)] gap-3">
         <SvcList active={service} />
-        <div className="col">{body}</div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-4">{body}</div>
       </div>
-    </main>
+    </Page>
   );
 }
 
 /** A service's page: its first resource type's list (Datastore, which has
  *  no admin resources, lists its kinds). */
 export function ServicePage({ service }: { service: string }) {
-  const { catalog } = useApp();
+  const { catalog, cloud, scope } = useApp();
   const svc = catalog.services.find((s) => s.name === service);
   if (service === "datastore") return <Datastore />;
   if (service === "database") return <Realtime instance="" path="" keyName="" />;
   if (!svc) {
+    const { title } = meta(service);
+    const help = unmanagedHelp(cloud, service, title);
     return (
       <Work service={service}>
-        <p className="muted">The console doesn't manage {meta(service).title} resources.</p>
+        <PageHeader crumb={`${scopeLabel(scope)} / ${title}`} title={title} />
+        <EmptyState art={<UnpluggedArt />} title={`The console has no pages for ${title}`} actions={help.command && <CopyCommand text={help.command} />}>
+          {help.line}
+        </EmptyState>
       </Work>
     );
   }
@@ -88,25 +111,38 @@ function Datastore() {
   const { project } = useApp();
   const summary = useFetch(() => api<{ Datastore?: { Kinds?: string[]; State?: string; Error?: string } }>(`projects/${project}/summary`), [project]);
   const kinds = summary.data?.Datastore?.Kinds ?? [];
+  const failed = summary.error || summary.data?.Datastore?.Error;
   return (
     <Work service="datastore">
-      <div className="head">
-        <div>
-          <div className="crumb">{project} / Datastore</div>
-          <h1>Kinds</h1>
-          <p>{kinds.length} kinds with entities. Read and write entities with the Datastore client libraries.</p>
-        </div>
-      </div>
-      <section className="panel">
-        <Loading {...summary} />
-        {summary.data?.Datastore?.Error && <div className="empty err">{summary.data.Datastore.Error}</div>}
-        {kinds.map((k) => (
-          <div key={k} className="tr" style={{ gridTemplateColumns: "1fr" }}>
-            <span className="mono">{k}</span>
-          </div>
-        ))}
-        {summary.data && kinds.length === 0 && <div className="empty">No entities in {project} yet. The emulator starts with the first request.</div>}
-      </section>
+      <PageHeader
+        crumb={`${project} / Datastore`}
+        title="Kinds"
+        description={`${kinds.length} kinds with entities. Read and write entities with the Datastore client libraries.`}
+      />
+      <Card className={cn(kinds.length > 0 ? "flex-none" : "flex-1")}>
+        {summary.loading && !summary.error && <Empty>Loading…</Empty>}
+        {failed && (
+          <EmptyState art={<StackArt icon={meta("datastore").icon} error />} title="Couldn't load kinds" mono actions={<Button onClick={summary.reload}>Try again<RefreshCwIcon data-icon="inline-end" /></Button>}>
+            {failed}
+          </EmptyState>
+        )}
+        {kinds.length > 0 && (
+          <Table aria-label="Kinds">
+            <TableBody>
+              {kinds.map((k) => (
+                <TableRow key={k}>
+                  <TableCell className="font-mono">{k}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {summary.data && !failed && kinds.length === 0 && (
+          <EmptyState art={<StackArt icon={meta("datastore").icon} />} title={`No entities in ${project}`}>
+            The emulator starts with the first request.
+          </EmptyState>
+        )}
+      </Card>
     </Work>
   );
 }
@@ -197,7 +233,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
     setLater((l) => ({ items: [...l.items, ...res.items], errors: [...l.errors, ...res.errors], cursors: res.more }));
     setLoadingMore(false);
   };
-  if (!found) return <Work service={service}><p className="muted">{meta(service).title} has no resource type {typeKey}.</p></Work>;
+  if (!found) return <Work service={service}><p className="text-muted-foreground">{meta(service).title} has no resource type {typeKey}.</p></Work>;
   const { svc, type: t } = found;
   if (service === "storage" && t.key === "objects" && params.bucket) return <Objects bucket={params.bucket} prefix={params.prefix ?? ""} />;
 
@@ -250,13 +286,22 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
   };
   const canCreate = !!createNeeds(t, params);
   const curatedCreate = service === "storage" && t.key === "buckets";
-  const grid = `14px minmax(0,2fr) ${cols.map(() => "minmax(0,1fr)").join(" ")} 34px`;
+  // A list that read nothing and has an error failed; any other errors stay as lines under the rows.
+  const readErrors = [...(list.data?.errors ?? []), ...later.errors];
+  const failed = list.error || (items.length === 0 ? readErrors[0] : undefined);
+  const otherErrors = list.error || items.length > 0 ? readErrors : readErrors.slice(1);
+  const empty = !!list.data && items.length === 0 && !failed;
+  const emptyHelp = emptyActions(cloud, service, t.key, canCreate || curatedCreate);
+  // The panel beside the list is the bucket form; any other type's form is its Create page.
+  const startCreate = () => (curatedCreate ? document.getElementById("bucket-name")?.focus() : navigate({ page: "new", scope, service, type: t.key, params }));
+  // The name column takes twice a value column's share of what the fixed ones leave.
+  const nameWidth = cols.length > 0 ? `calc((100% - 92px) * ${(2 / (2 + cols.length)).toFixed(4)})` : undefined;
 
   return (
     <Work service={service}>
-      <div className="head">
-        <div>
-          <div className="crumb">
+      <PageHeader
+        crumb={
+          <>
             {scopeLabel(scope)} / {meta(service).title}
             {parentType && (
               <>
@@ -264,85 +309,127 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
                 <Link to={resourceRoute(scope, service, parentType, params)}>{parentId}</Link>
               </>
             )}
-          </div>
-          <h1>{capital(typeTitle(t))}</h1>
-          <p>
+          </>
+        }
+        title={capital(typeTitle(t))}
+        description={
+          <>
             {list.loading && !list.data ? "Loading…" : countOf(items.length, t)}
             {cursors.length > 0 && ", more to load"}
             {rows.some((r) => r.tf) && `, ${rows.filter((r) => r.tf).length} from Terraform`}
-          </p>
-        </div>
-        <div className="spacer"></div>
-        {!t.parent && tops.length > 1 && (
-          <SegmentTabs label="Resource types" options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", scope, service, type: k, params: {} })} />
-        )}
-        {service === "firestore" && (
-          <Link to={{ page: "documents", scope, database: "(default)", path: "" }} className="btn">
-            Documents
-            <ArrowUpRightIcon />
-          </Link>
-        )}
-      </div>
+          </>
+        }
+        actions={
+          <>
+            {!t.parent && tops.length > 1 && (
+              <SegmentTabs label="Resource types" options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", scope, service, type: k, params: {} })} />
+            )}
+            {service === "firestore" && (
+              <Link to={{ page: "documents", scope, database: "(default)", path: "" }} className={buttonVariants()}>
+                Documents
+                <ArrowUpRightIcon data-icon="inline-end" />
+              </Link>
+            )}
+          </>
+        }
+      />
       {service === "billing" && t.key === "billingAccounts" && <BillingSpend />}
-      <div className={curatedCreate ? "split" : "col"} style={{ flex: 1, minHeight: 0 }}>
-        <section className="panel bk" style={{ flex: 1 }}>
-          <div className="ph">
-            <h2>{capital(typeTitle(t))}</h2>
-            {selected.length > 0 && <span className="faint mono" style={{ fontSize: 11 }}>{selected.length} selected</span>}
-            <span className="spacer"></span>
-            {t.methods.delete && (
-              <button className="btn danger" disabled={selected.length === 0} onClick={() => setConfirm(true)}>
-                Delete
-                <Trash2Icon />
-              </button>
-            )}
-            {selected.length === 1 && (
-              <Link to={resourceRoute(scope, service, t, selected[0].ps)} className="btn">
-                Open
-                <ArrowUpRightIcon />
-              </Link>
-            )}
-            <button className="btn" onClick={list.reload} title="Refresh">
-              <RefreshCwIcon />
-            </button>
-            {canCreate && !curatedCreate && (
-              <Link to={{ page: "new", scope, service, type: t.key, params }} className="btn primary">
-                Create
-                <PlusIcon />
-              </Link>
-            )}
-          </div>
-          <div className="table scroll">
-            <div className="tr th" style={{ gridTemplateColumns: grid }}>
-              <span></span>
-              <span>name</span>
-              {cols.map((c) => (
-                <span key={c} className="ell">{c}</span>
-              ))}
-              <span></span>
-            </div>
-            {rows.map((r) => (
-              <div key={r.key} className={"tr click" + (sel.has(r.key) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => navigate(resourceRoute(scope, service, t, r.ps))}>
-                <RowCheckbox checked={sel.has(r.key)} onToggle={() => toggle(r.key)} label={`Select ${nameOf(t, r.item)}`} />
-                <span className="mono ell">{nameOf(t, r.item)}</span>
+      <div className={cn("min-h-0 flex-1", curatedCreate ? "grid grid-cols-[minmax(0,1fr)_320px] gap-3" : "flex min-w-0 flex-col gap-4")}>
+        <Card className="flex-1">
+          <CardHeader>
+            <CardTitle>{capital(typeTitle(t))}</CardTitle>
+            {selected.length > 0 && <span className="font-mono text-xs text-faint">{selected.length} selected</span>}
+            <CardAction>
+              {t.methods.delete && (
+                <Button variant="destructive" disabled={selected.length === 0} onClick={() => setConfirm(true)}>
+                  Delete
+                  <Trash2Icon data-icon="inline-end" />
+                </Button>
+              )}
+              {selected.length === 1 && (
+                <Link to={resourceRoute(scope, service, t, selected[0].ps)} className={buttonVariants()}>
+                  Open
+                  <ArrowUpRightIcon data-icon="inline-end" />
+                </Link>
+              )}
+              <Button onClick={list.reload} title="Refresh">
+                <RefreshCwIcon />
+              </Button>
+              {canCreate && !curatedCreate && !failed && (
+                // An empty list's own Create button is the one accent; this one steps back.
+                <Link to={{ page: "new", scope, service, type: t.key, params }} className={buttonVariants({ variant: empty && emptyHelp.create ? "outline" : "default" })}>
+                  Create
+                  <PlusIcon data-icon="inline-end" />
+                </Link>
+              )}
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            {items.length > 0 && <Table aria-label={capital(typeTitle(t))}>
+              <colgroup>
+                <col className="w-[36px]" />
+                <col style={nameWidth ? { width: nameWidth } : undefined} />
                 {cols.map((c) => (
-                  <span key={c} className="mono muted ell">{cellText(aws ? shown(resolve(catalog, service, itemProps[c]), r.item[c]) : r.item[c])}</span>
+                  <col key={c} />
                 ))}
-                <span className="r">{r.tf && <span className="tf" title={r.tf.address}>tf</span>}</span>
-              </div>
-            ))}
-            {list.data && items.length === 0 && <div className="empty">No {typeTitle(t)} in {scopeLabel(scope)}{parentId ? ` under ${parentId}` : ""}.</div>}
-            {[...(list.data?.errors ?? []), ...later.errors].map((e, i) => <div key={i + e} className="empty err">{e}</div>)}
-            {cursors.length > 0 && (
-              <div className="empty">
-                <button className="btn" onClick={loadMore} disabled={loadingMore}>
-                  {loadingMore ? "Loading…" : "Load more"}
-                </button>
-              </div>
+                <col className="w-[56px]" />
+              </colgroup>
+              <TableHeader>
+                <TableRow className="h-[34px]">
+                  <TableHead />
+                  <TableHead>name</TableHead>
+                  {cols.map((c) => (
+                    <TableHead key={c} className="truncate">{c}</TableHead>
+                  ))}
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.key} className="cursor-pointer hover:bg-accent" data-state={sel.has(r.key) ? "selected" : undefined} onClick={() => navigate(resourceRoute(scope, service, t, r.ps))}>
+                    <TableCell className="overflow-visible">
+                      <RowCheckbox checked={sel.has(r.key)} onToggle={() => toggle(r.key)} label={`Select ${nameOf(t, r.item)}`} />
+                    </TableCell>
+                    <TableCell className="font-mono">{nameOf(t, r.item)}</TableCell>
+                    {cols.map((c) => (
+                      <TableCell key={c} className="font-mono text-muted-foreground">{cellText(aws ? shown(resolve(catalog, service, itemProps[c]), r.item[c]) : r.item[c])}</TableCell>
+                    ))}
+                    <TableCell className="text-right">{r.tf && <Badge variant="outline" size="xs" title={r.tf.address}>tf</Badge>}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>}
+            {empty && (
+              <EmptyState
+                art={<StackArt icon={meta(service).icon} />}
+                title={`No ${typeTitle(t)} in ${scopeLabel(scope)}${parentId ? ` under ${parentId}` : ""}`}
+                actions={
+                  (emptyHelp.command || emptyHelp.create) && (
+                    <>
+                      {emptyHelp.command && <CopyCommand text={emptyHelp.command} />}
+                      {emptyHelp.create && <Button variant="default" onClick={startCreate}>Create {singular(typeTitle(t))}</Button>}
+                    </>
+                  )
+                }
+              >
+                {emptyHelp.line}
+              </EmptyState>
             )}
-            {list.error && <div className="empty err">{list.error}</div>}
-          </div>
-        </section>
+            {failed && (
+              <EmptyState art={<StackArt icon={meta(service).icon} error />} title={`Couldn't load ${typeTitle(t)}`} mono actions={<Button onClick={list.reload}>Try again<RefreshCwIcon data-icon="inline-end" /></Button>}>
+                {failed}
+              </EmptyState>
+            )}
+            {otherErrors.map((e, i) => <Empty key={i + e} tone="error">{e}</Empty>)}
+            {cursors.length > 0 && (
+              <Empty className="items-start">
+                <Button onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? "Loading…" : "Load more"}
+                </Button>
+              </Empty>
+            )}
+          </CardContent>
+        </Card>
         {curatedCreate && <CreateBucket onCreated={list.reload} />}
       </div>
       {confirm && (
@@ -371,70 +458,64 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
   const [cls, setCls] = useState("STANDARD");
   const [versioning, setVersioning] = useState("off");
   const [labels, setLabels] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useRun();
   const options = useMemo(() => [...new Set([...(locations.data ?? []), "us-central1", "europe-west1", "EU", "US"])], [locations.data]);
   const loc = location || options[0] || "US";
-  const create = async () => {
-    const lab: Record<string, string> = {};
-    for (const pair of labels.split(/[,\s]+/).filter(Boolean)) {
-      const [k, v = ""] = pair.split("=");
-      lab[k] = v;
-    }
-    setBusy(true);
-    try {
+  const create = () =>
+    run(async () => {
+      const lab: Record<string, string> = {};
+      for (const pair of labels.split(/[,\s]+/).filter(Boolean)) {
+        const [k, v = ""] = pair.split("=");
+        lab[k] = v;
+      }
       await gcp("storage", `/storage/v1/b?project=${encodeURIComponent(project)}`, "POST", {
         name, location: loc.toUpperCase(), storageClass: cls, versioning: { enabled: versioning === "on" }, labels: lab,
       });
       notify(`Created ${name}.`);
       setName("");
       onCreated();
-    } catch (e) {
-      notify((e as Error).message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>Create bucket</h2>
-        <span className="meta">storage/v1</span>
-      </div>
-      <div className="form scroll">
-        <label className="field">
-          <span className="label">name</span>
-          <div className="input mono">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={`${project}-exports`} />
-          </div>
-        </label>
-        <label className="field">
-          <span className="label">location</span>
-          <div className="input mono">
-            <select value={loc} onChange={(e) => setLocation(e.target.value)}>
-              {options.map((o) => <option key={o}>{o}</option>)}
-            </select>
-            <ChevronDownIcon />
-          </div>
-        </label>
-        <div className="field">
-          <span className="label">storage class</span>
-          <Segmented label="Storage class" full options={[["STANDARD", "Standard"], ["NEARLINE", "Nearline"], ["COLDLINE", "Coldline"], ["ARCHIVE", "Archive"]]} value={cls} onChange={setCls} />
-        </div>
-        <div className="field">
-          <span className="label">versioning</span>
-          <Segmented label="Versioning" full options={[["off", "Off"], ["on", "On"]]} value={versioning} onChange={setVersioning} />
-        </div>
-        <label className="field">
-          <span className="label">labels</span>
-          <div className="input mono">
-            <input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="team=data" />
-          </div>
-        </label>
-        <p className="note">Terraform won't manage buckets created here.</p>
-        <button className="btn primary block" disabled={!name || busy} onClick={create}>Create bucket</button>
-        <Link to={{ page: "new", scope, service: "storage", type: "buckets", params: {} }} className="link">Edit as JSON</Link>
-      </div>
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle>Create bucket</CardTitle>
+        <CardDescription className="ml-auto">storage/v1</CardDescription>
+      </CardHeader>
+      <CardContent className="p-4">
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="bucket-name" className="font-mono text-xs font-normal text-faint">name</FieldLabel>
+            <Input id="bucket-name" className="font-mono" value={name} onChange={(e) => setName(e.target.value)} placeholder={`${project}-exports`} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="bucket-location" className="font-mono text-xs font-normal text-faint">location</FieldLabel>
+            <Select value={loc} onValueChange={(v) => v && setLocation(v)}>
+              <SelectTrigger id="bucket-location" className="font-mono">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel className="font-mono text-xs font-normal text-faint">storage class</FieldLabel>
+            <Segmented label="Storage class" full options={[["STANDARD", "Standard"], ["NEARLINE", "Nearline"], ["COLDLINE", "Coldline"], ["ARCHIVE", "Archive"]]} value={cls} onChange={setCls} />
+          </Field>
+          <Field>
+            <FieldLabel className="font-mono text-xs font-normal text-faint">versioning</FieldLabel>
+            <Segmented label="Versioning" full options={[["off", "Off"], ["on", "On"]]} value={versioning} onChange={setVersioning} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="bucket-labels" className="font-mono text-xs font-normal text-faint">labels</FieldLabel>
+            <Input id="bucket-labels" className="font-mono" value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="team=data" />
+          </Field>
+          <p className="my-[1em] text-sm text-pretty text-muted-foreground">Terraform won't manage buckets created here.</p>
+          <Button variant="default" size="block" disabled={!name || busy} onClick={create}>Create bucket</Button>
+          <Link to={{ page: "new", scope, service: "storage", type: "buckets", params: {} }} className="text-center text-sm text-muted-foreground">Edit as JSON</Link>
+        </FieldGroup>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -445,7 +526,7 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
   const found = useType(service, typeKey);
   const needs = found ? createNeeds(found.type, params) : null;
   const [ids, setIds] = useState<Params>({});
-  if (!found || !needs) return <Work service={service}><p className="muted">{meta(service).title} {typeKey} can't be created here.</p></Work>;
+  if (!found || !needs) return <Work service={service}><p className="text-muted-foreground">{meta(service).title} {typeKey} can't be created here.</p></Work>;
   const { type: t } = found;
   const props = catalog.schemas[service]?.[t.methods[needs.method].body ?? t.schema]?.properties ?? {};
   const aws = isAws(t);
@@ -468,22 +549,18 @@ export function NewResource({ service, typeKey, params }: { service: string; typ
   const inputs = [...needs.ids, ...needs.queryIds, ...needs.optionalIds];
   return (
     <Work service={service}>
-      <div className="head">
-        <div>
-          <div className="crumb">{scopeLabel(scope)} / {meta(service).title} / {typeTitle(t)}</div>
-          <h1>New {singular(typeTitle(t))}</h1>
-          <p>{aws ? `Runs ${(t.methods[needs.method] as { op: string }).op}, as an AWS SDK call does.` : `Created through the ${meta(service).api} API, as a client library would.`}</p>
-        </div>
-      </div>
+      <PageHeader
+        crumb={`${scopeLabel(scope)} / ${meta(service).title} / ${typeTitle(t)}`}
+        title={`New ${singular(typeTitle(t))}`}
+        description={aws ? `Runs ${(t.methods[needs.method] as { op: string }).op}, as an AWS SDK call does.` : `Created through the ${meta(service).api} API, as a client library would.`}
+      />
       {inputs.length > 0 && (
-        <div style={{ display: "flex", gap: 12 }}>
+        <div className="flex gap-3">
           {inputs.map((p) => (
-            <label key={p} className="field" style={{ width: 280 }}>
-              <span className="label">{p}{needs.optionalIds.includes(p) ? " (optional)" : ""}</span>
-              <div className="input mono">
-                <input value={ids[p] ?? ""} onChange={(e) => setIds({ ...ids, [p]: e.target.value })} />
-              </div>
-            </label>
+            <Field key={p} className="w-[280px]">
+              <FieldLabel htmlFor={`new-${p}`} className="font-mono text-xs font-normal text-faint">{p}{needs.optionalIds.includes(p) ? " (optional)" : ""}</FieldLabel>
+              <Input id={`new-${p}`} className="font-mono" value={ids[p] ?? ""} onChange={(e) => setIds({ ...ids, [p]: e.target.value })} />
+            </Field>
           ))}
         </div>
       )}

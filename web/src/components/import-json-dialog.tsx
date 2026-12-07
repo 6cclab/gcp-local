@@ -80,7 +80,7 @@ export function ImportJsonDialog<T>({ title, description, note, parse, run, onCl
           <span className="truncate text-faint">{ok.summary}</span>
         </div>
       )}
-      <p className="m-0 text-faint">{note}</p>
+      <p className="m-0 text-pretty text-muted-foreground">{note}</p>
     </AppDialog>
   );
 }
