@@ -2302,9 +2302,10 @@ GCP_LOCAL_IAC_TESTS=1 go test ./cmd/...      # also every Terraform example, und
 The IaC acceptance test applies every example under `examples/` with the real providers, checks
 that a second plan shows no changes and that imports match, then destroys it. It needs `terraform`
 and `tofu` on your `PATH`. Examples run side by side: gcp-local's in four lanes (a stack each,
-shared out between the installed tools), aws-local's four at a time per tool, each on its own instance
+shared out between the installed tools), aws-local's 16 at a time per tool, each on its own instance
 (`GCP_LOCAL_IAC_WORKERS` changes that). With both tools installed it takes about 6 minutes for
-gcp-local and 17 for aws-local on a laptop. `GCP_LOCAL_IAC_SHARD=2/3` runs every third example from
+each binary on a laptop, most of it the providers' own waits (the AWS provider waits 25 seconds
+after creating an SQS queue, however fast the answer). `GCP_LOCAL_IAC_SHARD=2/3` runs every third example from
 the second, to spread them over machines. The
 [Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
 runners, and on pull requests that change the examples or the Terraform glue; run it from the

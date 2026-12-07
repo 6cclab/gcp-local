@@ -105,6 +105,11 @@ func (i *instance) run(t *testing.T, dir string, args ...string) (string, error)
 	t.Helper()
 	cmd := exec.Command(i.bin, args...)
 	cmd.Dir, cmd.Env = dir, i.env
+	start := time.Now()
 	out, err := cmd.CombinedOutput()
+	if len(args) > 1 && (args[0] == "terraform" || args[0] == "tofu") {
+		// Where an acceptance example's time goes, in the CI log.
+		t.Logf("%s %s: %.1fs", args[0], args[1], time.Since(start).Seconds())
+	}
 	return string(out), err
 }
