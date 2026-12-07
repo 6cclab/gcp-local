@@ -16,6 +16,10 @@ test("opens the other cloud's console from either one", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Account" })).toHaveText("000000000000");
   await expect(page.getByRole("button", { name: "Region" })).toHaveText("us-east-1");
+  // The tab names the console and shows its cloud's icon.
+  await expect(page).toHaveTitle("aws-local");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /favicon-aws\.svg$/);
+  expect((await page.request.get(new URL(process.env.AWS_CONSOLE_URL!).origin + "/_console/favicon-aws.svg")).headers()["content-type"]).toContain("image/svg+xml");
   await page.getByRole("button", { name: "Cloud" }).click();
   await page.getByRole("menuitem", { name: "GCP" }).click();
   await expect(page).toHaveURL(/\/_gcp-local\/projects\/my-project$/);

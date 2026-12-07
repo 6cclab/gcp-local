@@ -110,6 +110,13 @@ export function App() {
     void loadPalette();
   }, []);
 
+  // The tab says which console it is: its binary's name, and the favicon's
+  // dot in the cloud's colour.
+  useEffect(() => {
+    document.title = cloudNames[cloud].binary;
+    document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.setAttribute("href", `${import.meta.env.BASE_URL}favicon-${cloud}.svg`);
+  }, [cloud]);
+
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
