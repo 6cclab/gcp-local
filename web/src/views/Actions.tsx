@@ -6,11 +6,12 @@
 // is a service operation, run as the account and region the console is in.
 
 import { DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UploadIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { awsCall, useFetch } from "../api";
 import { JsonField, JsonViewer } from "@/components/code-editor";
 import { LogLine } from "@/components/log-line";
 import { MessageCard } from "@/components/message-card";
+import { ObjectPreview } from "@/components/object-preview";
 import { RowCheckbox } from "@/components/row-checkbox";
 import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
@@ -23,13 +24,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { ValueEditor } from "@/components/value-editor";
 import { saveFile } from "@/lib/download";
+import { previewKind, S3_PREVIEW_MAX_BYTES, TEXT_PREVIEW_MAX_BYTES } from "@/lib/preview";
 import { attempt, useRun } from "@/lib/run";
 import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64, type Invoked, type SampleKind, type StreamRecord } from "../lib/actions";
 import type { Params, Type } from "../lib/catalog";
 import type { Obj } from "../lib/edit";
-import { clock } from "../lib/logs";
+import { clock, when } from "../lib/logs";
 import { encodeText } from "../lib/text";
 import { Link, notify } from "../ui";
 
@@ -62,7 +64,7 @@ export function Actions({ service, type: t, params, item }: { service: string; t
     case "s3/buckets":
       return <Upload bucket={params.Bucket} />;
     case "s3/objects":
-      return <Download bucket={params.Bucket} keyName={params.Key} />;
+      return <S3Object bucket={params.Bucket} keyName={params.Key} item={item} />;
     case "sqs/queues":
       return (
         <>
@@ -131,26 +133,53 @@ function Upload({ bucket }: { bucket: string }) {
   );
 }
 
-/** Download an object as a file. */
-function Download({ bucket, keyName }: { bucket: string; keyName: string }) {
-  const { run: call } = useAws();
+function S3Object({ bucket, keyName, item }: { bucket: string; keyName: string; item: Obj }) {
+  const { scope: { account, region }, run: call } = useAws();
   const { run, busy } = useRun();
+  const size = Number(item.ContentLength ?? item.Size);
+  const contentType = typeof item.ContentType === "string" ? item.ContentType : undefined;
+  const version = typeof item.VersionId === "string" ? item.VersionId : undefined;
+  const lastModified = typeof item.LastModified === "string" ? when(item.LastModified) : undefined;
+  const etag = typeof item.ETag === "string" ? item.ETag : undefined;
+  const storageClass = typeof item.StorageClass === "string" ? item.StorageClass : undefined;
+  const kind = Number.isFinite(size) ? previewKind(contentType, keyName, size, {
+    text: TEXT_PREVIEW_MAX_BYTES, any: S3_PREVIEW_MAX_BYTES,
+  }) : "none";
+  const load = useCallback(async () => {
+    const out = await awsCall<{ Body: string }>({ cloud: "aws", account, region }, "s3", "GetObject", {
+      Bucket: bucket, Key: keyName, ...(version ? { VersionId: version } : {}),
+    });
+    return fromBase64(out.Body).buffer as ArrayBuffer;
+  }, [account, region, bucket, keyName, version]);
   const download = async () => {
     const out = await run(() => call<{ Body: string; ContentType?: string }>("s3", "GetObject", { Bucket: bucket, Key: keyName }));
     if (out) saveFile(fromBase64(out.Body) as BlobPart, keyName.split("/").pop() || "object", out.ContentType || "application/octet-stream");
   };
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Download</CardTitle>
-      </CardHeader>
-      <div className="p-4">
-        <Button variant="default" size="block" disabled={busy} onClick={download}>
-          Download
-          <DownloadIcon data-icon="inline-end" />
-        </Button>
-      </div>
-    </Card>
+    <>
+      <Card className="h-96">
+        <CardHeader>
+          <CardTitle>Preview</CardTitle>
+        </CardHeader>
+        <ObjectPreview key={JSON.stringify([account, region, bucket, keyName, version, etag, size, contentType])}
+          name={keyName} contentType={contentType} size={size} kind={kind} load={load}
+          meta={[["Last modified", lastModified], ["ETag", etag], ["Storage class", storageClass]]}
+          maxBytes={size > S3_PREVIEW_MAX_BYTES ? S3_PREVIEW_MAX_BYTES : TEXT_PREVIEW_MAX_BYTES}
+          onDownload={download} downloading={busy} />
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Download</CardTitle>
+        </CardHeader>
+        <div className="p-4">
+          <Button variant="default" size="block" disabled={busy} onClick={download}>
+            Download
+            <DownloadIcon data-icon="inline-end" />
+          </Button>
+        </div>
+      </Card>
+    </>
   );
 }
 
