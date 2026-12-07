@@ -7,13 +7,15 @@ import { ChevronRightIcon, DownloadIcon, FileIcon, FolderIcon, RefreshCwIcon, Up
 import { useState } from "react";
 import { gcp, useFetch } from "../api";
 import { JsonViewer } from "@/components/code-editor";
+import { AppDialog, ConfirmDialog } from "@/components/dialogs";
+import { ImportJsonDialog } from "@/components/import-json-dialog";
 import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { children, downloadName, importChildren, join, keys, nodePath } from "../lib/rtdb";
-import { Dialog, navigate, notify } from "../ui";
+import { navigate, notify } from "../ui";
 import { Work } from "./Resources";
 
 /** How many children a node lists. */
@@ -143,13 +145,9 @@ function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; on
         />
       )}
       {confirm && (
-        <Dialog title={`Delete ${path.split("/").pop()}?`} onClose={() => setConfirm(false)}>
-          <p>This deletes <span className="mono">/{path}</span> and everything under it. It can't be undone.</p>
-          <div className="acts">
-            <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>Delete</button>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={`Delete ${path.split("/").pop()}?`} onConfirm={del} onClose={() => setConfirm(false)}>
+          This deletes <span className="font-mono">/{path}</span> and everything under it. It can't be undone.
+        </ConfirmDialog>
       )}
     </>
   );
@@ -169,53 +167,24 @@ async function download(ns: string, path: string) {
 /** Writes a JSON file's keys as children of a node, in one update: each
  *  replaces the child of the same key, and the others stay. */
 function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClose: () => void; onDone: () => void }) {
-  const [parsed, setParsed] = useState<{ data: Record<string, unknown> } | { error: string } | null>(null);
-  const [busy, setBusy] = useState(false);
   const where = "/" + path;
-  const choose = async (f: File | null) => {
-    setParsed(null);
-    if (!f) return;
-    try {
-      setParsed({ data: importChildren(JSON.parse(await f.text())) });
-    } catch (e) {
-      setParsed({ error: `${f.name} can't be imported: ${(e as Error).message}` });
-    }
-  };
-  const data = parsed && "data" in parsed ? parsed.data : null;
-  const names = data ? Object.keys(data).sort() : [];
-  const run = async () => {
-    if (!data) return;
-    setBusy(true);
-    try {
-      await gcp("database", nodePath(ns, path), "PATCH", data);
-      notify(`Imported ${keys(names.length)} into ${where}.`);
-      onDone();
-    } catch (e) {
-      notify((e as Error).message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
-    <Dialog title={`Import JSON into ${where}`} onClose={onClose}>
-      <p>Choose a JSON file with an object: each of its keys becomes a child of {where}.</p>
-      <label className="field">
-        <span className="label">JSON file</span>
-        <Input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
-      </label>
-      {parsed && "error" in parsed && <p className="err">{parsed.error}</p>}
-      {data && (
-        <div style={{ display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}>
-          <span className="chip ok">{keys(names.length)}</span>
-          <span className="faint ell">{names.length > 1 ? `${names[0]} to ${names[names.length - 1]}` : names[0]}</span>
-        </div>
-      )}
-      <p className="faint">A key that's already here is replaced, with everything under it. Other keys stay.</p>
-      <div className="acts">
-        <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!data || busy} onClick={run}>{busy ? "Importing…" : data ? `Import ${keys(names.length)}` : "Import"}</button>
-      </div>
-    </Dialog>
+    <ImportJsonDialog
+      title={`Import JSON into ${where}`}
+      description={`Choose a JSON file with an object: each of its keys becomes a child of ${where}.`}
+      note="A key that's already here is replaced, with everything under it. Other keys stay."
+      parse={(json) => {
+        const data = importChildren(json);
+        const names = Object.keys(data).sort();
+        return { data, count: keys(names.length), summary: names.length > 1 ? `${names[0]} to ${names[names.length - 1]}` : names[0] ?? "" };
+      }}
+      run={async (data) => {
+        await gcp("database", nodePath(ns, path), "PATCH", data);
+        notify(`Imported ${keys(Object.keys(data).length)} into ${where}.`);
+        onDone();
+      }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -226,18 +195,14 @@ function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClo
 function Rules({ ns, onClose }: { ns: string; onClose: () => void }) {
   const rules = useFetch(() => gcp<unknown>("database", nodePath(ns, ".settings/rules")), [ns]);
   return (
-    <Dialog title={`Rules for ${ns}`} onClose={onClose}>
-      <p>Clients and SDKs follow these rules. The console's reads and writes skip them.</p>
+    <AppDialog title={`Rules for ${ns}`} description="Clients and SDKs follow these rules. The console's reads and writes skip them." onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
       {rules.error ? (
-        <p className="err">{rules.error}</p>
+        <p role="alert" className="m-0 text-sm text-destructive">{rules.error}</p>
       ) : rules.data === undefined ? (
-        <p className="faint">Loading…</p>
+        <p className="m-0 text-faint">Loading…</p>
       ) : (
         <JsonViewer value={rules.data} label="Rules as JSON" className="max-h-[420px] rounded-lg border bg-background" />
       )}
-      <div className="acts">
-        <button className="btn" onClick={onClose}>Close</button>
-      </div>
-    </Dialog>
+    </AppDialog>
   );
 }

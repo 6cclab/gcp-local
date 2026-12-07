@@ -3,16 +3,20 @@
 // the cloud picker, the scope picker (a project for GCP, an account and a
 // region for AWS) and the rail; and the router.
 
-import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, CloudIcon, FileCode2Icon, FlameIcon, LayersIcon, LayoutGridIcon, ListTreeIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, CloudIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
 import { cloudHome, cloudNames, cloudOf, cloudWhere, type Cloud, type CloudInfo } from "./lib/cloud";
 import { regionOptions } from "./lib/regions";
 import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/routes";
-import { meta, serviceMeta } from "./lib/services";
+import { serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
-import { Command, Link, navigate, useLocation } from "./ui";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { Command, Link, navigate, routeClick, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
@@ -22,6 +26,8 @@ import { Terraform } from "./views/Terraform";
 import { Documents } from "./views/Firestore";
 import { Realtime } from "./views/Realtime";
 import { Picker } from "./views/Picker";
+
+const Palette = lazy(() => import("./views/Palette"));
 
 export interface Ctx {
   cloud: Cloud;
@@ -157,7 +163,11 @@ export function App() {
       ) : ctx ? (
         <AppContext.Provider value={ctx}>
           <Page route={route} />
-          {palette && <Palette onClose={() => setPalette(false)} />}
+          {palette && (
+            <Suspense fallback={null}>
+              <Palette onClose={() => setPalette(false)} />
+            </Suspense>
+          )}
         </AppContext.Provider>
       ) : (
         <main className="main">
@@ -222,31 +232,22 @@ function inScope(route: Route, scope: Scope): Route {
 
 /** A drop-down list: a button with the current value, and its menu. */
 function Menu({ label, items, current, onPick }: { label: string; items: string[]; current: string; onPick: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="pick">
-      <button className="btn mono" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label}>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger render={<Button aria-label={label} />}>
         {current}
-        <ChevronsUpDownIcon />
-      </button>
-      {open && (
-        <div className="menu" role="menu">
+        <ChevronsUpDownIcon data-icon="inline-end" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={current} onValueChange={(v: string) => v !== current && onPick(v)}>
           {items.map((p) => (
-            <a
-              key={p}
-              role="menuitem"
-              className={p === current ? "on" : ""}
-              onClick={() => {
-                setOpen(false);
-                onPick(p);
-              }}
-            >
+            <DropdownMenuRadioItem key={p} value={p} className="font-mono">
               {p}
-            </a>
+            </DropdownMenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -274,33 +275,36 @@ function AwsScopePicker({ scope, accounts, route }: { scope: Extract<Scope, { cl
 function CloudPicker({ cloud }: { cloud: Cloud }) {
   const [open, setOpen] = useState(false);
   const clouds = useFetch(() => api<CloudInfo[]>("clouds"), [open]);
+  const home = href({ page: "home", cloud });
   return (
-    <div className="pick">
-      <button className="btn cloudbtn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Cloud">
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger render={<Button className="cloudbtn pl-1.5" aria-label="Cloud" />}>
         <span className={`ct ${cloud}`}>
           <CloudIcon />
         </span>
         {cloudNames[cloud].title}
-        <ChevronsUpDownIcon />
-      </button>
-      {open && (
-        <div className="menu clouds" role="menu">
-          <div className="mh">Clouds</div>
+        <ChevronsUpDownIcon data-icon="inline-end" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[330px] rounded-xl">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Clouds</DropdownMenuLabel>
           {(clouds.data ?? []).map((c) => (
             <CloudRow key={c.name} c={c} />
           ))}
-          {clouds.loading && !clouds.data && <div className="faint">Loading…</div>}
-          {clouds.error && <div className="err">{clouds.error}</div>}
-          <div className="msep"></div>
-          <Link to={{ page: "home", cloud }} className="mfoot">
-            <LayoutGridIcon size={14} />
-            All projects and accounts
-          </Link>
-        </div>
-      )}
-    </div>
+        </DropdownMenuGroup>
+        {clouds.loading && !clouds.data && <p className="m-0 px-2.5 py-1.5 text-sm text-faint">Loading…</p>}
+        {clouds.error && <p role="alert" className="m-0 px-2.5 py-1.5 text-sm text-destructive">{clouds.error}</p>}
+        <DropdownMenuSeparator />
+        <DropdownMenuLinkItem href={home} onClick={routeClick(home)} className="h-[34px] gap-2.5 rounded-lg text-muted-foreground focus:text-foreground">
+          <LayoutGridIcon />
+          All projects and accounts
+        </DropdownMenuLinkItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
+
+const cloudRow = "h-auto items-start gap-3 rounded-lg p-2.5 text-base [&+&]:mt-0.5";
 
 function CloudRow({ c }: { c: CloudInfo }) {
   const tile = (
@@ -308,92 +312,40 @@ function CloudRow({ c }: { c: CloudInfo }) {
       <CloudIcon />
     </span>
   );
-  if (c.running) {
+  const name = <span className="flex h-6 items-center gap-2 font-medium text-foreground">{c.title}{!c.running && <Badge>not running</Badge>}</span>;
+  if (c.running && c.current) {
     return (
-      <a role="menuitem" className={"cl" + (c.current ? " on" : "")} href={c.current ? undefined : cloudHome(c)} aria-current={c.current || undefined}>
+      <DropdownMenuItem aria-current className={cn(cloudRow, "bg-secondary ring-1 ring-border ring-inset")}>
         {tile}
-        <span className="cx">
-          <span className="cn">{c.title}</span>
-          <span className="cs">{cloudWhere(c)}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+          {name}
+          <span className="font-mono text-xs text-faint">{cloudWhere(c)}</span>
         </span>
-        <span className="end">
-          {c.current ? <CheckIcon size={15} /> : <ArrowUpRightIcon size={15} />}
-        </span>
-      </a>
+        <CheckIcon className="mt-[5px] ml-auto text-ok" />
+      </DropdownMenuItem>
     );
   }
-  return (
-    <div role="menuitem" aria-disabled="true" className="cl">
-      {tile}
-      <span className="cx">
-        <span className="cn">
-          {c.title}
-          <span className="chip plain">not running</span>
+  if (c.running) {
+    return (
+      <DropdownMenuLinkItem href={cloudHome(c)} className={cloudRow}>
+        {tile}
+        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+          {name}
+          <span className="font-mono text-xs text-faint">{cloudWhere(c)}</span>
         </span>
-        <span className="hint">Start it in a terminal, then pick it here.</span>
+        <ArrowUpRightIcon className="mt-[5px] ml-auto text-muted-foreground" />
+      </DropdownMenuLinkItem>
+    );
+  }
+  // Disabled, but the copy button inside it still takes a click.
+  return (
+    <DropdownMenuItem disabled className={cn(cloudRow, "data-disabled:pointer-events-auto data-disabled:opacity-100")}>
+      {tile}
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        {name}
+        <span className="mt-0.5 text-sm text-muted-foreground">Start it in a terminal, then pick it here.</span>
         <Command text={c.command} />
       </span>
-    </div>
-  );
-}
-
-/** ⌘K: jump to a service or a resource type by name. */
-function Palette({ onClose }: { onClose: () => void }) {
-  const { catalog, scope, cloud } = useApp();
-  const [q, setQ] = useState("");
-  const [sel, setSel] = useState(0);
-  const items = useMemo(() => {
-    const out: { label: string; hint: string; icon: LucideIcon; to: Route }[] = [];
-    for (const s of catalog.services) {
-      const m = meta(s.name);
-      out.push({ label: m.title, hint: m.api, icon: m.icon, to: { page: "service", scope, service: s.name } });
-      for (const t of s.types) {
-        if (t.parent) continue;
-        out.push({ label: `${m.title}: ${t.name}`, hint: t.key, icon: m.icon, to: { page: "list", scope, service: s.name, type: t.key, params: {} } });
-      }
-    }
-    if (cloud === "gcp") out.push({ label: "Firestore: documents", hint: "documents", icon: FlameIcon, to: { page: "documents", scope, database: "(default)", path: "" } });
-    if (cloud === "gcp") out.push({ label: "Realtime Database: data", hint: "database", icon: ListTreeIcon, to: { page: "realtime", scope, instance: "", path: "", key: "" } });
-    out.push({ label: "Logs", hint: cloud === "gcp" ? "logging" : "logs", icon: ScrollTextIcon, to: { page: "logs", scope, filter: "" } });
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return out.filter((i) => words.every((w) => (i.label + " " + i.hint).toLowerCase().includes(w))).slice(0, 12);
-  }, [catalog, scope, cloud, q]);
-  const go = (i: number) => {
-    if (!items[i]) return;
-    onClose();
-    navigate(items[i].to);
-  };
-  return (
-    <div className="palette" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="box2" role="dialog" aria-label="Search">
-        <div className="input">
-          <input
-            autoFocus
-            value={q}
-            placeholder="Service or resource type"
-            onChange={(e) => {
-              setQ(e.target.value);
-              setSel(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") onClose();
-              if (e.key === "ArrowDown") setSel((s) => Math.min(s + 1, items.length - 1));
-              if (e.key === "ArrowUp") setSel((s) => Math.max(s - 1, 0));
-              if (e.key === "Enter") go(sel);
-            }}
-          />
-        </div>
-        <div className="scroll" style={{ padding: "0 6px 6px" }}>
-          {items.map((i, n) => (
-            <div key={i.label} className={"si" + (n === sel ? " on" : "")} onClick={() => go(n)} onMouseEnter={() => setSel(n)}>
-              <i.icon />
-              <span className="ell">{i.label}</span>
-              <span className="n">{i.hint}</span>
-            </div>
-          ))}
-          {items.length === 0 && <div className="empty">Nothing matches "{q}".</div>}
-        </div>
-      </div>
-    </div>
+    </DropdownMenuItem>
   );
 }

@@ -56,7 +56,7 @@ test("saves an edit through the JSON editor, after the Terraform warning", async
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Save a field Terraform manages?" });
   await expect(dialog).toContainText("google_pubsub_topic.orders");
-  await expect(dialog.locator(".add")).toHaveText(`+  message_retention_duration = "${retention}"`);
+  await expect(dialog.locator("ins")).toHaveText(`+  message_retention_duration = "${retention}"`);
   await dialog.getByRole("button", { name: "Save anyway" }).click();
   await expect(notice(page, "Saved.")).toBeVisible();
   expect((await gcp(page, "pubsub", "/v1/projects/my-project/topics/orders")).messageRetentionDuration).toBe(retention);

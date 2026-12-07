@@ -5,10 +5,14 @@
 // the rest). For AWS the calls are service operations (lib/aws.ts) in place
 // of HTTP calls.
 
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { BillingSpend } from "./BillingSpend";
 import { useEffect, useMemo, useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
+import { ConfirmDialog } from "@/components/dialogs";
+import { Segmented, SegmentTabs } from "@/components/segmented";
+import { RowCheckbox } from "@/components/row-checkbox";
+import { useSelection } from "@/lib/selection";
 import { useApp } from "../App";
 import { createCall, createStart, deleteCall, itemName, listCall, listed, scheduledDeletion, shown } from "../lib/aws";
 import { cloudNames } from "../lib/cloud";
@@ -21,7 +25,7 @@ import { type Cursor, firstCursors, nextCursors } from "../lib/paging";
 import { scopeLabel, type Scope } from "../lib/routes";
 import { groups, meta, serviceMeta } from "../lib/services";
 import { managedBy, managedByAws } from "../lib/terraform";
-import { Dialog, Link, Loading, navigate, Seg, notify } from "../ui";
+import { Link, Loading, navigate, notify } from "../ui";
 import { Editor } from "./Editor";
 import { Objects } from "./Storage";
 import { Realtime } from "./Realtime";
@@ -178,7 +182,7 @@ export function capital(s: string) {
 export function ResourceList({ service, typeKey, params }: { service: string; typeKey: string; params: Params }) {
   const { scope, cloud, terraform, catalog } = useApp();
   const found = useType(service, typeKey);
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  const { sel, toggle, clear } = useSelection<string>();
   const [confirm, setConfirm] = useState(false);
   const list = useFetch(() => (found ? listFirst(service, found.type, params, scope) : Promise.resolve({ items: [], errors: [], more: [] } as Listed)), [service, typeKey, JSON.stringify(params), JSON.stringify(scope)]);
   // The pages after the first, read on request; a reload starts over.
@@ -220,12 +224,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
     return { item, ps, key, tf: path ? managedBy(terraform, service, t.name, path, item) : undefined };
   });
   const selected = rows.filter((r) => sel.has(r.key));
-  const toggle = (k: string) => setSel((s) => {
-    const n = new Set(s);
-    if (n.has(k)) n.delete(k);
-    else n.add(k);
-    return n;
-  });
+  const tfCount = selected.filter((r) => r.tf).length;
   const sched = aws ? scheduledDeletion(t) : undefined;
   const del = async () => {
     setConfirm(false);
@@ -243,7 +242,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         errs.push(`${nameOf(t, r.item)}: ${(e as Error).message}`);
       }
     }
-    setSel(new Set());
+    clear();
     list.reload();
     if (errs.length) notify(errs.join("\n"), true);
     else if (sched) notify(selected.length === 1 ? `Scheduled ${nameOf(t, selected[0].item)} for deletion.` : `Scheduled ${selected.length} ${typeTitle(t)} for deletion.`);
@@ -275,7 +274,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         </div>
         <div className="spacer"></div>
         {!t.parent && tops.length > 1 && (
-          <Seg options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", scope, service, type: k, params: {} })} />
+          <SegmentTabs label="Resource types" options={tops.map((x) => [x.key, typeTitle(x)] as [string, string])} value={t.key} onChange={(k) => navigate({ page: "list", scope, service, type: k, params: {} })} />
         )}
         {service === "firestore" && (
           <Link to={{ page: "documents", scope, database: "(default)", path: "" }} className="btn">
@@ -324,9 +323,7 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
             </div>
             {rows.map((r) => (
               <div key={r.key} className={"tr click" + (sel.has(r.key) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => navigate(resourceRoute(scope, service, t, r.ps))}>
-                <span className={"box" + (sel.has(r.key) ? " on" : "")} role="checkbox" aria-checked={sel.has(r.key)} onClick={(e) => { e.stopPropagation(); toggle(r.key); }}>
-                  {sel.has(r.key) && <CheckIcon size={11} />}
-                </span>
+                <RowCheckbox checked={sel.has(r.key)} onToggle={() => toggle(r.key)} label={`Select ${nameOf(t, r.item)}`} />
                 <span className="mono ell">{nameOf(t, r.item)}</span>
                 {cols.map((c) => (
                   <span key={c} className="mono muted ell">{cellText(aws ? shown(resolve(catalog, service, itemProps[c]), r.item[c]) : r.item[c])}</span>
@@ -349,18 +346,17 @@ export function ResourceList({ service, typeKey, params }: { service: string; ty
         {curatedCreate && <CreateBucket onCreated={list.reload} />}
       </div>
       {confirm && (
-        <Dialog title={`${sched ? "Schedule" : "Delete"} ${selected.length === 1 ? nameOf(t, selected[0].item) : `${selected.length} ${typeTitle(t)}`}${sched ? " for deletion" : ""}?`} onClose={() => setConfirm(false)}>
-          <p>
-            {sched
-              ? `This schedules ${selected.map((r) => nameOf(t, r.item)).join(", ")} for deletion in ${sched.days} days. ${cloudNames[cloud].binary} disables ${selected.length === 1 ? "the key" : "the keys"} now and lists ${selected.length === 1 ? "it" : "them"} as pending deletion until then.`
-              : `This deletes ${selected.map((r) => nameOf(t, r.item)).join(", ")} from ${cloudNames[cloud].binary}. It can't be undone.`}
-            {selected.some((r) => r.tf) && " Terraform still has it in its state: the next apply creates it again."}
-          </p>
-          <div className="acts">
-            <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>{sched ? "Schedule deletion" : "Delete"}</button>
-          </div>
-        </Dialog>
+        <ConfirmDialog
+          title={`${sched ? "Schedule" : "Delete"} ${selected.length === 1 ? nameOf(t, selected[0].item) : `${selected.length} ${typeTitle(t)}`}${sched ? " for deletion" : ""}?`}
+          confirmLabel={sched ? "Schedule deletion" : "Delete"}
+          onConfirm={del}
+          onClose={() => setConfirm(false)}
+        >
+          {sched
+            ? `This schedules ${selected.map((r) => nameOf(t, r.item)).join(", ")} for deletion in ${sched.days} days. ${cloudNames[cloud].binary} disables ${selected.length === 1 ? "the key" : "the keys"} now and lists ${selected.length === 1 ? "it" : "them"} as pending deletion until then.`
+            : `This deletes ${selected.map((r) => nameOf(t, r.item)).join(", ")} from ${cloudNames[cloud].binary}. It can't be undone.`}
+          {tfCount > 0 && ` Terraform still has ${tfCount === 1 ? "it" : "them"} in its state: the next apply creates ${tfCount === 1 ? "it" : "them"} again.`}
+        </ConfirmDialog>
       )}
     </Work>
   );
@@ -422,11 +418,11 @@ function CreateBucket({ onCreated }: { onCreated: () => void }) {
         </label>
         <div className="field">
           <span className="label">storage class</span>
-          <Seg full options={[["STANDARD", "Standard"], ["NEARLINE", "Nearline"], ["COLDLINE", "Coldline"], ["ARCHIVE", "Archive"]]} value={cls} onChange={setCls} />
+          <Segmented label="Storage class" full options={[["STANDARD", "Standard"], ["NEARLINE", "Nearline"], ["COLDLINE", "Coldline"], ["ARCHIVE", "Archive"]]} value={cls} onChange={setCls} />
         </div>
         <div className="field">
           <span className="label">versioning</span>
-          <Seg full options={[["off", "Off"], ["on", "On"]]} value={versioning} onChange={setVersioning} />
+          <Segmented label="Versioning" full options={[["off", "Off"], ["on", "On"]]} value={versioning} onChange={setVersioning} />
         </div>
         <label className="field">
           <span className="label">labels</span>

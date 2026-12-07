@@ -8,6 +8,9 @@
 import { ChevronRightIcon, FileCode2Icon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
+import { ConfirmDialog } from "@/components/dialogs";
+import { HclDiff } from "@/components/hcl-diff";
+import { SegmentTabs } from "@/components/segmented";
 import { useApp } from "../App";
 import { canChange, deleteCall, describe as describeAws, getCall, resourceOf, saveCalls, scheduledDeletion, shortId, shown } from "../lib/aws";
 import { type AwsLogEntry, logsPath } from "../lib/awslogs";
@@ -18,7 +21,7 @@ import { clock, message, resourceFilter, source, type LogEntry } from "../lib/lo
 import { scopeLabel, type Route, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { drift, flattenAttributes, hclDiff, liveDrift, managedBy, managedByAws, type TFResource } from "../lib/terraform";
-import { Dialog, Link, Loading, navigate, Seg, notify } from "../ui";
+import { Link, Loading, navigate, notify } from "../ui";
 import { Actions, awsLogGroup, hasActions } from "./Actions";
 import { DriftDialog, Editor } from "./Editor";
 import { Invoke } from "./Invoke";
@@ -156,7 +159,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
             <Trash2Icon />
           </button>
         )}
-        <Seg options={tabs} value={tab} onChange={setTab} />
+        <SegmentTabs label="Resource views" options={tabs} value={tab} onChange={setTab} />
       </div>
       {tf && <TFBanner tf={tf} />}
       {tf && item && <TerraformDrift tf={tf} item={view(item)} />}
@@ -174,24 +177,18 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       {item && tab === "activity" && (aws ? <AwsActivity group={awsLogGroup(service, t, params)} /> : <Activity service={service} type={t} id={route.id} item={item} />)}
       {pending && tf && <DriftDialog tf={tf} name={route.id} changed={changedFields(view(item!), view(pending))} before={view(item!)} after={view(pending)} onCancel={() => setPending(null)} onSave={() => doSave(pending)} />}
       {confirmDelete && (
-        <Dialog title={sched ? `Schedule ${route.id} for deletion?` : `Delete ${route.id}?`} onClose={() => setConfirmDelete(false)}>
-          <p>
-            {sched ? (
-              <>
-                This schedules <span className="mono">{route.id}</span> for deletion in {sched.days} days. {cloudNames[cloud].binary} disables the key now and lists it as pending deletion until then.
-              </>
-            ) : (
-              <>
-                This deletes <span className="mono">{route.id}</span> from {cloudNames[cloud].binary}. It can't be undone.
-              </>
-            )}
-            {tf && " Terraform still has it in its state: the next apply creates it again."}
-          </p>
-          <div className="acts">
-            <button className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
-            <button className="btn danger" onClick={del}>{sched ? "Schedule deletion" : "Delete"}</button>
-          </div>
-        </Dialog>
+        <ConfirmDialog title={sched ? `Schedule ${route.id} for deletion?` : `Delete ${route.id}?`} confirmLabel={sched ? "Schedule deletion" : "Delete"} onConfirm={del} onClose={() => setConfirmDelete(false)}>
+          {sched ? (
+            <>
+              This schedules <span className="font-mono">{route.id}</span> for deletion in {sched.days} days. {cloudNames[cloud].binary} disables the key now and lists it as pending deletion until then.
+            </>
+          ) : (
+            <>
+              This deletes <span className="font-mono">{route.id}</span> from {cloudNames[cloud].binary}. It can't be undone.
+            </>
+          )}
+          {tf && " Terraform still has it in its state: the next apply creates it again."}
+        </ConfirmDialog>
       )}
     </Work>
   );
@@ -203,13 +200,7 @@ function TerraformDrift({ tf, item }: { tf: TFResource; item: Obj }) {
   return (
     <details className="banner">
       <summary>Terraform drift in {changes.length === 1 ? "1 attribute" : `${changes.length} attributes`}</summary>
-      <div className="diff">
-        {hclDiff(changes).lines.map((line, i) => (
-          <div key={i} className={line.sign === "-" ? "rm" : line.sign === "+" ? "add" : undefined}>
-            {line.sign === " " ? "\u00a0" : line.sign}{line.text}
-          </div>
-        ))}
-      </div>
+      <HclDiff lines={hclDiff(changes).lines} />
     </details>
   );
 }

@@ -6,6 +6,7 @@
 import { ClockIcon, ContainerIcon, HardDriveIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, gcp, port, useFetch } from "../api";
+import { Segmented } from "@/components/segmented";
 import { useApp } from "../App";
 import { awsLine, errorPattern, logsPath, type AwsLogEntry } from "../lib/awslogs";
 import { clock, gcpLine, topOf, withSince, type Line, type LogEntry } from "../lib/logs";
@@ -13,7 +14,7 @@ import { containerLabel, countsOf, inWindow, managedCounts, meter, perMinute, si
 import { scopeLabel, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { managedByService, serviceOf } from "../lib/terraform";
-import { Link, navigate, Seg } from "../ui";
+import { Link, navigate } from "../ui";
 
 interface MetricsReport {
   samples: Sample[];
@@ -106,7 +107,7 @@ export function Overview() {
           </span>
         )}
         <div className="spacer"></div>
-        <Seg options={[["15m", "15 min"], ["1h", "1 h"], ["start", "Since start"]]} value={win} onChange={setWin} />
+        <Segmented label="Time range" options={[["15m", "15 min"], ["1h", "1 h"], ["start", "Since start"]]} value={win} onChange={setWin} />
       </div>
       <div className="stats">
         {stats.map((st) => {
@@ -139,7 +140,7 @@ export function Overview() {
           <div className="ph">
             <h2>Services</h2>
             <span className="spacer"></span>
-            <Seg options={[["all", "All"], ["resources", "With resources"], ["docker", "Need Docker"]]} value={filter} onChange={setFilter} />
+            <Segmented label="Services to show" options={[["all", "All"], ["resources", "With resources"], ["docker", "Need Docker"]]} value={filter} onChange={setFilter} />
           </div>
           <div className="table scroll">
             <div className="tr th">
