@@ -4,13 +4,16 @@
 // design-studio: local-stack / Console {"screen":"realtime"}
 
 import { ChevronRightIcon, DownloadIcon, FileIcon, FolderIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { gcp, useFetch } from "../api";
+import { JsonViewer } from "@/components/code-editor";
+import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { children, downloadName, importChildren, join, keys, nodePath } from "../lib/rtdb";
 import { Dialog, navigate, notify } from "../ui";
-import { CodeArea } from "./Editor";
 import { Work } from "./Resources";
 
 /** How many children a node lists. */
@@ -101,27 +104,13 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
 /** One child's value as JSON, saved whole. */
 function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; onChange: () => void; onDeleted: () => void }) {
   const value = useFetch(() => gcp<unknown>("database", nodePath(ns, path)), [ns, path]);
-  const start = value.data === undefined ? "" : JSON.stringify(value.data, null, 2);
-  const [text, setText] = useState(start);
   const [confirm, setConfirm] = useState(false);
-  useEffect(() => setText(start), [start]);
-  let error = "";
-  try {
-    JSON.parse(text);
-  } catch (e) {
-    error = (e as Error).message;
-  }
   const n = value.data && typeof value.data === "object" ? Object.keys(value.data).length : null;
-  const save = async () => {
-    if (error || text === start) return;
-    try {
-      await gcp("database", nodePath(ns, path), "PUT", text, { "Content-Type": "application/json" });
-      notify(`Saved ${path}.`);
-      value.reload();
-      onChange();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+  const save = async (_: unknown, text: string) => {
+    await gcp("database", nodePath(ns, path), "PUT", text, { "Content-Type": "application/json" });
+    notify(`Saved ${path}.`);
+    value.reload();
+    onChange();
   };
   const del = async () => {
     setConfirm(false);
@@ -134,20 +123,25 @@ function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; on
     }
   };
   return (
-    <section className="panel">
-      <div className="ph">
-        <h2>{path}</h2>
-        <span className="meta">{n !== null && keys(n)}</span>
-      </div>
-      {value.error ? <div className="empty err">{value.error}</div> : <CodeArea label={`${path} as JSON`} text={text} start={start} onChange={setText} onSaveKey={save} />}
-      <div className="foot">
-        {error ? <span className="chip bad">invalid JSON</span> : <span className="chip ok">valid</span>}
-        <span className="faint mono ell" style={{ fontSize: 11 }}>{error || "Console writes skip your rules."}</span>
-        <span className="spacer"></span>
-        <button className="btn danger" onClick={() => setConfirm(true)}>Delete</button>
-        <button className="btn" disabled={text === start} onClick={() => setText(start)}>Revert</button>
-        <button className="btn primary" disabled={!!error || text === start} onClick={save}>Save</button>
-      </div>
+    <>
+      {value.data === undefined ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{path}</CardTitle>
+          </CardHeader>
+          {value.error ? <Empty tone="error">{value.error}</Empty> : <Empty>Loading…</Empty>}
+        </Card>
+      ) : (
+        <JsonEditPanel
+          title={path}
+          meta={n !== null && keys(n)}
+          label={`${path} as JSON`}
+          start={JSON.stringify(value.data, null, 2)}
+          note="Console writes skip your rules."
+          onSave={save}
+          onDelete={() => setConfirm(true)}
+        />
+      )}
       {confirm && (
         <Dialog title={`Delete ${path.split("/").pop()}?`} onClose={() => setConfirm(false)}>
           <p>This deletes <span className="mono">/{path}</span> and everything under it. It can't be undone.</p>
@@ -157,7 +151,7 @@ function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; on
           </div>
         </Dialog>
       )}
-    </section>
+    </>
   );
 }
 
@@ -236,10 +230,10 @@ function Rules({ ns, onClose }: { ns: string; onClose: () => void }) {
       <p>Clients and SDKs follow these rules. The console's reads and writes skip them.</p>
       {rules.error ? (
         <p className="err">{rules.error}</p>
+      ) : rules.data === undefined ? (
+        <p className="faint">Loading…</p>
       ) : (
-        <pre className="diff" style={{ margin: 0, whiteSpace: "pre", overflow: "auto", maxHeight: 420 }} aria-label="Rules as JSON">
-          {rules.data === undefined ? "Loading…" : typeof rules.data === "string" ? rules.data : JSON.stringify(rules.data, null, 2)}
-        </pre>
+        <JsonViewer value={rules.data} label="Rules as JSON" className="max-h-[420px] rounded-lg border bg-background" />
       )}
       <div className="acts">
         <button className="btn" onClick={onClose}>Close</button>

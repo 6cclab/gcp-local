@@ -48,11 +48,11 @@ test("lists past the first page with Load more", async ({ page }) => {
 test("saves an edit through the JSON editor, after the Terraform warning", async ({ page }) => {
   await page.goto(url("/projects/my-project/pubsub/projects.topics/orders?projectsId=my-project&tab=json"));
   const editor = page.getByLabel("Topic as JSON");
-  await expect(editor).toHaveValue(/"name": "projects\/my-project\/topics\/orders"/);
+  await expect(editor).toContainText(`"name": "projects/my-project/topics/orders"`);
   // A value of its own on each repeat, so the edit always changes something.
   const retention = `${86400 + 60 * test.info().repeatEachIndex}s`;
-  await editor.fill(JSON.stringify({ ...JSON.parse(await editor.inputValue()), messageRetentionDuration: retention }, null, 2));
-  await expect(page.locator(".foot")).toContainText("messageRetentionDuration changed");
+  await editor.fill(JSON.stringify({ ...JSON.parse(await editor.innerText()), messageRetentionDuration: retention }, null, 2));
+  await expect(page.getByText("messageRetentionDuration changed")).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Save a field Terraform manages?" });
   await expect(dialog).toContainText("google_pubsub_topic.orders");
@@ -110,7 +110,7 @@ test("imports JSON into the Realtime Database, edits a value and downloads it", 
   await expect(notice(page, `Imported 2 keys into /${node}.`)).toBeVisible();
   await page.locator(".tr", { hasText: "u_1041" }).click();
   const editor = page.getByLabel(`${node}/u_1041 as JSON`);
-  await expect(editor).toHaveValue(/"plan": "pro"/);
+  await expect(editor).toContainText(`"plan": "pro"`);
   await editor.fill(JSON.stringify({ name: "Ada", plan: "team" }, null, 2));
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => gcp(page, "database", `/${node}/u_1041/plan.json?ns=my-project`)).toBe("team");

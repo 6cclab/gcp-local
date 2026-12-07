@@ -4,8 +4,12 @@
 // design-studio: local-stack / Console {"screen":"import"}
 
 import { DownloadIcon, FolderIcon, PlusIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { gcp, useFetch } from "../api";
+import { JsonField } from "@/components/code-editor";
+import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { chunks, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields, type FSValue } from "../lib/firestore";
@@ -136,7 +140,7 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
           </label>
           <label className="field">
             <span className="label">fields, as JSON</span>
-            <textarea className="area" value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
+            <JsonField label="fields, as JSON" value={body} onChange={setBody} parseErrors />
           </label>
           <div className="acts">
             <button className="btn" onClick={() => setCreating(false)}>Cancel</button>
@@ -241,25 +245,13 @@ function OpenPath({ go }: { go: (p: string) => void }) {
 function Document({ root, path, go }: { root: string; path: string; go: (p: string) => void }) {
   const doc = useFetch(() => gcp<Doc>("firestore", `${root}/${enc(path)}`), [root, path]);
   const subs = useFetch(() => gcp<{ collectionIds?: string[] }>("firestore", `${root}/${enc(path)}:listCollectionIds`, "POST", {}).then((r) => r.collectionIds ?? []), [root, path]);
-  const start = doc.data ? JSON.stringify(fromFields(doc.data.fields ?? {}), null, 2) : "";
-  const [text, setText] = useState("");
   const [confirm, setConfirm] = useState(false);
-  useEffect(() => setText(start), [start]);
-  let error = "";
-  try {
-    if (text) JSON.parse(text);
-  } catch (e) {
-    error = (e as Error).message;
-  }
-  const save = async () => {
-    try {
-      await gcp("firestore", `${root}/${enc(path)}`, "PATCH", { fields: toFields(JSON.parse(text)) });
-      notify("Saved.");
-      doc.reload();
-    } catch (e) {
-      notify((e as Error).message, true);
-    }
+  const save = async (value: unknown) => {
+    await gcp("firestore", `${root}/${enc(path)}`, "PATCH", { fields: toFields(value as Record<string, unknown>) });
+    notify("Saved.");
+    doc.reload();
   };
+  const updated = doc.data?.updateTime && `updated ${new Date(doc.data.updateTime).toLocaleString()}`;
   const del = async () => {
     setConfirm(false);
     try {
@@ -271,26 +263,26 @@ function Document({ root, path, go }: { root: string; path: string; go: (p: stri
     }
   };
   return (
-    <div className="ed">
-      <section className="panel">
-        <div className="ph">
-          <h2>Fields</h2>
-          <span className="meta">{doc.data?.updateTime && `updated ${new Date(doc.data.updateTime).toLocaleString()}`}</span>
-        </div>
-        {doc.error ? (
-          <div className="empty err">{doc.error}</div>
-        ) : (
-          <textarea className="area" aria-label="Document fields as JSON" style={{ flex: 1, borderRadius: 0, boxShadow: "none" }} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-        )}
-        <div className="foot">
-          {error ? <span className="chip bad">invalid JSON</span> : <span className="chip ok">valid</span>}
-          <span className="faint mono ell" style={{ fontSize: 11 }}>{error || "Whole numbers are saved as integers, others as doubles."}</span>
-          <span className="spacer"></span>
-          <button className="btn danger" onClick={() => setConfirm(true)}>Delete</button>
-          <button className="btn" disabled={text === start} onClick={() => setText(start)}>Revert</button>
-          <button className="btn primary" disabled={!!error || text === start} onClick={save}>Save</button>
-        </div>
-      </section>
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_360px] gap-3">
+      {doc.data ? (
+        <JsonEditPanel
+          title="Fields"
+          meta={updated}
+          label="Document fields as JSON"
+          start={JSON.stringify(fromFields(doc.data.fields ?? {}), null, 2)}
+          object
+          note="Whole numbers are saved as integers, others as doubles."
+          onSave={save}
+          onDelete={() => setConfirm(true)}
+        />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Fields</CardTitle>
+          </CardHeader>
+          {doc.error ? <Empty tone="error">{doc.error}</Empty> : <Empty>Loading…</Empty>}
+        </Card>
+      )}
       <section className="panel">
         <div className="ph"><h2>Subcollections</h2></div>
         {(subs.data ?? []).map((c) => (

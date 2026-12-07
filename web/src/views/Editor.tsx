@@ -5,10 +5,15 @@
 // what Terraform manages.
 
 import { CopyIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { JsonEditPanel } from "@/components/json-edit-panel";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { fieldAt } from "@/lib/jsonsource";
+import { cn } from "@/lib/utils";
 import { useApp } from "../App";
 import type { Type } from "../lib/catalog";
-import { changedFields, changedLines, fieldAtLine, fieldDocs, tokens, validate, type Obj } from "../lib/edit";
+import { changedFields, fieldDocs, validate, type Obj } from "../lib/edit";
 import { drift, hclDiff, type TFResource } from "../lib/terraform";
 import { Dialog, notify } from "../ui";
 
@@ -23,154 +28,50 @@ export function Editor(props: {
   onSave: (after: Obj) => Promise<void>;
 }) {
   const { catalog } = useApp();
-  const startText = useMemo(() => JSON.stringify(props.original, null, 2), [props.original]);
-  const [text, setText] = useState(startText);
-  const [line, setLine] = useState(0);
-  const [busy, setBusy] = useState(false);
-
-  let parsed: Obj | null = null;
-  let parseError = "";
-  try {
-    const v = JSON.parse(text);
-    if (typeof v === "object" && v !== null && !Array.isArray(v)) parsed = v;
-    else parseError = "The resource has to be a JSON object.";
-  } catch (e) {
-    parseError = (e as Error).message;
-  }
-  const problems = parsed ? validate(catalog, props.service, props.schemaName, parsed, props.original) : [];
-  const changed = parsed ? changedFields(props.original, parsed) : [];
+  const start = useMemo(() => JSON.stringify(props.original, null, 2), [props.original]);
+  const [current, setCurrent] = useState("");
   const docs = fieldDocs(catalog, props.service, props.schemaName);
-  const current = fieldAtLine(text, line);
   const isNew = props.saveLabel === "Create";
 
-  const save = async (after: Obj) => {
-    setBusy(true);
-    try {
-      await props.onSave(after);
-    } catch (e) {
-      notify((e as Error).message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const status = parseError ? (
-    <span className="chip bad">invalid JSON</span>
-  ) : problems.length ? (
-    <span className="chip warn">{problems.length === 1 ? "1 problem" : `${problems.length} problems`}</span>
-  ) : (
-    <span className="chip ok">valid</span>
-  );
-  const summary = parseError || problems[0]?.message || (changed.length ? `${changed.join(", ")} changed` : isNew ? "" : "no changes");
-
   return (
-    <div className="ed">
-      <section className="panel">
-        <div className="ph">
-          <h2>{props.title}</h2>
-          <span className="meta">{props.schemaName}</span>
-        </div>
-        <CodeArea
-          label={`${props.title} as JSON`}
-          text={text}
-          start={startText}
-          onChange={setText}
-          onLine={setLine}
-          onSaveKey={() => parsed && !problems.length && !props.blocked && save(parsed)}
-        />
-        <div className="foot">
-          {status}
-          <span className="faint mono ell" style={{ fontSize: 11 }}>{props.blocked || summary}</span>
-          <span className="spacer"></span>
-          <button className="btn" disabled={text === startText} onClick={() => setText(startText)}>Revert</button>
-          <button className="btn primary" disabled={!parsed || problems.length > 0 || busy || !!props.blocked || (!isNew && changed.length === 0)} onClick={() => parsed && save(parsed)}>
-            {props.saveLabel ?? "Save"}
-          </button>
-        </div>
-      </section>
-      <section className="panel">
-        <div className="ph">
-          <h2>Fields</h2>
-          <span className="meta">{props.schemaName}</span>
-        </div>
-        <div className="scroll">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_360px] gap-3">
+      <JsonEditPanel
+        title={props.title}
+        meta={props.schemaName}
+        label={`${props.title} as JSON`}
+        start={start}
+        object
+        validate={(v) => validate(catalog, props.service, props.schemaName, v, props.original)}
+        isUnchanged={(v) => changedFields(props.original, v as Obj).length === 0}
+        saveUnchanged={isNew}
+        note={(v) => {
+          const changed = changedFields(props.original, v as Obj);
+          return changed.length ? `${changed.join(", ")} changed` : isNew ? "" : "no changes";
+        }}
+        blocked={props.blocked}
+        saveLabel={props.saveLabel}
+        onSave={(v) => props.onSave(v as Obj)}
+        onCursor={(pos, text) => setCurrent(fieldAt(text, pos))}
+      />
+      <Card>
+        <CardHeader>
+          <CardTitle>Fields</CardTitle>
+          <CardDescription className="ml-auto">{props.schemaName}</CardDescription>
+        </CardHeader>
+        <CardContent>
           {[...docs].sort((a, b) => Number(b.name === current) - Number(a.name === current)).map((d) => (
-            <div key={d.name} className={"doc" + (d.name === current ? " on" : "")}>
-              <div className="row1">
+            <div key={d.name} className={cn("border-b px-4 py-3", d.name === current && "bg-secondary")}>
+              <div className="flex items-center gap-2 font-mono text-sm">
                 <span>{d.name}</span>
-                <span className="ty">{d.type}</span>
+                <span className="ml-auto text-xs text-faint">{d.type}</span>
               </div>
-              {d.doc && <p>{d.doc.length > 280 ? d.doc.slice(0, 277) + "…" : d.doc}</p>}
+              {d.doc && <p className="mt-1 text-sm text-pretty text-muted-foreground">{d.doc.length > 280 ? d.doc.slice(0, 277) + "…" : d.doc}</p>}
             </div>
           ))}
-          {docs.length === 0 && <div className="empty">The API's docs don't describe this resource's fields.</div>}
-        </div>
-      </section>
+          {docs.length === 0 && <Empty>The API's docs don't describe this resource's fields.</Empty>}
+        </CardContent>
+      </Card>
     </div>
-  );
-}
-
-/** JSON in a text area over its highlighted copy, with line numbers, the
- *  changed lines marked against start, Tab for two spaces and ⌘S to save. */
-export function CodeArea({ label, text, start, onChange, onLine, onSaveKey }: { label: string; text: string; start: string; onChange: (t: string) => void; onLine?: (n: number) => void; onSaveKey?: () => void }) {
-  const [line, setLine] = useState(0);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const lines = text.split("\n");
-  const marks = changedLines(start, text);
-  const onCursor = () => {
-    const el = area.current;
-    if (!el) return;
-    const n = el.value.slice(0, el.selectionStart).split("\n").length - 1;
-    setLine(n);
-    onLine?.(n);
-  };
-  return (
-        <div className="code">
-          <div className="layer" style={{ height: lines.length * 22 + 20 }}>
-            {[...marks].map((n) => (
-              <div key={n} className="bgl" style={{ top: 10 + n * 22 }}></div>
-            ))}
-            <div className="bgl cur" style={{ top: 10 + line * 22 }}></div>
-            <div className="gut">
-              {lines.map((_, i) => (
-                <div key={i} className={marks.has(i) ? "chg" : ""}>{marks.has(i) ? "+" : i + 1}</div>
-              ))}
-            </div>
-            <pre aria-hidden="true">
-              {lines.map((l, i) => (
-                <div key={i}>
-                  {tokens(l).map((t, j) => (
-                    <span key={j} className={t.c}>{t.t}</span>
-                  ))}
-                </div>
-              ))}
-            </pre>
-            <textarea
-              ref={area}
-              aria-label={label}
-              spellCheck={false}
-              value={text}
-              onChange={(e) => {
-                onChange(e.target.value);
-                onCursor();
-              }}
-              onKeyUp={onCursor}
-              onClick={onCursor}
-              onKeyDown={(e) => {
-                if (e.key === "Tab") {
-                  e.preventDefault();
-                  const el = e.currentTarget;
-                  const s = el.selectionStart;
-                  onChange(text.slice(0, s) + "  " + text.slice(el.selectionEnd));
-                  requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
-                }
-                if ((e.metaKey || e.ctrlKey) && e.key === "s") {
-                  e.preventDefault();
-                  onSaveKey?.();
-                }
-              }}
-            />
-          </div>
-        </div>
   );
 }
 

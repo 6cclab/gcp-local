@@ -6,6 +6,7 @@
 import { ChevronDownIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { gcp, proxyURL } from "../api";
+import { JsonField } from "@/components/code-editor";
 import { useApp } from "../App";
 import { duration, eventCall, httpPath, triggerKind, type Call } from "../lib/invoke";
 import { clock, message, resourceFilter, source, withSince, type LogEntry } from "../lib/logs";
@@ -139,7 +140,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
             (kind !== "http" || (method !== "GET" && method !== "DELETE")) && (
               <label className="field">
                 <span className="label">{kind === "http" ? "body" : "data"}</span>
-                <textarea className="area" value={data} onChange={(e) => setData(e.target.value)} spellCheck={false} />
+                <JsonField label={kind === "http" ? "body" : "data"} value={data} onChange={setData} />
               </label>
             )
           )}

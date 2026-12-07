@@ -8,6 +8,7 @@
 import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { awsCall, useFetch } from "../api";
+import { JsonField, JsonViewer } from "@/components/code-editor";
 import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64, type Invoked, type SampleKind, type StreamRecord } from "../lib/actions";
@@ -99,11 +100,17 @@ function Panel({ title, tools, children }: { title: string; tools?: ReactNode; c
   );
 }
 
-function Area({ label, value, onChange, rows }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) {
+/** A text box. json highlights it as JSON; "strict" also underlines syntax
+ *  errors, for a value the API takes only as JSON. */
+function Area({ label, value, onChange, rows, json }: { label: string; value: string; onChange: (v: string) => void; rows?: number; json?: boolean | "strict" }) {
   return (
     <label className="field">
       <span className="label">{label}</span>
-      <textarea className="area" aria-label={label} rows={rows} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
+      {json ? (
+        <JsonField label={label} value={value} onChange={onChange} parseErrors={json === "strict"} />
+      ) : (
+        <textarea className="area" aria-label={label} rows={rows} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} />
+      )}
     </label>
   );
 }
@@ -196,7 +203,7 @@ function Send({ queue }: { queue: string }) {
   return (
     <Panel title="Send a message">
       <div className="form scroll">
-        <Area label="message body" value={body} onChange={setBody} />
+        <Area label="message body" value={body} onChange={setBody} json />
         <Text label="message group (FIFO queues)" value={group} onChange={setGroup} />
         <button className="btn primary block" disabled={busy} onClick={send}>
           Send
@@ -303,7 +310,7 @@ function PublishMessage({ topic }: { topic: string }) {
   return (
     <Panel title="Publish a message">
       <div className="form scroll">
-        <Area label="message" value={message} onChange={setMessage} />
+        <Area label="message" value={message} onChange={setMessage} json />
         <Text label="subject" value={subject} onChange={setSubject} />
         <button className="btn primary block" disabled={busy} onClick={publish}>
           Publish
@@ -436,7 +443,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
       </Panel>
       <Panel title="Add or replace an item">
         <div className="form scroll">
-          <Area label="item" value={draft} onChange={setDraft} />
+          <Area label="item" value={draft} onChange={setDraft} json="strict" />
           <p className="note">Write the attributes with their types, as DynamoDB JSON: {"{"}"id": {"{"}"S": "1"{"}"}{"}"}.</p>
           <button className="btn primary block" onClick={add}>
             Save item
@@ -477,7 +484,7 @@ function InvokeFunction({ name }: { name: string }) {
   return (
     <Panel title="Invoke" tools={<Seg options={samples} value={kind} onChange={pick} />}>
       <div className="form scroll">
-        <Area label="event" value={event} onChange={(v) => { setEvent(v); setKind("own"); }} rows={8} />
+        <Area label="event" value={event} onChange={(v) => { setEvent(v); setKind("own"); }} json="strict" />
         <button className="btn primary block" disabled={busy} onClick={invoke}>
           Invoke
           <PlayIcon />
@@ -487,7 +494,7 @@ function InvokeFunction({ name }: { name: string }) {
             <div>
               <span className={`chip ${result.error ? "bad" : "ok"}`}>{result.error ? result.error : `status ${result.status}`}</span>
             </div>
-            <pre className="entry" aria-label="Function result">{result.payload}</pre>
+            <JsonViewer value={result.payload} label="Function result" className="max-h-[320px] rounded-lg border bg-background" />
             {result.logs.length > 0 && (
               <div aria-label="Function log">
                 {result.logs.map((l, i) => (
