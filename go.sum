@@ -9,6 +9,8 @@ cloud.google.com/go/alloydb v1.33.1 h1:R1sSbm+mQMid3dBF604dR2wuNL87dMBpWEJqyma9H
 cloud.google.com/go/alloydb v1.33.1/go.mod h1:LQ1M5pgEolh9lf6z/25SQtD6pCq8vVcDt3lpmzvQ8is=
 cloud.google.com/go/alloydbconn v1.20.0 h1:Ll3GSOlPsqjmh+NgBhMQKl7qSZQoOxjMbunuC0zRuDY=
 cloud.google.com/go/alloydbconn v1.20.0/go.mod h1:UJC2Yl4yKK/kNoaKM3bZE506FfVuHXfCA/lJTkDXU4c=
+cloud.google.com/go/apikeys v1.10.1 h1:hSqTKDWv9bg5sYmJqPu9NxUxEnOMNY5fYVWvLVmIk4k=
+cloud.google.com/go/apikeys v1.10.1/go.mod h1:5VduQa1R8cu9lFa0ZRUdzerVLWXB4LZV5AyrFCPJpFM=
 cloud.google.com/go/artifactregistry v1.28.1 h1:NEyF9KX/XcJ4BCsGOtljIj+TIpmHonOH1DbSb5s2tYU=
 cloud.google.com/go/artifactregistry v1.28.1/go.mod h1:vb39UEbrny9nePQZEvqDvc9ojlDB7HVnl4uFU7HeoYE=
 cloud.google.com/go/auth v0.24.4 h1:m49juFKXOaeRwmLgcrd3e4hrwqLDe1+4g8fH0EoznUU=
@@ -39,6 +41,8 @@ cloud.google.com/go/dataproc/v2 v2.28.1 h1:0AlNQBHE3v3ySsNdwo5wPeqh5AAQpFOiJe/+0
 cloud.google.com/go/dataproc/v2 v2.28.1/go.mod h1:zo18gw6tEQDijmdmKibpec6Yek9TS0JDwuoF1AiiQus=
 cloud.google.com/go/datastore v1.28.1 h1:GCkYU4fuvoR3WG59AbryDfuHumTq83UIc7KqjfuWZsE=
 cloud.google.com/go/datastore v1.28.1/go.mod h1:M7lcZkdQuiTeiM1R2ZGcItIRGRTMxX5tzHwDGPZKwFY=
+cloud.google.com/go/datastream v1.24.1 h1:eZy4VrxtCEAXdXebauDSSN7SjfuExSQCE/gX2fbVoOU=
+cloud.google.com/go/datastream v1.24.1/go.mod h1:eiVfSxNiB1msfEe99Z4IWppDHazhicwyPN2PwIHJ7mA=
 cloud.google.com/go/eventarc v1.27.1 h1:Wfcfv0AmfLT7/dEqiLNZVIaO4/X2m/7y5HgKBz+vkdI=
 cloud.google.com/go/eventarc v1.27.1/go.mod h1:n0sJplVRL28pQLNOswt1hWbb46LBsa7j4muMwXBiryU=
 cloud.google.com/go/firestore v1.29.2 h1:sZ837QNitckne/qSWymsrO75kgtbbR2lcMINLv8nZgs=
@@ -53,10 +57,14 @@ cloud.google.com/go/logging v1.21.1 h1:fvlcl/l7d4b0f3T5Y7u37GeDEPeDEKXN/y/Xs+Klu
 cloud.google.com/go/logging v1.21.1/go.mod h1:SntfPM/4mHzQEd/LiOO9/IUclKaucFHLemeLBk/mcsA=
 cloud.google.com/go/longrunning v1.5.0 h1:aGonu6LHQl38DyozLs2jxGieI4Ixk+7GTnmHVcHt8zA=
 cloud.google.com/go/longrunning v1.5.0/go.mod h1:vjM1U85ZQuTv8lJoUBSA44HLWvM6BBFeaSJYGFF1Q00=
+cloud.google.com/go/memorystore v1.9.0 h1:zgOYis9m7IGAY9TqtYIDS6NgCptYhPQcfRL8rQKag3I=
+cloud.google.com/go/memorystore v1.9.0/go.mod h1:fflaakcbBpfKrXs7AIVDz7dKuFPA31mVKmI6IlJfeJk=
 cloud.google.com/go/monitoring v1.32.1 h1:DzNqsbCCyMJ+Oq+McBHaR5qqqxCvdNCIgfJug/YM0Ys=
 cloud.google.com/go/monitoring v1.32.1/go.mod h1:JkJhVXtTcGh6KQuvProJ9olvu2p37Ay29CinCDFKHHg=
 cloud.google.com/go/networkconnectivity v1.31.0 h1:PQurjFhQNIFbN1nqYt0Nf43zAxzq/nD9yQ89ws6C5Oc=
 cloud.google.com/go/networkconnectivity v1.31.0/go.mod h1:uNAq7NaCN7OcXDW4Ozt+h3Cu8VE0Fg+Udtglb8/FfqM=
+cloud.google.com/go/osconfig v1.24.1 h1:uBxsE4kAlGf++PYciUd7pin+XNS0gnwe+2L3m4RfBDA=
+cloud.google.com/go/osconfig v1.24.1/go.mod h1:U3YyRnGGuLAHp80flWyuVIQuVLLuOly+gRxfKiQwZYM=
 cloud.google.com/go/pubsub/v2 v2.9.0 h1:n0obETiU+DSIjNFBZx72sFaW9di18ZMgPN9SDYq7o2Q=
 cloud.google.com/go/pubsub/v2 v2.9.0/go.mod h1:OaymNdZYwo89Xow5XC3unXn9VknMq/+AbLJO7dwRsdc=
 cloud.google.com/go/redis v1.29.0 h1:AoJGdFMQob09WpEzDl+k+RTsbe9Nnq3jkNBnXBBRV2I=

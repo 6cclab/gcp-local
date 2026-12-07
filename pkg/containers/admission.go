@@ -130,7 +130,7 @@ func (p *Pool) acquire(ctx context.Context, key string, r Request, warm bool) (*
 
 func (p *Pool) start(ctx context.Context, key string, g *group, inst *instance, r Request) (*instance, error) {
 	started := p.now()
-	ctx, cancel := context.WithTimeout(ctx, p.coldStart())
+	ctx, cancel := context.WithTimeout(ctx, max(p.coldStart(), r.StartupTimeout))
 	defer cancel()
 	start := r.Start
 	if start == nil {

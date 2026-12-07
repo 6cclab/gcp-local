@@ -21,6 +21,11 @@ func TestDatabaseFlagArguments(t *testing.T) {
 		{"duplicate", "POSTGRES_16", []any{flag("work_mem", "4096"), flag("work_mem", "4096")}, nil},
 		{"boolean", "MYSQL_8_0", []any{flag("slow_query_log", "yes")}, nil},
 		{"string", "MYSQL_5_7", []any{flag("character_set_server", "utf8mb4;sh")}, nil},
+		{"logical decoding", "POSTGRES_15", []any{flag("cloudsql.logical_decoding", "on"), flag("log_connections", "on")}, []string{"-c", "wal_level=logical", "-c", "log_connections=on"}},
+		{"logical decoding off", "POSTGRES_15", []any{flag("cloudsql.logical_decoding", "off")}, []string{}},
+		{"free string", "MYSQL_8_0", []any{flag("default_time_zone", "+00:00"), flag("collation_server", "utf8mb4_unicode_ci")}, []string{"--default_time_zone=+00:00", "--collation_server=utf8mb4_unicode_ci"}},
+		{"free string with a space", "MYSQL_8_0", []any{flag("default_time_zone", "+00:00 --skip-grant-tables")}, nil},
+		{"packet size", "MYSQL_8_0", []any{flag("max_allowed_packet", "1073741824"), flag("binlog_row_image", "full")}, []string{"--max_allowed_packet=1073741824", "--binlog_row_image=full"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := flagArguments(test.version, test.flags)
@@ -30,7 +35,7 @@ func TestDatabaseFlagArguments(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !reflect.DeepEqual(got, test.want) {
+			if err != nil || (len(got) > 0 || len(test.want) > 0) && !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("got %v, %v; want %v", got, err, test.want)
 			}
 		})

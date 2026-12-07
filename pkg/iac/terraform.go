@@ -70,6 +70,11 @@ var emulated = map[string]struct{ service, path string }{
 	"billing_budgets_custom_endpoint":         {"gateway", "/billing_budgets/v1/"},
 	"core_billing_custom_endpoint":            {"gateway", "/core_billing/v1/"},
 	"certificate_manager_custom_endpoint":     {"gateway", "/certificate_manager/v1/"},
+	"apikeys_custom_endpoint":                 {"gateway", "/apikeys/v2/"}, // DCL appends projects/… straight to it
+	"memorystore_custom_endpoint":             {"gateway", "/memorystore/v1/"},
+	"os_config_custom_endpoint":               {"gateway", "/os_config/v1/"},
+	"datastream_custom_endpoint":              {"gateway", "/datastream/v1/"},
+	"service_networking_custom_endpoint":      {"gateway", "/service_networking/v1/"},
 	"vpc_access_custom_endpoint":              {"gateway", "/vpc_access/v1/"},
 	"network_connectivity_custom_endpoint":    {"gateway", "/network_connectivity/v1/"},
 	"network_connectivityv1_custom_endpoint":  {"gateway", "/network_connectivityv1/v1/"},
