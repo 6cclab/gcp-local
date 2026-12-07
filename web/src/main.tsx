@@ -7,13 +7,20 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/chakra-petch/500.css";
 import "./styles.css";
+import { LucideProvider } from "lucide-react";
+import { Toaster } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
-import { ToastProvider } from "./ui";
 
+// Every icon is drawn at the console's 1.75 stroke.
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ToastProvider>
-      <App />
-    </ToastProvider>
+    <LucideProvider strokeWidth={1.75}>
+      <TooltipProvider>
+        <Toaster>
+          <App />
+        </Toaster>
+      </TooltipProvider>
+    </LucideProvider>
   </StrictMode>,
 );

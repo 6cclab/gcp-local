@@ -5,15 +5,17 @@
 // and change table items, invoke a function, put a Firehose record. Each one
 // is a service operation, run as the account and region the console is in.
 
+import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { awsCall, useFetch } from "../api";
+import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { dynamoValue, fromBase64, invokeInput, invokeResult, itemColumns, itemKey, parseObject, putRecordInput, sampleEvent, shardIteratorInput, streamRecords, toBase64, type Invoked, type SampleKind, type StreamRecord } from "../lib/actions";
 import type { Params, Type } from "../lib/catalog";
 import type { Obj } from "../lib/edit";
 import { clock } from "../lib/logs";
 import { encodeText } from "../lib/text";
-import { Icon, Link, Loading, Seg, useToast } from "../ui";
+import { Link, Loading, Seg, notify } from "../ui";
 
 /** The types that have an action panel. */
 const withActions = new Set(["s3/buckets", "s3/objects", "sqs/queues", "sns/topics", "secretsmanager/secrets", "ssm/parameters", "dynamodb/tables", "lambda/functions", "firehose/streams", "kinesis/streams"]);
@@ -34,7 +36,6 @@ export function awsLogGroup(service: string, t: Type, params: Params): string {
 /** Runs an operation as the console's account and region. */
 function useAws() {
   const { scope } = useApp();
-  const toast = useToast();
   if (scope.cloud !== "aws") throw new Error("These actions are for AWS.");
   const run = <T,>(service: string, op: string, body: Obj): Promise<T> => awsCall<T>(scope, service, op, body);
   /** Runs one, toasting its error. */
@@ -42,11 +43,11 @@ function useAws() {
     try {
       return await run<T>(service, op, body);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
       return undefined;
     }
   };
-  return { scope, run, attempt, toast };
+  return { scope, run, attempt };
 }
 
 export function Actions({ service, type: t, params, item }: { service: string; type: Type; params: Params; item: Obj }) {
@@ -120,7 +121,7 @@ function Text({ label, value, onChange, placeholder }: { label: string; value: s
 
 /** Upload a file as an object. */
 function Upload({ bucket }: { bucket: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const { scope } = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [key, setKey] = useState("");
@@ -132,19 +133,19 @@ function Upload({ bucket }: { bucket: string }) {
     const body = toBase64(new Uint8Array(await file.arrayBuffer()));
     const out = await attempt("s3", "PutObject", { Bucket: bucket, Key: name, Body: body, ContentType: file.type });
     setBusy(false);
-    if (out) toast(`Uploaded ${name}.`);
+    if (out) notify(`Uploaded ${name}.`);
   };
   return (
     <Panel title="Upload an object">
       <div className="form scroll">
         <label className="field">
           <span className="label">file</span>
-          <input type="file" aria-label="File to upload" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <Input type="file" aria-label="File to upload" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
         <Text label="key" value={key} onChange={setKey} placeholder={file?.name ?? "folder/name.txt"} />
         <button className="btn primary block" disabled={!file || busy} onClick={upload}>
           Upload
-          <Icon name="upload" />
+          <UploadIcon />
         </button>
         <Link to={{ page: "list", scope, service: "s3", type: "objects", params: { Bucket: bucket } }} className="link">See the objects</Link>
       </div>
@@ -173,7 +174,7 @@ function Download({ bucket, keyName }: { bucket: string; keyName: string }) {
       <div className="form">
         <button className="btn primary block" disabled={busy} onClick={download}>
           Download
-          <Icon name="download" />
+          <DownloadIcon />
         </button>
       </div>
     </Panel>
@@ -182,7 +183,7 @@ function Download({ bucket, keyName }: { bucket: string; keyName: string }) {
 
 /** Send a message to a queue. */
 function Send({ queue }: { queue: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [body, setBody] = useState('{\n  "hello": "world"\n}');
   const [group, setGroup] = useState("");
   const [busy, setBusy] = useState(false);
@@ -190,7 +191,7 @@ function Send({ queue }: { queue: string }) {
     setBusy(true);
     const out = await attempt<{ MessageId: string }>("sqs", "SendMessage", { QueueUrl: queue, MessageBody: body, ...(group ? { MessageGroupId: group } : {}) });
     setBusy(false);
-    if (out) toast(`Sent message ${out.MessageId}.`);
+    if (out) notify(`Sent message ${out.MessageId}.`);
   };
   return (
     <Panel title="Send a message">
@@ -199,7 +200,7 @@ function Send({ queue }: { queue: string }) {
         <Text label="message group (FIFO queues)" value={group} onChange={setGroup} />
         <button className="btn primary block" disabled={busy} onClick={send}>
           Send
-          <Icon name="send" />
+          <SendIcon />
         </button>
       </div>
     </Panel>
@@ -216,7 +217,7 @@ interface QueueMessage {
 /** Receive up to ten messages without hiding them from other readers, and
  *  delete the ones picked. */
 function Receive({ queue }: { queue: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [msgs, setMsgs] = useState<QueueMessage[] | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const receive = async () => {
@@ -233,7 +234,7 @@ function Receive({ queue }: { queue: string }) {
     }
     setMsgs((ms) => (ms ?? []).filter((m) => !gone.has(m.ReceiptHandle)));
     setSel(new Set());
-    if (gone.size) toast(gone.size === 1 ? "Deleted 1 message." : `Deleted ${gone.size} messages.`);
+    if (gone.size) notify(gone.size === 1 ? "Deleted 1 message." : `Deleted ${gone.size} messages.`);
   };
   return (
     <Panel
@@ -243,11 +244,11 @@ function Receive({ queue }: { queue: string }) {
           {sel.size > 0 && <span className="faint mono" style={{ fontSize: 11 }}>{sel.size} selected</span>}
           <button className="btn danger" disabled={sel.size === 0} onClick={remove}>
             Delete
-            <Icon name="trash-2" />
+            <Trash2Icon />
           </button>
           <button className="btn" onClick={receive}>
             Receive
-            <Icon name="download" />
+            <DownloadIcon />
           </button>
         </>
       }
@@ -270,7 +271,7 @@ function Receive({ queue }: { queue: string }) {
                 })
               }
             >
-              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <Icon name="check" size={11} />}</span>
+              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <CheckIcon size={11} />}</span>
               <div style={{ minWidth: 0 }}>
                 <div className="top2">
                   <span>{m.MessageId}</span>
@@ -289,7 +290,7 @@ function Receive({ queue }: { queue: string }) {
 
 /** Publish a message to a topic. */
 function PublishMessage({ topic }: { topic: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [message, setMessage] = useState('{\n  "hello": "world"\n}');
   const [subject, setSubject] = useState("");
   const [busy, setBusy] = useState(false);
@@ -297,7 +298,7 @@ function PublishMessage({ topic }: { topic: string }) {
     setBusy(true);
     const out = await attempt<{ MessageId: string }>("sns", "Publish", { TopicArn: topic, Message: message, ...(subject ? { Subject: subject } : {}) });
     setBusy(false);
-    if (out) toast(`Published message ${out.MessageId}.`);
+    if (out) notify(`Published message ${out.MessageId}.`);
   };
   return (
     <Panel title="Publish a message">
@@ -306,7 +307,7 @@ function PublishMessage({ topic }: { topic: string }) {
         <Text label="subject" value={subject} onChange={setSubject} />
         <button className="btn primary block" disabled={busy} onClick={publish}>
           Publish
-          <Icon name="send" />
+          <SendIcon />
         </button>
       </div>
     </Panel>
@@ -315,7 +316,7 @@ function PublishMessage({ topic }: { topic: string }) {
 
 /** Read a secret's current value, or put a new one. */
 function SecretValue({ secret }: { secret: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [value, setValue] = useState<string | null>(null);
   const [next, setNext] = useState("");
   const get = async () => {
@@ -324,19 +325,19 @@ function SecretValue({ secret }: { secret: string }) {
   };
   const put = async () => {
     if (await attempt("secretsmanager", "PutSecretValue", { SecretId: secret, SecretString: next })) {
-      toast("Saved a new version.");
+      notify("Saved a new version.");
       setNext("");
       setValue(null);
     }
   };
   return (
-    <Panel title="Value" tools={<button className="btn" onClick={get}>Get value<Icon name="download" /></button>}>
+    <Panel title="Value" tools={<button className="btn" onClick={get}>Get value<DownloadIcon /></button>}>
       <div className="form scroll">
         {value !== null && <pre className="entry" aria-label="Secret value">{value}</pre>}
         <Area label="new value" value={next} onChange={setNext} rows={3} />
         <button className="btn primary block" disabled={next === ""} onClick={put}>
           Save value
-          <Icon name="upload" />
+          <UploadIcon />
         </button>
       </div>
     </Panel>
@@ -345,7 +346,7 @@ function SecretValue({ secret }: { secret: string }) {
 
 /** Read a parameter's value (decrypted, for a SecureString), or set a new one. */
 function ParameterValue({ name, type }: { name: string; type: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [value, setValue] = useState<string | null>(null);
   const [next, setNext] = useState("");
   const get = async () => {
@@ -354,19 +355,19 @@ function ParameterValue({ name, type }: { name: string; type: string }) {
   };
   const put = async () => {
     if (await attempt("ssm", "PutParameter", { Name: name, Value: next, Type: type, Overwrite: true })) {
-      toast("Saved the value.");
+      notify("Saved the value.");
       setNext("");
       setValue(null);
     }
   };
   return (
-    <Panel title="Value" tools={<button className="btn" onClick={get}>Get value<Icon name="download" /></button>}>
+    <Panel title="Value" tools={<button className="btn" onClick={get}>Get value<DownloadIcon /></button>}>
       <div className="form scroll">
         {value !== null && <pre className="entry" aria-label="Parameter value">{value}</pre>}
         <Area label="new value" value={next} onChange={setNext} rows={3} />
         <button className="btn primary block" disabled={next === ""} onClick={put}>
           Save value
-          <Icon name="upload" />
+          <UploadIcon />
         </button>
       </div>
     </Panel>
@@ -375,7 +376,7 @@ function ParameterValue({ name, type }: { name: string; type: string }) {
 
 /** A table's items: scan the first 25, add one, delete the ones picked. */
 function Items({ table, keySchema }: { table: string; keySchema?: { AttributeName: string }[] }) {
-  const { scope, run, attempt, toast } = useAws();
+  const { scope, run, attempt } = useAws();
   const items = useFetch(() => run<{ Items?: Obj[]; Count?: number }>("dynamodb", "Scan", { TableName: table, Limit: 25 }), [table, JSON.stringify(scope)]);
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [draft, setDraft] = useState('{\n  "id": { "S": "1" }\n}');
@@ -385,17 +386,17 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
   const add = async () => {
     const parsed = parseObject(draft);
     if (!parsed.value) {
-      toast(parsed.error ?? "That isn't JSON.", true);
+      notify(parsed.error ?? "That isn't JSON.", true);
       return;
     }
     if (await attempt("dynamodb", "PutItem", { TableName: table, Item: parsed.value })) {
-      toast("Saved the item.");
+      notify("Saved the item.");
       items.reload();
     }
   };
   const remove = async () => {
     for (const i of sel) await attempt("dynamodb", "DeleteItem", { TableName: table, Key: itemKey(keySchema, rows[i]) });
-    toast(sel.size === 1 ? "Deleted 1 item." : `Deleted ${sel.size} items.`);
+    notify(sel.size === 1 ? "Deleted 1 item." : `Deleted ${sel.size} items.`);
     items.reload();
   };
   const grid = `14px ${cols.map(() => "minmax(0,1fr)").join(" ")}`;
@@ -408,10 +409,10 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
             <span className="faint mono" style={{ fontSize: 11 }}>first 25 items</span>
             <button className="btn danger" disabled={sel.size === 0} onClick={remove}>
               Delete
-              <Icon name="trash-2" />
+              <Trash2Icon />
             </button>
             <button className="btn" onClick={items.reload} title="Refresh">
-              <Icon name="refresh-cw" />
+              <RefreshCwIcon />
             </button>
           </>
         }
@@ -426,7 +427,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
           )}
           {rows.map((r, i) => (
             <div key={i} className={"tr click" + (sel.has(i) ? " sel" : "")} style={{ gridTemplateColumns: grid }} onClick={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; })}>
-              <span className={"box" + (sel.has(i) ? " on" : "")} role="checkbox" aria-checked={sel.has(i)}>{sel.has(i) && <Icon name="check" size={11} />}</span>
+              <span className={"box" + (sel.has(i) ? " on" : "")} role="checkbox" aria-checked={sel.has(i)}>{sel.has(i) && <CheckIcon size={11} />}</span>
               {cols.map((c) => <span key={c} className="mono ell">{dynamoValue(r[c])}</span>)}
             </div>
           ))}
@@ -439,7 +440,7 @@ function Items({ table, keySchema }: { table: string; keySchema?: { AttributeNam
           <p className="note">Write the attributes with their types, as DynamoDB JSON: {"{"}"id": {"{"}"S": "1"{"}"}{"}"}.</p>
           <button className="btn primary block" onClick={add}>
             Save item
-            <Icon name="plus" />
+            <PlusIcon />
           </button>
         </div>
       </Panel>
@@ -451,7 +452,7 @@ const samples: [SampleKind | "own", string][] = [["own", "Your event"], ["s3", "
 
 /** Invoke a function with an event, and show what it returned and logged. */
 function InvokeFunction({ name }: { name: string }) {
-  const { scope, attempt, toast } = useAws();
+  const { scope, attempt } = useAws();
   const [kind, setKind] = useState<SampleKind | "own">("own");
   const [event, setEvent] = useState("{}");
   const [busy, setBusy] = useState(false);
@@ -465,7 +466,7 @@ function InvokeFunction({ name }: { name: string }) {
     try {
       input = invokeInput(name, event);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
       return;
     }
     setBusy(true);
@@ -479,7 +480,7 @@ function InvokeFunction({ name }: { name: string }) {
         <Area label="event" value={event} onChange={(v) => { setEvent(v); setKind("own"); }} rows={8} />
         <button className="btn primary block" disabled={busy} onClick={invoke}>
           Invoke
-          <Icon name="play" />
+          <PlayIcon />
         </button>
         {result && (
           <div className="stack">
@@ -506,14 +507,14 @@ function InvokeFunction({ name }: { name: string }) {
 
 /** Put one record on a delivery stream. */
 function PutRecord({ stream }: { stream: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [data, setData] = useState('{"hello":"world"}\n');
   const [busy, setBusy] = useState(false);
   const put = async () => {
     setBusy(true);
     const out = await attempt<{ RecordId: string }>("firehose", "PutRecord", { DeliveryStreamName: stream, Record: { Data: encodeText(data) } });
     setBusy(false);
-    if (out) toast(`Sent record ${out.RecordId}.`);
+    if (out) notify(`Sent record ${out.RecordId}.`);
   };
   return (
     <Panel title="Send a record">
@@ -521,7 +522,7 @@ function PutRecord({ stream }: { stream: string }) {
         <Area label="data" value={data} onChange={setData} />
         <button className="btn primary block" disabled={busy} onClick={put}>
           Send record
-          <Icon name="send" />
+          <SendIcon />
         </button>
       </div>
     </Panel>
@@ -530,7 +531,7 @@ function PutRecord({ stream }: { stream: string }) {
 
 /** Put one record on a Kinesis stream. */
 function PutStreamRecord({ stream }: { stream: string }) {
-  const { attempt, toast } = useAws();
+  const { attempt } = useAws();
   const [key, setKey] = useState("");
   const [data, setData] = useState('{"hello":"world"}');
   const [busy, setBusy] = useState(false);
@@ -538,7 +539,7 @@ function PutStreamRecord({ stream }: { stream: string }) {
     setBusy(true);
     const out = await attempt<{ ShardId: string }>("kinesis", "PutRecord", putRecordInput(stream, key, data));
     setBusy(false);
-    if (out) toast(`Sent record to ${out.ShardId}.`);
+    if (out) notify(`Sent record to ${out.ShardId}.`);
   };
   return (
     <Panel title="Send a record">
@@ -547,7 +548,7 @@ function PutStreamRecord({ stream }: { stream: string }) {
         <Area label="data" value={data} onChange={setData} />
         <button className="btn primary block" disabled={busy || key === ""} onClick={put}>
           Send record
-          <Icon name="send" />
+          <SendIcon />
         </button>
       </div>
     </Panel>
@@ -557,7 +558,7 @@ function PutStreamRecord({ stream }: { stream: string }) {
 /** Read the records a stream holds, shard by shard (the first ten), from the
  *  oldest one kept. */
 function StreamRecords({ stream }: { stream: string }) {
-  const { run, toast } = useAws();
+  const { run } = useAws();
   const [rows, setRows] = useState<StreamRecord[] | null>(null);
   const read = async () => {
     try {
@@ -570,7 +571,7 @@ function StreamRecords({ stream }: { stream: string }) {
       }
       setRows(all);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -579,7 +580,7 @@ function StreamRecords({ stream }: { stream: string }) {
       tools={
         <button className="btn" onClick={read}>
           Read
-          <Icon name="download" />
+          <DownloadIcon />
         </button>
       }
     >

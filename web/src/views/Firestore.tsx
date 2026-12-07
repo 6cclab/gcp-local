@@ -3,11 +3,13 @@
 // design-studio: local-stack / Console {"screen":"documents"}
 // design-studio: local-stack / Console {"screen":"import"}
 
+import { DownloadIcon, FolderIcon, PlusIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { gcp, useFetch } from "../api";
+import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { chunks, exportDocs, fromFields, importDocs, importSummary, newDocId, plural, toFields, type FSValue } from "../lib/firestore";
-import { Dialog, Icon, Link, navigate, useToast } from "../ui";
+import { Dialog, Link, navigate, notify } from "../ui";
 import { Work } from "./Resources";
 
 interface Doc {
@@ -53,7 +55,6 @@ function enc(path: string) {
 
 /** The collections at the root, or a collection's documents. */
 function Collection({ root, name, path, go }: { root: string; name: string; path: string; go: (p: string) => void }) {
-  const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [id, setId] = useState("");
@@ -65,10 +66,10 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
       const fields = toFields(JSON.parse(body));
       await gcp("firestore", `${root}/${enc(path)}/${encodeURIComponent(id)}`, "PATCH", { fields });
       setCreating(false);
-      toast(`Wrote ${id}.`);
+      notify(`Wrote ${id}.`);
       go(`${path}/${id}`);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -77,30 +78,30 @@ function Collection({ root, name, path, go }: { root: string; name: string; path
         <h2>{path ? "Documents" : "Collections"}</h2>
         {path && docs.data && <span className="faint mono" style={{ fontSize: 11 }}>{docs.data.length === 300 ? "first 300 documents" : plural(docs.data.length)}</span>}
         <span className="spacer"></span>
-        <button className="btn" onClick={() => { cols.reload(); docs.reload(); }} title="Refresh"><Icon name="refresh-cw" /></button>
+        <button className="btn" onClick={() => { cols.reload(); docs.reload(); }} title="Refresh"><RefreshCwIcon /></button>
         {path && (
-          <button className="btn" onClick={() => download(root, path).catch((e) => toast((e as Error).message, true))} title="Download this collection's documents as JSON">
+          <button className="btn" onClick={() => download(root, path).catch((e) => notify((e as Error).message, true))} title="Download this collection's documents as JSON">
             Download JSON
-            <Icon name="download" />
+            <DownloadIcon />
           </button>
         )}
         {path && (
           <button className="btn" onClick={() => setImporting(true)}>
             Import JSON
-            <Icon name="upload" />
+            <UploadIcon />
           </button>
         )}
         {path && (
           <button className="btn primary" onClick={() => setCreating(true)}>
             Add document
-            <Icon name="plus" />
+            <PlusIcon />
           </button>
         )}
       </div>
       <div className="table scroll">
         {(cols.data ?? []).map((c) => (
           <div key={c} className="tr click" style={{ gridTemplateColumns: "20px 1fr" }} onClick={() => go(c)}>
-            <Icon name="folder" size={14} />
+            <FolderIcon size={14} />
             <span className="mono">{c}</span>
           </div>
         ))}
@@ -168,7 +169,6 @@ async function download(root: string, path: string) {
 /** Writes the documents in a JSON file to a collection, 500 to a commit
  *  (Firestore's limit). Each commit is all or nothing. */
 function Import({ root, name, path, onClose, onDone }: { root: string; name: string; path: string; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
   const [parsed, setParsed] = useState<{ docs: [string, Record<string, unknown>][]; summary: string } | { error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const choose = async (f: File | null) => {
@@ -193,10 +193,10 @@ function Import({ root, name, path, onClose, onDone }: { root: string; name: str
         await gcp("firestore", `${root}:commit`, "POST", { writes });
         done += batch.length;
       }
-      toast(`Imported ${plural(done)} into ${path}.`);
+      notify(`Imported ${plural(done)} into ${path}.`);
       onDone();
     } catch (e) {
-      toast(done ? `Imported ${done} of ${plural(docs.length)}, then: ${(e as Error).message}` : (e as Error).message, true);
+      notify(done ? `Imported ${done} of ${plural(docs.length)}, then: ${(e as Error).message}` : (e as Error).message, true);
       if (done) onDone();
     } finally {
       setBusy(false);
@@ -207,7 +207,7 @@ function Import({ root, name, path, onClose, onDone }: { root: string; name: str
       <p>Choose a JSON file with an object keyed by document ID, or an array of documents to give new IDs.</p>
       <label className="field">
         <span className="label">JSON file</span>
-        <input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+        <Input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
       </label>
       {parsed && "error" in parsed && <p className="err">{parsed.error}</p>}
       {parsed && "docs" in parsed && (
@@ -239,7 +239,6 @@ function OpenPath({ go }: { go: (p: string) => void }) {
 
 /** One document: its fields as JSON, saved whole; its subcollections. */
 function Document({ root, path, go }: { root: string; path: string; go: (p: string) => void }) {
-  const toast = useToast();
   const doc = useFetch(() => gcp<Doc>("firestore", `${root}/${enc(path)}`), [root, path]);
   const subs = useFetch(() => gcp<{ collectionIds?: string[] }>("firestore", `${root}/${enc(path)}:listCollectionIds`, "POST", {}).then((r) => r.collectionIds ?? []), [root, path]);
   const start = doc.data ? JSON.stringify(fromFields(doc.data.fields ?? {}), null, 2) : "";
@@ -255,20 +254,20 @@ function Document({ root, path, go }: { root: string; path: string; go: (p: stri
   const save = async () => {
     try {
       await gcp("firestore", `${root}/${enc(path)}`, "PATCH", { fields: toFields(JSON.parse(text)) });
-      toast("Saved.");
+      notify("Saved.");
       doc.reload();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const del = async () => {
     setConfirm(false);
     try {
       await gcp("firestore", `${root}/${enc(path)}`, "DELETE");
-      toast(`Deleted ${path}.`);
+      notify(`Deleted ${path}.`);
       go(path.split("/").slice(0, -1).join("/"));
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -296,7 +295,7 @@ function Document({ root, path, go }: { root: string; path: string; go: (p: stri
         <div className="ph"><h2>Subcollections</h2></div>
         {(subs.data ?? []).map((c) => (
           <div key={c} className="tr click" style={{ gridTemplateColumns: "20px 1fr" }} onClick={() => go(`${path}/${c}`)}>
-            <Icon name="folder" size={14} />
+            <FolderIcon size={14} />
             <span className="mono">{c}</span>
           </div>
         ))}

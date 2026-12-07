@@ -3,6 +3,7 @@
 // the cloud picker, the scope picker (a project for GCP, an account and a
 // region for AWS) and the rail; and the router.
 
+import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, CloudIcon, FileCode2Icon, FlameIcon, LayersIcon, LayoutGridIcon, ListTreeIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
@@ -11,7 +12,7 @@ import { regionOptions } from "./lib/regions";
 import { awsScope, gcpScope, href, parse, type Route, type Scope } from "./lib/routes";
 import { meta, serviceMeta } from "./lib/services";
 import type { TFResource } from "./lib/terraform";
-import { Command, Icon, Link, navigate, useLocation } from "./ui";
+import { Command, Link, navigate, useLocation } from "./ui";
 import { Overview } from "./views/Overview";
 import { ServicePage, ResourceList, NewResource } from "./views/Resources";
 import { ResourcePage } from "./views/Resource";
@@ -97,7 +98,7 @@ export function App() {
       <div className="logo">
         <Link to={{ page: "home", cloud }} title="All projects and accounts">
           <span>
-            <Icon name="layers" size={17} />
+            <LayersIcon size={17} />
           </span>
         </Link>
       </div>
@@ -108,7 +109,7 @@ export function App() {
       ) : (
       <header className="top">
         <button className="search" onClick={() => setPalette(true)} aria-label="Search services and resource types">
-          <Icon name="search" />
+          <SearchIcon />
           <span className="grow" style={{ textAlign: "left" }}>
             Search services and resources
           </span>
@@ -135,14 +136,14 @@ export function App() {
         {scope &&
           (
             [
-              ["overview", "layout-grid", "Overview", { page: "overview", scope }],
-              ["resources", "boxes", "Resources", { page: "service", scope, service: first }],
-              ["logs", "scroll-text", "Logs", { page: "logs", scope, filter: "" }],
-              ["terraform", "file-code-2", "Terraform", { page: "terraform", scope }],
-            ] as [string, string, string, Route][]
-          ).map(([id, icon, label, to]) => (
+              ["overview", LayoutGridIcon, "Overview", { page: "overview", scope }],
+              ["resources", BoxesIcon, "Resources", { page: "service", scope, service: first }],
+              ["logs", ScrollTextIcon, "Logs", { page: "logs", scope, filter: "" }],
+              ["terraform", FileCode2Icon, "Terraform", { page: "terraform", scope }],
+            ] as [string, LucideIcon, string, Route][]
+          ).map(([id, RailIcon, label, to]) => (
             <Link key={id} to={to} className={id === area ? "on" : ""} title={label}>
-              <Icon name={icon} size={17} />
+              <RailIcon size={17} />
             </Link>
           ))}
       </nav>
@@ -226,7 +227,7 @@ function Menu({ label, items, current, onPick }: { label: string; items: string[
     <div className="pick">
       <button className="btn mono" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label}>
         {current}
-        <Icon name="chevrons-up-down" />
+        <ChevronsUpDownIcon />
       </button>
       {open && (
         <div className="menu" role="menu">
@@ -277,10 +278,10 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
     <div className="pick">
       <button className="btn cloudbtn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Cloud">
         <span className={`ct ${cloud}`}>
-          <Icon name="cloud" />
+          <CloudIcon />
         </span>
         {cloudNames[cloud].title}
-        <Icon name="chevrons-up-down" />
+        <ChevronsUpDownIcon />
       </button>
       {open && (
         <div className="menu clouds" role="menu">
@@ -292,7 +293,7 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
           {clouds.error && <div className="err">{clouds.error}</div>}
           <div className="msep"></div>
           <Link to={{ page: "home", cloud }} className="mfoot">
-            <Icon name="layout-grid" size={14} />
+            <LayoutGridIcon size={14} />
             All projects and accounts
           </Link>
         </div>
@@ -304,7 +305,7 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
 function CloudRow({ c }: { c: CloudInfo }) {
   const tile = (
     <span className={`ct ${c.name}${c.running ? "" : " dim"}`}>
-      <Icon name="cloud" />
+      <CloudIcon />
     </span>
   );
   if (c.running) {
@@ -316,7 +317,7 @@ function CloudRow({ c }: { c: CloudInfo }) {
           <span className="cs">{cloudWhere(c)}</span>
         </span>
         <span className="end">
-          <Icon name={c.current ? "check" : "arrow-up-right"} size={15} />
+          {c.current ? <CheckIcon size={15} /> : <ArrowUpRightIcon size={15} />}
         </span>
       </a>
     );
@@ -342,7 +343,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
-    const out: { label: string; hint: string; icon: string; to: Route }[] = [];
+    const out: { label: string; hint: string; icon: LucideIcon; to: Route }[] = [];
     for (const s of catalog.services) {
       const m = meta(s.name);
       out.push({ label: m.title, hint: m.api, icon: m.icon, to: { page: "service", scope, service: s.name } });
@@ -351,9 +352,9 @@ function Palette({ onClose }: { onClose: () => void }) {
         out.push({ label: `${m.title}: ${t.name}`, hint: t.key, icon: m.icon, to: { page: "list", scope, service: s.name, type: t.key, params: {} } });
       }
     }
-    if (cloud === "gcp") out.push({ label: "Firestore: documents", hint: "documents", icon: "flame", to: { page: "documents", scope, database: "(default)", path: "" } });
-    if (cloud === "gcp") out.push({ label: "Realtime Database: data", hint: "database", icon: "list-tree", to: { page: "realtime", scope, instance: "", path: "", key: "" } });
-    out.push({ label: "Logs", hint: cloud === "gcp" ? "logging" : "logs", icon: "scroll-text", to: { page: "logs", scope, filter: "" } });
+    if (cloud === "gcp") out.push({ label: "Firestore: documents", hint: "documents", icon: FlameIcon, to: { page: "documents", scope, database: "(default)", path: "" } });
+    if (cloud === "gcp") out.push({ label: "Realtime Database: data", hint: "database", icon: ListTreeIcon, to: { page: "realtime", scope, instance: "", path: "", key: "" } });
+    out.push({ label: "Logs", hint: cloud === "gcp" ? "logging" : "logs", icon: ScrollTextIcon, to: { page: "logs", scope, filter: "" } });
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return out.filter((i) => words.every((w) => (i.label + " " + i.hint).toLowerCase().includes(w))).slice(0, 12);
   }, [catalog, scope, cloud, q]);
@@ -385,7 +386,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         <div className="scroll" style={{ padding: "0 6px 6px" }}>
           {items.map((i, n) => (
             <div key={i.label} className={"si" + (n === sel ? " on" : "")} onClick={() => go(n)} onMouseEnter={() => setSel(n)}>
-              <Icon name={i.icon} />
+              <i.icon />
               <span className="ell">{i.label}</span>
               <span className="n">{i.hint}</span>
             </div>

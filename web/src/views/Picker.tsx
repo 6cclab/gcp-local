@@ -3,10 +3,11 @@
 // design-studio: local-stack / Console {"screen":"home"}
 // design-studio: local-stack / Console {"screen":"home-aws-off"}
 
+import { Building2Icon, ChevronRightIcon, CloudIcon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useFetch } from "../api";
 import { cardMatches, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
-import { Command, Icon, navigate } from "../ui";
+import { Command, navigate } from "../ui";
 
 export function Picker() {
   const clouds = useFetch(() => api<CloudInfo[]>("clouds"), []);
@@ -21,7 +22,7 @@ export function Picker() {
     <main className="home">
       <div className="home-in">
         <label className="hsearch">
-          <Icon name="search" size={15} />
+          <SearchIcon size={15} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects and accounts" aria-label="Search projects and accounts" autoFocus />
         </label>
         {(clouds.data ?? []).map((c) => (
@@ -42,7 +43,7 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
     <section className="hg" aria-label={c.title}>
       <div className="hgh">
         <span className={`ct ${c.name}${c.running ? "" : " dim"}`}>
-          <Icon name="cloud" />
+          <CloudIcon />
         </span>
         <span className="hn">{c.title}</span>
         {c.running ? (
@@ -96,13 +97,13 @@ function Card({ c, card }: { c: CloudInfo; card: ScopeCard }) {
         navigate(url.pathname);
       }}
     >
-      <span className={`av ${c.name}`}>{c.name === "gcp" ? card.name[0].toUpperCase() : <Icon name="building-2" size={18} />}</span>
+      <span className={`av ${c.name}`}>{c.name === "gcp" ? card.name[0].toUpperCase() : <Building2Icon size={18} />}</span>
       <span className="cx">
         <span className="nm">{card.name}</span>
         <span className="csub">{card.sub}</span>
       </span>
       <span className="go">
-        <Icon name="chevron-right" size={16} />
+        <ChevronRightIcon size={16} />
       </span>
     </a>
   );

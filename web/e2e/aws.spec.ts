@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { notice } from "./notice";
 
 const scope = "/accounts/000000000000/regions/us-east-1";
 const url = (path: string) => process.env.AWS_CONSOLE_URL + scope + path;
@@ -26,14 +27,14 @@ test("creates a queue, sends a message and receives it", async ({ page }) => {
   await page.getByRole("link", { name: "Create" }).click();
   await page.getByLabel("Queue as JSON").fill(JSON.stringify({ QueueName: queue }, null, 2));
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Created.");
+  await expect(notice(page, "Created.")).toBeVisible();
   const row = page.locator(".tr", { hasText: queue });
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.getByRole("heading", { name: queue })).toBeVisible();
   await page.getByLabel("message body").fill(`order ${suffix()}`);
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Sent message");
+  await expect(notice(page, /^Sent message /)).toBeVisible();
   await page.getByRole("button", { name: "Receive" }).click();
   await expect(page.locator(".msg pre")).toHaveText(`order ${suffix()}`);
 });
@@ -47,7 +48,7 @@ test("edits a bucket setting in place", async ({ page }) => {
   await page.getByLabel("Status", { exact: true }).fill("Enabled");
   await page.getByLabel("Status", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(notice(page, "Saved.")).toBeVisible();
   expect(await call(page, "s3", "GetBucketVersioning", { Bucket: bucket })).toMatchObject({ Status: "Enabled" });
 });
 

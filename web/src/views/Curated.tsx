@@ -3,6 +3,7 @@
 // messages, publishing to a topic, a secret's versions, a job's runs, a
 // BigQuery dataset's queries, a table's rows and an alert policy's incidents.
 
+import { CheckIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 import { api, gcp, useFetch } from "../api";
 import { useApp } from "../App";
@@ -10,7 +11,7 @@ import { type Field, type Row as BQRow, resultTable, rowCount } from "../lib/big
 import type { Params } from "../lib/catalog";
 import { clock, when } from "../lib/logs";
 import { decodeText, encodeText, parsePairs } from "../lib/text";
-import { Icon, Link, Loading, useToast } from "../ui";
+import { Link, Loading, notify } from "../ui";
 
 interface Received {
   ackId: string;
@@ -20,7 +21,6 @@ interface Received {
 
 /** Pull and ack a pull subscription's messages. */
 export function Messages({ subscription }: { subscription: string }) {
-  const toast = useToast();
   const [msgs, setMsgs] = useState<Received[] | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const pull = async () => {
@@ -29,17 +29,17 @@ export function Messages({ subscription }: { subscription: string }) {
       setMsgs(res.receivedMessages ?? []);
       setSel(new Set());
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const ack = async () => {
     try {
       await gcp("pubsub", `${subscription}:acknowledge`, "POST", { ackIds: [...sel] });
       setMsgs((m) => (m ?? []).filter((x) => !sel.has(x.ackId)));
-      toast(sel.size === 1 ? "Acked 1 message." : `Acked ${sel.size} messages.`);
+      notify(sel.size === 1 ? "Acked 1 message." : `Acked ${sel.size} messages.`);
       setSel(new Set());
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -50,11 +50,11 @@ export function Messages({ subscription }: { subscription: string }) {
         <span className="spacer"></span>
         <button className="btn" disabled={sel.size === 0} onClick={ack}>
           Ack
-          <Icon name="check" />
+          <CheckIcon />
         </button>
         <button className="btn" onClick={pull}>
           Pull
-          <Icon name="download" />
+          <DownloadIcon />
         </button>
       </div>
       <div className="scroll">
@@ -76,7 +76,7 @@ export function Messages({ subscription }: { subscription: string }) {
                 })
               }
             >
-              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <Icon name="check" size={11} />}</span>
+              <span className={"box" + (on ? " on" : "")} role="checkbox" aria-checked={on}>{on && <CheckIcon size={11} />}</span>
               <div style={{ minWidth: 0 }}>
                 <div className="top2">
                   <span>{m.message.messageId}</span>
@@ -99,7 +99,6 @@ export function Messages({ subscription }: { subscription: string }) {
 
 /** Publish a message to a topic. */
 export function Publish({ topic }: { topic: string }) {
-  const toast = useToast();
   const [data, setData] = useState('{\n  "hello": "world"\n}');
   const [attrs, setAttrs] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,9 +106,9 @@ export function Publish({ topic }: { topic: string }) {
     setBusy(true);
     try {
       const res = await gcp<{ messageIds: string[] }>("pubsub", `${topic}:publish`, "POST", { messages: [{ data: encodeText(data), attributes: parsePairs(attrs) }] });
-      toast(`Published message ${res.messageIds[0]}.`);
+      notify(`Published message ${res.messageIds[0]}.`);
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
@@ -132,7 +131,7 @@ export function Publish({ topic }: { topic: string }) {
         </label>
         <button className="btn primary block" disabled={busy} onClick={publish}>
           Publish
-          <Icon name="send" />
+          <SendIcon />
         </button>
       </div>
     </section>
@@ -147,7 +146,6 @@ interface Version {
 
 /** A secret's versions: add one, and read one's value on request. */
 export function Versions({ secret }: { secret: string }) {
-  const toast = useToast();
   const list = useFetch(() => gcp<{ versions?: Version[] }>("secretmanager", `/v1/${secret}/versions`), [secret]);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [value, setValue] = useState("");
@@ -156,10 +154,10 @@ export function Versions({ secret }: { secret: string }) {
     try {
       const v = await gcp<Version>("secretmanager", `/v1/${secret}:addVersion`, "POST", { payload: { data: encodeText(value) } });
       setValue("");
-      toast(`Added version ${v.name.split("/").pop()}.`);
+      notify(`Added version ${v.name.split("/").pop()}.`);
       list.reload();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const reveal = async (name: string) => {
@@ -172,7 +170,7 @@ export function Versions({ secret }: { secret: string }) {
       const res = await gcp<{ payload: { data: string } }>("secretmanager", `/v1/${name}:access`);
       setShown({ ...shown, [name]: decodeText(res.payload.data) ?? `(binary) ${res.payload.data}` });
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -207,7 +205,7 @@ export function Versions({ secret }: { secret: string }) {
         </label>
         <button className="btn primary block" disabled={!value} onClick={add}>
           Add version
-          <Icon name="plus" />
+          <PlusIcon />
         </button>
       </div>
     </section>
@@ -227,15 +225,14 @@ interface Execution {
 /** Run a Cloud Run job, and its executions. */
 export function JobRuns({ job, params }: { job: string; params: Params }) {
   const { scope } = useApp();
-  const toast = useToast();
   const list = useFetch(() => gcp<{ executions?: Execution[] }>("run", `/v2/${job}/executions`), [job]);
   const run = async () => {
     try {
       await gcp("run", `/v2/${job}:run`, "POST", {});
-      toast("Started an execution.");
+      notify("Started an execution.");
       list.reload();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const id = job.split("/").pop()!;
@@ -244,10 +241,10 @@ export function JobRuns({ job, params }: { job: string; params: Params }) {
       <div className="ph">
         <h2>Executions</h2>
         <span className="spacer"></span>
-        <button className="btn" onClick={list.reload} title="Refresh"><Icon name="refresh-cw" /></button>
+        <button className="btn" onClick={list.reload} title="Refresh"><RefreshCwIcon /></button>
         <button className="btn primary" onClick={run}>
           Run
-          <Icon name="play" />
+          <PlayIcon />
         </button>
       </div>
       <div className="table scroll calls">
@@ -332,7 +329,7 @@ export function Query({ project, dataset }: { project: string; dataset: string }
         </label>
         <button className="btn primary block" disabled={busy} onClick={run}>
           {busy ? "Running…" : "Run query"}
-          <Icon name="play" />
+          <PlayIcon />
         </button>
         {error && <p className="err">{error}</p>}
       </div>
@@ -385,7 +382,7 @@ export function Incidents({ policy }: { policy: string }) {
       <div className="ph">
         <h2>Incidents</h2>
         <span className="spacer"></span>
-        <button className="btn" onClick={() => { list.reload(); outbox.reload(); }} title="Refresh"><Icon name="refresh-cw" /></button>
+        <button className="btn" onClick={() => { list.reload(); outbox.reload(); }} title="Refresh"><RefreshCwIcon /></button>
       </div>
       <div className="table scroll">
         <Loading {...list} />

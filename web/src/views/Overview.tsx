@@ -3,6 +3,7 @@
 // The overview: errors, containers and state on disk over a window; the
 // services; containers by memory; recent log entries.
 
+import { ClockIcon, ContainerIcon, HardDriveIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, gcp, port, useFetch } from "../api";
 import { useApp } from "../App";
@@ -12,7 +13,7 @@ import { containerLabel, countsOf, inWindow, managedCounts, meter, perMinute, si
 import { scopeLabel, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { managedByService, serviceOf } from "../lib/terraform";
-import { Icon, Link, navigate, Seg } from "../ui";
+import { Link, navigate, Seg } from "../ui";
 
 interface MetricsReport {
   samples: Sample[];
@@ -77,18 +78,18 @@ export function Overview() {
 
   const stats = [
     {
-      value: String(errorEntries.length), unit: "", label: `Errors in logs, ${windowText}`, icon: "triangle-alert",
+      value: String(errorEntries.length), unit: "", label: `Errors in logs, ${windowText}`, id: "triangle-alert", icon: TriangleAlertIcon,
       tone: errorEntries.length ? "bad" : "plain", delta: errorEntries.length ? `from ${top}` : "none",
       vals: perMinute(errorEntries.map((e) => e.at), Math.min(minutes, 120), now), stroke: "#f06a72",
       to: { page: "logs" as const, scope, filter: scope.cloud === "aws" ? errorPattern : "severity>=ERROR" },
     },
     {
-      value: String(containers.length), unit: "", label: "Containers running", icon: "container", tone: "plain",
+      value: String(containers.length), unit: "", label: "Containers running", id: "container", icon: ContainerIcon, tone: "plain",
       delta: metrics.data?.dockerError ? "Docker isn't answering" : `${(memTotal / 1024).toFixed(1)} GB memory`,
       vals: shown.map((s) => s.containers), stroke: "#6b6b76",
     },
     {
-      value: state.value, unit: state.unit, label: "State on disk", icon: "hard-drive", tone: "plain",
+      value: state.value, unit: state.unit, label: "State on disk", id: "hard-drive", icon: HardDriveIcon, tone: "plain",
       delta: `${growth >= 0 ? "+" : "−"}${sizeText(Math.abs(growth))} ${win === "start" || shown[0] === samples[0] ? "since start" : `in ${win === "1h" ? "1 h" : "15 min"}`}`,
       vals: shown.map((s) => s.stateBytes), stroke: "#6b6b76",
     },
@@ -100,7 +101,7 @@ export function Overview() {
         <h1>Overview</h1>
         {samples.length > 0 && (
           <span className="chip plain">
-            <Icon name="clock" />
+            <ClockIcon />
             up {uptime(started, now)}
           </span>
         )}
@@ -111,7 +112,7 @@ export function Overview() {
         {stats.map((st) => {
           const sp = spark(st.vals.length ? st.vals : [0]);
           return (
-            <div key={st.icon} className="stat" onClick={st.to ? () => navigate(st.to) : undefined} style={st.to ? { cursor: "pointer" } : undefined} data-testid={`stat-${st.icon}`}>
+            <div key={st.id} className="stat" onClick={st.to ? () => navigate(st.to) : undefined} style={st.to ? { cursor: "pointer" } : undefined} data-testid={`stat-${st.id}`}>
               <div className="stat-top">
                 <div>
                   <div className="big">
@@ -120,7 +121,7 @@ export function Overview() {
                   </div>
                   <div className="slabel">{st.label}</div>
                 </div>
-                <Icon name={st.icon} />
+                <st.icon />
               </div>
               <div className="stat-bot">
                 <span className={`chip ${st.tone}`}>{st.delta}</span>
@@ -152,7 +153,7 @@ export function Overview() {
             {rows.map((s) => (
               <div key={s.name} className="tr click" onClick={() => s.name !== "gateway" && navigate({ page: "service", scope, service: s.name })}>
                 <span className="svc">
-                  <Icon name={s.meta.icon} />
+                  <s.meta.icon />
                   <span className="ell">{s.meta.title}</span>
                 </span>
                 <span className="mono faint ell">{s.meta.api}</span>

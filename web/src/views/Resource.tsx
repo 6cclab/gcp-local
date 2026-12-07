@@ -5,6 +5,7 @@
 // version, run a job, invoke a function). For AWS the reads and writes are
 // service operations (lib/aws.ts).
 
+import { ChevronRightIcon, FileCode2Icon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { api, awsCall, gcp, useFetch } from "../api";
 import { useApp } from "../App";
@@ -17,7 +18,7 @@ import { clock, message, resourceFilter, source, type LogEntry } from "../lib/lo
 import { scopeLabel, type Route, type Scope } from "../lib/routes";
 import { meta } from "../lib/services";
 import { drift, flattenAttributes, hclDiff, liveDrift, managedBy, managedByAws, type TFResource } from "../lib/terraform";
-import { Dialog, Icon, Link, Loading, navigate, Seg, useToast } from "../ui";
+import { Dialog, Link, Loading, navigate, Seg, notify } from "../ui";
 import { Actions, awsLogGroup, hasActions } from "./Actions";
 import { DriftDialog, Editor } from "./Editor";
 import { Invoke } from "./Invoke";
@@ -50,7 +51,6 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
   const { scope, cloud, project, terraform, catalog } = useApp();
   const { service } = route;
   const found = useType(service, route.type);
-  const toast = useToast();
   const [pending, setPending] = useState<Obj | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const t = found?.type;
@@ -87,7 +87,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
     try {
       if (scope.cloud === "aws") {
         for (const call of saveCalls(catalog, service, t, item!, after, params)) await awsCall(scope, service, call.op, call.body);
-        toast("Saved.");
+        notify("Saved.");
         res.reload();
         return;
       }
@@ -96,10 +96,10 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
       const m = http(t.methods.patch ?? t.methods.update)!;
       const q = new URLSearchParams(req.query).toString();
       const out = await gcp<Obj>(service, fillPath(m.path, params, project) + (q ? "?" + q : ""), req.method, req.body);
-      toast(out && out.done === false ? "Saving. The changes show when the operation finishes." : "Saved.");
+      notify(out && out.done === false ? "Saving. The changes show when the operation finishes." : "Saved.");
       res.reload();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const requestSave = async (after: Obj) => {
@@ -123,10 +123,10 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         const m = http(t.methods.delete)!;
         await gcp(service, fillPath(m.path, params, project), m.http);
       }
-      toast(sched ? `Scheduled ${route.id} for deletion.` : `Deleted ${route.id}.`);
+      notify(sched ? `Scheduled ${route.id} for deletion.` : `Deleted ${route.id}.`);
       navigate({ page: "list", scope, service, type: t.key, params: route.params });
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const parentType = t.parent ? svc.types.find((x) => x.key === t.parent) : undefined;
@@ -153,7 +153,7 @@ export function ResourcePage({ route }: { route: ResourceRoute }) {
         {t.methods.delete && (
           <button className="btn danger" onClick={() => setConfirmDelete(true)}>
             Delete
-            <Icon name="trash-2" />
+            <Trash2Icon />
           </button>
         )}
         <Seg options={tabs} value={tab} onChange={setTab} />
@@ -217,7 +217,7 @@ function TerraformDrift({ tf, item }: { tf: TFResource; item: Obj }) {
 export function TFBanner({ tf }: { tf: TFResource }) {
   return (
     <div className="banner">
-      <Icon name="file-code-2" />
+      <FileCode2Icon />
       <span>
         Managed by Terraform: <span className="mono">{tf.address}</span> in <span className="mono">{tf.dir}</span>.
       </span>
@@ -305,7 +305,7 @@ function InThis({ service, type: t, kids, params }: { service: string; type: Typ
       {kids.map((k) => (
         <Link key={k.key} to={{ page: "list", scope, service, type: k.key, params }} className="tr click" style={{ gridTemplateColumns: "1fr 20px" }}>
           <span>{capital(typeTitle(k))}</span>
-          <Icon name="chevron-right" />
+          <ChevronRightIcon />
         </Link>
       ))}
     </section>
@@ -370,7 +370,7 @@ function Fields({ service, type: t, item, onSave }: { service: string; type: Typ
             <span>
               {editable(k) && (
                 <button title={`Edit ${k}`} aria-label={`Edit ${k}`} onClick={() => setEditing(k)}>
-                  <Icon name="pencil" />
+                  <PencilIcon />
                 </button>
               )}
             </span>

@@ -3,13 +3,13 @@
 // it, or an HTTP request; then the result, the call's log entries and the
 // recent calls.
 
+import { ChevronDownIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { gcp, proxyURL } from "../api";
 import { useApp } from "../App";
 import { duration, eventCall, httpPath, triggerKind, type Call } from "../lib/invoke";
 import { clock, message, resourceFilter, source, withSince, type LogEntry } from "../lib/logs";
 import type { Obj } from "../lib/edit";
-import { Icon } from "../ui";
 
 interface Result {
   at: string;
@@ -117,7 +117,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
                   <select value={method} onChange={(e) => setMethod(e.target.value)}>
                     {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => <option key={m}>{m}</option>)}
                   </select>
-                  <Icon name="chevron-down" />
+                  <ChevronDownIcon />
                 </div>
               </label>
               <label className="field" style={{ flex: 1 }}>
@@ -158,7 +158,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
           </p>
           <button className="btn primary block" disabled={busy} onClick={invoke}>
             {busy ? "Invoking…" : "Invoke"}
-            <Icon name="play" />
+            <PlayIcon />
           </button>
         </div>
       </section>
@@ -179,7 +179,7 @@ export function Invoke({ service, item }: { service: string; item: Obj }) {
                 <span className="big num">{duration(result.ms)}</span>
                 <span className="faint mono" style={{ fontSize: 11, marginLeft: "auto" }}>{result.label}</span>
               </div>
-              {result.body && <div className="entry" style={{ maxHeight: 160, overflow: "auto", borderBottom: "1px solid var(--line)" }}>{result.body}</div>}
+              {result.body && <div className="entry" style={{ maxHeight: 160, overflow: "auto", borderBottom: "1px solid var(--border)" }}>{result.body}</div>}
               <div className="sub" style={{ display: "flex" }}>
                 logs from this call
                 <button className="faint" style={{ marginLeft: "auto" }} onClick={() => fetchLogs(result.at)}>Refresh</button>

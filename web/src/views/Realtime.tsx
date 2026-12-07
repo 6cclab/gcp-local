@@ -3,11 +3,13 @@
 // security rules don't apply to these reads and writes.
 // design-studio: local-stack / Console {"screen":"realtime"}
 
+import { ChevronRightIcon, DownloadIcon, FileIcon, FolderIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { gcp, useFetch } from "../api";
+import { Input } from "@/components/ui/input";
 import { useApp } from "../App";
 import { children, downloadName, importChildren, join, keys, nodePath } from "../lib/rtdb";
-import { Dialog, Icon, navigate, useToast } from "../ui";
+import { Dialog, navigate, notify } from "../ui";
 import { CodeArea } from "./Editor";
 import { Work } from "./Resources";
 
@@ -16,7 +18,6 @@ const limit = 300;
 
 export function Realtime({ instance, path, keyName }: { instance: string; path: string; keyName: string }) {
   const { project, scope } = useApp();
-  const toast = useToast();
   const ns = instance || project;
   const segs = path.split("/").filter(Boolean);
   const go = (p: string, key = "") => navigate({ page: "realtime", scope, instance, path: p, key });
@@ -53,20 +54,20 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
             <h2>Children</h2>
             {node.data !== undefined && <span className="faint mono" style={{ fontSize: 11 }}>{all.length > limit ? `first ${limit} keys` : keys(rows.length)}</span>}
             <span className="spacer"></span>
-            <button className="btn" onClick={node.reload} title="Refresh"><Icon name="refresh-cw" /></button>
-            <button className="btn" onClick={() => download(ns, path).catch((e) => toast((e as Error).message, true))} title="Download this node and everything under it as JSON">
+            <button className="btn" onClick={node.reload} title="Refresh"><RefreshCwIcon /></button>
+            <button className="btn" onClick={() => download(ns, path).catch((e) => notify((e as Error).message, true))} title="Download this node and everything under it as JSON">
               Download JSON
-              <Icon name="download" />
+              <DownloadIcon />
             </button>
             <button className="btn" onClick={() => setImporting(true)}>
               Import JSON
-              <Icon name="upload" />
+              <UploadIcon />
             </button>
           </div>
           <div className="table scroll">
             {rows.map((c) => (
               <div key={c.key} className={"tr click" + (c.key === keyName ? " sel" : "")} onClick={() => go(path, c.key)}>
-                <Icon name={c.count === null ? "file" : "folder"} size={14} />
+                {c.count === null ? <FileIcon size={14} /> : <FolderIcon size={14} />}
                 <span className="mono ell">{c.key}</span>
                 <span className="mono faint ell">{c.preview}</span>
                 {c.count === null ? (
@@ -74,7 +75,7 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
                 ) : (
                   <button className="btn iconbtn" title={`Open ${join(path, c.key)}`} aria-label={`Open ${join(path, c.key)}`} onClick={(e) => { e.stopPropagation(); go(join(path, c.key)); }}>
                     {keys(c.count)}
-                    <Icon name="chevron-right" />
+                    <ChevronRightIcon />
                   </button>
                 )}
               </div>
@@ -99,7 +100,6 @@ export function Realtime({ instance, path, keyName }: { instance: string; path: 
 
 /** One child's value as JSON, saved whole. */
 function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; onChange: () => void; onDeleted: () => void }) {
-  const toast = useToast();
   const value = useFetch(() => gcp<unknown>("database", nodePath(ns, path)), [ns, path]);
   const start = value.data === undefined ? "" : JSON.stringify(value.data, null, 2);
   const [text, setText] = useState(start);
@@ -116,21 +116,21 @@ function Value({ ns, path, onChange, onDeleted }: { ns: string; path: string; on
     if (error || text === start) return;
     try {
       await gcp("database", nodePath(ns, path), "PUT", text, { "Content-Type": "application/json" });
-      toast(`Saved ${path}.`);
+      notify(`Saved ${path}.`);
       value.reload();
       onChange();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   const del = async () => {
     setConfirm(false);
     try {
       await gcp("database", nodePath(ns, path), "DELETE");
-      toast(`Deleted ${path}.`);
+      notify(`Deleted ${path}.`);
       onDeleted();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     }
   };
   return (
@@ -175,7 +175,6 @@ async function download(ns: string, path: string) {
 /** Writes a JSON file's keys as children of a node, in one update: each
  *  replaces the child of the same key, and the others stay. */
 function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
   const [parsed, setParsed] = useState<{ data: Record<string, unknown> } | { error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const where = "/" + path;
@@ -195,10 +194,10 @@ function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClo
     setBusy(true);
     try {
       await gcp("database", nodePath(ns, path), "PATCH", data);
-      toast(`Imported ${keys(names.length)} into ${where}.`);
+      notify(`Imported ${keys(names.length)} into ${where}.`);
       onDone();
     } catch (e) {
-      toast((e as Error).message, true);
+      notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
@@ -208,7 +207,7 @@ function Import({ ns, path, onClose, onDone }: { ns: string; path: string; onClo
       <p>Choose a JSON file with an object: each of its keys becomes a child of {where}.</p>
       <label className="field">
         <span className="label">JSON file</span>
-        <input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
+        <Input type="file" accept=".json,application/json" aria-label="JSON file to import" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
       </label>
       {parsed && "error" in parsed && <p className="err">{parsed.error}</p>}
       {data && (
