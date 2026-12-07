@@ -408,6 +408,18 @@ func prepareHTTPProxy(_, scope string, p *computepb.TargetHttpProxy) error {
 	return nil
 }
 
+// certificateManagerLocation returns the location of a Certificate Manager
+// certificate reference, which a regional HTTPS proxy accepts in sslCertificates
+// in either form: //certificatemanager.googleapis.com/projects/P/locations/L/certificates/C
+// or projects/P/locations/L/certificates/C.
+func certificateManagerLocation(ref string) (string, bool) {
+	p := strings.Split(strings.TrimPrefix(ref, "//certificatemanager.googleapis.com/"), "/")
+	if len(p) == 6 && p[0] == "projects" && p[2] == "locations" && p[4] == "certificates" {
+		return p[3], true
+	}
+	return "", false
+}
+
 func prepareHTTPSProxy(_, scope string, p *computepb.TargetHttpsProxy) error {
 	if p.GetUrlMap() == "" {
 		return status.Error(codes.InvalidArgument, "The target HTTPS proxy needs a URL map.")
@@ -417,6 +429,12 @@ func prepareHTTPSProxy(_, scope string, p *computepb.TargetHttpsProxy) error {
 			return err
 		}
 		for _, cert := range p.SslCertificates {
+			if location, ok := certificateManagerLocation(cert); ok {
+				if "regions/"+location != scope {
+					return status.Errorf(codes.InvalidArgument, "Invalid value for field 'resource.sslCertificates': %q. It must name a resource that's in %s, like the one referring to it.", cert, strings.TrimPrefix(scope, "regions/"))
+				}
+				continue
+			}
 			if err := requireScopedRef(cert, "sslCertificates", scope, "sslCertificates"); err != nil {
 				return err
 			}

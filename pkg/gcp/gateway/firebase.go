@@ -18,6 +18,10 @@ import (
 func (g *Gateway) FirebaseHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		if len(parts) >= 4 && versionSegment.MatchString(parts[0]) && parts[1] == "projects" && parts[3] == "webApps" {
+			g.webApps(w, r, parts[2], parts[4:])
+			return
+		}
 		if r.Method != http.MethodGet || len(parts) < 3 || !versionSegment.MatchString(parts[0]) || parts[1] != "projects" {
 			writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED",
 				fmt.Sprintf("gcp-local doesn't emulate this Firebase Management API call: %s %s.", r.Method, r.URL.Path))

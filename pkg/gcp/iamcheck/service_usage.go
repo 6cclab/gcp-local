@@ -39,6 +39,14 @@ func (g *Guard) checkService(ctx context.Context, fullMethod string, in proto.Me
 		name = "bigtable"
 	case strings.HasPrefix(service, "google.cloud.certificatemanager."):
 		name = "certificatemanager"
+	case strings.HasPrefix(service, "google.api.apikeys."):
+		name = "apikeys"
+	case strings.HasPrefix(service, "google.cloud.memorystore."):
+		name = "memorystore"
+	case strings.HasPrefix(service, "google.cloud.osconfig."):
+		name = "osconfig"
+	case strings.HasPrefix(service, "google.cloud.datastream."):
+		name = "datastream"
 	case strings.HasPrefix(service, "google.cloud.vpcaccess."):
 		name = "vpcaccess"
 	case strings.HasPrefix(service, "google.cloud.networkconnectivity."):

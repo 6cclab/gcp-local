@@ -68,10 +68,11 @@ func startOrder(cs []*runpb.Container) ([]int, error) {
 func (s *Service) instanceRequest(n serviceName, svc *runpb.Service, revision string) containers.Request {
 	r := containers.Request{
 		Label: "Service " + n.ID, Version: revision,
-		Timeout:      svc.Template.GetTimeout().AsDuration(),
-		Concurrency:  int(svc.Template.MaxInstanceRequestConcurrency),
-		MaxInstances: int(svc.Template.GetScaling().GetMaxInstanceCount()),
-		MinInstances: int(svc.Template.GetScaling().GetMinInstanceCount()),
+		Timeout:        svc.Template.GetTimeout().AsDuration(),
+		StartupTimeout: startupWindow(svc.Template.Containers),
+		Concurrency:    int(svc.Template.MaxInstanceRequestConcurrency),
+		MaxInstances:   int(svc.Template.GetScaling().GetMaxInstanceCount()),
+		MinInstances:   int(svc.Template.GetScaling().GetMinInstanceCount()),
 	}
 	r.Start = func(ctx context.Context) (string, func(context.Context), error) {
 		ctx, cancel := context.WithCancel(ctx)

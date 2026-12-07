@@ -63,6 +63,18 @@ func (s *Service) serveV1(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if r.Method == http.MethodDelete {
+		if cur == nil {
+			domainError(w, 404, "NotFound", "Service "+id+" was not found.")
+			return
+		}
+		if _, err := s.DeleteService(ctx, &runpb.DeleteServiceRequest{Name: cur.Name}); err != nil {
+			v1Error(w, err)
+			return
+		}
+		jsonResponse(w, 200, &runv1.Status{Status: "Success", Details: &runv1.StatusDetails{Name: id, Kind: "services", Uid: cur.Uid}})
+		return
+	}
 	if r.Method != http.MethodPost && r.Method != http.MethodPut {
 		domainError(w, 405, "MethodNotAllowed", "Method not allowed.")
 		return
@@ -102,14 +114,7 @@ func (s *Service) serveV1(w http.ResponseWriter, r *http.Request) {
 		_, err = s.UpdateService(ctx, &runpb.UpdateServiceRequest{Service: service, ValidateOnly: dry})
 	}
 	if err != nil {
-		httpCode := 400
-		switch status.Code(err) {
-		case codes.NotFound:
-			httpCode = 404
-		case codes.AlreadyExists, codes.Aborted:
-			httpCode = 409
-		}
-		domainError(w, httpCode, status.Code(err).String(), status.Convert(err).Message())
+		v1Error(w, err)
 		return
 	}
 	if !dry {
@@ -120,6 +125,18 @@ func (s *Service) serveV1(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jsonResponse(w, 200, toV1(service, namespace))
+}
+
+// v1Error answers an error from the v2 service in the v1 API's form.
+func v1Error(w http.ResponseWriter, err error) {
+	httpCode := 400
+	switch status.Code(err) {
+	case codes.NotFound:
+		httpCode = 404
+	case codes.AlreadyExists, codes.Aborted:
+		httpCode = 409
+	}
+	domainError(w, httpCode, status.Code(err).String(), status.Convert(err).Message())
 }
 
 func fromV1(in *runv1.Service) (*runpb.Service, error) {
@@ -154,6 +171,15 @@ func fromV1(in *runv1.Service) (*runpb.Service, error) {
 			return nil, err
 		}
 		dst.DependsOn = dependencies[dst.Name]
+		for i, e := range c.Env {
+			if e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil || i >= len(dst.Env) {
+				continue
+			}
+			ref := e.ValueFrom.SecretKeyRef
+			dst.Env[i].Values = &runpb.EnvVar_ValueSource{ValueSource: &runpb.EnvVarSource{
+				SecretKeyRef: &runpb.SecretKeySelector{Secret: ref.Name, Version: ref.Key},
+			}}
+		}
 		out.Template.Containers = append(out.Template.Containers, dst)
 	}
 	for _, t := range in.Spec.Traffic {
@@ -184,6 +210,11 @@ func toV1(svc *runpb.Service, namespace string) *runv1.Service {
 		var dst runv1.Container
 		raw, _ := protojson.Marshal(c)
 		json.Unmarshal(raw, &dst)
+		for i, e := range c.Env {
+			if ref := e.GetValueSource().GetSecretKeyRef(); ref != nil && i < len(dst.Env) {
+				dst.Env[i].ValueFrom = &runv1.EnvVarSource{SecretKeyRef: &runv1.SecretKeySelector{Name: ref.Secret, Key: ref.Version}}
+			}
+		}
 		out.Spec.Template.Spec.Containers = append(out.Spec.Template.Spec.Containers, &dst)
 	}
 	for _, t := range svc.Traffic {

@@ -1,6 +1,10 @@
 package containers
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
 
 func TestAdmission(t *testing.T) {
 	warm := &instance{addr: "127.0.0.1:8080", busy: 1}
@@ -23,5 +27,34 @@ func TestAdmission(t *testing.T) {
 			t.Errorf("admission(%d instances, %d concurrency, %d max) = %d, %v, want %d, %v",
 				len(tt.instances), tt.concurrency, tt.max, index, start, tt.index, tt.start)
 		}
+	}
+}
+
+// A request's StartupTimeout lets an instance take longer to start than the
+// pool's cold-start limit: a Cloud Run startup probe can wait minutes.
+func TestStartupTimeout(t *testing.T) {
+	slow := func(ctx context.Context) (string, func(context.Context), error) {
+		select {
+		case <-time.After(100 * time.Millisecond):
+			return "127.0.0.1:8080", func(context.Context) {}, nil
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		timeout time.Duration
+		ok      bool
+	}{
+		{"cold-start limit", 0, false},
+		{"longer startup timeout", time.Second, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Pool{ColdStart: 20 * time.Millisecond}
+			err := p.Warm(t.Context(), "svc", Request{Label: "Service svc", Version: "r1", MinInstances: 1, Start: slow, StartupTimeout: tt.timeout})
+			if (err == nil) != tt.ok {
+				t.Fatalf("warm: %v", err)
+			}
+		})
 	}
 }
