@@ -8,9 +8,9 @@ clouds, each under its own name:
   Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc,
   Memorystore for Redis, Cloud Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc
   triggers, Cloud Workflows, Cloud Logging, Cloud Monitoring, Cloud DNS, external Application Load
-  Balancers and VPC networks. Each service has its own port, and state is kept under
-  `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and Terraform work
-  against it. This README covers it.
+  Balancers, VPC networks, and Firebase's Realtime Database and Authentication. Each service has
+  its own port, and state is kept under `~/.gcp-local`. Google's own client libraries,
+  `gcloud`-style REST calls and Terraform work against it. This README covers it.
 - **aws-local** (`stackyard aws`): AWS. S3, SQS, SNS, DynamoDB, Lambda, Kinesis and more on one
   port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
 - **github-local** (`stackyard github`): runs a repository's GitHub Actions workflows on your
@@ -44,9 +44,10 @@ brew install 6cclab/tap/stackyard
 go install github.com/6cclab/stackyard/cmd/stackyard@latest   # into $(go env GOPATH)/bin
 ```
 
-Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database, Spanner, Bigtable,
-BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis need Docker, as do aws-local's
-DynamoDB, Lambda, RDS and EKS, and every github-local job. The other services don't.
+Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database, Firebase
+Authentication, Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis
+need Docker, as do aws-local's DynamoDB, Lambda, RDS and EKS, and every github-local job. The other
+services don't.
 
 To build from a checkout (no C compiler needed; SQLite is pure Go):
 
@@ -106,6 +107,7 @@ gcp-local is running (pid 4242). Press Ctrl+C to stop.
   gke            http://localhost:9026
   dataproc       http://localhost:9027
   database       http://localhost:9028    export FIREBASE_DATABASE_EMULATOR_HOST=localhost:9028
+  auth           http://localhost:9029    export FIREBASE_AUTH_EMULATOR_HOST=localhost:9029
 
 Console: http://localhost:9000/_gcp-local/
 
@@ -144,6 +146,7 @@ State: /Users/you/.gcp-local
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9027 | Dataproc v1 REST and gRPC | endpoint option |
 | 9028 | Firebase Realtime Database (Firebase's emulator, REST and WebSocket) | `FIREBASE_DATABASE_EMULATOR_HOST` |
+| 9029 | Firebase Authentication (the Firebase CLI's emulator) | `FIREBASE_AUTH_EMULATOR_HOST` |
 | 9100+ | One port for each load balancer's forwarding rule | `stackyard gcp status` |
 
 ### The console
@@ -781,6 +784,33 @@ REST works on the same port: `curl 'localhost:9028/messages.json?ns=my-project'`
 - IAM isn't enforced on this port, as in Firebase. Cloud Functions triggers for database events
   aren't supported.
 - The console browses and edits the data, and imports and downloads JSON; see [the console](#the-console).
+
+## Firebase Authentication
+
+Firebase Authentication is the Firebase CLI's own emulator, run in Docker, so sign-up, sign-in, ID tokens,
+custom claims and the Admin SDKs' account calls behave as the emulator does. The emulator is part of
+firebase-tools, not a separate download, so the first request installs firebase-tools 15.38.1 into
+`~/.gcp-local/cache` with `npm ci`, from a lockfile built into gcp-local: every package is checked against
+its integrity hash, and install scripts are skipped. That runs in the `node:22.23.5-slim` image, which is
+native on arm64. The first start needs network access and takes about a minute. Later starts take a few
+seconds, or longer the first time after a while on a Docker runtime in a VM, which reads the install from
+your disk.
+
+Point the Admin SDKs at it with `FIREBASE_AUTH_EMULATOR_HOST=localhost:9029` (`stackyard gcp env` sets it). The
+JavaScript SDK takes `connectAuthEmulator(auth, "http://localhost:9029")`. The emulator's own REST
+endpoints (`/emulator/v1/projects/PROJECT/accounts` and the rest) work on the same port.
+
+- A request that names a project (`/identitytoolkit.googleapis.com/v1/projects/PROJECT/…`, what the Admin
+  SDKs send) acts on that project. One that names none, what the client SDKs send, uses the default
+  project, as it would with the emulator's `--project`.
+- Each project's accounts and emulator config are saved in `~/.gcp-local/projects/PROJECT/auth/` a few
+  seconds after a write and when gcp-local stops, and loaded back when the emulator starts. The files are
+  the ones `firebase emulators:export` writes for Auth (`accounts.json`, `config.json`). Accounts in
+  tenants aren't saved.
+- ID tokens are the emulator's unsigned ones, which gcp-local's services accept as Firebase identities.
+- Blocking functions (`beforeUserCreated`, `beforeUserSignedIn`) don't run: the emulator finds them through
+  the Firebase CLI's functions emulator, which gcp-local doesn't run.
+- IAM isn't enforced on this port, as in Firebase.
 
 ## Datastore
 
@@ -2386,7 +2416,8 @@ own `port`. These variables override the file: `GCP_LOCAL_HOME` (where the confi
 the buildpacks builder image, `GCP_LOCAL_FIRESTORE_IMAGE` the Firestore emulator image, `GCP_LOCAL_SPANNER_IMAGE` the
 Spanner emulator image, and `GCP_LOCAL_BIGTABLE_IMAGE`, `GCP_LOCAL_DATASTORE_IMAGE` and
 `GCP_LOCAL_BIGQUERY_IMAGE` the Bigtable, Datastore and BigQuery ones, and `GCP_LOCAL_DATABASE_IMAGE` the image
-the Realtime Database emulator's jar runs in.
+the Realtime Database emulator's jar runs in, and `GCP_LOCAL_AUTH_IMAGE` the Node.js image firebase-tools is installed
+and the Auth emulator runs in.
 
 ## What's emulated
 

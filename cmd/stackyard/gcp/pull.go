@@ -16,6 +16,7 @@ import (
 	"github.com/6cclab/stackyard/pkg/gcp/cloudsql"
 	"github.com/6cclab/stackyard/pkg/gcp/database"
 	"github.com/6cclab/stackyard/pkg/gcp/datastore"
+	"github.com/6cclab/stackyard/pkg/gcp/firebaseauth"
 	"github.com/6cclab/stackyard/pkg/gcp/firestore"
 	"github.com/6cclab/stackyard/pkg/gcp/redis"
 	"github.com/6cclab/stackyard/pkg/gcp/spanner"
@@ -45,6 +46,9 @@ var pullServices = []struct {
 	}},
 	{"database", func(getenv func(string) string) []string {
 		return []string{or(getenv(envDatabaseImage), database.DefaultImage)}
+	}},
+	{"auth", func(getenv func(string) string) []string {
+		return []string{or(getenv(envAuthImage), firebaseauth.DefaultImage)}
 	}},
 	{"bigtable", func(getenv func(string) string) []string {
 		return []string{or(getenv(envBigtableImage), bigtable.DefaultImage)}
