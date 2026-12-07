@@ -17,7 +17,7 @@ Both serve the same console, with a picker to switch between them.
 
 ## Install
 
-You need Go 1.26 or later with cgo (for SQLite). Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database,
+You need Go 1.26 or later; no C compiler (SQLite is pure Go). Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database,
 Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis also need Docker.
 
 ```sh

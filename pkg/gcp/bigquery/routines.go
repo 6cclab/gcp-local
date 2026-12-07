@@ -13,6 +13,7 @@ import (
 	"gcp-local/pkg/gcp/bqsql"
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/iampolicy"
+	"gcp-local/pkg/local"
 	bq "google.golang.org/api/bigquery/v2"
 )
 
@@ -27,8 +28,8 @@ func (h *handler) listRoutines() (*reply, error) {
 	// The pinned emulator stores routines in its SQLite metadata catalog,
 	// including routines created by DDL and ones from previous launches.
 	file := filepath.Join(gcplocal.ProjectDir(h.s.stateDir, h.rt.project), "bigquery", "bigquery.db")
-	dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_busy_timeout=5000"}).String()
-	db, err := sql.Open("sqlite3", dsn)
+	dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String()
+	db, err := sql.Open(local.SQLiteDriver, dsn)
 	if err != nil {
 		return nil, err
 	}

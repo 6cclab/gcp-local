@@ -10,8 +10,12 @@ import (
 	"path/filepath"
 	"sync"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite" // pure Go: builds without a C compiler (CGO_ENABLED=0)
 )
+
+// SQLiteDriver is the database/sql driver name of the SQLite driver this
+// package registers.
+const SQLiteDriver = "sqlite"
 
 // DBFile is the SQLite database inside each state directory (a gcp-local
 // project's, an aws-local account's).
@@ -26,9 +30,9 @@ func OpenDB(dir string) (*sql.DB, error) {
 	dsn := (&url.URL{
 		Scheme:   "file",
 		Path:     filepath.Join(dir, DBFile),
-		RawQuery: "_busy_timeout=5000&_foreign_keys=on&_txlock=immediate",
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate",
 	}).String()
-	db, err := sql.Open("sqlite3", dsn)
+	db, err := sql.Open(SQLiteDriver, dsn)
 	if err != nil {
 		return nil, err
 	}

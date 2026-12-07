@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
-
 	"cloud.google.com/go/iam/apiv1/iampb"
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
@@ -34,6 +32,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 const parent = "projects/my-project"
@@ -273,7 +272,7 @@ func TestEncryptedAtRestAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	db, err := sql.Open("sqlite3", filepath.Join(gcplocal.ProjectDir(dir, "my-project"), gcplocal.ProjectDBFile))
+	db, err := sql.Open(local.SQLiteDriver, filepath.Join(gcplocal.ProjectDir(dir, "my-project"), gcplocal.ProjectDBFile))
 	if err != nil {
 		t.Fatal(err)
 	}
