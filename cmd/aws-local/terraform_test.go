@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,20 +103,36 @@ func inShard(t *testing.T, i int) bool {
 }
 
 // iacWorkers is how many examples run at once, across both tools:
-// GCP_LOCAL_IAC_WORKERS, or 16. An example spends most of its time in the
-// AWS provider's own waits (an SQS queue: 25 s after create, 42 s after
-// delete), not on the CPU: on an 18-core laptop all 31 at once took 285 s
-// against 536 s four at a time, using under 6 cores. Memory is the limit.
+// GCP_LOCAL_IAC_WORKERS, or defaultIACWorkers. An example spends most of its
+// time in the AWS provider's own waits (an SQS queue: 25 s after create, 42 s
+// after delete), not on the CPU: on an 18-core laptop all 31 at once took
+// 285 s against 536 s four at a time, using under 6 cores.
 func iacWorkers(t *testing.T) int {
 	v := os.Getenv("GCP_LOCAL_IAC_WORKERS")
 	if v == "" {
-		return 16
+		return defaultIACWorkers(runtime.NumCPU())
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		t.Fatalf("GCP_LOCAL_IAC_WORKERS=%q: want a number of examples to run at once, 1 or more", v)
 	}
 	return n
+}
+
+// defaultIACWorkers is twice the CPUs, at most 16. Starting the AWS provider
+// is the one CPU-heavy moment, and every example starts at once: nine on a
+// 4-core CI runner timed out waiting for the provider to start (Acceptance
+// run 47829454952). The cap of 16 is for memory.
+func defaultIACWorkers(cpus int) int {
+	return min(16, 2*cpus)
+}
+
+func TestDefaultIACWorkers(t *testing.T) {
+	for cpus, want := range map[int]int{1: 2, 4: 8, 8: 16, 18: 16} {
+		if got := defaultIACWorkers(cpus); got != want {
+			t.Errorf("defaultIACWorkers(%d) = %d, want %d", cpus, got, want)
+		}
+	}
 }
 
 func pluginCache(t *testing.T, tool string) string {
