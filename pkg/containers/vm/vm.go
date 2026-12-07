@@ -20,13 +20,11 @@ const GuestHost = "host.docker.internal"
 
 func ListenMetadata(ctx context.Context, r Runtime, host string) (net.Listener, error) {
 	if host == "" {
-		host = "127.0.0.1"
-		if docker, ok := r.(*containers.Docker); ok && runtime.GOOS == "linux" {
-			gateway, err := docker.BridgeGateway(ctx)
-			if err != nil {
-				return nil, err
-			}
-			host = gateway
+		docker, _ := r.(*containers.Docker)
+		var err error
+		host, err = containers.HostForContainers(ctx, docker, runtime.GOOS)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return net.Listen("tcp", net.JoinHostPort(host, "0"))

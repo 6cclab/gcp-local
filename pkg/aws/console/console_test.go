@@ -295,10 +295,10 @@ func TestTerraformAndClouds(t *testing.T) {
 	req.Host = "localhost:4566"
 	h.ServeHTTP(rec, req)
 	var clouds []console.Cloud
-	if err := json.Unmarshal(rec.Body.Bytes(), &clouds); err != nil || len(clouds) != 2 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &clouds); err != nil || len(clouds) != 3 {
 		t.Fatalf("clouds: %v %s", err, rec.Body)
 	}
-	if aws := clouds[1]; aws.Name != "aws" || !aws.Current || !aws.Running || aws.URL != "http://localhost:4566/_aws-local/" || clouds[0].Current {
+	if aws := clouds[1]; aws.Name != "aws" || !aws.Current || !aws.Running || aws.URL != "http://localhost:4566/_aws-local/" || clouds[0].Current || clouds[2].Name != "github" || clouds[2].Current {
 		t.Errorf("clouds: %+v", clouds)
 	}
 }

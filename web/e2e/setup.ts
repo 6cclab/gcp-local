@@ -9,10 +9,11 @@ import { join, resolve } from "node:path";
 
 const repo = resolve(import.meta.dirname, "../..");
 
-/** Ports for a run: gcp-local's from `base` up, aws-local's 800 above. */
+/** Ports for a run: gcp-local's from `base` up, aws-local's 800 above,
+ *  github-local's 900 above. */
 export function ports() {
   const base = Number(process.env.E2E_PORT_BASE ?? (40000 + 1000 * Number(process.env.TEST_PORT_OFFSET ?? 0)));
-  return { gcp: base, aws: base + 800, extra: base + 850 };
+  return { gcp: base, aws: base + 800, extra: base + 850, github: base + 900 };
 }
 
 /** The environment a pair of instances shares, so each reads the other's run state. */
@@ -22,6 +23,10 @@ export function envFor(dir: string) {
     ...process.env,
     GCP_LOCAL_HOME: join(dir, "home", "gcp"),
     AWS_LOCAL_HOME: join(dir, "home", "aws"),
+    // The cloud picker reads github-local's run state from here, so a
+    // github-local running on this machine doesn't show up in the tests.
+    GITHUB_LOCAL_HOME: join(dir, "home", "github"),
+    GITHUB_LOCAL_PORT: String(p.github),
     GCP_LOCAL_PORT_BASE: String(p.gcp),
     AWS_LOCAL_PORT: String(p.aws),
     AWS_LOCAL_DNS_PORT: "0",
@@ -61,6 +66,7 @@ export default async function setup() {
   const awsBin = join(dir, "aws-local");
   execFileSync("go", ["build", "-o", gcpBin, "./cmd/gcp-local"], { cwd: repo, stdio: "inherit" });
   execFileSync("go", ["build", "-o", awsBin, "./cmd/aws-local"], { cwd: repo, stdio: "inherit" });
+  execFileSync("go", ["build", "-o", join(dir, "github-local"), "./cmd/github-local"], { cwd: repo, stdio: "inherit" });
   const env = envFor(dir);
   const ready = { gcp: `http://localhost:${p.gcp}/_gcp-local/api/v1/projects`, aws: `http://localhost:${p.aws}/_aws-local/health` };
   // A server left over from an earlier run would answer in place of this

@@ -8,20 +8,22 @@ import (
 
 	"gcp-local/pkg/aws/awslocal"
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/github/githublocal"
 	"gcp-local/pkg/local"
 )
 
-// Cloud is one of the two consoles, as the picker in the top bar lists it.
+// Cloud is one of the consoles, as the picker in the top bar lists it.
 type Cloud struct {
-	Name    string `json:"name"`          // gcp or aws
-	Title   string `json:"title"`         // GCP or AWS
+	Name    string `json:"name"`          // gcp, aws or github
+	Title   string `json:"title"`         // GCP, AWS or GitHub
 	Current bool   `json:"current"`       // the console that answered
 	Running bool   `json:"running"`       // whether its binary is up
 	URL     string `json:"url,omitempty"` // its console, when it's up
 	Command string `json:"command"`       // what starts it
 	// Scopes is where its console can open, as that console's own API
 	// lists them: GCP's {"projects", "default"}, AWS's {"accounts",
-	// "defaultAccount", "defaultRegion"}. Absent while it isn't running.
+	// "defaultAccount", "defaultRegion"}, GitHub's {"repositories"}.
+	// Absent while it isn't running.
 	Scopes  json.RawMessage `json:"scopes,omitempty"`
 	Prefix  string          `json:"-"` // where its console is served
 	scopes  string          // the console API path that lists them
@@ -30,31 +32,33 @@ type Cloud struct {
 	health  string // that service's health path
 }
 
-// knownClouds are the two consoles, GCP first.
+// knownClouds are the consoles: GCP, AWS, then GitHub.
 func knownClouds() []Cloud {
 	return []Cloud{
 		{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
 		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, scopes: "accounts", state: func() (*local.RunState, error) {
 			return local.ReadRunState(awslocal.RunStatePath())
 		}, service: "edge", health: awslocal.HealthPath},
+		{Name: "github", Title: "GitHub", Command: "github-local start", Prefix: githublocal.ConsolePrefix, scopes: "repositories", state: githublocal.ReadRunState,
+			service: githublocal.ServerService, health: githublocal.HealthPath},
 	}
 }
 
-// Clouds answers GET api/v1/clouds: both clouds, this one with the URL the
-// request came in on, the other with the URL in its run state when its
+// Clouds answers GET api/v1/clouds: every cloud, this one with the URL the
+// request came in on, the others with the URL in their run state when their
 // health endpoint answers with the pid recorded there (a pid alone may
 // belong to something else by now).
 type Clouds struct {
-	// Self is the cloud this console is for: gcp or aws.
+	// Self is the cloud this console is for: gcp, aws or github.
 	Self string
 	// SelfScopes lists this cloud's projects or accounts, in the shape its
 	// console API answers them.
 	SelfScopes func() (any, error)
-	// Known replaces the two clouds' definitions; tests set it.
+	// Known replaces the clouds' definitions; tests set it.
 	known []Cloud
 }
 
-// List describes both clouds. host is how the request reached this console
+// List describes every cloud. host is how the request reached this console
 // (r.Host), scheme is http or https.
 func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 	clouds := c.known

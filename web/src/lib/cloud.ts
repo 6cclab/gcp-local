@@ -1,16 +1,19 @@
 // Which cloud's console the page is: the first part of its URL says. The app
-// is one build served by both binaries (gcp-local and aws-local), so it reads
-// its prefix from the address instead of assuming one.
+// is one build served by every binary (gcp-local, aws-local, github-local),
+// so it reads its prefix from the address instead of assuming one.
 
-export type Cloud = "gcp" | "aws";
+export type Cloud = "gcp" | "aws" | "github";
 
-export const prefixes: Record<Cloud, string> = { gcp: "/_gcp-local", aws: "/_aws-local" };
+export const prefixes: Record<Cloud, string> = { gcp: "/_gcp-local", aws: "/_aws-local", github: "/_github-local" };
 
-/** The cloud a path belongs to. Anything outside /_aws-local is GCP's, which
- *  is where the console started. */
+/** The cloud a path belongs to. Anything outside /_aws-local and
+ *  /_github-local is GCP's, which is where the console started. */
 export function cloudOf(pathname: string): Cloud {
-  const p = prefixes.aws;
-  return pathname === p || pathname.startsWith(p + "/") ? "aws" : "gcp";
+  for (const c of ["aws", "github"] as const) {
+    const p = prefixes[c];
+    if (pathname === p || pathname.startsWith(p + "/")) return c;
+  }
+  return "gcp";
 }
 
 /** The cloud of the page the app is running in. */
@@ -21,6 +24,7 @@ export function currentCloud(): Cloud {
 export const cloudNames: Record<Cloud, { title: string; binary: string }> = {
   gcp: { title: "GCP", binary: "gcp-local" },
   aws: { title: "AWS", binary: "aws-local" },
+  github: { title: "GitHub", binary: "github-local" },
 };
 
 /** What runs a cloud and where, for the picker: "gcp-local · localhost:9000",
@@ -44,7 +48,7 @@ export interface CloudInfo {
   running: boolean;
   url?: string;
   command: string;
-  scopes?: GcpScopes | AwsScopes;
+  scopes?: GcpScopes | AwsScopes | GitHubScopes;
 }
 
 export interface GcpScopes {
@@ -58,8 +62,13 @@ export interface AwsScopes {
   defaultRegion: string;
 }
 
-/** A card on the picker page: a GCP project, or an AWS account in its
- *  console's default region, linking to its overview. */
+/** The repositories github-local has run workflows from. */
+export interface GitHubScopes {
+  repositories: { name: string; dir: string; runs: number }[];
+}
+
+/** A card on the picker page: a GCP project, an AWS account in its
+ *  console's default region, or a repository's runs, linking to its page. */
 export interface ScopeCard {
   name: string;
   sub: string;
@@ -72,6 +81,14 @@ export function scopeCards(c: CloudInfo): ScopeCard[] {
   if (!c.running || !c.url || !c.scopes) return [];
   const base = c.url.replace(/\/+$/, "");
   const enc = encodeURIComponent;
+  if ("repositories" in c.scopes) {
+    return (c.scopes.repositories ?? []).map((r, i) => ({
+      name: r.name,
+      sub: `${r.runs} ${r.runs === 1 ? "run" : "runs"} · ${r.dir}`,
+      isDefault: i === 0,
+      href: `${base}/runs?repository=${enc(r.name)}`,
+    }));
+  }
   if ("projects" in c.scopes) {
     const s = c.scopes;
     return s.projects.map((p) => ({ name: p, sub: p === s.default ? "default project" : "project", isDefault: p === s.default, href: `${base}/projects/${enc(p)}` }));
@@ -86,8 +103,9 @@ export function scopeCards(c: CloudInfo): ScopeCard[] {
 }
 
 /** Where switching to a cloud lands: its default project or account, else
- *  its console's root. */
+ *  its console's root. GitHub's lands on all its runs. */
 export function cloudHome(c: CloudInfo): string | undefined {
+  if (c.name === "github") return c.url && `${c.url.replace(/\/+$/, "")}/runs`;
   return scopeCards(c).find((x) => x.isDefault)?.href ?? c.url;
 }
 

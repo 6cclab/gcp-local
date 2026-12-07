@@ -32,14 +32,14 @@ test("lists both clouds' projects and accounts, and opens one", async ({ page })
   const aws = page.getByRole("region", { name: "AWS" });
   await expect(gcp.getByRole("link").filter({ hasText: "my-project" })).toContainText("default project");
   await expect(aws.getByRole("link").filter({ hasText: "000000000000" })).toContainText("default account · us-east-1");
-  await page.getByLabel("Search projects and accounts").fill("0000");
+  await page.getByLabel("Search projects, accounts and repositories").fill("0000");
   await expect(gcp).toContainText('No projects match "0000".');
   await aws.getByRole("link").filter({ hasText: "000000000000" }).click();
   await expect(page).toHaveURL(/\/_aws-local\/accounts\/000000000000\/regions\/us-east-1$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   // The switcher goes back to the page.
   await page.getByRole("button", { name: "Cloud" }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "All projects and accounts" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "All projects, accounts and repositories" }).click();
   await expect(page).toHaveURL(/\/_aws-local\/$/);
   await expect(page.getByRole("region", { name: "AWS" })).toContainText("000000000000");
   // The AWS console reads GCP's projects from GCP's console.

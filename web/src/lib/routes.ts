@@ -3,7 +3,10 @@
 // scope, so a link names where it is: GCP's is a project
 // (/_gcp-local/projects/P/...), AWS's an account and a region
 // (/_aws-local/accounts/A/regions/R/...). "/" goes to the default scope's
-// overview. The prefix (/_gcp-local or /_aws-local) is read from the URL.
+// overview. The prefix (/_gcp-local, /_aws-local or /_github-local) is read
+// from the URL. GitHub's pages have no scope: its runs
+// (/_github-local/runs, ?repository= for one repository's) and a run
+// (/_github-local/runs/ID, ?job= for the job it shows).
 
 import { cloudOf, prefixes, type Cloud } from "./cloud";
 
@@ -30,6 +33,8 @@ export type Route =
   // A Realtime Database node's children, and one child open in the editor.
   // instance "" is the project's default database.
   | { page: "realtime"; scope: Scope; instance: string; path: string; key: string }
+  | { page: "runs"; repository: string }
+  | { page: "run"; id: number; job: string }
   | { page: "notfound"; cloud: Cloud };
 
 const reserved = new Set(["tab", "filter"]);
@@ -55,6 +60,11 @@ export function parse(pathname: string, search: string): Route {
     if (!reserved.has(k)) params[k] = v;
   });
   if (all.length === 0) return { page: "home", cloud };
+  if (cloud === "github") {
+    if (all.length === 1 && all[0] === "runs") return { page: "runs", repository: q.get("repository") ?? "" };
+    if (all.length === 2 && all[0] === "runs" && /^[1-9]\d*$/.test(all[1])) return { page: "run", id: Number(all[1]), job: q.get("job") ?? "" };
+    return { page: "notfound", cloud };
+  }
   const s = scopeParts(all, cloud);
   if (!s) return { page: "notfound", cloud };
   const { scope, rest: parts } = s;
@@ -96,6 +106,8 @@ export function href(r: Route): string {
     return keys.length ? "?" + keys.map((k) => `${enc(k)}=${enc(o[k])}`).join("&") : "";
   };
   if (r.page === "home" || r.page === "notfound") return prefixes[r.cloud] + "/";
+  if (r.page === "runs") return `${prefixes.github}/runs${qs({ repository: r.repository })}`;
+  if (r.page === "run") return `${prefixes.github}/runs/${r.id}${qs({ job: r.job })}`;
   const base = scopeBase(r.scope);
   switch (r.page) {
     case "overview":
