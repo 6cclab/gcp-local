@@ -154,6 +154,10 @@ jobs:
     runs-on: x
     strategy: {matrix: {go: [1, 2]}}
     steps: [{run: echo}]
+  services:
+    runs-on: x
+    services: {db: {image: postgres}}
+    steps: [{run: echo}]
   docker:
     runs-on: x
     steps: [{uses: "docker://alpine:3"}]
@@ -165,14 +169,14 @@ jobs:
     steps: [{run: echo}]
 `)
 	for job, want := range map[string]string{
-		"matrix": "strategy and matrix",
-		"docker": "Docker container actions (uses: docker://alpine:3)",
+		"services": "services",
+		"docker":   "Docker container actions (uses: docker://alpine:3)",
 	} {
 		if err := Supported(wf.Job(job)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want it to name %q", job, err, want)
 		}
 	}
-	for _, job := range []string{"ok", "action"} {
+	for _, job := range []string{"ok", "action", "matrix"} {
 		if err := Supported(wf.Job(job)); err != nil {
 			t.Errorf("%s: %v", job, err)
 		}
@@ -212,13 +216,33 @@ func TestJobRuns(t *testing.T) {
 		{"${{ !cancelled() }}", failed, true},
 		{"cancelled()", ok, false},
 	} {
-		got, err := jobRuns(tc.cond, tc.needs)
+		got, err := jobRuns(tc.cond, tc.needs, nil, false)
 		if err != nil || got != tc.want {
 			t.Errorf("jobRuns(%q, %v) = %v, %v; want %v", tc.cond, tc.needs, got, err, tc.want)
 		}
 	}
-	if _, err := jobRuns("github.ref == 'refs/heads/main'", nil); err == nil {
-		t.Error("an expression github-local can't evaluate ran the job anyway")
+	// Any expression, with the contexts a job's if: has; without a status
+	// function it also needs its needs to have succeeded.
+	contexts := map[string]any{"github": map[string]any{"ref": "refs/heads/main"}, "needs": needsContext(failed), "inputs": map[string]any{"deploy": "true"}}
+	for _, tc := range []struct {
+		cond      string
+		needs     map[string]Need
+		cancelled bool
+		want      bool
+	}{
+		{"github.ref == 'refs/heads/main' && inputs.deploy == 'true'", ok, false, true},
+		{"github.ref == 'refs/heads/main'", failed, false, false},
+		{"failure() && needs.b.result == 'failure'", failed, false, true},
+		{"cancelled()", ok, true, true},
+		{"", ok, true, false},
+	} {
+		got, err := jobRuns(tc.cond, tc.needs, contexts, tc.cancelled)
+		if err != nil || got != tc.want {
+			t.Errorf("jobRuns(%q) = %v, %v; want %v", tc.cond, got, err, tc.want)
+		}
+	}
+	if _, err := jobRuns("secrets.TOKEN != ''", ok, contexts, false); err == nil || !strings.Contains(err.Error(), "Unrecognized named-value: 'secrets'") {
+		t.Errorf("an if: with a context github-local doesn't have: err = %v", err)
 	}
 }
 

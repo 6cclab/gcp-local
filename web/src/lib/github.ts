@@ -23,8 +23,12 @@ export interface Job {
   steps: Step[];
   outputs?: Record<string, string>;
   runner_name?: string;
-  /** The jobs this one waits for. */
+  /** The jobs this one waits for, by their keys in the workflow. */
   needs?: string[];
+  /** The job's key in the workflow, which a matrix's jobs share. */
+  key?: string;
+  /** A matrix job's values. */
+  matrix?: Record<string, unknown>;
 }
 
 /** What starts a run: POST runs takes it, and each run keeps the one it
@@ -285,4 +289,52 @@ export function atEnd(el: { scrollTop: number; clientHeight: number; scrollHeigh
  *  that failed or was cancelled, which is where to look. */
 export function opensByItself(s: { status: Status; conclusion?: Conclusion }): boolean {
   return s.status === "in_progress" || s.conclusion === "failure" || s.conclusion === "cancelled";
+}
+
+/** A row of the Jobs list: a job, or the row a matrix's jobs sit under. */
+export type JobRow =
+  | { kind: "job"; job: Job; leg: boolean }
+  | { kind: "matrix"; key: string; count: number; status: Status; conclusion?: Conclusion };
+
+/** The Jobs list: each job in run order, with a row for each matrix above
+ *  its jobs. */
+export function jobRows(jobs: Job[]): JobRow[] {
+  const out: JobRow[] = [];
+  jobs.forEach((j, i) => {
+    const leg = !!j.matrix;
+    const prev = jobs[i - 1];
+    if (leg && !(prev?.matrix && prev.key === j.key)) {
+      const legs = jobs.filter((x) => x.matrix && x.key === j.key);
+      out.push({ kind: "matrix", key: j.key ?? j.id, count: legs.length, ...groupStatus(legs) });
+    }
+    out.push({ kind: "job", job: j, leg });
+  });
+  return out;
+}
+
+/** A matrix's state from its jobs': running while any job is, failed if
+ *  any failed, then cancelled, skipped if all were, succeeded otherwise. */
+export function groupStatus(jobs: Job[]): { status: Status; conclusion?: Conclusion } {
+  if (jobs.some((j) => j.status === "in_progress")) return { status: "in_progress" };
+  if (jobs.every((j) => j.status === "queued")) return { status: "queued" };
+  if (jobs.some((j) => j.status !== "completed")) return { status: "in_progress" };
+  const has = (c: Conclusion) => jobs.some((j) => j.conclusion === c);
+  if (has("failure")) return { status: "completed", conclusion: "failure" };
+  if (has("cancelled")) return { status: "completed", conclusion: "cancelled" };
+  if (jobs.every((j) => j.conclusion === "skipped")) return { status: "completed", conclusion: "skipped" };
+  return { status: "completed", conclusion: "success" };
+}
+
+/** The jobs a job needs, as the page names them, and those still to
+ *  finish. A matrix is one need, named by its key. */
+export function neededJobs(run: Run, job: Job): { all: string[]; pending: string[] } {
+  const all: string[] = [];
+  const pending: string[] = [];
+  for (const key of job.needs ?? []) {
+    const jobs = run.jobs.filter((j) => (j.key ?? j.id) === key);
+    const name = jobs.length === 1 && !jobs[0].matrix ? jobs[0].name || key : key;
+    all.push(name);
+    if (!jobs.length || jobs.some((j) => j.status !== "completed")) pending.push(name);
+  }
+  return { all, pending };
 }

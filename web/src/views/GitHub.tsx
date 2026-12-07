@@ -6,6 +6,10 @@
 // design-studio: local-stack / GitHub {"screen":"run"}
 // design-studio: local-stack / GitHub {"screen":"run-failed"}
 // design-studio: local-stack / GitHub {"screen":"run-waiting"}
+// design-studio: local-stack / GitHub {"screen":"run-cancelling"}
+// design-studio: local-stack / GitHub {"screen":"run-cancelled"}
+// design-studio: local-stack / GitHub {"screen":"run-matrix"}
+// design-studio: local-stack / GitHub {"screen":"run-matrix-failfast"}
 // design-studio: local-stack / GitHub {"screen":"dispatch-push"}
 // design-studio: local-stack / GitHub {"screen":"dispatch"}
 // design-studio: local-stack / GitHub {"screen":"dispatch-not-repo"}
@@ -24,7 +28,9 @@ import {
   elapsed,
   initialInputs,
   isActive,
+  jobRows,
   missingInputs,
+  neededJobs,
   opensByItself,
   refName,
   runRequest,
@@ -342,17 +348,25 @@ function RunPage({ id, job: wanted }: { id: number; job: string }) {
             <span className="ml-auto font-mono text-xs text-faint">{r.jobs.length}</span>
           </CardHeader>
           <nav aria-label="Jobs" className="min-h-0 overflow-auto">
-            {r.jobs.map((j) => (
-              <Link
-                key={j.id}
-                to={{ page: "run", id: r.id, job: j.id }}
-                className={cn("flex h-11 items-center gap-2.5 border-b px-4 hover:bg-accent", j.id === job?.id && "bg-primary/9 hover:bg-primary/9")}
-              >
-                <StatusIcon x={j} />
-                <span className="truncate">{j.name || j.id}</span>
-                <span className="ml-auto flex-none font-mono text-xs text-faint tabular-nums">{elapsed(j.started_at, j.completed_at)}</span>
-              </Link>
-            ))}
+            {jobRows(r.jobs).map((row) =>
+              row.kind === "matrix" ? (
+                <div key={`matrix:${row.key}`} className="flex h-11 items-center gap-2.5 border-b px-4 text-muted-foreground">
+                  <StatusIcon x={row} />
+                  <span className="truncate">{row.key}</span>
+                  <span className="ml-auto flex-none font-mono text-xs text-faint tabular-nums">{row.count === 1 ? "1 job" : `${row.count} jobs`}</span>
+                </div>
+              ) : (
+                <Link
+                  key={row.job.id}
+                  to={{ page: "run", id: r.id, job: row.job.id }}
+                  className={cn("flex h-11 items-center gap-2.5 border-b px-4 hover:bg-accent", row.leg && "pl-[34px]", row.job.id === job?.id && "bg-primary/9 hover:bg-primary/9")}
+                >
+                  <StatusIcon x={row.job} />
+                  <span className="truncate">{row.job.name || row.job.id}</span>
+                  <span className="ml-auto flex-none font-mono text-xs text-faint tabular-nums">{elapsed(row.job.started_at, row.job.completed_at)}</span>
+                </Link>
+              ),
+            )}
           </nav>
         </Card>
         {job ? <JobPanel key={job.id} run={r} job={job} logs={logs[job.id] ?? {}} /> : <Card className="p-0"><Empty>This run has no jobs.</Empty></Card>}
@@ -373,9 +387,8 @@ function JobPanel({ run, job, logs }: { run: Run; job: Job; logs: Record<string,
     if (el && following.current) el.scrollTop = el.scrollHeight;
   });
   const own = logs[""];
-  const needs = (job.needs ?? []).map((id) => run.jobs.find((j) => j.id === id)?.name || id);
   // Queued waits on the jobs it needs, then on its runner's container.
-  const pending = (job.needs ?? []).filter((id) => run.jobs.find((j) => j.id === id)?.status !== "completed").map((id) => run.jobs.find((j) => j.id === id)?.name || id);
+  const { all: needs, pending } = neededJobs(run, job);
   const took = elapsed(job.started_at, job.completed_at);
   const meta = [job.runner_name, took].filter(Boolean).join(" · ");
   const waiting = job.status === "queued";

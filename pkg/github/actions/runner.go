@@ -127,6 +127,7 @@ func (s *Service) acquireJob(w http.ResponseWriter, r *http.Request) {
 		Run: j.run.info, Job: j.spec, Needs: needs, PlanID: j.run.planID, JobID: j.guid, Timeline: j.timeline,
 		RequestID: j.requestID, StepIDs: j.stepIDs, BaseURL: s.baseURL, AccessToken: j.jobToken,
 		GitHubToken: j.githubToken, LockedUntil: s.now().Add(10 * time.Minute),
+		DisplayName: j.Name, Matrix: j.Matrix, Strategy: j.strategy,
 	}
 	msg, err := Message(spec)
 	if err != nil {

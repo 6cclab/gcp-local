@@ -86,7 +86,7 @@ func TestCancelStopsARunnerThatDoesntAnswer(t *testing.T) {
 	if c := jobConclusions(svc, id); c["a"] != ConclusionCancelled {
 		t.Errorf("a = %s, want cancelled", c["a"])
 	}
-	if !slices.ContainsFunc(events, func(e Event) bool { return strings.Contains(e.Text, "the runner was stopped") }) {
+	if !slices.ContainsFunc(events, func(e Event) bool { return strings.Contains(e.Text, "its runner was stopped") }) {
 		t.Errorf("no line says the runner was stopped: %+v", events)
 	}
 	if slices.ContainsFunc(events, func(e Event) bool { return strings.HasPrefix(e.Text, "runner: ") }) {

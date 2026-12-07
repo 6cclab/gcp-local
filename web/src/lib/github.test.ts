@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLines, atEnd, blockedReason, opensByItself, problem, chosenJob, elapsed, initialInputs, missingInputs, parseLine, refName, runRequest, runTook, splitEvents, statusOf, workflowLabel, workflowsOn, type Job, type Run } from "./github";
+import { addLines, atEnd, blockedReason, groupStatus, jobRows, neededJobs, opensByItself, problem, chosenJob, elapsed, initialInputs, missingInputs, parseLine, refName, runRequest, runTook, splitEvents, statusOf, workflowLabel, workflowsOn, type Job, type Run } from "./github";
 import { cardMatches, cloudHome, cloudOf, scopeCards, type CloudInfo } from "./cloud";
 import { href, parse } from "./routes";
 
@@ -189,5 +189,36 @@ describe("following the log", () => {
     expect(opensByItself({ status: "in_progress" })).toBe(true);
     expect(opensByItself({ status: "completed", conclusion: "cancelled" })).toBe(true);
     expect(opensByItself({ status: "completed", conclusion: "success" })).toBe(false);
+  });
+});
+
+describe("matrix jobs", () => {
+  const job = (id: string, status: Job["status"], conclusion?: Job["conclusion"], extra: Partial<Job> = {}): Job => ({ id, name: id, status, conclusion, steps: [], key: id, ...extra });
+  const leg = (v: string, status: Job["status"], conclusion?: Job["conclusion"]) => job(`test (${v})`, status, conclusion, { key: "test", matrix: { node: v } });
+
+  it("puts a row for each matrix above its jobs", () => {
+    const rows = jobRows([job("lint", "completed", "success"), leg("18", "completed", "success"), leg("20", "in_progress"), job("build", "queued", undefined, { needs: ["test"] })]);
+    expect(rows.map((r) => (r.kind === "matrix" ? `[${r.key} ${r.count} ${r.status}]` : `${r.leg ? "  " : ""}${r.job.id}`))).toEqual([
+      "lint",
+      "[test 2 in_progress]",
+      "  test (18)",
+      "  test (20)",
+      "build",
+    ]);
+  });
+  it("sums up a matrix's jobs", () => {
+    expect(groupStatus([leg("18", "queued"), leg("20", "queued")])).toEqual({ status: "queued" });
+    expect(groupStatus([leg("18", "completed", "success"), leg("20", "queued")])).toEqual({ status: "in_progress" });
+    expect(groupStatus([leg("18", "completed", "success"), leg("20", "completed", "failure"), leg("22", "completed", "cancelled")])).toEqual({ status: "completed", conclusion: "failure" });
+    expect(groupStatus([leg("18", "completed", "success"), leg("20", "completed", "cancelled")])).toEqual({ status: "completed", conclusion: "cancelled" });
+    expect(groupStatus([leg("18", "completed", "skipped")])).toEqual({ status: "completed", conclusion: "skipped" });
+    expect(groupStatus([leg("18", "completed", "success"), leg("20", "completed", "skipped")])).toEqual({ status: "completed", conclusion: "success" });
+  });
+  it("waits on a matrix until all its jobs have finished", () => {
+    const build = job("build", "queued", undefined, { needs: ["test", "lint"] });
+    const run = { jobs: [job("lint", "completed", "success", { name: "Lint" }), leg("18", "completed", "success"), leg("20", "in_progress"), build] } as Run;
+    expect(neededJobs(run, build)).toEqual({ all: ["test", "Lint"], pending: ["test"] });
+    run.jobs[2] = leg("20", "completed", "success");
+    expect(neededJobs(run, build).pending).toEqual([]);
   });
 });

@@ -21,10 +21,9 @@ var (
 )
 
 // Cancel cancels a run, as GitHub's Cancel workflow does. Jobs that haven't
-// started never do. A job whose runner hasn't picked it up yet stops at
-// once. A running job is cancelled by its runner, which stops its steps and
-// still runs the post steps and the steps with if: always(); if it hasn't
-// finished after the grace period, its container is stopped.
+// started never do. A running job is cancelled by its runner, which stops
+// its steps and still runs the post steps and the steps with if: always()
+// (cancelJob).
 func (s *Service) Cancel(id int64) (Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -38,25 +37,7 @@ func (s *Service) Cancel(id int64) (Run, error) {
 	if !r.Cancelling {
 		r.Cancelling = true
 		for _, j := range r.Jobs {
-			switch {
-			case j.Status == StatusCompleted || j.runnerToken == "":
-				// Done already, or waiting for its needs: schedule
-				// cancels it.
-			case j.Status == StatusQueued:
-				// Its runner hasn't acquired it: nothing to clean up.
-				s.event(r, Event{Type: "line", Job: j.ID, Text: "The run was cancelled before this job started."})
-				s.finishJob(j, ConclusionCancelled)
-				j.stop()
-			default:
-				j := j
-				time.AfterFunc(s.cancelGrace, func() {
-					s.mu.Lock()
-					defer s.mu.Unlock()
-					if j.Status != StatusCompleted {
-						j.stop()
-					}
-				})
-			}
+			s.cancelJob(j, "The run was cancelled.")
 		}
 		s.schedule(r)
 		s.notify()
@@ -64,10 +45,38 @@ func (s *Service) Cancel(id int64) (Run, error) {
 	return s.copyRun(r), nil
 }
 
+// cancelJob stops one job, saying why. A job without a runner, or whose
+// runner hasn't picked it up, is cancelled at once. A running job's runner
+// is told to cancel it, and its container is stopped if it hasn't finished
+// after the grace period. s.mu is held.
+func (s *Service) cancelJob(j *Job, why string) {
+	switch {
+	case j.Status == StatusCompleted || j.cancelRequested:
+		return
+	case j.runnerToken == "" || j.Status == StatusQueued:
+		j.cancelRequested = true
+		s.event(j.run, Event{Type: "line", Job: j.ID, Text: why})
+		s.finishJob(j, ConclusionCancelled)
+		if j.stop != nil {
+			j.stop()
+		}
+		return
+	}
+	j.cancelRequested = true
+	s.event(j.run, Event{Type: "line", Job: j.ID, Text: why})
+	time.AfterFunc(s.cancelGrace, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if j.Status != StatusCompleted {
+			j.stop()
+		}
+	})
+}
+
 // cancelMessage is the broker message that tells j's runner to cancel it,
 // if it should get one now. s.mu is held.
 func (s *Service) cancelMessage(j *Job) (map[string]any, bool) {
-	if !j.run.Cancelling || j.Status != StatusInProgress || j.cancelSent {
+	if !j.cancelRequested || j.Status != StatusInProgress || j.cancelSent {
 		return nil, false
 	}
 	j.cancelSent = true

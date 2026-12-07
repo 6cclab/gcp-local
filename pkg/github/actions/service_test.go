@@ -19,6 +19,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/github/expr"
 )
 
 // fakeRunner stands in for GitHub's runner: it reads the JIT config from
@@ -30,6 +31,8 @@ type fakeRunner struct {
 	// exitEarly names jobs whose runner exits without reporting, as a
 	// crashed runner would.
 	exitEarly map[string]bool
+	// hold blocks a step whose script is "hold" until it's closed.
+	hold chan struct{}
 
 	mu       sync.Mutex
 	messages map[string]map[string]any // job name -> the job message it got
@@ -85,7 +88,11 @@ func (f *fakeRunner) Run(ctx context.Context, c containers.Container, log io.Wri
 		Body        string
 	}
 	for msg.MessageType == "" {
-		if code := call("GET", runner.ServerURLV2+"message?sessionId="+session.SessionID+"&status=Online", token, nil, &msg); code != 200 && code != 202 {
+		code := call("GET", runner.ServerURLV2+"message?sessionId="+session.SessionID+"&status=Online", token, nil, &msg)
+		if ctx.Err() != nil { // stopped before it got its job: a job cancelled before it started
+			return 143, nil
+		}
+		if code != 200 && code != 202 {
 			f.t.Errorf("message: %d", code)
 			return 1, nil
 		}
@@ -96,13 +103,18 @@ func (f *fakeRunner) Run(ctx context.Context, c containers.Container, log io.Wri
 	}
 	json.Unmarshal([]byte(msg.Body), &ref)
 	var job map[string]any
-	if code := call("POST", ref.RunServiceURL+"acquirejob", token, map[string]any{"jobMessageId": ref.RunnerRequestID}, &job); code != 200 {
+	code := call("POST", ref.RunServiceURL+"acquirejob", token, map[string]any{"jobMessageId": ref.RunnerRequestID}, &job)
+	if code == http.StatusNotFound || ctx.Err() != nil { // cancelled before the runner got to it: the runner skips it
+		return 0, nil
+	}
+	if code != 200 {
 		f.t.Errorf("acquirejob: %d", code)
 		return 1, nil
 	}
-	name := job["jobName"].(string)
+	name := job["jobDisplayName"].(string)
 	f.mu.Lock()
 	f.messages[name] = job
+	f.messages[job["jobName"].(string)] = job // a matrix's jobs share it: the last one wins
 	f.mu.Unlock()
 	if f.exitEarly[name] {
 		log.Write([]byte("something broke inside the runner\n"))
@@ -125,8 +137,14 @@ func (f *fakeRunner) Run(ctx context.Context, c containers.Container, log io.Wri
 	conclusion, stepResults := "succeeded", []any{}
 	for i, s := range job["steps"].([]any) {
 		step := s.(map[string]any)
-		script := step["inputs"].(map[string]any)["map"].([]any)[0].(map[string]any)["Value"]
+		script := evalToken(f.t, step["inputs"].(map[string]any)["map"].([]any)[0].(map[string]any)["Value"], job["contextData"].(map[string]any))
 		switch script {
+		case "hold":
+			select {
+			case <-f.hold:
+			case <-ctx.Done():
+				return 143, nil
+			}
 		case "hang":
 			// A runner that doesn't answer a cancellation: only stopping
 			// its container ends it.
@@ -187,6 +205,50 @@ func (f *fakeRunner) Run(ctx context.Context, c containers.Container, log io.Wri
 		"outputs": map[string]any{"v": map[string]any{"value": name + "-out"}},
 	}, nil)
 	return 0, nil
+}
+
+// evalToken evaluates a template token as the runner would, with the
+// job's matrix and strategy contexts: enough for run: ${{ matrix.x }}.
+func evalToken(t *testing.T, token any, contextData map[string]any) any {
+	m, ok := token.(map[string]any)
+	if !ok || m["type"] != float64(3) {
+		return token
+	}
+	contexts := map[string]any{}
+	for _, name := range []string{"matrix", "strategy"} {
+		contexts[name] = fromContextValue(contextData[name])
+	}
+	v, err := expr.Eval(m["expr"].(string), expr.Env{Contexts: contexts})
+	if err != nil {
+		t.Errorf("evaluate %v: %v", m["expr"], err)
+	}
+	return expr.String(v)
+}
+
+// fromContextValue decodes the runner's PipelineContextData.
+func fromContextValue(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	switch m["t"] {
+	case float64(2):
+		out := map[string]any{}
+		d, _ := m["d"].([]any)
+		for _, kv := range d {
+			kv := kv.(map[string]any)
+			out[kv["k"].(string)] = fromContextValue(kv["v"])
+		}
+		return out
+	case float64(1):
+		a, _ := m["a"].([]any)
+		out := make([]any, len(a))
+		for i, e := range a {
+			out[i] = fromContextValue(e)
+		}
+		return out
+	}
+	return v
 }
 
 func (f *fakeRunner) message(job string) map[string]any {

@@ -101,7 +101,10 @@ Supported:
 - `push` (with `branches`, `branches-ignore`, `tags` and `tags-ignore` filters) and `workflow_dispatch`
   (with inputs and their defaults).
 - Jobs in the order `needs` gives them, each in its own runner container. A failed job skips the jobs
-  that need it, unless their `if:` uses `failure()`, `always()` or `!cancelled()`.
+  that need it, unless their `if:` uses `failure()`, `always()` or `!cancelled()`. A job's `if:` can be
+  any expression over the `github`, `needs` and `inputs` contexts.
+- `strategy.matrix`, with `include` and `exclude`, `fail-fast`, `max-parallel` and job-level
+  `continue-on-error`; see [Matrices](#matrices).
 - `run:` steps, with `name`, `id`, `if`, `env`, `shell`, `working-directory`, `continue-on-error` and
   `timeout-minutes`, and expressions anywhere the runner evaluates them.
 - Steps that use an action: `owner/repo@ref` and `owner/repo/path@ref` from github.com (JavaScript and
@@ -116,20 +119,44 @@ Supported:
 Not yet, and refused with a message that names it:
 
 - Docker container actions (`uses: docker://…`).
-- `strategy` and `matrix`, `container`, `services`, and reusable workflows (`jobs.<id>.uses`).
-- A job-level `if:` other than the status functions above. Step-level `if:` works, since the runner
-  evaluates it.
+- `container`, `services`, and reusable workflows (`jobs.<id>.uses`).
+- `hashFiles()` in what github-local evaluates (a job's `if:`, `name`, `runs-on` and `strategy`). In
+  steps it works, since the runner evaluates them.
 
 Not emulated: `pull_request` and other events, `schedule`, secrets and `vars`, `GITHUB_TOKEN` calls to
 the GitHub API, OIDC tokens, and concurrency groups.
-
-github-local keeps the newest 100 finished runs, with their logs, in `~/.github-local/runs`, so they're
-still there after a restart. A run that was still going when github-local stopped shows as cancelled.
 
 - Caches: `actions/cache` and the `cache:` option of the `setup-*` actions warn that the cache service
   isn't available and go on without one, so the job still succeeds.
 - Artifacts: `actions/upload-artifact` and `download-artifact` fail, since there's no artifact service
   yet.
+
+### Matrices
+
+A job with `strategy.matrix` runs once for each combination of its values, as on GitHub: the first key
+varies slowest, `exclude` entries remove the combinations they match in part, and then each `include`
+entry is added to every combination whose original values it doesn't change, or becomes a combination
+of its own. A matrix can make up to 256 jobs.
+
+- Each job gets its `matrix` and `strategy` contexts, and `runs-on: ${{ matrix.os }}` picks its image.
+- It's named after its job with its values: `test (ubuntu-latest, 20)`. A `name:` that uses the matrix
+  (`Node ${{ matrix.node }}`) is the name as written; one that doesn't gets the values after it. GitHub's
+  docs don't say how it names these, so a name can differ from the one GitHub shows.
+- A matrix is made when the jobs it `needs` have finished, so it can come from their outputs:
+  `matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}`.
+- `fail-fast` (on unless set to false) cancels the matrix's other jobs when one fails: those that haven't
+  started never do, and running ones are cancelled by their runner. A job with `continue-on-error: true`
+  that fails doesn't count: it doesn't cancel the others or fail the run. The jobs that need it see
+  `success` (GitHub's docs don't say what they see).
+- `max-parallel` caps how many of its jobs run at once. Without it they all start together, each with
+  its own runner container.
+- A job that needs a matrix waits for all of its jobs. Its `needs.<id>.result` is `failure` if any of
+  them failed, and its outputs are those of the last job to finish, as on GitHub.
+
+### Runs after a restart
+
+github-local keeps the newest 100 finished runs, with their logs, in `~/.github-local/runs`, so they're
+still there after a restart. A run that was still going when github-local stopped shows as cancelled.
 
 ## Configuration
 

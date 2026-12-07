@@ -13,7 +13,7 @@ func TestListWorkflows(t *testing.T) {
 		"ci.yml": "name: CI\non: [push, pull_request]\njobs:\n  a:\n    runs-on: x\n    steps: [{run: echo}]\n",
 		"deploy.yml": "name: Deploy\non:\n  workflow_dispatch:\n    inputs:\n      environment: {type: choice, required: true, options: [staging, production]}\n" +
 			"      dry_run: {type: boolean, default: true}\n      version: {description: A tag}\njobs:\n  a:\n    runs-on: x\n    steps: [{run: echo}]\n",
-		"compat.yml": "on: workflow_dispatch\njobs:\n  node:\n    runs-on: x\n    strategy: {matrix: {v: [1, 2]}}\n    steps: [{run: echo}]\n",
+		"compat.yml": "on: workflow_dispatch\njobs:\n  node:\n    runs-on: x\n    container: node:20\n    steps: [{run: echo}]\n",
 	})
 	got, err := ListWorkflows(dir)
 	if err != nil {
@@ -39,7 +39,7 @@ func TestListWorkflows(t *testing.T) {
 	if in := by[".github/workflows/deploy.yml"].Inputs[0]; in.Type != "choice" || !in.Required || len(in.Options) != 2 {
 		t.Errorf("environment = %+v", in)
 	}
-	if u := by[".github/workflows/compat.yml"].Unsupported; u != "github-local can't run strategy and matrix yet (jobs.node)" {
+	if u := by[".github/workflows/compat.yml"].Unsupported; u != "github-local can't run container yet (jobs.node)" {
 		t.Errorf("compat unsupported = %q", u)
 	}
 	if u := by[".github/workflows/ci.yml"].Unsupported; u != "" {

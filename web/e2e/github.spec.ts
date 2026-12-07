@@ -1,7 +1,7 @@
 // github-local's console against a real github-local and GitHub's runner in
 // Docker: start a workflow_dispatch run from the dialog, follow it to the
 // end with its step's log, re-run it, find the repository on the picker,
-// cancel a run, and find the runs again after a restart. The rules (statuses, inputs, what can't run) are unit tests in
+// cancel a run, run a matrix, and find the runs again after a restart. The rules (statuses, inputs, what can't run) are unit tests in
 // src/lib/github.test.ts and pkg/github/actions.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, openSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { envFor, ports } from "./setup";
 
-/** A repository with two workflow_dispatch workflows, committed. */
+/** A repository with three workflow_dispatch workflows, committed. */
 function repository(dir: string) {
   mkdirSync(join(dir, ".github/workflows"), { recursive: true });
   writeFileSync(
@@ -40,6 +40,21 @@ jobs:
     steps:
       - name: Wait
         run: echo waiting && sleep 300
+`,
+  );
+  writeFileSync(
+    join(dir, ".github/workflows/matrix.yml"),
+    `name: Matrix
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20]
+    steps:
+      - name: Node
+        run: echo "node \${{ matrix.node }}"
 `,
   );
   for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Add deploy"]]) {
@@ -112,11 +127,22 @@ test("runs a workflow from the console and follows it", async ({ page }) => {
     await expect(page.locator("main [data-slot=badge]")).toHaveText("cancelled");
     await expect(page.getByRole("button", { name: "Re-run" })).toBeVisible();
 
+    // A matrix: its jobs sit under one row for it, each with its own log.
+    const matrix = await fetch(base + "/api/v1/runs", { method: "POST", body: JSON.stringify({ dir: repo, event: "workflow_dispatch", workflow: "matrix.yml" }) });
+    expect(matrix.status).toBe(201);
+    await page.goto(base + "/runs/4");
+    await expect(page.locator("main [data-slot=badge]")).toHaveText("succeeded");
+    const jobs = page.getByRole("navigation", { name: "Jobs" });
+    await expect(jobs).toContainText("2 jobs");
+    await jobs.getByRole("link", { name: "test (20)" }).click();
+    await page.getByRole("button", { name: "Node" }).click();
+    await expect(page.getByRole("log")).toContainText("node 20");
+
     // The runs are still there after github-local restarts.
     execFileSync(bin, ["stop"], { env, stdio: "inherit" });
     await start();
     await page.goto(base + "/runs");
-    await expect(page.getByRole("table", { name: "Runs" }).getByRole("row")).toHaveCount(4); // the header and three runs
+    await expect(page.getByRole("table", { name: "Runs" }).getByRole("row")).toHaveCount(5); // the header and four runs
     await page.goto(base + "/runs/1");
     await page.getByRole("button", { name: "Plan" }).click();
     await expect(page.getByRole("log")).toContainText("deploying to production");

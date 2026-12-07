@@ -17,8 +17,8 @@ Both serve the same console, with a picker to switch between them.
 
 It also builds **github-local**, which runs a repository's GitHub Actions workflows on your machine,
 each job on GitHub's own runner in Docker, `actions/checkout` and other actions included. Start runs
-with `github-local run` or from the same console, and follow their logs there. It's early: caching,
-artifacts and matrices don't work yet. See [docs/github-local.md](docs/github-local.md).
+with `github-local run` or from the same console, and follow their logs there. It's early: caching and
+artifacts don't work yet. See [docs/github-local.md](docs/github-local.md).
 
 ## Install
 

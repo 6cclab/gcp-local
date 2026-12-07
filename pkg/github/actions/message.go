@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"gcp-local/pkg/github/expr"
 	"gcp-local/pkg/github/workflow"
 )
 
@@ -81,6 +83,13 @@ type JobSpec struct {
 	// Results; GitHubToken is GITHUB_TOKEN.
 	AccessToken, GitHubToken string
 	LockedUntil              time.Time
+	// DisplayName is the job's name as shown, its name: evaluated (and a
+	// matrix's values); Job.Name if empty.
+	DisplayName string
+	// Matrix and Strategy are the job's matrix and strategy contexts; nil
+	// for a job without a matrix.
+	Matrix   *expr.Object
+	Strategy map[string]any
 }
 
 // Message builds the job message the run service answers acquirejob with.
@@ -119,7 +128,7 @@ func Message(s JobSpec) (map[string]any, error) {
 		},
 		"timeline":       map[string]any{"id": s.Timeline, "changeId": 1},
 		"jobId":          s.JobID,
-		"jobDisplayName": s.Job.Name,
+		"jobDisplayName": cmp.Or(s.DisplayName, s.Job.Name),
 		"jobName":        s.Job.ID,
 		"requestId":      s.RequestID,
 		"lockedUntil":    s.LockedUntil.UTC().Format(time.RFC3339),
@@ -168,9 +177,6 @@ func Supported(j *workflow.Job) error {
 	var missing []string
 	if j.Uses != "" {
 		missing = append(missing, "calling a reusable workflow (jobs.<id>.uses)")
-	}
-	if j.Strategy != nil {
-		missing = append(missing, "strategy and matrix")
 	}
 	if j.Container != nil {
 		missing = append(missing, "container")
@@ -348,32 +354,60 @@ func Condition(expr string) string {
 }
 
 func contextData(s JobSpec) map[string]any {
-	owner, _, _ := strings.Cut(s.Run.Repository, "/")
-	refName, refType := s.Run.Ref, ""
-	if b, ok := strings.CutPrefix(s.Run.Ref, "refs/heads/"); ok {
+	inputs := map[string]any{}
+	for k, v := range s.Run.Inputs {
+		inputs[k] = v
+	}
+	strategy := s.Strategy
+	if strategy == nil {
+		strategy = map[string]any{"fail-fast": true, "job-index": 0, "job-total": 1, "max-parallel": 1}
+	}
+	var matrix any
+	if s.Matrix != nil {
+		matrix = ContextValue(expr.Plain(s.Matrix))
+	}
+	return map[string]any{
+		"github": ContextValue(githubContext(s.Run, s.BaseURL)),
+		"needs":  ContextValue(needsContext(s.Needs)),
+		"inputs": ContextValue(inputs),
+		"vars":   ContextValue(map[string]any{}),
+		// The runner expands an expression only when every context its place
+		// allows is present: an action's input defaults allow strategy and
+		// matrix (Runner.Worker/action_yaml.json), so a job without a matrix
+		// still has both, as on GitHub.
+		"strategy": ContextValue(strategy),
+		"matrix":   matrix,
+	}
+}
+
+// githubContext is the github context of a run's jobs.
+func githubContext(run RunInfo, baseURL string) map[string]any {
+	owner, _, _ := strings.Cut(run.Repository, "/")
+	refName, refType := run.Ref, ""
+	if b, ok := strings.CutPrefix(run.Ref, "refs/heads/"); ok {
 		refName, refType = b, "branch"
-	} else if t, ok := strings.CutPrefix(s.Run.Ref, "refs/tags/"); ok {
+	} else if t, ok := strings.CutPrefix(run.Ref, "refs/tags/"); ok {
 		refName, refType = t, "tag"
 	}
-	wf := s.Run.Workflow
-	github := map[string]any{
-		"repository":          s.Run.Repository,
+	wf := run.Workflow
+	return map[string]any{
+		"repository":          run.Repository,
 		"repository_owner":    owner,
-		"server_url":          s.BaseURL,
-		"api_url":             s.BaseURL + "/api/v3",
-		"graphql_url":         s.BaseURL + "/api/graphql",
-		"event_name":          s.Run.Event,
-		"event":               orEmpty(s.Run.Payload),
-		"actor":               s.Run.Actor,
-		"triggering_actor":    s.Run.Actor,
-		"run_id":              strconv.FormatInt(s.Run.RunID, 10),
-		"run_number":          strconv.FormatInt(s.Run.RunNumber, 10),
-		"run_attempt":         strconv.FormatInt(s.Run.RunAttempt, 10),
+		"server_url":          baseURL,
+		"api_url":             baseURL + "/api/v3",
+		"graphql_url":         baseURL + "/api/graphql",
+		"event_name":          run.Event,
+		"event":               orEmpty(run.Payload),
+		"actor":               run.Actor,
+		"triggering_actor":    run.Actor,
+		"run_id":              strconv.FormatInt(run.RunID, 10),
+		"run_number":          strconv.FormatInt(run.RunNumber, 10),
+		"run_attempt":         strconv.FormatInt(run.RunAttempt, 10),
 		"workflow":            wf.Name,
-		"workflow_ref":        s.Run.Repository + "/" + wf.Path + "@" + s.Run.Ref,
-		"workflow_sha":        s.Run.SHA,
-		"sha":                 s.Run.SHA,
-		"ref":                 s.Run.Ref,
+		"workflow_ref":        run.Repository + "/" + wf.Path + "@" + run.Ref,
+		"workflow_sha":        run.SHA,
+		"sha":                 run.SHA,
+		"ref":                 run.Ref,
 		"ref_name":            refName,
 		"ref_type":            refType,
 		"head_ref":            "",
@@ -382,30 +416,19 @@ func contextData(s JobSpec) map[string]any {
 		"repository_id":       "1",
 		"repository_owner_id": "1",
 	}
-	needs := map[string]any{}
-	for id, n := range s.Needs {
+}
+
+// needsContext is the needs context: each needed job's result and outputs.
+func needsContext(needs map[string]Need) map[string]any {
+	out := map[string]any{}
+	for id, n := range needs {
 		outputs := map[string]any{}
 		for k, v := range n.Outputs {
 			outputs[k] = v
 		}
-		needs[id] = map[string]any{"result": n.Result, "outputs": outputs}
+		out[id] = map[string]any{"result": n.Result, "outputs": outputs}
 	}
-	inputs := map[string]any{}
-	for k, v := range s.Run.Inputs {
-		inputs[k] = v
-	}
-	return map[string]any{
-		"github": ContextValue(github),
-		"needs":  ContextValue(needs),
-		"inputs": ContextValue(inputs),
-		"vars":   ContextValue(map[string]any{}),
-		// The runner expands an expression only when every context its place
-		// allows is present: an action's input defaults allow strategy and
-		// matrix (Runner.Worker/action_yaml.json), so a job without a matrix
-		// still has both, as on GitHub.
-		"strategy": ContextValue(map[string]any{"fail-fast": true, "job-index": 0, "job-total": 1, "max-parallel": 1}),
-		"matrix":   nil,
-	}
+	return out
 }
 
 // ContextValue encodes a value as the runner's PipelineContextData:

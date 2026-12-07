@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gcp-local/pkg/containers"
+	"gcp-local/pkg/github/expr"
 	"gcp-local/pkg/github/workflow"
 )
 
@@ -168,7 +169,11 @@ type Run struct {
 
 // Job is one job of a run.
 type Job struct {
-	ID          string            `json:"id"` // the job's key in the workflow
+	// ID is unique in the run: the job's key in the workflow, or for a
+	// matrix's job its key and values (test (ubuntu-latest, 20)).
+	ID string `json:"id"`
+	// Key is the job's key in the workflow, which a matrix's jobs share.
+	Key         string            `json:"key,omitempty"`
 	Name        string            `json:"name"`
 	Status      string            `json:"status"`
 	Conclusion  string            `json:"conclusion,omitempty"`
@@ -179,6 +184,8 @@ type Job struct {
 	Runner      string            `json:"runner_name,omitempty"`
 	// Needs are the jobs this one waits for.
 	Needs []string `json:"needs,omitempty"`
+	// Matrix is a matrix job's values (its matrix context).
+	Matrix *expr.Object `json:"matrix,omitempty"`
 
 	run         *Run
 	spec        *workflow.Job
@@ -191,9 +198,19 @@ type Job struct {
 	githubToken string
 	assigned    bool               // handed to its runner's broker poll
 	stop        context.CancelFunc // stops its runner's container
-	cancelSent  bool               // the runner was told to cancel
-	jobLog      []byte
-	runnerOut   *tail
+	// cancelRequested is set when the job is to stop (its run was
+	// cancelled, or a matrix leg failed); cancelSent once its runner has
+	// been told.
+	cancelRequested bool
+	cancelSent      bool
+	// expanded is set once a job with a strategy has been made into its
+	// matrix's jobs, or a matrix job is one of them.
+	expanded        bool
+	group           *matrixGroup // the matrix the job is part of, if any
+	strategy        map[string]any
+	continueOnError bool
+	jobLog          []byte
+	runnerOut       *tail
 }
 
 // Step is one step of a job, as the runner reports it.
@@ -311,7 +328,7 @@ func (s *Service) Start(req RunRequest) ([]*Run, error) {
 		}
 		r.info.Payload = payload(r.info)
 		for _, spec := range wf.Jobs {
-			j := &Job{ID: spec.ID, Name: spec.Name, Status: StatusQueued, Needs: spec.Needs, run: r, spec: spec, guid: newGUID(), timeline: newGUID()}
+			j := &Job{ID: spec.ID, Key: spec.ID, Name: spec.Name, Status: StatusQueued, Needs: spec.Needs, run: r, spec: spec, guid: newGUID(), timeline: newGUID()}
 			for range spec.Steps {
 				j.stepIDs = append(j.stepIDs, newGUID())
 			}
@@ -407,18 +424,42 @@ func (s *Service) schedule(r *Run) {
 			if !ready {
 				continue
 			}
-			run, err := jobRuns(j.spec.If, needs)
-			switch {
-			case err != nil:
+			contexts := s.jobContexts(r, needs)
+			if j.group == nil { // a matrix's jobs share their job's if:
+				run, err := jobRuns(j.spec.If, needs, contexts, r.Cancelling)
+				if err != nil || !run {
+					if err != nil {
+						s.event(r, Event{Type: "line", Job: j.ID, Text: fmt.Sprintf("jobs.%s.if: %v", j.Key, err)})
+					}
+					s.finishJob(j, map[bool]string{true: ConclusionFailure, false: ConclusionSkipped}[err != nil])
+					progress = true
+					continue
+				}
+			}
+			if j.spec.Strategy != nil && !j.expanded {
+				if err := s.expand(r, j, contexts); err != nil {
+					s.event(r, Event{Type: "line", Job: j.ID, Text: err.Error()})
+					s.finishJob(j, ConclusionFailure)
+				}
+				// r.Jobs changed: look again from the start.
+				progress = true
+				break
+			}
+			if j.group != nil && j.group.maxParallel > 0 && running(r, j.group) >= j.group.maxParallel {
+				continue
+			}
+			env := j.env(contexts)
+			labels, err := j.labels(env)
+			if err != nil {
 				s.event(r, Event{Type: "line", Job: j.ID, Text: err.Error()})
 				s.finishJob(j, ConclusionFailure)
 				progress = true
-			case !run:
-				s.finishJob(j, ConclusionSkipped)
-				progress = true
-			default:
-				s.startRunner(j)
+				continue
 			}
+			if j.group == nil {
+				j.Name = interpolateName(j.spec.Name, env)
+			}
+			s.startRunner(j, labels)
 		}
 	}
 	for _, j := range r.Jobs {
@@ -431,7 +472,7 @@ func (s *Service) schedule(r *Run) {
 	}
 	r.Status, r.Conclusion, r.Cancelling = StatusCompleted, ConclusionSuccess, false
 	for _, j := range r.Jobs {
-		switch j.Conclusion {
+		switch j.conclusion() {
 		case ConclusionFailure:
 			r.Conclusion = ConclusionFailure
 		case ConclusionCancelled:
@@ -445,27 +486,32 @@ func (s *Service) schedule(r *Run) {
 }
 
 // needs returns the results of the jobs j needs, and whether all of them
-// have finished.
+// have finished. A job that ran as a matrix counts once, all its jobs
+// together.
 func (s *Service) needs(r *Run, j *Job) (map[string]Need, bool) {
 	out := map[string]Need{}
 	for _, id := range j.spec.Needs {
+		var legs []*Job
 		for _, other := range r.Jobs {
-			if other.ID != id {
+			if other.Key != id {
 				continue
 			}
 			if other.Status != StatusCompleted {
 				return nil, false
 			}
-			out[id] = Need{Result: other.Conclusion, Outputs: other.Outputs}
+			legs = append(legs, other)
+		}
+		if len(legs) > 0 {
+			out[id] = combine(legs)
 		}
 	}
 	return out, true
 }
 
-// jobRuns decides a job's if: from the results of the jobs it needs. Only
-// the status functions are evaluated so far; anything else is an error
-// rather than a guess.
-func jobRuns(cond string, needs map[string]Need) (bool, error) {
+// jobRuns decides a job's if: from the results of the jobs it needs and
+// the contexts a job's if: has. Without a status function it runs only when
+// every job it needs succeeded, as on GitHub.
+func jobRuns(cond string, needs map[string]Need, contexts map[string]any, cancelled bool) (bool, error) {
 	allSucceeded, anyFailed := true, false
 	for _, n := range needs {
 		if n.Result != ConclusionSuccess {
@@ -475,21 +521,30 @@ func jobRuns(cond string, needs map[string]Need) (bool, error) {
 			anyFailed = true
 		}
 	}
-	switch strings.ReplaceAll(Condition(cond), " ", "") {
-	case "success()":
-		return allSucceeded, nil
-	case "failure()":
-		return anyFailed, nil
-	case "always()", "!cancelled()":
-		return true, nil
-	case "cancelled()":
-		return false, nil
+	env := expr.Env{Contexts: contexts, Status: func(name string) bool {
+		switch name {
+		case "success":
+			return allSucceeded && !cancelled
+		case "failure":
+			return anyFailed
+		case "cancelled":
+			return cancelled
+		}
+		return true // always()
+	}}
+	if env.Contexts == nil {
+		env.Contexts = map[string]any{"needs": needsContext(needs)}
 	}
-	return false, fmt.Errorf("github-local can't evaluate this job's if: yet: %s", cond)
+	v, err := expr.Eval(Condition(cond), env)
+	if err != nil {
+		return false, err
+	}
+	return expr.Truthy(v), nil
 }
 
-// startRunner starts an ephemeral runner container for j. s.mu is held.
-func (s *Service) startRunner(j *Job) {
+// startRunner starts an ephemeral runner container for j, in the image for
+// its runs-on labels. s.mu is held.
+func (s *Service) startRunner(j *Job, runsOn []string) {
 	s.nextRunner++
 	id := s.nextRunner
 	j.runnerToken, j.jobToken = newToken(), JWT(map[string]any{
@@ -508,7 +563,7 @@ func (s *Service) startRunner(j *Job) {
 		labels[k] = v
 	}
 	c := containers.Container{
-		Image:   s.image(j.spec.RunsOn),
+		Image:   s.image(runsOn),
 		Name:    fmt.Sprintf("github-local-%s-run%d-%s", stateLabel(s.labels), j.run.ID, safeName(j.ID)),
 		Labels:  labels,
 		Command: []string{"/home/runner/run.sh"},
@@ -537,8 +592,8 @@ func (s *Service) startRunner(j *Job) {
 		switch {
 		case s.ctx.Err() != nil:
 			why, conclusion = "github-local stopped.", ConclusionCancelled
-		case j.run.Cancelling:
-			why, conclusion = "The run was cancelled, and the runner was stopped.", ConclusionCancelled
+		case j.cancelRequested:
+			why, conclusion = "The job was cancelled, and its runner was stopped.", ConclusionCancelled
 		}
 		s.event(j.run, Event{Type: "line", Job: j.ID, Text: why})
 		if conclusion == ConclusionFailure {
@@ -560,6 +615,7 @@ func (s *Service) finishJob(j *Job, conclusion string) {
 	}
 	j.Status, j.Conclusion, j.CompletedAt = StatusCompleted, conclusion, &now
 	s.event(j.run, Event{Type: "job", Job: j.ID, Status: j.Status, Conclusion: j.Conclusion})
+	s.failFast(j)
 }
 
 // event appends to a run's events. s.mu is held; the caller notifies.

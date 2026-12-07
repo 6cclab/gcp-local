@@ -103,6 +103,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: exit 3
+  versions:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        node: [18, 20]
+    steps:
+      - run: echo "node ${{ matrix.node }}, job ${{ strategy.job-index }} of ${{ strategy.job-total }}"
 `), 0o644)
 	// Started by hand, to cancel while its first step runs.
 	os.WriteFile(filepath.Join(repo, ".github/workflows/slow.yml"), []byte(`
@@ -158,6 +166,9 @@ runs:
 		"[checkout] Job succeeded",
 		"[build] Job succeeded",
 		"[broken] Job failed",
+		"[versions (ubuntu-latest, 18)] node 18, job 0 of 2",
+		"[versions (ubuntu-latest, 20)] node 20, job 1 of 2",
+		"[versions (ubuntu-latest, 20)] Job succeeded",
 		"Run 1 failed",
 	} {
 		if !strings.Contains(string(out), want) {
@@ -223,7 +234,7 @@ func cancelOnTheRunner(t *testing.T, home, repo string) {
 	var cleanedUp, stopped bool
 	for _, e := range seen {
 		cleanedUp = cleanedUp || (e.Step == "Clean up" && strings.Contains(e.Text, "cleaned up"))
-		stopped = stopped || strings.Contains(e.Text, "the runner was stopped")
+		stopped = stopped || strings.Contains(e.Text, "runner was stopped")
 	}
 	if !cleanedUp || stopped {
 		t.Errorf("cleaned up %v, runner stopped %v; want the runner to cancel the job and run its if: always() step; events:\n%+v", cleanedUp, stopped, seen)
