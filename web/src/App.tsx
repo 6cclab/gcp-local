@@ -2,9 +2,9 @@
 // design-studio: local-stack / Console {"screen":"overview-wide"}
 // The shell every screen shares: the logo, the search, the stack's state,
 // the cloud picker, the scope picker (a project for GCP, an account and a
-// region for AWS) and the rail; and the router.
+// region for AWS; GitHub has none) and the rail; and the router.
 
-import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import { ArrowUpRightIcon, BoxesIcon, CheckIcon, ChevronsUpDownIcon, FileCode2Icon, LayersIcon, LayoutGridIcon, ListIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ScrollTextIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { api, catalog, useFetch, type ServiceHealth } from "./api";
 import type { Catalog } from "./lib/catalog";
@@ -31,6 +31,7 @@ import { Terraform } from "./views/Terraform";
 import { Documents } from "./views/Firestore";
 import { Realtime } from "./views/Realtime";
 import { Picker } from "./views/Picker";
+import { GitHubPage } from "./views/GitHub";
 
 // The palette is its own chunk (cmdk brings its own dialog code). It's
 // fetched once the app has rendered, so the first ⌘K opens at once and the
@@ -99,9 +100,11 @@ export function App() {
   const cloud = cloudOf(loc.pathname);
   const projects = useFetch(() => (cloud === "gcp" ? api<Projects>("projects") : Promise.resolve(undefined)), [cloud]);
   const accounts = useFetch(() => (cloud === "aws" ? api<Accounts>("accounts") : Promise.resolve(undefined)), [cloud]);
-  const cat = useFetch(catalog, []);
+  // github-local has no services catalog and no Terraform.
+  const github = cloud === "github";
+  const cat = useFetch(() => (github ? Promise.resolve(undefined) : catalog()), [github]);
   const services = useFetch(() => api<ServiceHealth[]>("services"), []);
-  const tf = useFetch(() => api<{ resources: TFResource[] }>("terraform"), []);
+  const tf = useFetch(() => (github ? Promise.resolve(undefined) : api<{ resources: TFResource[] }>("terraform")), [github]);
   const [palette, setPalette] = useState(false);
   const [wide, setWide] = useWideRail();
   const fallback = defaultScope(cloud, projects.data, accounts.data);
@@ -140,8 +143,18 @@ export function App() {
   const isHome = route.page === "home";
   // The projects page has no rail, so it stays narrow there.
   const open = wide && !isHome;
-  const area = route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
+  const area = github ? "runs" : route.page === "overview" ? "overview" : route.page === "logs" ? "logs" : route.page === "terraform" ? "terraform" : "resources";
   const first = serviceMeta.find((s) => s.group)?.name ?? "";
+  const rail: [string, LucideIcon, string, Route][] = github
+    ? [["runs", ListIcon, "Runs", { page: "runs", repository: "" }]]
+    : scope
+      ? [
+          ["overview", LayoutGridIcon, "Overview", { page: "overview", scope }],
+          ["resources", BoxesIcon, "Resources", { page: "service", scope, service: first }],
+          ["logs", ScrollTextIcon, "Logs", { page: "logs", scope, filter: "" }],
+          ["terraform", FileCode2Icon, "Terraform", { page: "terraform", scope }],
+        ]
+      : [];
 
   return (
     <div
@@ -151,7 +164,7 @@ export function App() {
       )}
     >
       <div className={cn("flex items-center overflow-hidden border-r border-b", open ? "gap-2.5 pl-3" : "justify-center")}>
-        <Link to={{ page: "home", cloud }} className="flex flex-none" title="All projects and accounts">
+        <Link to={{ page: "home", cloud }} className="flex flex-none" title="All projects, accounts and repositories">
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <LayersIcon size={17} />
           </span>
@@ -160,10 +173,11 @@ export function App() {
       </div>
       {isHome ? (
         <header className="flex items-center gap-2.5 border-b px-5">
-          <span className="text-base/[normal] font-medium text-muted-foreground">Projects and accounts</span>
+          <span className="text-base/[normal] font-medium text-muted-foreground">Projects, accounts and repositories</span>
         </header>
       ) : (
       <header className="flex items-center gap-2.5 border-b px-5">
+        {!github && (
         <button className="flex h-8 w-[360px] items-center gap-2 rounded-lg bg-card pr-1.5 pl-2.5 text-faint ring-1 ring-border ring-inset" onClick={() => setPalette(true)} aria-label="Search services and resource types">
           <SearchIcon className="size-[15px] flex-none" />
           <span className="flex-1 text-left">
@@ -171,6 +185,7 @@ export function App() {
           </span>
           <span className="rounded-[5px] bg-secondary px-1.5 py-0.5 font-mono text-xs/[normal] text-muted-foreground ring-1 ring-border ring-inset">⌘K</span>
         </button>
+        )}
         <div className="flex-1" />
         {services.data &&
           (pid ? (
@@ -185,15 +200,7 @@ export function App() {
       )}
       {!isHome && (
       <nav className={cn("row-start-2 flex min-w-0 flex-col gap-1.5 overflow-hidden border-r py-3", open ? "items-stretch px-2.5" : "items-center")}>
-        {scope &&
-          (
-            [
-              ["overview", LayoutGridIcon, "Overview", { page: "overview", scope }],
-              ["resources", BoxesIcon, "Resources", { page: "service", scope, service: first }],
-              ["logs", ScrollTextIcon, "Logs", { page: "logs", scope, filter: "" }],
-              ["terraform", FileCode2Icon, "Terraform", { page: "terraform", scope }],
-            ] as [string, LucideIcon, string, Route][]
-          ).map(([id, RailIcon, label, to]) => (
+        {rail.map(([id, RailIcon, label, to]) => (
             <Link
               key={id}
               to={to}
@@ -222,6 +229,8 @@ export function App() {
       )}
       {isHome ? (
         <Picker />
+      ) : github ? (
+        <GitHubPage route={route} />
       ) : failed ? (
         <Page>
           <Empty tone="error" className="p-0">
@@ -362,7 +371,7 @@ function CloudPicker({ cloud }: { cloud: Cloud }) {
         <DropdownMenuSeparator />
         <DropdownMenuLinkItem href={home} onClick={routeClick(home)} className="h-[34px] gap-2.5 rounded-lg text-muted-foreground focus:text-foreground">
           <LayoutGridIcon />
-          All projects and accounts
+          All projects, accounts and repositories
         </DropdownMenuLinkItem>
       </DropdownMenuContent>
     </DropdownMenu>

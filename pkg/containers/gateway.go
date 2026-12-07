@@ -8,6 +8,18 @@ import (
 	"strings"
 )
 
+// HostForContainers is the host address to listen on for a server that
+// containers reach as host.docker.internal: loopback where Docker runs in a
+// VM that forwards to it (Docker Desktop, OrbStack), and the default
+// bridge's gateway on Linux, where loopback isn't reachable from a
+// container.
+func HostForContainers(ctx context.Context, docker *Docker, goos string) (string, error) {
+	if docker == nil || goos != "linux" {
+		return "127.0.0.1", nil
+	}
+	return docker.BridgeGateway(ctx)
+}
+
 // BridgeGateway returns the address of the default Docker bridge on the host.
 func (d *Docker) BridgeGateway(ctx context.Context) (string, error) {
 	var out bytes.Buffer

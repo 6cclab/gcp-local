@@ -33,6 +33,7 @@
   --warn: #e3b341;
   --gcp: #4f86f7;
   --aws: #f29d38;
+  --github: #a1a1ad;
   --syntax-string: #9fd0a8;
   --radius: 8px;
 }
@@ -62,6 +63,7 @@
   --color-warn: var(--warn);
   --color-gcp: var(--gcp);
   --color-aws: var(--aws);
+  --color-github: var(--github);
 }
 
 /* Not inline: these are emitted as variables too, for CSS that reads them. */

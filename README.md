@@ -15,6 +15,11 @@ The same repo builds **aws-local**, which does this for AWS: S3, SQS, SNS, Dynam
 and more on one port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
 Both serve the same console, with a picker to switch between them.
 
+It also builds **github-local**, which runs a repository's GitHub Actions workflows on your machine,
+each job on GitHub's own runner in Docker, `actions/checkout` and other actions included. Start runs
+with `github-local run` or from the same console, and follow their logs there. It's early: caching,
+artifacts and matrices don't work yet. See [docs/github-local.md](docs/github-local.md).
+
 ## Install
 
 You need Go 1.26 or later; no C compiler (SQLite is pure Go). Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database,

@@ -1,12 +1,12 @@
-// The console's first page: every project and account of both clouds, so
-// one click picks the cloud and where to go in it.
+// The console's first page: every cloud's projects, accounts and
+// repositories, so one click picks the cloud and where to go in it.
 // design-studio: local-stack / Console {"screen":"home"}
 // design-studio: local-stack / Console {"screen":"home-aws-off"}
 
-import { Building2Icon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { Building2Icon, ChevronRightIcon, FolderGit2Icon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useFetch } from "../api";
-import { cardMatches, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
+import { cardMatches, cloudHome, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
 import { CloudTile } from "@/components/cloud-tile";
 import { CopyCommand } from "@/components/copy-command";
 import { Page } from "@/components/page";
@@ -31,7 +31,7 @@ export function Picker() {
       <div className="flex w-full max-w-[980px] flex-col gap-[30px]">
         <label className="flex h-10 w-[440px] max-w-full shrink-0 items-center gap-2.5 self-center rounded-[10px] bg-card px-3 text-faint ring-1 ring-border ring-inset focus-within:ring-primary focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]">
           <SearchIcon className="size-[15px] shrink-0" />
-          <Input className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 [line-height:normal] focus-visible:ring-0" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects and accounts" aria-label="Search projects and accounts" autoFocus />
+          <Input className="h-auto flex-1 rounded-none border-0 bg-transparent p-0 [line-height:normal] focus-visible:ring-0" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects, accounts and repositories" aria-label="Search projects, accounts and repositories" autoFocus />
         </label>
         {(clouds.data ?? []).map((c) => (
           <CloudGroup key={c.name} c={c} q={q} />
@@ -44,7 +44,7 @@ export function Picker() {
 }
 
 function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
-  const kind = c.name === "gcp" ? "projects" : "accounts";
+  const kind = c.name === "gcp" ? "projects" : c.name === "aws" ? "accounts" : "repositories";
   const all = scopeCards(c);
   const cards = all.filter((x) => cardMatches(x, q));
   return (
@@ -69,6 +69,10 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
             <CopyCommand text={c.command} className="max-w-[320px]" />
           </span>
         </Card>
+      ) : all.length === 0 && c.name === "github" ? (
+        <p className="text-faint">
+          No runs yet. <a href={cloudHome(c)}>Open its console</a> to run a workflow.
+        </p>
       ) : all.length === 0 ? (
         <p className="text-faint">
           Its {kind} couldn't be listed. <a href={c.url}>Open its console</a>.
@@ -101,15 +105,17 @@ function ScopeLink({ c, card }: { c: CloudInfo; card: ScopeCard }) {
       onClick={(e) => {
         if (!sameOrigin || e.metaKey || e.ctrlKey) return;
         e.preventDefault();
-        navigate(url.pathname);
+        navigate(url.pathname + url.search);
       }}
     >
       <span className={cn(
         "flex size-[42px] flex-none items-center justify-center rounded-full text-[15px] [line-height:normal] font-semibold ring-[1.5px] ring-inset",
         c.name === "gcp"
           ? "bg-[color-mix(in_oklab,var(--gcp)_14%,var(--secondary))] text-[#93b7ff] ring-gcp/45"
-          : "bg-[color-mix(in_oklab,var(--aws)_12%,var(--secondary))] text-[#f4b860] ring-aws/42",
-      )}>{c.name === "gcp" ? card.name[0].toUpperCase() : <Building2Icon size={18} />}</span>
+          : c.name === "aws"
+            ? "bg-[color-mix(in_oklab,var(--aws)_12%,var(--secondary))] text-[#f4b860] ring-aws/42"
+            : "bg-[color-mix(in_oklab,var(--github)_12%,var(--secondary))] text-[#d6d6de] ring-github/40",
+      )}>{c.name === "gcp" ? card.name[0].toUpperCase() : c.name === "aws" ? <Building2Icon size={18} /> : <FolderGit2Icon size={18} />}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="flex items-center gap-2 text-md/[normal] font-semibold text-foreground">{card.name}</span>
         <span className="font-mono text-sm/[normal] text-faint">{card.sub}</span>
