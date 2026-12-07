@@ -69,6 +69,13 @@ For S3, use path-style addressing (`s3_use_path_style = true` in Terraform, `add
 "path"` in boto3, `UsePathStyle` in Go). Virtual-hosted requests work too when the host is
 `<bucket>.s3.<anything>` or `<bucket>.localhost` and resolves to aws-local.
 
+Some calls go to a name under `localhost` even with `AWS_ENDPOINT_URL=http://localhost:4566`: the
+SDKs send S3 Control calls (bucket tags, which Terraform reads that way, access points, Batch
+Operations) to `<account>.localhost`, and function URLs and API Gateway stages answer at names
+such as `<id>.lambda-url.<region>.localhost`. macOS, and Linux with systemd-resolved, send every
+`*.localhost` name to `127.0.0.1`. Elsewhere, such as a plain container or a CI runner, add the
+names you use to `/etc/hosts`; for the default account that's `127.0.0.1 000000000000.localhost`.
+
 Kinesis enhanced fan-out uses an HTTP event stream. To use HTTP/2 with the Go SDK,
 give the Kinesis client a transport that uses cleartext HTTP/2 with prior knowledge.
 Use this transport with the local `http://` endpoint.

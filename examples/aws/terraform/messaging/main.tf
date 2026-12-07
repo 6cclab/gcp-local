@@ -18,9 +18,23 @@ provider "aws" {
 
 data "aws_caller_identity" "me" {}
 
+data "aws_region" "current" {}
+
+# The orders queue's ARN, built from its name: its own policy and the
+# dead-letter queue's allow-list both name it, and a queue can't refer to
+# itself.
+locals {
+  orders_queue_arn = "arn:aws:sqs:${data.aws_region.current.region}:${data.aws_caller_identity.me.account_id}:orders"
+}
+
 resource "aws_sqs_queue" "orders_dlq" {
   name                      = "orders-dlq"
   message_retention_seconds = 1209600
+  # Only the orders queue may use the dead-letter queue.
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "byQueue"
+    sourceQueueArns   = [local.orders_queue_arn]
+  })
   tags = {
     team = "platform"
   }
@@ -35,19 +49,11 @@ resource "aws_sqs_queue" "orders" {
     deadLetterTargetArn = aws_sqs_queue.orders_dlq.arn
     maxReceiveCount     = 5
   })
+  policy = data.aws_iam_policy_document.orders_queue.json
   tags = {
     team = "platform"
     env  = "dev"
   }
-}
-
-# Only the orders queue may use the dead-letter queue.
-resource "aws_sqs_queue_redrive_allow_policy" "orders_dlq" {
-  queue_url = aws_sqs_queue.orders_dlq.id
-  redrive_allow_policy = jsonencode({
-    redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.orders.arn]
-  })
 }
 
 resource "aws_sqs_queue" "jobs" {
@@ -88,7 +94,7 @@ data "aws_iam_policy_document" "orders_queue" {
   statement {
     sid       = "TopicDelivers"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.orders.arn]
+    resources = [local.orders_queue_arn]
     principals {
       type        = "Service"
       identifiers = ["sns.amazonaws.com"]
@@ -101,21 +107,15 @@ data "aws_iam_policy_document" "orders_queue" {
   }
 }
 
-resource "aws_sqs_queue_policy" "orders" {
-  queue_url = aws_sqs_queue.orders.id
-  policy    = data.aws_iam_policy_document.orders_queue.json
-}
-
 resource "aws_sns_topic_subscription" "orders" {
   topic_arn            = aws_sns_topic.events.arn
   protocol             = "sqs"
   endpoint             = aws_sqs_queue.orders.arn
   raw_message_delivery = true
   filter_policy = jsonencode({
-    kind = ["order_created", { prefix = "order_" }]
+    kind  = ["order_created", { prefix = "order_" }]
     total = [{ numeric = [">", 0] }]
   })
-  depends_on = [aws_sqs_queue_policy.orders]
 }
 
 output "orders_queue_url" {
