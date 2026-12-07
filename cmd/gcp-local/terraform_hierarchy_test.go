@@ -16,7 +16,6 @@ func init() {
 			{"google_folder_iam_member.viewers", "output.folder_member_id", []string{"roles/viewer", "group:engineers@example.com"}},
 		},
 		// Importing a project leaves deletion_policy at its default, PREVENT.
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/resource_manager/v3/folders?parent=organizations/123456789012", base+portIndex("gateway"))
 		},

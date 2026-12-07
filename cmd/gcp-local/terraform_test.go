@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,7 @@ import (
 	"gcp-local/pkg/gcp/gcplocal"
 	"gcp-local/pkg/gcp/redis"
 	"gcp-local/pkg/iac"
+	"gcp-local/pkg/iac/iactest"
 )
 
 // iacTestsEnv turns on the IaC acceptance test: real Terraform and OpenTofu
@@ -106,10 +108,11 @@ type example struct {
 	files     []string
 	resources int
 	imports   []importCheck
-	// applyAfterImport runs apply after the imports, which writes the
-	// Terraform-only settings an import can't read (deletion_protection
-	// defaults to true) back to state before destroy.
-	applyAfterImport bool
+	// importEach imports with `terraform import`, one resource at a time,
+	// instead of import blocks in an apply. That apply also writes back
+	// terraform_labels, and for a Pub/Sub subscription the provider sends
+	// that as an update with an empty update mask, which gcp-local refuses.
+	importEach bool
 	// leftURL lists what's left after destroy; listKey is its JSON array.
 	leftURL func(base int) string
 	listKey string
@@ -160,7 +163,6 @@ var examples = []example{
 		imports: []importCheck{
 			{"google_storage_bucket.vault", "my-project/my-project-vault", []string{"retention_period", "3600", "default_event_based_hold", "default_kms_key_name"}},
 		},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/storage/v1/b?project=my-project", base+portIndex("storage"))
 		},
@@ -194,6 +196,7 @@ var examples = []example{
 		},
 		listKey:    "topics",
 		afterApply: checkPubSubCrossProject,
+		importEach: true,
 	},
 	{
 		dir: "iam", files: []string{"main.tf"}, resources: 15,
@@ -248,7 +251,6 @@ var examples = []example{
 		dir: "run", files: []string{"main.tf"}, resources: 6, docker: true,
 		imports: []importCheck{{"google_cloud_run_v2_service.web", "projects/my-project/locations/europe-west1/services/web",
 			[]string{`"us-docker.pkg.dev/cloudrun/container/hello"`, `"APP_ENV"`, `"api-key"`}}},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/-/services", base+6)
 		},
@@ -326,7 +328,6 @@ var examples = []example{
 		dir: "runjob", files: []string{"main.tf"}, resources: 5, docker: true,
 		imports: []importCheck{{"google_cloud_run_v2_job.nightly_report", "projects/my-project/locations/europe-west1/jobs/nightly-report",
 			[]string{`"alpine:3.20"`, `"300s"`, `"REGION"`}}},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/locations/europe-west1/jobs", base+6)
 		},
@@ -337,7 +338,6 @@ var examples = []example{
 		dir: "artifactregistry", files: []string{"main.tf"}, resources: 9,
 		imports: []importCheck{{"google_artifact_registry_repository.releases", "projects/my-project/locations/europe-west1/repositories/releases",
 			[]string{"immutable_tags = true", `"europe-west1-docker.pkg.dev/my-project/releases"`}}},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/repositories", base+12)
 		},
@@ -348,7 +348,6 @@ var examples = []example{
 		dir: "kms", files: []string{"main.tf"}, resources: 6,
 		imports: []importCheck{{"google_kms_crypto_key.data", "projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data",
 			[]string{`"7776000s"`, `"payments"`}}},
-		applyAfterImport: true,
 		// Keys stay, as in Google Cloud; destroy leaves no usable version.
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/keyRings/app/cryptoKeys/data/cryptoKeyVersions?filter=state%%3AENABLED%%20OR%%20state%%3ADISABLED", base+11)
@@ -421,7 +420,6 @@ var examples = []example{
 			{"google_redis_instance.sessions", "projects/my-project/locations/europe-west1/instances/sessions", []string{`"allkeys-lru"`, `"REDIS_7_0"`, "auth_enabled"}},
 			{"google_redis_instance.queue", "projects/my-project/locations/europe-west1/instances/queue", []string{`"TWELVE_HOURS"`, `"READ_REPLICAS_ENABLED"`, `"europe-west1-c"`, `"SERVER_AUTHENTICATION"`, "maintenance_policy", "customer_managed_key"}},
 		},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/instances", base+slices.Index(gcplocal.ServiceNames, "redis"))
 		},
@@ -450,7 +448,6 @@ var examples = []example{
 			{"google_spanner_instance_config.custom", "projects/my-project/instanceConfigs/custom-nam3", []string{`"nam3"`}},
 			{"google_spanner_instance.main", "my-project/main", []string{`"Main"`, `"projects/my-project/instanceConfigs/regional-europe-west1"`}},
 		},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/instances", spannerPort(base))
 		},
@@ -465,7 +462,6 @@ var examples = []example{
 			{"google_bigtable_authorized_view.users", "projects/my-project/instances/orders-bt/tables/events/authorizedViews/users", []string{`"cf1"`}},
 			{"google_bigtable_table.events", "projects/my-project/instances/orders-bt/tables/events", []string{`"cf1"`, `"cf2"`}},
 		},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v2/projects/my-project/instances", base+portIndex("bigtable"))
 		},
@@ -486,7 +482,6 @@ var examples = []example{
 			{"google_bigquery_row_access_policy.nonnegative_orders", "projects/my-project/datasets/analytics/tables/orders/rowAccessPolicies/nonnegative_orders", []string{`"id >= 0"`}},
 			{"google_bigquery_data_transfer_config.daily_orders", "output.transfer_config", []string{`"scheduled_query"`}},
 		},
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/bigquery/v2/projects/my-project/datasets", base+portIndex("bigquery"))
 		},
@@ -516,7 +511,6 @@ var examples = []example{
 		},
 		// The apply after the imports writes back what an import can't read:
 		// the cluster's deletion policy and the passwords.
-		applyAfterImport: true,
 		leftURL: func(base int) string {
 			return fmt.Sprintf("http://localhost:%d/v1/projects/my-project/locations/europe-west1/clusters", base+portIndex("alloydb"))
 		},
@@ -1421,6 +1415,80 @@ func inShard(t *testing.T, i int) bool {
 	return i%n == k-1
 }
 
+// importEach imports the example's resources one at a time with
+// `terraform import`, and checks each one's state.
+func importEach(t *testing.T, ex example, mustTF func(...string) string) {
+	t.Helper()
+	for _, im := range ex.imports {
+		mustTF("state", "rm", im.addr)
+		if out := mustTF("import", im.addr, im.id); !strings.Contains(out, "Import successful") {
+			t.Errorf("import %s:\n%s", im.addr, out)
+		}
+		out := mustTF("state", "show", im.addr)
+		for _, want := range im.shows {
+			if !strings.Contains(out, want) {
+				t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
+			}
+		}
+	}
+}
+
+// importAll takes the example's imports out of state and brings them back
+// with import blocks, all in one apply: the provider's import and read are
+// the same as `terraform import`'s, without three commands (and their
+// provider starts) for each resource. The same apply writes back the
+// Terraform-only settings an import can't read (force_destroy,
+// deletion_protection, terraform_labels), so it may change resources in
+// place, but must add and destroy nothing. Then each resource's state must
+// show what it should.
+func importAll(t *testing.T, dir string, ex example, mustTF func(...string) string) {
+	t.Helper()
+	var outputs map[string]string
+	value := func(s string) string {
+		name, ok := strings.CutPrefix(s, "output.")
+		if !ok {
+			return s
+		}
+		if outputs == nil {
+			var err error
+			if outputs, err = iactest.Outputs(mustTF("output", "-json")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return outputs[name]
+	}
+	blocks := make([]iactest.Import, len(ex.imports))
+	addrs := make([]string, len(ex.imports))
+	for i, im := range ex.imports {
+		blocks[i], addrs[i] = iactest.Import{Addr: im.addr, ID: value(im.id)}, im.addr
+	}
+	shows := map[string][]string{}
+	for _, im := range ex.imports {
+		for _, want := range im.shows {
+			shows[im.addr] = append(shows[im.addr], value(want))
+		}
+	}
+	mustTF(append([]string{"state", "rm"}, addrs...)...)
+	file := filepath.Join(dir, "acceptance_imports.tf")
+	if err := os.WriteFile(file, []byte(iactest.ImportBlocks(blocks)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := mustTF("apply", "-auto-approve", "-input=false")
+	os.Remove(file)
+	want := regexp.MustCompile(fmt.Sprintf(`Resources: %d imported, 0 added, \d+ changed, 0 destroyed`, len(ex.imports)))
+	if !want.MatchString(out) {
+		t.Errorf("import apply didn't match %q:\n%s", want, out)
+	}
+	shown := iactest.ResourceBlocks(mustTF("show"))
+	for _, im := range ex.imports {
+		for _, want := range shows[im.addr] {
+			if !strings.Contains(shown[im.addr], want) {
+				t.Errorf("imported %s lacks %q:\n%s", im.addr, want, shown[im.addr])
+			}
+		}
+	}
+}
+
 // iacLaneSlots is how many stacks the acceptance test runs at once, on
 // slots 1 to 4: a TEST_PORT_OFFSET's range has room for five.
 const iacLaneSlots = 4
@@ -1584,28 +1652,10 @@ func iacAcceptance(t *testing.T, tool string, slot int, pluginCache string, acti
 				t.Fatalf("plan after apply should report no changes (%v):\n%s", err, out)
 			}
 
-			for _, im := range ex.imports {
-				id := im.id
-				if name, ok := strings.CutPrefix(id, "output."); ok {
-					id = output(name)
-				}
-				mustTF("state", "rm", im.addr)
-				if out := mustTF("import", im.addr, id); !strings.Contains(out, "Import successful") {
-					t.Errorf("import %s:\n%s", im.addr, out)
-				}
-				out = mustTF("state", "show", im.addr)
-				for _, want := range im.shows {
-					if name, ok := strings.CutPrefix(want, "output."); ok {
-						want = output(name)
-					}
-					if !strings.Contains(out, want) {
-						t.Errorf("imported %s lacks %q:\n%s", im.addr, want, out)
-					}
-				}
-			}
-
-			if ex.applyAfterImport {
-				mustTF("apply", "-auto-approve", "-input=false")
+			if ex.importEach {
+				importEach(t, ex, mustTF)
+			} else if len(ex.imports) > 0 {
+				importAll(t, dir, ex, mustTF)
 			}
 
 			if ex.afterImports != nil {

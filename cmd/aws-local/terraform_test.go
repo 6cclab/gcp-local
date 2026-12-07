@@ -8,7 +8,6 @@ package main
 // runs reuse it from a plugin cache in the user cache dir.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,6 +19,7 @@ import (
 	"testing"
 
 	awsiac "gcp-local/pkg/aws/iac"
+	"gcp-local/pkg/iac/iactest"
 )
 
 type awsExample struct {
@@ -59,15 +59,17 @@ func TestIaCAcceptance(t *testing.T) {
 	if os.Getenv(iacTestsEnv) != "1" {
 		t.Skip("Set " + iacTestsEnv + "=1 to run every Terraform and OpenTofu example (about 6 minutes). CI runs them nightly.")
 	}
+	// Examples run side by side, each against its own instance, so a tool
+	// takes about as long as its slowest examples, not their sum. Both tools
+	// share one limit: each running example holds an instance, Terraform and
+	// a 250 MB provider, and 32 at once was too much memory for a laptop.
+	workers := make(chan struct{}, iacWorkers(t))
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel() // separate instances and plugin caches
 			if _, err := exec.LookPath(tool); err != nil {
 				t.Skipf("%s isn't installed", tool)
 			}
-			// Examples run side by side, each against its own instance, so a
-			// tool takes about as long as its slowest examples, not their sum.
-			workers := make(chan struct{}, iacWorkers(t))
 			for i, ex := range awsExamples {
 				if !inShard(t, i) {
 					continue
@@ -99,11 +101,11 @@ func inShard(t *testing.T, i int) bool {
 	return i%n == k-1
 }
 
-// iacWorkers is how many examples a tool runs at once: GCP_LOCAL_IAC_WORKERS,
-// or 16. An example spends most of its time in the AWS provider's own waits
-// (an SQS queue: 25 s after create, 42 s after delete), not on the CPU, so
-// running many at once costs little: on an 18-core laptop all 31 at once
-// took 285 s against 536 s four at a time, using under 6 cores.
+// iacWorkers is how many examples run at once, across both tools:
+// GCP_LOCAL_IAC_WORKERS, or 16. An example spends most of its time in the
+// AWS provider's own waits (an SQS queue: 25 s after create, 42 s after
+// delete), not on the CPU: on an 18-core laptop all 31 at once took 285 s
+// against 536 s four at a time, using under 6 cores. Memory is the limit.
 func iacWorkers(t *testing.T) int {
 	v := os.Getenv("GCP_LOCAL_IAC_WORKERS")
 	if v == "" {
@@ -166,25 +168,25 @@ func lockCache(t *testing.T, tool string) (unlock func()) {
 // should.
 func importAll(t *testing.T, dir string, imports []importCheck, tf func(...string) string) {
 	t.Helper()
-	var outputs map[string]struct{ Value any }
+	var outputs map[string]string
+	blocks := make([]iactest.Import, len(imports))
 	addrs := make([]string, len(imports))
-	var blocks strings.Builder
 	for i, imp := range imports {
-		addrs[i] = imp.addr
 		id := imp.id
 		if name, ok := strings.CutPrefix(id, "output:"); ok {
 			if outputs == nil {
-				if err := json.Unmarshal([]byte(tf("output", "-json")), &outputs); err != nil {
+				var err error
+				if outputs, err = iactest.Outputs(tf("output", "-json")); err != nil {
 					t.Fatal(err)
 				}
 			}
-			id = fmt.Sprint(outputs[name].Value)
+			id = outputs[name]
 		}
-		fmt.Fprintf(&blocks, "import {\n  to = %s\n  id = %s\n}\n", imp.addr, hclString(id))
+		blocks[i], addrs[i] = iactest.Import{Addr: imp.addr, ID: id}, imp.addr
 	}
 	tf(append([]string{"state", "rm"}, addrs...)...)
 	file := filepath.Join(dir, "acceptance_imports.tf")
-	if err := os.WriteFile(file, []byte(blocks.String()), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(iactest.ImportBlocks(blocks)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := tf("apply", "-auto-approve", "-no-color", "-input=false")
@@ -192,7 +194,7 @@ func importAll(t *testing.T, dir string, imports []importCheck, tf func(...strin
 	if want := fmt.Sprintf("%d imported, 0 added, 0 changed, 0 destroyed", len(imports)); !strings.Contains(out, want) {
 		t.Errorf("import apply didn't say %q:\n%s", want, out)
 	}
-	shown := resourceBlocks(tf("show", "-no-color"))
+	shown := iactest.ResourceBlocks(tf("show", "-no-color"))
 	for _, imp := range imports {
 		for _, want := range imp.shows {
 			if !strings.Contains(shown[imp.addr], want) {
@@ -200,28 +202,6 @@ func importAll(t *testing.T, dir string, imports []importCheck, tf func(...strin
 			}
 		}
 	}
-}
-
-// hclString quotes s as an HCL string, with interpolation markers escaped.
-func hclString(s string) string {
-	q, _ := json.Marshal(s)
-	return strings.NewReplacer("${", "$${", "%{", "%%{").Replace(string(q))
-}
-
-// resourceBlocks splits `show` output into each resource's block, by the
-// "# <address>:" line it starts with.
-func resourceBlocks(show string) map[string]string {
-	blocks := map[string]string{}
-	var addr string
-	for _, line := range strings.SplitAfter(show, "\n") {
-		if a, ok := strings.CutPrefix(line, "# "); ok && strings.HasSuffix(strings.TrimSpace(a), ":") {
-			addr = strings.TrimSuffix(strings.TrimSpace(a), ":")
-		}
-		if addr != "" {
-			blocks[addr] += line
-		}
-	}
-	return blocks
 }
 
 func copyDir(t *testing.T, src, dst string) {

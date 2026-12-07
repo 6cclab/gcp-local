@@ -17,6 +17,5 @@ func init() {
 		listKey: "clusters",
 		// The provider enables deletion protection on import. Reapply the
 		// example configuration before destroying the imported cluster.
-		applyAfterImport: true,
 	})
 }
