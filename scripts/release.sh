@@ -18,7 +18,7 @@ for os in darwin linux; do
     name=stackyard_${os}_${arch}
     mkdir -p "$work/$name"
     CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-      -ldflags "-s -w -X github.com/6cclab/stackyard/pkg/local.Version=$version" \
+      -ldflags "-s -w -X github.com/6cclab/stackyard/pkg/local.stamped=$version" \
       -o "$work/$name/stackyard" ./cmd/stackyard
     tar -czf "$out/$name.tar.gz" -C "$work/$name" .
     echo "built $name"
