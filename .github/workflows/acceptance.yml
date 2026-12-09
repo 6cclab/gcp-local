@@ -138,4 +138,4 @@ jobs:
           GCP_LOCAL_IAC_TESTS: "1"
           GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
           CGO_ENABLED: "0" # pure Go throughout (modernc.org/sqlite): no C compiler on the runner
-        run: go test -v -count=1 -timeout 80m -run '^TestIaCAcceptance$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/
+        run: go test -v -count=1 -timeout 80m -run '^(TestIaCAcceptance|TestSecretsImportByRandomIDs)$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/
