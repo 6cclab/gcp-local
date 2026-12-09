@@ -76,3 +76,31 @@ test("says the other cloud isn't running, and how to start it", async ({ page })
     execFileSync(bin, ["stop"], { env, stdio: "inherit" });
   }
 });
+
+test("serves every cloud's console on one address", async ({ page }) => {
+  // `stackyard console` in front of this run's gcp-local and aws-local.
+  const port = ports().extra + 20 + test.info().repeatEachIndex;
+  const env = { ...envFor(process.env.E2E_DIR!), STACKYARD_CONSOLE_PORT: String(port) };
+  const dir = join(process.env.E2E_DIR!, `console-${test.info().repeatEachIndex}`);
+  mkdirSync(dir, { recursive: true });
+  const log = openSync(join(dir, "console.log"), "w");
+  const server = spawn(join(process.env.E2E_DIR!, "stackyard"), ["console"], { env, stdio: ["ignore", log, log], detached: true });
+  server.unref();
+  try {
+    const front = `http://localhost:${port}`;
+    await expect.poll(async () => (await fetch(front + "/_stackyard/health").catch(() => ({ ok: false }))).ok, { message: "the console starts" }).toBe(true);
+    await page.goto(front + "/");
+    await expect(page).toHaveURL(`${front}/_gcp-local/`);
+    // An AWS account opens on the same address, and its pages work there.
+    await page.getByRole("region", { name: "AWS" }).getByRole("link").filter({ hasText: "000000000000" }).click();
+    await expect(page).toHaveURL(`${front}/_aws-local/accounts/000000000000/regions/us-east-1`);
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    // And back to GCP through the Cloud menu, still on the same address.
+    await page.getByRole("button", { name: "Cloud" }).click();
+    await page.getByRole("menuitem", { name: "GCP" }).click();
+    await expect(page).toHaveURL(`${front}/_gcp-local/projects/my-project`);
+    await expect(page.getByTestId("stat-container")).toBeVisible();
+  } finally {
+    process.kill(server.pid!, "SIGINT");
+  }
+});

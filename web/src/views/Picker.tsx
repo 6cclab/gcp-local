@@ -6,7 +6,7 @@
 import { Building2Icon, ChevronRightIcon, FolderGit2Icon, SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useFetch } from "../api";
-import { cardMatches, cloudHome, cloudNames, cloudWhere, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
+import { cardMatches, cloudHome, cloudNames, cloudWhere, opensInPlace, scopeCards, type CloudInfo, type ScopeCard } from "../lib/cloud";
 import { CloudTile } from "@/components/cloud-tile";
 import { CopyCommand } from "@/components/copy-command";
 import { Page } from "@/components/page";
@@ -92,9 +92,9 @@ function CloudGroup({ c, q }: { c: CloudInfo; q: string }) {
 
 function ScopeLink({ c, card }: { c: CloudInfo; card: ScopeCard }) {
   const url = new URL(card.href, location.href);
-  // This console's own pages open without a reload; the other cloud's
-  // console is another server.
-  const sameOrigin = url.origin === location.origin;
+  // This cloud's own pages open without a reload; another cloud's console
+  // needs a fresh page, even on the same address.
+  const inPlace = opensInPlace(url, location);
   return (
     <a
       className={cn(
@@ -103,7 +103,7 @@ function ScopeLink({ c, card }: { c: CloudInfo; card: ScopeCard }) {
       )}
       href={card.href}
       onClick={(e) => {
-        if (!sameOrigin || e.metaKey || e.ctrlKey) return;
+        if (!inPlace || e.metaKey || e.ctrlKey) return;
         e.preventDefault();
         navigate(url.pathname + url.search);
       }}

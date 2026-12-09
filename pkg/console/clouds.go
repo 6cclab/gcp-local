@@ -64,8 +64,10 @@ type Clouds struct {
 // List describes every cloud people use here: this one, the ones running,
 // and the ones turned on (`stackyard config clouds`), so a cloud nobody
 // turned on stays out of the way. host is how the request reached this
-// console (r.Host), scheme is http or https.
-func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
+// console (r.Host), scheme is http or https. front is the address of
+// stackyard's console when the request came through it (FrontHeader): every
+// running cloud's URL is then there, so links stay on that one address.
+func (c *Clouds) List(ctx context.Context, scheme, host, front string) []Cloud {
 	clouds := c.known
 	if clouds == nil {
 		clouds = knownClouds()
@@ -101,6 +103,13 @@ func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 		}()
 	}
 	wg.Wait()
+	if front != "" {
+		for i := range clouds {
+			if clouds[i].Running {
+				clouds[i].URL = front + clouds[i].Prefix
+			}
+		}
+	}
 	on := c.on
 	if on == nil {
 		on = turnedOn
@@ -149,5 +158,5 @@ func (c *Clouds) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	WriteJSON(w, c.List(r.Context(), scheme, r.Host))
+	WriteJSON(w, c.List(r.Context(), scheme, r.Host, r.Header.Get(FrontHeader)))
 }

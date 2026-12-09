@@ -204,7 +204,9 @@ the acceptance tests in `cmd/stackyard/aws` check that, every night in CI (see D
 
 ## The console
 
-`http://localhost:4566/_aws-local/` opens the console. gcp-local serves the same app. It opens on a
+`http://localhost:9500/` is the console for every cloud when you use `stackyard start` (or
+`stackyard console`); aws-local's own address is `http://localhost:4566/_aws-local/`. gcp-local
+serves the same app. It opens on a
 page that lists every account of aws-local and every project of gcp-local, with a search box; an
 account opens in the console's default region. A cloud that isn't running shows the command that
 starts it, with a copy button, and the page looks again when you return to the window; one that

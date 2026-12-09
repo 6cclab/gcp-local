@@ -16,6 +16,14 @@ export function cloudOf(pathname: string): Cloud {
   return "gcp";
 }
 
+/** Whether a link can open without reloading the page: on the same origin
+ *  and in the same cloud. The API base is fixed when the page loads, so
+ *  another cloud needs a fresh page even on one address (stackyard's
+ *  console serves every cloud on one). */
+export function opensInPlace(to: URL, here: { origin: string; pathname: string }): boolean {
+  return to.origin === here.origin && cloudOf(to.pathname) === cloudOf(here.pathname);
+}
+
 /** The cloud of the page the app is running in. */
 export function currentCloud(): Cloud {
   return typeof location === "undefined" ? "gcp" : cloudOf(location.pathname);

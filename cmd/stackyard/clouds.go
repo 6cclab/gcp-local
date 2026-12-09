@@ -118,6 +118,7 @@ running, so scripts can wait for them.`,
 					return fmt.Errorf("%s: %w", c, err)
 				}
 			}
+			printConsoleStatus(cmd.Context(), cmd.OutOrStdout())
 			if code != 0 {
 				return exitCode(code)
 			}
@@ -172,18 +173,31 @@ func newStartCmd() *cobra.Command {
 		Use:   "start",
 		Short: "Start the clouds that are turned on, in the foreground",
 		Long: `Start the clouds that are turned on (only gcp until ` + "`stackyard config clouds`" + `
-changes it), each as its own process, in the foreground. Ctrl+C stops them.
-To start one cloud with its own options, use ` + "`stackyard <cloud> start`" + `.`,
+changes it), each as its own process, in the foreground, and serve every
+cloud's console on one address, http://localhost:9500/ (` + envConsolePort + `
+moves it). Ctrl+C stops them. To start one cloud with its own options, use
+` + "`stackyard <cloud> start`" + `.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := local.ReadStackyardConfig()
 			if err != nil {
 				return err
 			}
+			if len(cfg.Clouds) == 0 {
+				return errors.New("no clouds are turned on: run `stackyard config clouds gcp`")
+			}
 			self, err := os.Executable()
 			if err != nil {
 				return err
 			}
+			// The console's port first: if it's taken, nothing has started.
+			ln, err := listenConsole()
+			if err != nil {
+				return err
+			}
+			stop := serveConsole(ln)
+			defer stop()
+			fmt.Fprintf(cmd.OutOrStdout(), "Console: %s    every cloud's console, on one address\n\n", consoleURL(ln))
 			return startClouds(self, cfg.Clouds, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}

@@ -3,7 +3,7 @@ import { chunks, docIdProblem, exportDocs, fromFields, importDocs, importSummary
 import { duration, eventCall, httpPath, triggerKind } from "./invoke";
 import { clock, message, resourceFilter, source, topSource, when, withSince } from "./logs";
 import { containerLabel, inWindow, managedCounts, meter, perMinute, resourceCounts, size, sizeText, spark, uptime } from "./overview";
-import { cardMatches, cloudHome, cloudOf, cloudWhere, scopeCards, type CloudInfo } from "./cloud";
+import { cardMatches, cloudHome, cloudOf, cloudWhere, opensInPlace, scopeCards, type CloudInfo } from "./cloud";
 import { awsScope, gcpScope, href, parse, scopeLabel, type Route } from "./routes";
 import { managedBy, serviceOf, snake, type TFResource } from "./terraform";
 import { decodeText, encodeText, parsePairs } from "./text";
@@ -368,5 +368,18 @@ describe("when", () => {
     expect(when("0001-01-01T00:00:00Z")).toBe("");
     expect(when("")).toBe("");
     expect(when("nonsense")).toBe("");
+  });
+});
+
+describe("opensInPlace", () => {
+  const here = { origin: "http://localhost:9500", pathname: "/_gcp-local/projects/p" };
+  it("opens this cloud's pages without a reload", () => {
+    expect(opensInPlace(new URL("http://localhost:9500/_gcp-local/projects/q"), here)).toBe(true);
+  });
+  it("reloads for another cloud, even on the same address", () => {
+    expect(opensInPlace(new URL("http://localhost:9500/_aws-local/accounts/000000000000/regions/us-east-1"), here)).toBe(false);
+  });
+  it("reloads for another address", () => {
+    expect(opensInPlace(new URL("http://localhost:9000/_gcp-local/projects/q"), here)).toBe(false);
   });
 });
