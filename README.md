@@ -2314,7 +2314,8 @@ after creating an SQS queue, however fast the answer). `GCP_LOCAL_IAC_SHARD=2/3`
 the second, to spread them over machines. The
 [Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
 runners, and on pull requests that change the examples or the Terraform glue; run it from the
-Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite
+Actions tab for any other branch. It runs 8 of aws-local's examples at once there: the runners share
+nodes, and 16 at once on a shared node ran it out of CPU and memory. Set `TEST_PORT_OFFSET` to run two copies of the suite
 at once.
 
 The repo builds three binaries from one module:
