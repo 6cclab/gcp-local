@@ -15,4 +15,7 @@ public sample data for Apache-2.0 sample code and the BigQuery docs; treat
 the redistribution terms as unconfirmed.
 
 Files are byte-for-byte copies. Layout (kind_ directory, plain
-PREFIX.overall_export_metadata) is what Google writes.
+PREFIX.overall_export_metadata) is what Google writes, except that the
+metadata file is stored as export.overall_export_metadata: Go module zips
+refuse the colon in 2021-07-02T16:04:48_70344, so `go install` would fail.
+The test uploads it under its original name.
