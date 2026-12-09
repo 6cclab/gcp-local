@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/github/githublocal"
+	"gcp-local/pkg/local"
 )
 
 func main() {
@@ -39,8 +40,9 @@ const statusNotRunning = 3
 func newRootCmd() *cobra.Command {
 	var configPath string
 	root := &cobra.Command{
-		Use:   "github-local",
-		Short: "Run GitHub Actions workflows on this machine",
+		Version: local.Version,
+		Use:     "github-local",
+		Short:   "Run GitHub Actions workflows on this machine",
 		Long: `github-local runs a repository's GitHub Actions workflows on this machine.
 It stands in for GitHub's Actions service, and GitHub's own runner, in
 Docker, runs each job.

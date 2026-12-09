@@ -9,7 +9,18 @@ It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-You need Go 1.26 or later; no C compiler (SQLite is pure Go). DynamoDB, Lambda, RDS, and EKS also need Docker.
+On macOS or Linux, from the latest release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --only aws
+```
+
+`--with aws` installs it alongside gcp-local instead. Or `brew install 6cclab/tap/aws-local`. The
+installer is described in [the README](../README.md#install).
+
+DynamoDB, Lambda, RDS, and EKS need Docker.
+
+To build from source you need Go 1.26 or later; no C compiler (SQLite is pure Go):
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
@@ -203,8 +214,8 @@ the acceptance tests in `cmd/aws-local` check that, every night in CI (see Devel
 `http://localhost:4566/_aws-local/` opens the console. gcp-local serves the same app. It opens on a
 page that lists every account of aws-local and every project of gcp-local, with a search box; an
 account opens in the console's default region. A cloud that isn't running shows the command that
-starts it, with a copy button, and the page looks again when you return to the window. The logo goes
-to this page.
+starts it, with a copy button, and the page looks again when you return to the window; one that
+isn't installed either isn't listed. The logo goes to this page.
 
 The Cloud menu in the top bar switches between the two: it opens the other cloud's console at its
 default project or account, or shows the command that starts it, and links to the page of all

@@ -289,7 +289,13 @@ func TestTerraformAndClouds(t *testing.T) {
 		t.Errorf("terraform: %s", body)
 	}
 
-	// The picker's API names this console as AWS and running.
+	// The picker's API names this console as AWS and running. It lists a
+	// stopped cloud only when its command is installed, so PATH has them.
+	bin := t.TempDir()
+	for _, name := range []string{"gcp-local", "github-local"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755)
+	}
+	t.Setenv("PATH", bin)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", api+"clouds", nil)
 	req.Host = "localhost:4566"

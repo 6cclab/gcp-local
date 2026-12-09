@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/aws/awslocal"
+	"gcp-local/pkg/local"
 )
 
 func main() {
@@ -37,8 +38,9 @@ const statusNotRunning = 3
 func newRootCmd() *cobra.Command {
 	var configPath string
 	root := &cobra.Command{
-		Use:   "aws-local",
-		Short: "Local emulators for AWS services",
+		Version: local.Version,
+		Use:     "aws-local",
+		Short:   "Local emulators for AWS services",
 		Long: `aws-local runs local emulators for AWS services, all on one port.
 Point the AWS SDKs, the AWS CLI and Terraform at it with
 AWS_ENDPOINT_URL=http://localhost:4566, or eval "$(aws-local env)".`,

@@ -22,12 +22,39 @@ artifacts don't work yet. See [docs/github-local.md](docs/github-local.md).
 
 ## Install
 
-You need Go 1.26 or later; no C compiler (SQLite is pure Go). Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database,
-Spanner, Bigtable, BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis also need Docker.
+On macOS or Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh
+```
+
+It installs gcp-local from the latest release into a directory already on your PATH (`~/.local/bin`,
+Homebrew's `bin`, or `/usr/local/bin`, asking for sudo only there). It checks the download against
+the release's checksums, and tells you if your shell would run a different copy. aws-local and
+github-local are only installed if you ask:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --with aws,github
+```
+
+`--only aws` installs only aws-local, `--version v0.1.0` picks a release, and `--dir DIR` picks the
+directory. Run it again to upgrade; it replaces the copy the shell finds.
+
+Or with Homebrew:
+
+```sh
+brew install 6cclab/tap/gcp-local     # and 6cclab/tap/aws-local, 6cclab/tap/github-local
+```
+
+Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database, Spanner, Bigtable,
+BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis need Docker. The other services
+don't.
+
+To build from source you need Go 1.26 or later; no C compiler (SQLite is pure Go):
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
-go install ./cmd/gcp-local
+go install ./cmd/gcp-local    # into $(go env GOPATH)/bin, which must be on your PATH
 ```
 
 ## Start
@@ -115,7 +142,8 @@ State: /Users/you/.gcp-local
 - **Projects and accounts**: the page the console opens on, and where the logo goes. It lists every
   project of gcp-local and every account of aws-local (each opens in that console's default region),
   with a search box. A cloud that isn't running shows the command that starts it, with a copy button,
-  and the page looks again when you return to the window. The Cloud menu in the top bar opens the
+  and the page looks again when you return to the window. A cloud that isn't running and isn't
+  installed (its command isn't on PATH) isn't listed. The Cloud menu in the top bar opens the
   other cloud's console at its default project or account, or shows the start command if it isn't
   running, and links back to this page.
 - **Overview**: errors in the logs, the containers gcp-local started with their memory, and the
