@@ -78,6 +78,10 @@ type Service struct {
 	ready     chan struct{}
 	addr      string
 	startErr  error
+	// launched is set once start asks the runtime for the container, so
+	// Close removes it even if DynamoDB Local never answered: stopping
+	// mid-start, or a start that failed after Docker created the container.
+	launched bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -125,7 +129,7 @@ func (s *Service) containerName() string { return "aws-local-dynamodb-" + s.stat
 func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()
-	if s.opts.Runtime != nil && s.addr != "" {
+	if s.opts.Runtime != nil && s.launched {
 		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		s.opts.Runtime.Stop(stop, s.containerName())
@@ -192,6 +196,7 @@ func (s *Service) start() error {
 		// to the host's user anyway.
 		c.User = "0:0"
 	}
+	s.launched = true
 	addr, err := rt.Start(s.ctx, c)
 	if err != nil {
 		return fmt.Errorf("DynamoDB Local couldn't start: %v", err)
