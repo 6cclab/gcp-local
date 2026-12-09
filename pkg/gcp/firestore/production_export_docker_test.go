@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -49,6 +50,12 @@ func TestDockerImportProductionExport(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(root, name)
+		// The metadata file is named after the export, colon and all, in
+		// the bucket; on disk it's export.overall_export_metadata, because
+		// Go module zips refuse a colon in a file name.
+		if rel == "export.overall_export_metadata" {
+			rel = path.Base(prefix) + ".overall_export_metadata"
+		}
 		f, err := os.Open(name)
 		if err != nil {
 			return err
