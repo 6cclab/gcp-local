@@ -602,7 +602,7 @@ endpoints are treated the same, and the endpoint isn't checked against the servi
 ## Coding agents
 
 ```sh
-claude mcp add --transport http local-stack http://localhost:4566/_aws-local/mcp
+claude mcp add --transport http stackyard http://localhost:4566/_aws-local/mcp
 ```
 
 A running aws-local serves Model Context Protocol tools at `/_aws-local/mcp` on the edge, and

@@ -115,7 +115,7 @@ func runStart(cmd *cobra.Command, configPath string) error {
 	fmt.Fprintf(out, "aws-local is running (pid %d). Press Ctrl+C to stop.\n\n", rs.PID)
 	fmt.Fprintf(out, "  Endpoint  %s    export AWS_ENDPOINT_URL=%s\n", url, url)
 	fmt.Fprintf(out, "  Console   %s%s\n", url, awsconsole.Prefix)
-	fmt.Fprintf(out, "  MCP       %s%s    claude mcp add --transport http local-stack %s%s\n", url, mcpPath, url, mcpPath)
+	fmt.Fprintf(out, "  MCP       %s%s    claude mcp add --transport http stackyard %s%s\n", url, mcpPath, url, mcpPath)
 	if dnsPort != "" {
 		fmt.Fprintf(out, "  DNS       %s\n", rs.URL(dnsName))
 	}

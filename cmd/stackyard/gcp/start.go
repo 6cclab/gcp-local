@@ -1070,7 +1070,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		fmt.Fprintf(out, "\nConsole: %s%s\n", gw, gcpconsole.Prefix)
 	}
 	if ops.mcpURL != "" {
-		fmt.Fprintf(out, "MCP:     %s/mcp    claude mcp add --transport http local-stack %s/mcp\n", ops.mcpURL, ops.mcpURL)
+		fmt.Fprintf(out, "MCP:     %s/mcp    claude mcp add --transport http stackyard %s/mcp\n", ops.mcpURL, ops.mcpURL)
 	}
 	if len(notBuilt) > 0 {
 		fmt.Fprintf(out, "\nNot built yet: %s\n", strings.Join(notBuilt, ", "))

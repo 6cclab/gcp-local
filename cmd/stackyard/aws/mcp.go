@@ -30,8 +30,8 @@ A running aws-local also serves these tools over HTTP, at
 http://localhost:4566/_aws-local/mcp (start prints the address). Register
 one of the two with your agent once:
 
-  claude mcp add --transport http local-stack http://localhost:4566/_aws-local/mcp
-  claude mcp add local-stack -- stackyard aws mcp
+  claude mcp add --transport http stackyard http://localhost:4566/_aws-local/mcp
+  claude mcp add stackyard -- stackyard aws mcp
 
 aws-local resets only while it's stopped.`,
 		Args: cobra.NoArgs,

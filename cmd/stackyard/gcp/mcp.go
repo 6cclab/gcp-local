@@ -38,8 +38,8 @@ A running gcp-local also serves these tools over HTTP, at
 http://localhost:9099/mcp by default (port_base + 99; start prints the
 address). Register one of the two with your agent once:
 
-  claude mcp add --transport http local-stack http://localhost:9099/mcp
-  claude mcp add local-stack -- stackyard gcp mcp
+  claude mcp add --transport http stackyard http://localhost:9099/mcp
+  claude mcp add stackyard -- stackyard gcp mcp
 
 Resetting a gcp-local project or restoring a snapshot restarts gcp-local for
 a moment; aws-local resets only while it's stopped.`,

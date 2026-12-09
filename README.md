@@ -2276,12 +2276,12 @@ A running gcp-local serves coding agents over the Model Context Protocol at
 both clouds, so register one:
 
 ```sh
-claude mcp add --transport http local-stack http://localhost:9099/mcp
+claude mcp add --transport http stackyard http://localhost:9099/mcp
 ```
 
 The endpoint is up whenever that stack runs, and stays up while gcp-local restarts for a reset or a
 snapshot. To reach the tools while neither stack runs (to see what's stored, or to reset), register
-the stdio server instead: `claude mcp add local-stack -- stackyard gcp mcp` (or `stackyard aws mcp`). Most
+the stdio server instead: `claude mcp add stackyard -- stackyard gcp mcp` (or `stackyard aws mcp`). Most
 tools take `cloud`, `gcp` or `aws`:
 
 | Tool | gcp | aws |
