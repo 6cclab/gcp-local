@@ -3,7 +3,7 @@ package cognito
 import (
 	"net/http"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func fail(code, format string, args ...any) *protocol.Error {

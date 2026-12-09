@@ -6,7 +6,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 type zoneOperations struct {

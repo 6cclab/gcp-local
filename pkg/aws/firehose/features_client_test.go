@@ -19,8 +19,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/firehose/types"
 	"github.com/parquet-go/parquet-go"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func processor(kind types.ProcessorType, params ...types.ProcessorParameter) types.Processor {

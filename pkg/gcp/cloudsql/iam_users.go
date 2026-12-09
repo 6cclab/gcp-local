@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 	"net/http"
 	"strings"
 )

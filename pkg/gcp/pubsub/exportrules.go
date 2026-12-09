@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 )
 
 const (

@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/kms"
+import "github.com/6cclab/stackyard/pkg/aws/kms"
 
 func init() {
 	// KMS opens before the services that keep values under a customer key

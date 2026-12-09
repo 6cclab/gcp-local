@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // ResourcePolicy supplies tag conditions for ELB identity policies.

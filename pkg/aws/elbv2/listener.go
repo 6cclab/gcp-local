@@ -19,8 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 var dialer = local.LocalDialer(10 * time.Second)

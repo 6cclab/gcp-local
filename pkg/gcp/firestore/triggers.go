@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // Trigger is an Eventarc trigger on Firestore documents, as a Cloud Run

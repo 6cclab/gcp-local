@@ -10,9 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Explicitly managed projects have metadata in their project database.

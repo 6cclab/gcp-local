@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
 )
 
 const parent = "projects/my-project/locations/europe-west1"

@@ -12,11 +12,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cloudformation"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 const stackResources = `Resources:

@@ -3,7 +3,7 @@
 
 package autoscaling
 
-import "gcp-local/pkg/aws/protocol"
+import "github.com/6cclab/stackyard/pkg/aws/protocol"
 
 type AcceleratorCountRequest struct {
 	Min *int `json:"Min,omitempty" query:"Min"`

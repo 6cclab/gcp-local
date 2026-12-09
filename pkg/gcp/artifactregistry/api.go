@@ -22,7 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 // api is the service as gRPC and REST see it: each method answers for

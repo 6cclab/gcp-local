@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 func (s *Service) networkFirewallPolicies() collection[*computepb.FirewallPolicy] {

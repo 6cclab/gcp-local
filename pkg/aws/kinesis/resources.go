@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type registerConsumerInput struct {

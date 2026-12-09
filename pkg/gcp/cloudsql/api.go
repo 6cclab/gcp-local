@@ -3,7 +3,7 @@ package cloudsql
 import (
 	"encoding/json"
 	"errors"
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 	"io"
 	"net/http"
 	"sort"

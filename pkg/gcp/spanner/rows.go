@@ -36,7 +36,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // DefaultSaveDelay is how long after a database's first unsaved write its

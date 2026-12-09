@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // fakeEmulator stands in for the emulator's REST API: one JSON value per

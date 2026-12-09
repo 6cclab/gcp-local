@@ -10,8 +10,8 @@ import (
 	cfn "github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 // upperMacro is a macro's Lambda function: it upper-cases every string value

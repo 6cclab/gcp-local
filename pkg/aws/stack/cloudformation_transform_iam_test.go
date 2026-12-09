@@ -7,8 +7,8 @@ import (
 	cfn "github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
-	"gcp-local/pkg/aws/cloudformation"
-	"gcp-local/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
 )
 
 const samTable = `

@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/events"
+import "github.com/6cclab/stackyard/pkg/aws/events"
 
 func init() {
 	register("events", 60, func(s *Stack) error {

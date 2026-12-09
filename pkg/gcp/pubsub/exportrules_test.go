@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 )
 
 var t0 = time.Date(2026, 12, 3, 4, 10, 0, 0, time.UTC)

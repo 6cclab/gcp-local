@@ -12,13 +12,13 @@ import (
 	"net/url"
 	"slices"
 
-	"gcp-local/pkg/aws/acm"
-	"gcp-local/pkg/aws/apigateway"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/logs"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/acm"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // lambdaCaller invokes a Lambda function for API Gateway through Lambda's own

@@ -154,7 +154,7 @@ function Runs({ repository }: { repository: string }) {
             title="No runs yet"
             actions={
               <>
-                <CopyCommand text="github-local run" />
+                <CopyCommand text="stackyard github run" />
                 <Button variant="default" onClick={() => setDialog(true)}>
                   <PlayIcon data-icon="inline-start" />
                   Run workflow
@@ -162,7 +162,7 @@ function Runs({ repository }: { repository: string }) {
               </>
             }
           >
-            Start one here, or run github-local run in a repository.
+            Start one here, or run stackyard github run in a repository.
           </EmptyState>
         )}
         {shown.length > 0 && (

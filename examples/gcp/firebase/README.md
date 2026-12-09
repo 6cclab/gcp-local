@@ -9,8 +9,8 @@ Database. The functions are:
 - `onUser`, which runs for each new document in the `users` collection.
 - `legacy`, a first-generation HTTP function that reads Runtime Config.
 
-`TestFirebaseDeploy` in `cmd/gcp-local/firebase_docker_test.go` deploys it when
-`GCP_LOCAL_DOCKER_TESTS=1` is set and the Firebase CLI and npm are installed.
+`TestFirebaseDeploy` in `cmd/stackyard/gcp/firebase_docker_test.go` deploys it when
+`STACKYARD_DOCKER_TESTS=1` is set and the Firebase CLI and npm are installed.
 
 ## Run it
 
@@ -18,11 +18,11 @@ You need the Firebase CLI (`npm install -g firebase-tools`) and Docker running: 
 functions with Google's buildpacks and runs them in containers.
 
 ```sh
-gcp-local start                         # in another terminal
+stackyard gcp start                         # in another terminal
 (cd functions && npm install)
 ```
 
-`gcp-local firebase` runs your `firebase` with every Google API it calls pointed at gcp-local. It
+`stackyard gcp firebase` runs your `firebase` with every Google API it calls pointed at gcp-local. It
 doesn't use your Firebase login, and calls to other hosts are blocked.
 
 Firestore indexes and `onUser` use the project's Firestore database. Create it before the first
@@ -37,8 +37,8 @@ Set a first-generation config value, deploy the project, and fetch both Hosting 
 
 ```sh
 export FIREBASE_CLI_EXPERIMENTS=legacyRuntimeConfigCommands
-gcp-local firebase functions:config:set example.greeting=hello
-gcp-local firebase deploy
+stackyard gcp firebase functions:config:set example.greeting=hello
+stackyard gcp firebase deploy
 curl --resolve my-project.web.app.localhost:9000:127.0.0.1 http://my-project.web.app.localhost:9000/
 curl --resolve my-project.web.app.localhost:9000:127.0.0.1 'http://my-project.web.app.localhost:9000/api/hello?name=you'
 curl --resolve my-project.web.app.localhost:9000:127.0.0.1 http://my-project.web.app.localhost:9000/api/legacy

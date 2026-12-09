@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"sync"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // Runtime is the fake. Lock Mu to read its fields while containers run.

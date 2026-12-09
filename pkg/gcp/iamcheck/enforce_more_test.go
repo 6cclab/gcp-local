@@ -2,7 +2,7 @@ package iamcheck_test
 
 // IAM enforcement for the services added after the first six, against the
 // real service handlers (Docker ones with their fake runtime or behind a
-// stand-in for the emulator), behind the Guard as `gcp-local start` wires
+// stand-in for the emulator), behind the Guard as `stackyard gcp start` wires
 // them: denied without a role, allowed with Google's predefined role.
 
 import (
@@ -29,25 +29,25 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/alloydb"
-	"gcp-local/pkg/gcp/artifactregistry"
-	"gcp-local/pkg/gcp/bigtable"
-	"gcp-local/pkg/gcp/compute"
-	"gcp-local/pkg/gcp/dataproc"
-	"gcp-local/pkg/gcp/dns"
-	"gcp-local/pkg/gcp/eventarc"
-	"gcp-local/pkg/gcp/functions"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/gke"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/logging"
-	"gcp-local/pkg/gcp/monitoring"
-	"gcp-local/pkg/gcp/redis"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/gcp/run"
-	"gcp-local/pkg/gcp/scheduler"
-	"gcp-local/pkg/gcp/workflows"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/alloydb"
+	"github.com/6cclab/stackyard/pkg/gcp/artifactregistry"
+	"github.com/6cclab/stackyard/pkg/gcp/bigtable"
+	"github.com/6cclab/stackyard/pkg/gcp/compute"
+	"github.com/6cclab/stackyard/pkg/gcp/dataproc"
+	"github.com/6cclab/stackyard/pkg/gcp/dns"
+	"github.com/6cclab/stackyard/pkg/gcp/eventarc"
+	"github.com/6cclab/stackyard/pkg/gcp/functions"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gke"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/monitoring"
+	"github.com/6cclab/stackyard/pkg/gcp/redis"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/run"
+	"github.com/6cclab/stackyard/pkg/gcp/scheduler"
+	"github.com/6cclab/stackyard/pkg/gcp/workflows"
 )
 
 const (

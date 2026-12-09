@@ -6,7 +6,7 @@ import (
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 
-	"gcp-local/pkg/registry/registrytest"
+	"github.com/6cclab/stackyard/pkg/registry/registrytest"
 )
 
 func TestDockerPushPull(t *testing.T) {

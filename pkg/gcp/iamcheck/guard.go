@@ -24,10 +24,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 // Options configures a Guard.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func TestHashRoutingRule(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"strconv"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 var steps = []string{

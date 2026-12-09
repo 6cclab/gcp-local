@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/gcp/eventpattern"
+	"github.com/6cclab/stackyard/pkg/gcp/eventpattern"
 )
 
 const entityEventPrefix = "google.cloud.datastore.entity.v1."

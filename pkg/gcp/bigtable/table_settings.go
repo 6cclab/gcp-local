@@ -11,8 +11,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 func (s *Service) tableSettings(name string) (*pb.Table, error) {

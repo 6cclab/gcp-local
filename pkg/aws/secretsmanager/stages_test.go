@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func vers(ids ...string) map[string]*versionRec {

@@ -7,7 +7,7 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	deny "cloud.google.com/go/iam/apiv2/iampb"
 
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 )
 
 // fakeHierarchy is a fixed tree: shop-dev is in folders/2, in folders/1, in

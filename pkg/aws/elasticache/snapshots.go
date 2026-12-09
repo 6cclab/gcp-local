@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func dumpName(shard int) string { return fmt.Sprintf("%04d.rdb", shard+1) }

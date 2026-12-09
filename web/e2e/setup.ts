@@ -21,6 +21,9 @@ export function envFor(dir: string) {
   const p = ports();
   return {
     ...process.env,
+    // Only gcp is turned on, as on a fresh install; the picker lists aws
+    // because it's running.
+    STACKYARD_HOME: join(dir, "home", "stackyard"),
     GCP_LOCAL_HOME: join(dir, "home", "gcp"),
     AWS_LOCAL_HOME: join(dir, "home", "aws"),
     // The cloud picker reads github-local's run state from here, so a
@@ -64,9 +67,13 @@ export default async function setup() {
   const p = ports();
   const gcpBin = join(dir, "gcp-local");
   const awsBin = join(dir, "aws-local");
-  execFileSync("go", ["build", "-o", gcpBin, "./cmd/gcp-local"], { cwd: repo, stdio: "inherit" });
-  execFileSync("go", ["build", "-o", awsBin, "./cmd/aws-local"], { cwd: repo, stdio: "inherit" });
-  execFileSync("go", ["build", "-o", join(dir, "github-local"), "./cmd/github-local"], { cwd: repo, stdio: "inherit" });
+  // One stackyard binary, and a wrapper per cloud (gcp-local runs
+  // `stackyard gcp …`) that execs it, so signals and pids are its own.
+  const stackyard = join(dir, "stackyard");
+  execFileSync("go", ["build", "-o", stackyard, "./cmd/stackyard"], { cwd: repo, stdio: "inherit" });
+  for (const cloud of ["gcp", "aws", "github"]) {
+    writeFileSync(join(dir, `${cloud}-local`), `#!/bin/sh\nexec '${stackyard}' ${cloud} "$@"\n`, { mode: 0o755 });
+  }
   const env = envFor(dir);
   const ready = { gcp: `http://localhost:${p.gcp}/_gcp-local/api/v1/projects`, aws: `http://localhost:${p.aws}/_aws-local/health` };
   // A server left over from an earlier run would answer in place of this

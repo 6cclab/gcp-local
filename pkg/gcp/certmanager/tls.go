@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 const tlsKeysMigration = `

@@ -8,7 +8,7 @@
 # only works once the holds are released and the retention policy is removed.
 # And Cloud KMS keys and key rings can't be deleted: apply again on the same
 # stack fails because the key ring exists. Import it, or run
-# `gcp-local reset` to start over.
+# `stackyard gcp reset` to start over.
 
 terraform {
   required_providers {

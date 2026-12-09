@@ -1,5 +1,5 @@
 # Cloud Map namespaces, services and instances. Run:
-#   aws-local terraform apply
+#   stackyard aws terraform apply
 # Then look an instance up:
 #   aws servicediscovery discover-instances --namespace-name apps --service-name orders
 # (the aws CLI needs --endpoint-url set to aws-local, and a host prefix it can

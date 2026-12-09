@@ -10,11 +10,11 @@ import (
 	"net/url"
 	"sort"
 
-	"gcp-local/pkg/console"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/snapshot"
-	"gcp-local/pkg/gcp/stackops"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/console"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/snapshot"
+	"github.com/6cclab/stackyard/pkg/gcp/stackops"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // gcpPrefix is where gcp-local's gateway serves the console and its API.
@@ -30,7 +30,7 @@ type GCP struct {
 	Offline func(context.Context, *gcplocal.Config, stackops.Request) (stackops.Result, error)
 }
 
-var errGCPDown = errors.New("gcp-local isn't running. Start it with `gcp-local start`.")
+var errGCPDown = errors.New("gcp-local isn't running. Start it with `stackyard gcp start`.")
 
 func (g *GCP) config() (*gcplocal.Config, error) { return gcplocal.LoadConfig(g.ConfigPath) }
 
@@ -64,7 +64,7 @@ func (g *GCP) Status(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"running": false, "default_project": cfg.DefaultProject, "state_dir": cfg.StateDir, "start": "gcp-local start"}
+	out := map[string]any{"running": false, "default_project": cfg.DefaultProject, "state_dir": cfg.StateDir, "start": "stackyard gcp start"}
 	rs, err := g.running()
 	if err != nil {
 		return out, nil
@@ -169,7 +169,7 @@ func (g *GCP) Outbox(ctx context.Context, policy string) (any, error) {
 	return map[string]any{"policy": policy, "notifications": out}, nil
 }
 
-// Env is what `gcp-local env` prints, as name and value pairs.
+// Env is what `stackyard gcp env` prints, as name and value pairs.
 func (g *GCP) Env() ([][2]string, error) {
 	cfg, err := g.config()
 	if err != nil {
@@ -195,7 +195,7 @@ func (g *GCP) op(ctx context.Context, cfg *gcplocal.Config, req stackops.Request
 		return stackops.Result{}, err
 	}
 	if g.Offline == nil {
-		return stackops.Result{}, fmt.Errorf("gcp-local isn't running. From aws-local, resets and snapshots go through a running gcp-local. Start it with `gcp-local start`, or run `%s` yourself.", cliCommand(req))
+		return stackops.Result{}, fmt.Errorf("gcp-local isn't running. From aws-local, resets and snapshots go through a running gcp-local. Start it with `stackyard gcp start`, or run `%s` yourself.", cliCommand(req))
 	}
 	return g.Offline(ctx, cfg, req)
 }
@@ -204,11 +204,11 @@ func (g *GCP) op(ctx context.Context, cfg *gcplocal.Config, req stackops.Request
 func cliCommand(req stackops.Request) string {
 	switch req.Kind {
 	case stackops.Save:
-		return "gcp-local snapshot save " + req.Name + " --project " + req.Project
+		return "stackyard gcp snapshot save " + req.Name + " --project " + req.Project
 	case stackops.Restore:
-		return "gcp-local snapshot restore " + req.Name
+		return "stackyard gcp snapshot restore " + req.Name
 	}
-	return "gcp-local reset --project " + req.Project
+	return "stackyard gcp reset --project " + req.Project
 }
 
 // Reset deletes a project's state.

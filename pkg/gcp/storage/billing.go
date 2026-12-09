@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"gcp-local/pkg/gcp/billing/meter"
+	"github.com/6cclab/stackyard/pkg/gcp/billing/meter"
 )
 
 var storageSKUs = map[string]string{

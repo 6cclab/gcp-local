@@ -4,11 +4,11 @@ import (
 	"context"
 	"log"
 
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/ssm"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/ssm"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 func init() {

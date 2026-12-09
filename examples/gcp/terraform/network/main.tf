@@ -1,5 +1,5 @@
 # VPC networks, peerings, Shared VPC, HA VPN, firewall and PSC resources.
-# gcp-local terraform uses the same configuration with local API endpoints.
+# stackyard gcp terraform uses the same configuration with local API endpoints.
 
 terraform {
   required_providers {

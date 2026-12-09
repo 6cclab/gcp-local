@@ -2,7 +2,7 @@
 # with the real Google and AWS providers, under Terraform and OpenTofu,
 # against gcp-local and aws-local. A second plan must show no changes, imports
 # must match, and destroy must leave nothing. It takes minutes per binary and
-# tool, so `go test ./...` skips it (GCP_LOCAL_IAC_TESTS turns it on) and this
+# tool, so `go test ./...` skips it (STACKYARD_IAC_TESTS turns it on) and this
 # workflow runs it instead:
 #
 #   - every night, on main;
@@ -71,9 +71,8 @@ jobs:
       - name: Download modules and compile the acceptance tests
         run: |
           go mod download
-          go test -count=1 -run '^$' ./cmd/gcp-local/ ./cmd/aws-local/
-          go build -o /dev/null ./cmd/gcp-local/
-          go build -o /dev/null ./cmd/aws-local/
+          go test -count=1 -run '^$' ./cmd/stackyard/gcp/ ./cmd/stackyard/aws/
+          go build -o /dev/null ./cmd/stackyard/
       - uses: actions/cache/save@v4
         with:
           path: |
@@ -82,16 +81,16 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   iac:
-    name: ${{ matrix.binary }} / ${{ matrix.tool }} / ${{ matrix.shard }} of 3
+    name: ${{ matrix.cloud }} / ${{ matrix.tool }} / ${{ matrix.shard }} of 3
     if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, 6cclab]
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        binary: [gcp-local, aws-local]
+        cloud: [gcp, aws]
         tool: [terraform, tofu]
-        # Each binary and tool's examples spread over three runners: the
+        # Each cloud and tool's examples spread over three runners: the
         # providers use real CPU, and one runner's cores were the limit.
         shard: [1, 2, 3]
     steps:
@@ -142,13 +141,13 @@ jobs:
           # directory, so the state directories emulators bind-mount
           # (DynamoDB Local, Redis) have to live under it, at the same path.
           TMPDIR: ${{ runner.temp }}
-          GCP_LOCAL_IAC_TESTS: "1"
-          GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
+          STACKYARD_IAC_TESTS: "1"
+          STACKYARD_IAC_SHARD: ${{ matrix.shard }}/3
           # aws-local only. The default, 2 x CPUs up to 16, counts the
           # node's CPUs, and runner pods share nodes: on 2026-12-08 two
           # 16-worker jobs on one 16-core, 15.5 GB node took it to 99% CPU
           # and 90% memory, and three AWS providers timed out starting.
           # Jobs on 4-core nodes run 8 and passed.
-          GCP_LOCAL_IAC_WORKERS: "8"
+          STACKYARD_IAC_WORKERS: "8"
           CGO_ENABLED: "0" # pure Go throughout (modernc.org/sqlite): no C compiler on the runner
-        run: go test -v -count=1 -timeout 80m -run '^(TestIaCAcceptance|TestSecretsImportByRandomIDs)$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/
+        run: go test -v -count=1 -timeout 80m -run '^(TestIaCAcceptance|TestSecretsImportByRandomIDs)$/^${{ matrix.tool }}$' ./cmd/stackyard/${{ matrix.cloud }}/

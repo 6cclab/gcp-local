@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/sqs"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/sqs"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 	"github.com/google/uuid"
 )
 

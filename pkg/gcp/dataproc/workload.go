@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	pb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // Workload is the Spark invocation shared by jobs and batches.

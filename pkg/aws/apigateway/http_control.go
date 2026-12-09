@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) initHTTPTable() {

@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"sync"
 
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/seal"
 	"time"
 )
 

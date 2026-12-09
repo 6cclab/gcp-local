@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // awsQuery member names differ from the JSON ones in a few shapes: maps are

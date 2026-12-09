@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type engineVersion struct {

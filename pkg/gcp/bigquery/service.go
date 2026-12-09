@@ -35,10 +35,10 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/local"
 
 	storagepb "cloud.google.com/go/bigquery/storage/apiv1/storagepb"
 	"github.com/google/uuid"

@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/bqauth"
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 type reservations struct {

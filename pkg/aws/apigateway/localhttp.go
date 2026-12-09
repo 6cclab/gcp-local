@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
-	"gcp-local/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
 )
 
 func allowedIP(ip net.IP) bool { return gateway.AllowedIP(ip) }

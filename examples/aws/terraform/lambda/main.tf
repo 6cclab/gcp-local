@@ -1,5 +1,5 @@
 # A Lambda function with a published alias, S3 permission, logs, and an SQS
-# event source. Run it with `aws-local terraform apply`.
+# event source. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

@@ -15,10 +15,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/ssm"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/ssm"
 )
 
 type env struct {

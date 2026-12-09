@@ -10,7 +10,7 @@ import (
 
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	pb "cloud.google.com/go/storage/control/apiv2/controlpb"
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

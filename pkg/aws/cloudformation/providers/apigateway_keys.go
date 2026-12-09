@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
 )
 
 func apiKey() Provider {

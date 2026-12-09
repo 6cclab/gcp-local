@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type templateInput struct {

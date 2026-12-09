@@ -3,9 +3,9 @@ package stack
 import (
 	"context"
 
-	"gcp-local/pkg/aws/acm"
-	"gcp-local/pkg/aws/elbv2"
-	"gcp-local/pkg/aws/route53"
+	"github.com/6cclab/stackyard/pkg/aws/acm"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/route53"
 )
 
 func init() {

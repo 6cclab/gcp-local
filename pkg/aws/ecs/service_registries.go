@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // A service's serviceRegistries name Cloud Map services. While a task of the

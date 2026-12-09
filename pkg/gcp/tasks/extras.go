@@ -29,7 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/kms"
+	"github.com/6cclab/stackyard/pkg/gcp/kms"
 )
 
 // ---- Deleted queue names ----

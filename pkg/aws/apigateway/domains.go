@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // Custom domain names are served over plain HTTP: aws-local doesn't terminate

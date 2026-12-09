@@ -1,5 +1,5 @@
 # An ordinary GCP Pub/Sub config: nothing in it knows about gcp-local.
-# `gcp-local terraform apply` provisions it into the emulator.
+# `stackyard gcp terraform apply` provisions it into the emulator.
 
 terraform {
   required_providers {

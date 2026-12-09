@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"gcp-local/pkg/gcp/cloudsql"
+	"github.com/6cclab/stackyard/pkg/gcp/cloudsql"
 )
 
 // Account is a user in a cluster's server: its login name and the roles it

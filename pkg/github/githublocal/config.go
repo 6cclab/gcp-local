@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // DefaultPort is where github-local serves its API, the console and the
@@ -30,7 +30,7 @@ const RunnerImage = "ghcr.io/actions/actions-runner:2.338.2"
 
 // Paths github-local answers.
 const (
-	// HealthPath is the health check `github-local status` probes.
+	// HealthPath is the health check `stackyard github status` probes.
 	HealthPath = "/_github-local/health"
 	// ConsolePrefix is where the console is served.
 	ConsolePrefix = "/_github-local/"
@@ -72,7 +72,7 @@ func Home() string {
 // DefaultConfigPath is config.json in Home.
 func DefaultConfigPath() string { return filepath.Join(Home(), "config.json") }
 
-// RunStatePath is where `github-local start` records its pid and URL.
+// RunStatePath is where `stackyard github start` records its pid and URL.
 func RunStatePath() string { return filepath.Join(Home(), "github-local.pid") }
 
 // DefaultConfig is the config with no file.

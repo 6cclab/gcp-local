@@ -42,12 +42,12 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/logging"
-	"gcp-local/pkg/gcp/lro"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/lro"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const migrationKey = "workflows"

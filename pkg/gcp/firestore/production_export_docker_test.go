@@ -19,17 +19,17 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 // The fixture in testdata/production-export is a genuine Google-made
 // export (see testdata/README.txt). Its keys carry the project
 // "swast-firestore", so importing into another project proves the rewrite.
 func TestDockerImportProductionExport(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

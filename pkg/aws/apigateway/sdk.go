@@ -11,7 +11,7 @@ import (
 	"text/template"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // GetSdk generates a JavaScript client: apigClient.js, with one function per

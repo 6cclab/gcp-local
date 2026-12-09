@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
-	vmbox "gcp-local/pkg/containers/vm"
-	"gcp-local/pkg/seal"
+	vmbox "github.com/6cclab/stackyard/pkg/containers/vm"
+	"github.com/6cclab/stackyard/pkg/seal"
 	"google.golang.org/protobuf/proto"
 )
 

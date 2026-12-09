@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // notificationConfiguration is the part of a bucket's notification settings

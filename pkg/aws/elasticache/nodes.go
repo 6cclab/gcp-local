@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/cacheserver"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/cacheserver"
 )
 
 var engineDefaults = map[string]string{"redis": "7.2.0", "valkey": "8.0.0", "memcached": "1.6.22"}

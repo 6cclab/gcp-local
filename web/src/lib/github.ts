@@ -273,7 +273,7 @@ export function workflowLabel(w: WorkflowSummary): string {
 /** A failed fetch's message as the page shows it: the browser's own
  *  "Failed to fetch" means github-local didn't answer at all. */
 export function problem(message: string): string {
-  if (message === "Failed to fetch" || message.startsWith("NetworkError")) return "Couldn't reach github-local. Run github-local status to see whether it's running.";
+  if (message === "Failed to fetch" || message.startsWith("NetworkError")) return "Couldn't reach github-local. Run stackyard github status to see whether it's running.";
   // Go's errors start in lower case; a name (github-local) or a path keeps its case.
   const text = /^[a-z][a-z']*\s/.test(message) && !message.startsWith("github-local") ? message.charAt(0).toUpperCase() + message.slice(1) : message;
   return text + (/[.!?]$/.test(text) ? "" : ".");

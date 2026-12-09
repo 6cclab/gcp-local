@@ -1,9 +1,9 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/s3"
-	"gcp-local/pkg/aws/ses"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/ses"
 )
 
 func init() {

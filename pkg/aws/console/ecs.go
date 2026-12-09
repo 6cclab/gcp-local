@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // The catalog opens an individual ECS resource by its ARN. On the wire the

@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/ecs"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/ecs"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	sdk "github.com/aws/aws-sdk-go-v2/service/ecs"

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 func TestModifiedGrantsCondition(t *testing.T) {

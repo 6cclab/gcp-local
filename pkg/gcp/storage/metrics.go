@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // MetricsHandler adds per-bucket request counts for the JSON and XML APIs.

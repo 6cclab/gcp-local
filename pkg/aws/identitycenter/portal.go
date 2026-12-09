@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 const startPath = "/aws-local/sso/start"

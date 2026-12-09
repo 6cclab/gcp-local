@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // S3 Control's SDK adds the account to the configured endpoint hostname.

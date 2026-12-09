@@ -20,7 +20,7 @@ import (
 	dsig "github.com/russellhaering/goxmldsig"
 	"golang.org/x/oauth2"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type federationSession struct {

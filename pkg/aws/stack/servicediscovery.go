@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/route53"
-	"gcp-local/pkg/aws/servicediscovery"
+	"github.com/6cclab/stackyard/pkg/aws/route53"
+	"github.com/6cclab/stackyard/pkg/aws/servicediscovery"
 )
 
 func init() {

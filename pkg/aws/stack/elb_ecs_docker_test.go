@@ -16,16 +16,16 @@ import (
 	ecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/elbv2"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 func TestDockerELBHTTPSWithECSTasks(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker tests")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Docker tests")
 	}
 	ctx := t.Context()
 	docker := &containers.Docker{}

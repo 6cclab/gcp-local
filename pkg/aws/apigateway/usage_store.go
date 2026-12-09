@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // A usage plan's counters are kept in the service's database, one row per

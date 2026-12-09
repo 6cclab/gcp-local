@@ -11,8 +11,8 @@ import (
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 func start(t *testing.T) (*awstest.Stack, *awssts.Client) {

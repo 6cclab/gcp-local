@@ -13,12 +13,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func TestEC2BootDocker(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to boot EC2 instances in Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to boot EC2 instances in Docker")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()

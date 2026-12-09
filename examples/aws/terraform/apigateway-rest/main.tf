@@ -1,8 +1,8 @@
 # A REST API with a Lambda proxy under /items/{proxy+}, a mock with a mapping
 # template at /ping, a Lambda authorizer on /secure, a stage with variables, an
 # API key and usage plan, and a second API built from an OpenAPI document.
-# Run it with `aws-local terraform apply`, then call a stage by its invoke URL:
-#   curl "$(aws-local terraform output -raw ping_url)?q=hello"
+# Run it with `stackyard aws terraform apply`, then call a stage by its invoke URL:
+#   curl "$(stackyard aws terraform output -raw ping_url)?q=hello"
 # Stages are served at http://<api-id>.execute-api.eu-west-1.localhost:4566/<stage>/
 # and, where *.localhost doesn't resolve, at
 # http://localhost:4566/_aws-local/execute-api/<api-id>/<stage>/.

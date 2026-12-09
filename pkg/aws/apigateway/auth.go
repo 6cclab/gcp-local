@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // authResult is what a Lambda authorizer answered, kept for its cache TTL.

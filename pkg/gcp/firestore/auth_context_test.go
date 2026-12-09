@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 func TestRequestAuthContext(t *testing.T) {

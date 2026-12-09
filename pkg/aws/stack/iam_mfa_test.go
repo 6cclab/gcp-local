@@ -10,7 +10,7 @@ import (
 	sqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 	sts "github.com/aws/aws-sdk-go-v2/service/sts"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // A user signs in with a virtual MFA device: the policy's MFA conditions deny

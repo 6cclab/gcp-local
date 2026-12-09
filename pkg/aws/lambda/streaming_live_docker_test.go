@@ -18,10 +18,10 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // A Node.js function that streams reaches the client while it runs: it writes
@@ -31,8 +31,8 @@ import (
 // through a RESPONSE_STREAM function URL. The same container also covers a
 // buffered response, a thrown error, a missing handler and the log tail.
 func TestDockerLambdaResponseStreamingIsLive(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	docker := &containers.Docker{}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)

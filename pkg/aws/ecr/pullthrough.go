@@ -15,8 +15,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 // pullThroughRefresh is how long a cached tag is trusted before the next pull

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 	"sigs.k8s.io/yaml"
 )
 

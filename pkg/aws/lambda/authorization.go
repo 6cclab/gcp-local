@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type ExecutionCredentials func(context.Context, string, string, string) (accessKey, secret, token string, expires time.Time, err error)

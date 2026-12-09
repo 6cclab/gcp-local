@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gcp-local/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
 )
 
 func TestHostAndPathRoutingPrecedeServiceAndConsole(t *testing.T) {

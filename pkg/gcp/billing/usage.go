@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/billing/meter"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/billing/meter"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const usageSchema = `

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const resourceMigration = `CREATE TABLE ssm_resources (

@@ -3,8 +3,8 @@ package sfn
 import (
 	"context"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/sfn/asl"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/sfn/asl"
 )
 
 func (s *Service) executionMetrics(e *execution) {

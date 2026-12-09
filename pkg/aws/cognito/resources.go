@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Resource servers, domains and identity providers: stored, and for

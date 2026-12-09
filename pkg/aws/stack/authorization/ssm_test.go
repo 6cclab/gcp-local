@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func TestSSMResourceAliases(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var quotas = map[string]int{

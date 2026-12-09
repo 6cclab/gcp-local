@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/edge"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const maxRequest = 10 << 20 // API Gateway's payload limit

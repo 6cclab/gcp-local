@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 
-	"gcp-local/pkg/containers/k3s"
+	"github.com/6cclab/stackyard/pkg/containers/k3s"
 )
 
 const nodeIdlePeriod = 10 * time.Minute

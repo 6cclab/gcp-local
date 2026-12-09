@@ -1,7 +1,7 @@
 package bigtable
 
 // Against the real emulator in Docker: runs only with
-// GCP_LOCAL_DOCKER_TESTS=1.
+// STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -15,12 +15,12 @@ import (
 	"cloud.google.com/go/bigtable"
 	"google.golang.org/grpc/codes"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func TestRealEmulator(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()

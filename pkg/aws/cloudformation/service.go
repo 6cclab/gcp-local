@@ -19,9 +19,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const XMLNS = "http://cloudformation.amazonaws.com/doc/2010-05-15/"

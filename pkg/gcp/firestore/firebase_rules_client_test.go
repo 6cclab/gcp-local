@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 	"google.golang.org/api/firebaserules/v1"
 	"google.golang.org/api/option"
 )

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/gcp/bqauth"
-	"gcp-local/pkg/gcp/bqsql"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/bqsql"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 func (s *Service) rewriteQueryReads(ctx context.Context, project string, body []byte, job bool) ([]byte, error) {

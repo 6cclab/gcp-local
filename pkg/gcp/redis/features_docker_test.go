@@ -19,13 +19,13 @@ import (
 	"google.golang.org/genproto/googleapis/type/dayofweek"
 	"google.golang.org/genproto/googleapis/type/timeofday"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerTLSReplicasFailoverAndRDBTransfer(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

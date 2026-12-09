@@ -22,7 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // federationWindow is how long a deleted pool or provider can be undeleted.

@@ -3,18 +3,18 @@
 `main.tf` is an ordinary Terraform config for Google Cloud. Nothing in it is specific to gcp-local.
 It creates an app's service account and key, a secret, a bucket and a topic, and grants the service
 account access to each, plus a project-wide role. The IaC acceptance test
-(`cmd/gcp-local/terraform_test.go`) runs it with Terraform and OpenTofu.
+(`cmd/stackyard/gcp/terraform_test.go`) runs it with Terraform and OpenTofu.
 
 Run it against gcp-local:
 
 ```sh
-gcp-local start                 # in another terminal
-gcp-local terraform init        # once
-gcp-local terraform apply
-gcp-local terraform destroy
+stackyard gcp start                 # in another terminal
+stackyard gcp terraform init        # once
+stackyard gcp terraform apply
+stackyard gcp terraform destroy
 ```
 
-Use `gcp-local tofu …` for OpenTofu.
+Use `stackyard gcp tofu …` for OpenTofu.
 
 `apply` takes about 30 seconds. The Google provider waits after creating a service account, a key
 and each IAM grant, to allow for delays in real Google Cloud; gcp-local answers every call at once.

@@ -1,35 +1,21 @@
 #!/bin/sh
-# Installs gcp-local, and aws-local or github-local on request, from the
-# latest GitHub release into a directory already on PATH, so the command
-# works as soon as this finishes.
+# Installs stackyard from the latest GitHub release into a directory already
+# on PATH, so the command works as soon as this finishes.
 #
-#   curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --with aws,github
+#   curl -fsSL https://raw.githubusercontent.com/6cclab/stackyard/main/install.sh | sh
 #
 # Options:
-#   --with aws,github   also install aws-local and github-local
-#   --only aws          install only these (gcp, aws, github)
-#   --version v0.1.0    a release other than the latest
+#   --version v0.2.0    a release other than the latest
 #   --dir DIR           install into DIR instead of picking one on PATH
 #
-# GCP_LOCAL_DOWNLOAD_URL replaces the release URL (a mirror, or a local
+# STACKYARD_DOWNLOAD_URL replaces the release URL (a mirror, or a local
 # directory as file:///path for testing this script).
 set -eu
 
-repo=https://github.com/6cclab/gcp-local
+repo=https://github.com/6cclab/stackyard
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
-
-# command_for maps a --with name to its command: aws, aws-local -> aws-local.
-command_for() {
-  case $1 in
-    gcp | gcp-local) echo gcp-local ;;
-    aws | aws-local) echo aws-local ;;
-    github | github-local) echo github-local ;;
-    *) fail "unknown name \"$1\" (use gcp, aws or github)" ;;
-  esac
-}
 
 platform() {
   case $(uname -s) in
@@ -53,11 +39,11 @@ on_path() {
   return 1
 }
 
-# pick_dir chooses where to install: where the command already is (so an
+# pick_dir chooses where to install: where stackyard already is (so an
 # upgrade replaces it), else the first of the usual places that's on PATH
 # and writable, else /usr/local/bin with sudo.
 pick_dir() {
-  existing=$(command -v "$1" 2>/dev/null || true)
+  existing=$(command -v stackyard 2>/dev/null || true)
   # A symlink is a package manager's (Homebrew's); leave it to that.
   if [ -n "$existing" ] && [ ! -L "$existing" ] && [ -w "$(dirname "$existing")" ]; then
     dirname "$existing"
@@ -83,39 +69,27 @@ sha256() {
 }
 
 main() {
-  commands=gcp-local
   version=latest
   dir=
   while [ $# -gt 0 ]; do
     case $1 in
-      --with) [ $# -ge 2 ] || fail "--with needs a list, like --with aws,github"
-        for n in $(echo "$2" | tr ',' ' '); do commands="$commands $(command_for "$n")"; done
-        shift 2 ;;
-      --only) [ $# -ge 2 ] || fail "--only needs a list, like --only aws"
-        commands=
-        for n in $(echo "$2" | tr ',' ' '); do commands="$commands $(command_for "$n")"; done
-        shift 2 ;;
-      --version) [ $# -ge 2 ] || fail "--version needs a release, like --version v0.1.0"
+      --version) [ $# -ge 2 ] || fail "--version needs a release, like --version v0.2.0"
         version=$2; shift 2 ;;
       --dir) [ $# -ge 2 ] || fail "--dir needs a directory"
         dir=$2; shift 2 ;;
-      -h | --help) say "Options: --with aws,github  --only aws  --version v0.1.0  --dir DIR (see $repo#install)"; exit 0 ;;
+      --with | --only) fail "$1 is gone: stackyard includes AWS and GitHub Actions. After installing, turn them on with: stackyard config clouds gcp,aws,github" ;;
+      -h | --help) say "Options: --version v0.2.0  --dir DIR (see $repo#install)"; exit 0 ;;
       *) fail "unknown option $1 (see $repo#install)" ;;
     esac
   done
-  # Each command once, in the order given.
-  # shellcheck disable=SC2086 # split the list into lines
-  commands=$(printf '%s\n' $commands | awk 'NF && !seen[$0]++' | tr '\n' ' ')
-  [ -n "$commands" ] || fail "nothing to install"
-  first=$(echo "$commands" | cut -d' ' -f1)
 
   platform
   if [ "$version" = latest ]; then
-    base=${GCP_LOCAL_DOWNLOAD_URL:-$repo/releases/latest/download}
+    base=${STACKYARD_DOWNLOAD_URL:-$repo/releases/latest/download}
   else
-    base=${GCP_LOCAL_DOWNLOAD_URL:-$repo/releases/download/$version}
+    base=${STACKYARD_DOWNLOAD_URL:-$repo/releases/download/$version}
   fi
-  [ -n "$dir" ] || dir=$(pick_dir "$first")
+  [ -n "$dir" ] || dir=$(pick_dir)
 
   sudo=
   if [ ! -d "$dir" ]; then
@@ -129,48 +103,48 @@ main() {
 
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
+  file=stackyard_${os}_${arch}.tar.gz
   curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" ||
     fail "couldn't download $base/checksums.txt"
+  curl -fSL --progress-bar "$base/$file" -o "$tmp/$file" || fail "couldn't download $base/$file"
+  want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")
+  [ -n "$want" ] || fail "$file isn't in the release's checksums.txt"
+  [ "$(sha256 "$tmp/$file")" = "$want" ] || fail "$file doesn't match its checksum; nothing was installed"
+  tar -xzf "$tmp/$file" -C "$tmp"
 
-  # Download and check every archive before installing any, so a bad one
-  # leaves nothing half done.
-  for cmd in $commands; do
-    file=${cmd}_${os}_${arch}.tar.gz
-    curl -fSL --progress-bar "$base/$file" -o "$tmp/$file" || fail "couldn't download $base/$file"
-    want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")
-    [ -n "$want" ] || fail "$file isn't in the release's checksums.txt"
-    [ "$(sha256 "$tmp/$file")" = "$want" ] || fail "$file doesn't match its checksum; nothing was installed"
-    mkdir "$tmp/$cmd"
-    tar -xzf "$tmp/$file" -C "$tmp/$cmd"
-  done
   if [ -n "$sudo" ] && [ ! -d "$dir" ]; then sudo mkdir -p "$dir"; fi
-  for cmd in $commands; do
-    $sudo install -m 755 "$tmp/$cmd/$cmd" "$dir/$cmd"
-    say "Installed $("$dir/$cmd" --version) in $dir"
-  done
+  $sudo install -m 755 "$tmp/stackyard" "$dir/stackyard"
+  say "Installed $("$dir/stackyard" --version) in $dir"
 
   # Check the shell finds what was installed, not an older copy elsewhere.
-  for cmd in $commands; do
-    found=$(command -v "$cmd" 2>/dev/null || true)
-    if [ -z "$found" ]; then
-      say ""
-      say "$dir isn't on your PATH, so the shell won't find $cmd. Add it:"
-      say "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.$(basename "${SHELL:-sh}")rc"
-      break
-    elif [ "$found" != "$dir/$cmd" ]; then
-      say ""
-      say "Your shell runs $found, not the $cmd just installed in $dir."
-      say "Remove $found, or put $dir earlier on your PATH."
-    fi
+  found=$(command -v stackyard 2>/dev/null || true)
+  if [ -z "$found" ]; then
+    say ""
+    say "$dir isn't on your PATH, so the shell won't find stackyard. Add it:"
+    say "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.$(basename "${SHELL:-sh}")rc"
+  elif [ "$found" != "$dir/stackyard" ]; then
+    say ""
+    say "Your shell runs $found, not the stackyard just installed in $dir."
+    say "Remove $found, or put $dir earlier on your PATH."
+  fi
+
+  # v0.1.0 installed three commands; stackyard replaces them.
+  old=
+  for cmd in gcp-local aws-local github-local; do
+    p=$(command -v "$cmd" 2>/dev/null || true)
+    [ -n "$p" ] && old="$old $p"
   done
+  if [ -n "$old" ]; then
+    say ""
+    say "stackyard replaces gcp-local, aws-local and github-local (stackyard gcp start, and so on)."
+    say "You can remove the old ones:$old"
+  fi
 
   say ""
-  say "Start it with: $first start"
+  say "Start it with: stackyard start"
+  say "That starts Google Cloud's services. For AWS or GitHub Actions too: stackyard config clouds gcp,aws,github"
   if ! command -v docker >/dev/null 2>&1; then
-    case " $commands " in
-      *" github-local "*) say "Docker isn't installed. github-local needs it to run jobs, and some gcp-local and aws-local services need it too." ;;
-      *) say "Docker isn't installed. Most services work without it; the ones that run in containers need it." ;;
-    esac
+    say "Docker isn't installed. Most services work without it; the ones that run in containers, and GitHub Actions jobs, need it."
   fi
 }
 

@@ -13,9 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/events"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/events"
 )
 
 type delivery struct {

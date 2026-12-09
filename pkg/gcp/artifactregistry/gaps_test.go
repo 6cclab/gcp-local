@@ -30,7 +30,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerPullThrough(t *testing.T) {

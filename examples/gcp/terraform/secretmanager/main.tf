@@ -1,7 +1,7 @@
 # Secrets with the settings Secret Manager acts on: a rotation schedule that
 # sends SECRET_ROTATE messages to a topic, a time to live, delayed
 # destruction of versions, and a regional secret. Nothing in it knows about
-# gcp-local; `gcp-local terraform apply` provisions it into the emulator.
+# gcp-local; `stackyard gcp terraform apply` provisions it into the emulator.
 
 terraform {
   required_providers {

@@ -13,13 +13,13 @@ import (
 	firehosetypes "github.com/aws/aws-sdk-go-v2/service/firehose/types"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
-// open starts the whole stack, as aws-local start does, on a stepped clock
+// open starts the whole stack, as stackyard aws start does, on a stepped clock
 // and a fake container runtime.
 func open(t *testing.T) (*stack.Stack, *awstest.Stack, *awstest.Clock) {
 	t.Helper()

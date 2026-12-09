@@ -20,14 +20,14 @@ import (
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	lspubsub "gcp-local/pkg/gcp/pubsub"
-	lssecrets "gcp-local/pkg/gcp/secretmanager"
-	lsstorage "gcp-local/pkg/gcp/storage"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	lspubsub "github.com/6cclab/stackyard/pkg/gcp/pubsub"
+	lssecrets "github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	lsstorage "github.com/6cclab/stackyard/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
-// serve runs h like `gcp-local start` does: HTTP/1 and unencrypted HTTP/2
+// serve runs h like `stackyard gcp start` does: HTTP/1 and unencrypted HTTP/2
 // on one port, with the health check answering this process's pid.
 func serve(t *testing.T, h http.Handler) string {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +46,7 @@ func serve(t *testing.T, h http.Handler) string {
 }
 
 // startStack runs Storage, Pub/Sub and Secret Manager in-process and records
-// them in a run state under pid, as `gcp-local start` would.
+// them in a run state under pid, as `stackyard gcp start` would.
 func startStack(t *testing.T, pid int) {
 	dir := t.TempDir()
 	t.Setenv("GCP_LOCAL_HOME", t.TempDir())

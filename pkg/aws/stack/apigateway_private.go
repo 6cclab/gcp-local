@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/apigateway"
-	"gcp-local/pkg/aws/elbv2"
-	"gcp-local/pkg/aws/servicediscovery"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/servicediscovery"
 )
 
 // privateTargets is what API Gateway's VPC link integrations resolve to: the

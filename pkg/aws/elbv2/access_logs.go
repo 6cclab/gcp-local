@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 const accessLogInterval = 5 * time.Minute

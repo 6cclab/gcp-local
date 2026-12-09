@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 func (a *tableAdminServer) SnapshotTable(ctx context.Context, r *pb.SnapshotTableRequest) (*longrunningpb.Operation, error) {

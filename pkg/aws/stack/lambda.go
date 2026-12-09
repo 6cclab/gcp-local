@@ -3,12 +3,12 @@ package stack
 import (
 	"slices"
 
-	"gcp-local/pkg/aws/dynamodb"
-	"gcp-local/pkg/aws/kinesis"
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/logs"
-	"gcp-local/pkg/aws/s3"
-	"gcp-local/pkg/aws/sqs"
+	"github.com/6cclab/stackyard/pkg/aws/dynamodb"
+	"github.com/6cclab/stackyard/pkg/aws/kinesis"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/sqs"
 )
 
 func init() {

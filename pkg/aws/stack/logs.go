@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/logs"
+import "github.com/6cclab/stackyard/pkg/aws/logs"
 
 func init() {
 	// Logs opens early so Lambda, which writes a function's output through

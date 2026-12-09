@@ -1,6 +1,6 @@
 # IAM as a team would set it up: a role for a service with managed and
 # inline policies, a CI user with a key in a group, an instance profile and a
-# GitHub Actions OIDC provider. Run it with `aws-local terraform apply`.
+# GitHub Actions OIDC provider. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // AuthorizationResources resolves persisted ARNs for IAM checks on existing groups.

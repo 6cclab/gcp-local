@@ -9,7 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 func TestSecondaryCIDRAndSecurityGroupRules(t *testing.T) {

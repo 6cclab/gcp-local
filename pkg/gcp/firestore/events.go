@@ -21,7 +21,7 @@ import (
 	"github.com/googleapis/google-cloudevents-go/cloud/firestoredata"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
 )
 
 // maxEvent caps an event's body.

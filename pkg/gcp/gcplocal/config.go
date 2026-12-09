@@ -403,7 +403,7 @@ var projectNumberPattern = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 var projectNumbers atomic.Pointer[map[string]string]
 
 // UseProjectNumbers makes ProjectNumber and ResolveProject use the numbers
-// the config sets. gcp-local start calls it before serving.
+// the config sets. stackyard gcp start calls it before serving.
 func (c *Config) UseProjectNumbers() {
 	m := map[string]string{}
 	for id, pc := range c.Projects {

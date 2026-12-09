@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/emulatorexport"
+	"github.com/6cclab/stackyard/pkg/gcp/emulatorexport"
 )
 
 func (a *adminServer) ExportDocuments(_ context.Context, r *adminpb.ExportDocumentsRequest) (*longrunningpb.Operation, error) {

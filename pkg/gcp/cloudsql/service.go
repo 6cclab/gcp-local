@@ -29,11 +29,11 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const migrationKey = "cloudsql"

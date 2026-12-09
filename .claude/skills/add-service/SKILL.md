@@ -20,7 +20,7 @@ Terraform provider and client libraries actually call.
 2. `pkg/gcp/gcplocal/config.go`: append the name to the **end** of `ServiceNames` (the port is
    `port_base` + position; inserting moves every later port). Add any config block it needs, and a test
    in `config_test.go`.
-3. `cmd/gcp-local/start.go`: build the handler and add it to the `handlers` map, usually
+3. `cmd/stackyard/gcp/start.go`: build the handler and add it to the `handlers` map, usually
    `enforce.wrap(h)` (or `enforce.usageOnly(h, "<api>", true)` where IAM checks only usage). The loop
    after it wraps every handler in `NotEmulatedFinal` and `OneVersion`, and registers it; status and run
    state need nothing more.
@@ -29,10 +29,10 @@ Terraform provider and client libraries actually call.
 5. `pkg/iac/terraform.go`: the provider's `<api>_custom_endpoint` → `{"<service>", "<base path>"}`.
 6. Console: add the resource collections to `pkg/gcp/console/collections.txt`, run
    `go run ./pkg/gcp/console/gencatalog`, commit `catalog.json`.
-7. Tests: unit tests in the package with a stepped clock; an e2e test in `cmd/gcp-local` if it
+7. Tests: unit tests in the package with a stepped clock; an e2e test in `cmd/stackyard/gcp` if it
    needs the binary.
 8. Acceptance: `examples/gcp/terraform/<name>/main.tf` and an entry in `examples`
-   (`cmd/gcp-local/terraform_test.go`), or a `terraform_<name>_test.go` whose `init` adds to it, with
+   (`cmd/stackyard/gcp/terraform_test.go`), or a `terraform_<name>_test.go` whose `init` adds to it, with
    resource count, imports and `leftURL`. Run it: `/acceptance`.
 9. Docs: a README section (and the service list at the top, and the port table under "Start" if the
    port prints there), its BRIEF.md phase with built and not built.
@@ -49,7 +49,7 @@ Terraform provider and client libraries actually call.
 4. Console: `pkg/aws/console/gencatalog/main.go` (name, title, model, API version) and
    `pkg/aws/console/types.txt`, then `go run ./pkg/aws/console/gencatalog`.
 5. Tests: `pkg/aws/awstest` runs the edge in-process with SDK clients; step `awstest.Clock`.
-6. Acceptance: `examples/aws/terraform/<name>/` and `cmd/aws-local/terraform_<name>_test.go` whose
+6. Acceptance: `examples/aws/terraform/<name>/` and `cmd/stackyard/aws/terraform_<name>_test.go` whose
    `init` appends to `awsExamples`. Run it: `/acceptance`.
 7. Docs: `docs/aws-local.md` (service section and the list at the top), README's aws-local
    paragraph if the list there names services.

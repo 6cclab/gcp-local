@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 	"net"
 	"net/http"
 	"regexp"

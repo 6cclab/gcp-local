@@ -15,7 +15,7 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	core "k8s.io/api/core/v1"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 const metadataName = "gcp-local-metadata"

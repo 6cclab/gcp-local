@@ -7,14 +7,14 @@ import (
 	"slices"
 	"time"
 
-	"gcp-local/pkg/aws/acm"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cognito"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/elbv2"
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/acm"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cognito"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
 )
 
 func init() {

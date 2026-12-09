@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 type Runtime interface {

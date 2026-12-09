@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"gcp-local/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/github/expr"
 )
 
 func strategy(t *testing.T, src string, env expr.Env) (*Strategy, error) {

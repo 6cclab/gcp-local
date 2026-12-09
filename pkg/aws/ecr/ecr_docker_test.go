@@ -8,7 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	sdk "github.com/aws/aws-sdk-go-v2/service/ecr"
 
-	"gcp-local/pkg/registry/registrytest"
+	"github.com/6cclab/stackyard/pkg/registry/registrytest"
 )
 
 func TestDockerLoginPushPull(t *testing.T) {

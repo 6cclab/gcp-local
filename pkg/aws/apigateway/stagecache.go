@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // roll is a random number in [0, 1), for splitting traffic to a canary.

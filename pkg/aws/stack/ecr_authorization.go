@@ -3,9 +3,9 @@ package stack
 import (
 	"context"
 
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // ecrReplication checks that a registry in another account lets the source

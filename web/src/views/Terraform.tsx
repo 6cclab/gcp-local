@@ -1,5 +1,5 @@
 // What Terraform manages, from the state of every configuration
-// `gcp-local terraform` or `aws-local terraform` has run in.
+// `stackyard gcp terraform` or `stackyard aws terraform` has run in.
 
 import { FileCode2Icon } from "lucide-react";
 import { Page, PageHeader } from "@/components/page";

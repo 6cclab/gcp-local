@@ -18,10 +18,10 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/grpc/codes"
 
-	"gcp-local/pkg/gcp/client"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/client"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 func (s *stack) endpoints(t *testing.T) *client.Endpoints {

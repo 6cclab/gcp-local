@@ -19,17 +19,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func dockerSystems(t *testing.T) (systemsEnv, string) {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to boot EC2 instances in Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to boot EC2 instances in Docker")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

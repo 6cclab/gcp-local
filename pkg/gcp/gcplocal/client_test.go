@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 func TestEnvRefusesARunStateThatLeavesThisMachine(t *testing.T) {

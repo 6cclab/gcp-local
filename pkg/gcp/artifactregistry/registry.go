@@ -3,7 +3,7 @@ package artifactregistry
 import (
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"database/sql"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/registry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"net/http"

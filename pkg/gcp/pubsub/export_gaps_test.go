@@ -13,7 +13,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"gcp-local/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 )
 
 type captureExportFile chan []byte

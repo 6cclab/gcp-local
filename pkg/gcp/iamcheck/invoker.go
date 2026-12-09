@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
 )
 
 // IDTokenVerifier verifies a signed ID token for its intended audience.

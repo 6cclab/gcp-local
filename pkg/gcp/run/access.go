@@ -11,7 +11,7 @@ import (
 
 	"cloud.google.com/go/run/apiv2/runpb"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 const internalHeader = "X-Gcp-Local-Run-Internal"

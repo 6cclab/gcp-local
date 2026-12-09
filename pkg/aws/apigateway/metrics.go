@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func (s *Service) requestMetrics(ctx context.Context, loc location, dimension, api, stage string, status int, started time.Time) {

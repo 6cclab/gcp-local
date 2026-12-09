@@ -4,7 +4,7 @@ package functions
 // uses it) against the real Storage, Pub/Sub and Secret Manager services, with
 // a fake container runtime: "containers" are in-process HTTP servers that
 // echo what they receive. The Docker runtime itself is tested by the
-// Terraform acceptance test (cmd/gcp-local) when GCP_LOCAL_DOCKER_TESTS=1.
+// Terraform acceptance test (cmd/stackyard/gcp) when STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"bytes"
@@ -29,11 +29,11 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/pubsub"
-	"gcp-local/pkg/gcp/secretmanager"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/pubsub"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 const parent = "projects/my-project/locations/europe-west1"

@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/gcp/iamcondition"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/local"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"google.golang.org/grpc/codes"

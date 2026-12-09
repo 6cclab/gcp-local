@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func init() {

@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
 )
 
 // triggerState is what an event trigger set up, so it can be kept across

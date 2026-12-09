@@ -3,11 +3,11 @@ package stack
 import (
 	"context"
 
-	"gcp-local/pkg/aws/autoscaling"
-	"gcp-local/pkg/aws/cloudwatch"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/autoscaling"
+	"github.com/6cclab/stackyard/pkg/aws/cloudwatch"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func init() {

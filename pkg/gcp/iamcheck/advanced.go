@@ -9,8 +9,8 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	deny "cloud.google.com/go/iam/apiv2/iampb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 )
 
 // DenyTarget extracts a project and optional policy ID from an IAM v2 name.

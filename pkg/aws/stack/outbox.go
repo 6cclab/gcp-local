@@ -3,7 +3,7 @@ package stack
 import (
 	"slices"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // Outboxes returns the enabled services that record outbound messages.

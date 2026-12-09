@@ -3,11 +3,11 @@ package stack
 import (
 	"context"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cloudformation"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func init() {

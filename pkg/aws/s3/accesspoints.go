@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const controlNS = "http://awss3control.amazonaws.com/doc/2018-08-20/"

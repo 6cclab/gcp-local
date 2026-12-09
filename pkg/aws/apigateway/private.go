@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
 )
 
 // Private REST APIs (endpointConfiguration.types PRIVATE) answer only requests

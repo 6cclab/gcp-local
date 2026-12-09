@@ -16,7 +16,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 func (s *Service) serveDockerPull(w http.ResponseWriter, r *http.Request) bool {

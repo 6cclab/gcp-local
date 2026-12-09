@@ -9,8 +9,8 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 func TestECRImageSource(t *testing.T) {

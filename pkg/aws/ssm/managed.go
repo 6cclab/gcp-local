@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
 )
 
 // SetManagedInstances connects Systems Manager to EC2's guest runtime.

@@ -16,13 +16,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	kubeWait "k8s.io/apimachinery/pkg/util/wait"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func dockerVMEnv(t *testing.T, ctx context.Context) (vmClientEnv, *containers.Docker) {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Compute VMs in Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Compute VMs in Docker")
 	}
 	docker := &containers.Docker{}
 	if err := docker.Available(ctx); err != nil {

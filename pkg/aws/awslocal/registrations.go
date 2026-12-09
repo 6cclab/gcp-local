@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type TargetRegistration struct {

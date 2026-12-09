@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // The proxy hands a service exactly the path, query, method and body the

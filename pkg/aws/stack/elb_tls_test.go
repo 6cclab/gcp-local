@@ -31,14 +31,14 @@ import (
 	dnstypes "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	s3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
-	localacm "gcp-local/pkg/aws/acm"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/elbv2"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	localacm "github.com/6cclab/stackyard/pkg/aws/acm"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 func requestELBCert(t *testing.T, c *acm.Client, domain string) *string {

@@ -19,9 +19,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/console"
-	"gcp-local/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/console"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
 )
 
 const edgeURL = "http://localhost:4566"

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // grantMatches reports whether a grant lets the principal do the operation

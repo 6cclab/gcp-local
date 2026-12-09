@@ -21,8 +21,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/kms"
-	"gcp-local/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/kms"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
 )
 
 // raw is the generated gRPC client, for methods the Go client wraps in

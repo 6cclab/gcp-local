@@ -32,14 +32,14 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/delivery"
-	"gcp-local/pkg/gcp/eventpattern"
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/lro"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/eventpattern"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/lro"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const migrationKey = "eventarc"

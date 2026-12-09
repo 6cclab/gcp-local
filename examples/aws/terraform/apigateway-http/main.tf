@@ -1,12 +1,12 @@
-# Run aws-local terraform apply, then send a message through the deployed API:
-#   curl -X POST --data 'hello' "$(aws-local terraform output -raw jobs_url)"
+# Run stackyard aws terraform apply, then send a message through the deployed API:
+#   curl -X POST --data 'hello' "$(stackyard aws terraform output -raw jobs_url)"
 # GET /whoami requires a JWT from the members user pool. GET /private goes
 # through a VPC link to the instances of a Cloud Map service. The instance
 # registered here has nothing behind it: register one that answers, then call
 # the route:
-#   aws servicediscovery register-instance --service-id "$(aws-local terraform output -raw private_service_id)" \
+#   aws servicediscovery register-instance --service-id "$(stackyard aws terraform output -raw private_service_id)" \
 #     --instance-id local --attributes AWS_INSTANCE_IPV4=127.0.0.1,AWS_INSTANCE_PORT=8080
-#   curl "$(aws-local terraform output -raw private_url)"
+#   curl "$(stackyard aws terraform output -raw private_url)"
 # Set edge_url to the aws-local endpoint when it uses a port other than 4566.
 
 terraform {

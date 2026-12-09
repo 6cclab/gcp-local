@@ -3,7 +3,7 @@ package apigateway
 import (
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) loadStage(c protocol.Caller, st store, apiID, name string) (doc, error) {

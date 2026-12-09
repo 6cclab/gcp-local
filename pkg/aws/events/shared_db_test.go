@@ -10,11 +10,11 @@ import (
 	fh "github.com/aws/aws-sdk-go-v2/service/firehose"
 	fhtypes "github.com/aws/aws-sdk-go-v2/service/firehose/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/events"
-	"gcp-local/pkg/aws/firehose"
-	"gcp-local/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/events"
+	"github.com/6cclab/stackyard/pkg/aws/firehose"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
 )
 
 // Every service of an account shares one SQLite file, so their tables must

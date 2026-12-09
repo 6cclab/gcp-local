@@ -9,10 +9,10 @@ import (
 	"cloud.google.com/go/functions/apiv2/functionspb"
 	"cloud.google.com/go/iam/apiv1/iampb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/oidc"
-	"gcp-local/pkg/gcp/run"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/run"
 )
 
 func receive[T any](t *testing.T, ch <-chan T) T {

@@ -15,8 +15,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
 )
 
 func TestHTTPRoutePriority(t *testing.T) {

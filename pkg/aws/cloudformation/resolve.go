@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/cloudformation/template"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // parsed is a template as the stack stores it: the body the caller sent, the

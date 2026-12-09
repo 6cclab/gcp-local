@@ -6,7 +6,7 @@
 //
 // The functions copy files and know nothing of running services. Copying the
 // directory of a running stack would catch SQLite and the emulators halfway
-// through a write, so `gcp-local snapshot` has a running stack stop its
+// through a write, so `stackyard gcp snapshot` has a running stack stop its
 // services first (they flush on stop), then calls these.
 package snapshot
 
@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const (
@@ -59,7 +59,7 @@ func ValidateName(name string) error {
 type NotFoundError struct{ Name string }
 
 func (e *NotFoundError) Error() string {
-	return fmt.Sprintf("Snapshot %s not found. List them with `gcp-local snapshot list`.", e.Name)
+	return fmt.Sprintf("Snapshot %s not found. List them with `stackyard gcp snapshot list`.", e.Name)
 }
 
 // Save copies a project's state directory into snapshot name, replacing a

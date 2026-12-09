@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/gcp/bqauth"
-	"gcp-local/pkg/gcp/bqsql"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/bqsql"
 	bq "google.golang.org/api/bigquery/v2"
 )
 

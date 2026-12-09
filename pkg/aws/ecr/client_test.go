@@ -25,11 +25,11 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	media "github.com/google/go-containerregistry/pkg/v1/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 func start(t *testing.T) (*stack.Stack, *awstest.Stack, *awstest.Clock) {

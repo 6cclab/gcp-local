@@ -27,16 +27,16 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/functions"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/functions"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerDatastoreAdminAndFunction(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

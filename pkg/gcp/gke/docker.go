@@ -18,11 +18,11 @@ import (
 	pb "cloud.google.com/go/container/apiv1/containerpb"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/k3s"
-	"gcp-local/pkg/gcp/compute"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/k3s"
+	"github.com/6cclab/stackyard/pkg/gcp/compute"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const (

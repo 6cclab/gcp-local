@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // AuthorizationResource resolves the ARN of an existing child resource. EKS

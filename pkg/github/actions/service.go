@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/github/expr"
-	"gcp-local/pkg/github/workflow"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/github/workflow"
 )
 
 // Run and job states and conclusions, as GitHub's API names them.

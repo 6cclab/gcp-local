@@ -36,12 +36,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/gcp/lro"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/local"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/lro"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/local"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 // KeyFile seals KMS key material, in the state directory.

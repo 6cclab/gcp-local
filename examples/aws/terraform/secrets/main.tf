@@ -2,7 +2,7 @@
 # and a key policy, a secret and a SecureString parameter encrypted with it,
 # plain parameters for config, rotation of the secret by a Lambda function, a
 # KMS grant for the function, and data sources that read the values back. Run
-# it with `aws-local terraform apply`.
+# it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

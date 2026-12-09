@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 const certificateSchema = `

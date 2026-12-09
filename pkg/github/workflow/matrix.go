@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"gcp-local/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/github/expr"
 )
 
 // MaxMatrixJobs is how many jobs one matrix can make, as on GitHub.

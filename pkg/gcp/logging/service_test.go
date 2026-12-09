@@ -29,9 +29,9 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/pubsub"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/pubsub"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 const project = "my-project"

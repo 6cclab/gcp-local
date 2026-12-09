@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/k3s"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/k3s"
 )
 
 func (s *Service) runtimeName(c Document) string {

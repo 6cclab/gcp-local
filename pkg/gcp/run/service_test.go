@@ -3,7 +3,7 @@ package run
 // These tests drive the service with the real Cloud Run client over REST (as
 // Terraform calls it) and the real Secret Manager, with a fake container
 // runtime whose "containers" echo what they receive. Docker itself is tested
-// by the IaC acceptance test with GCP_LOCAL_DOCKER_TESTS=1.
+// by the IaC acceptance test with STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -29,8 +29,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
 )
 
 const parent = "projects/my-project/locations/europe-west1"

@@ -1,5 +1,5 @@
 # A provisioned, encrypted stream with a registered consumer and a separate
-# on-demand stream. Run it with `aws-local terraform apply`.
+# on-demand stream. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

@@ -19,7 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 // ---- Metric descriptors ----

@@ -31,11 +31,11 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/logging"
-	"gcp-local/pkg/gcp/secretmanager"
-	"gcp-local/pkg/gcp/workflows"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/workflows"
 )
 
 func TestPubSubPathPatternAttributes(t *testing.T) {

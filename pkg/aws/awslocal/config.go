@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strconv"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Defaults. 4566 is the port LocalStack used, so configs written for it
@@ -34,7 +34,7 @@ const (
 
 // Paths every aws-local server answers.
 const (
-	// HealthPath is the health check `aws-local status` probes.
+	// HealthPath is the health check `stackyard aws status` probes.
 	HealthPath = "/_aws-local/health"
 	// ConsolePrefix is where the console is served.
 	ConsolePrefix = "/_aws-local/"
@@ -93,7 +93,7 @@ func Home() string {
 // DefaultConfigPath is config.json in Home.
 func DefaultConfigPath() string { return filepath.Join(Home(), "config.json") }
 
-// RunStatePath is where `aws-local start` records its pid and URL.
+// RunStatePath is where `stackyard aws start` records its pid and URL.
 func RunStatePath() string { return filepath.Join(Home(), "aws-local.pid") }
 
 // DefaultConfig is the config with no file.

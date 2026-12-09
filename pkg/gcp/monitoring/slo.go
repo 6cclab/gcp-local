@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 var sloSelector = regexp.MustCompile(`^\s*select_slo_(health|compliance|budget_fraction|burn_rate)\s*\(\s*"([^"]+)"\s*(?:,\s*"([^"]+)"\s*)?\)\s*$`)

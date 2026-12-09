@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // The Lambda Runtime API (version 2018-06-01), hosted per container. The

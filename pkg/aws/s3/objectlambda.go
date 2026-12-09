@@ -19,9 +19,9 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // S3 Object Lambda access points. A GET through one calls the Lambda function

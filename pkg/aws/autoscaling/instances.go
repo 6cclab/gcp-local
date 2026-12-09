@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
 )
 
 func (s *Service) registerInstances() {

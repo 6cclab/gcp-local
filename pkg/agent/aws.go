@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/console"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/console"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // AWS is aws-local, as the MCP server sees it.
@@ -22,7 +22,7 @@ type AWS struct {
 	ConfigPath string
 }
 
-var errAWSDown = errors.New("aws-local isn't running. Start it with `aws-local start`.")
+var errAWSDown = errors.New("aws-local isn't running. Start it with `stackyard aws start`.")
 
 func (a *AWS) config() (*awslocal.Config, error) { return awslocal.LoadConfig(a.ConfigPath) }
 
@@ -86,7 +86,7 @@ func (a *AWS) Status(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"running": false, "default_account": awslocal.DefaultAccount, "default_region": cfg.DefaultRegion, "state_dir": cfg.StateDir, "start": "aws-local start"}
+	out := map[string]any{"running": false, "default_account": awslocal.DefaultAccount, "default_region": cfg.DefaultRegion, "state_dir": cfg.StateDir, "start": "stackyard aws start"}
 	rs, err := a.running()
 	if err != nil {
 		return out, nil
@@ -256,7 +256,7 @@ func (a *AWS) Outbox(ctx context.Context, account, region, service, kind, to str
 	return map[string]any{"messages": out}, nil
 }
 
-// Env is what `aws-local env` prints, as name and value pairs.
+// Env is what `stackyard aws env` prints, as name and value pairs.
 func (a *AWS) Env() ([][2]string, error) {
 	cfg, err := a.config()
 	if err != nil {
@@ -270,7 +270,7 @@ func (a *AWS) Env() ([][2]string, error) {
 }
 
 // Reset deletes an account's state. It refuses while aws-local runs, as
-// `aws-local reset` does.
+// `stackyard aws reset` does.
 func (a *AWS) Reset(account string) (string, error) {
 	cfg, err := a.config()
 	if err != nil {

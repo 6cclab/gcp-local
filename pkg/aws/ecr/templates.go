@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Purposes a repository creation template applies for.

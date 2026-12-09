@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 const MetadataSuffix = ".overall_export_metadata"

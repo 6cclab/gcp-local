@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 func (q session) createGroup(kind string, in fields) (fields, error) {

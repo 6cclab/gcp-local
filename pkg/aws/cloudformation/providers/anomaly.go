@@ -3,7 +3,7 @@ package providers
 import (
 	"context"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func anomalyDetector() Provider {

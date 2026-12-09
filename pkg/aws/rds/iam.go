@@ -22,12 +22,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/sigv4"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/sigv4"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type databaseCA struct {

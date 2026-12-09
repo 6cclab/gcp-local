@@ -3,7 +3,7 @@
 # run's gcp-local test ports. A stack left over from an earlier run answers in
 # place of the new one, or makes it fail with "address already in use"; that
 # happened in four sessions. Ranges as testPortBase in
-# cmd/gcp-local/e2e_helpers_test.go. Playwright checks its own ports
+# cmd/stackyard/gcp/e2e_helpers_test.go. Playwright checks its own ports
 # (web/e2e/setup.ts), and aws-local tests take free ports.
 cmd=$(jq -r '.tool_input.command // empty')
 printf '%s\n' "$cmd" | grep -Eq '(^|[;&|(]|then|do)[[:space:]]*([A-Z_]+=[^[:space:]]*[[:space:]]+)*go[[:space:]]+test([[:space:]]|$)' || exit 0

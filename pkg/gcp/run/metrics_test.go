@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/monitoring"
+	"github.com/6cclab/stackyard/pkg/gcp/monitoring"
 )
 
 func TestRequestMetrics(t *testing.T) {

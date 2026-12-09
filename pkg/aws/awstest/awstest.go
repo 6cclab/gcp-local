@@ -10,8 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
 )
 
 // Stack is an edge on an httptest server.

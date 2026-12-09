@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gcp-local/pkg/aws/kinesis"
+	"github.com/6cclab/stackyard/pkg/aws/kinesis"
 )
 
 // A streaming invocation (InvokeWithResponseStream, or a RESPONSE_STREAM

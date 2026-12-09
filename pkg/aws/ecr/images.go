@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 type imageID struct {

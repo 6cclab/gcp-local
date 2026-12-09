@@ -12,7 +12,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 	runv1 "google.golang.org/api/run/v1"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const domainPrefix = "/apis/domains.cloudrun.com/v1/namespaces/"

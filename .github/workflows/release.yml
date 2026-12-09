@@ -1,11 +1,10 @@
-# Publishes a release when a version tag is pushed (git tag v0.1.0 && git
-# push origin v0.1.0): gcp-local, aws-local and github-local for macOS and
-# Linux on arm64 and amd64 (scripts/release.sh), as a GitHub Release that
-# install.sh downloads from, then the Homebrew formulas in 6cclab/homebrew-tap
-# (scripts/formula.sh).
+# Publishes a release when a version tag is pushed (git tag v0.2.0 && git
+# push origin v0.2.0): stackyard for macOS and Linux on arm64 and amd64
+# (scripts/release.sh), as a GitHub Release that install.sh downloads from,
+# then the Homebrew formula in 6cclab/homebrew-tap (scripts/formula.sh).
 #
 # The tap push uses a deploy key with write access, registered on
-# 6cclab/homebrew-tap ("gcp-local release"). Its private half is the
+# 6cclab/homebrew-tap ("gcp-local release", its name from v0.1.0). Its private half is the
 # HOMEBREW_TAP_KEY secret. Tags are pushed by maintainers only, so a fork's
 # pull request can't reach the key.
 name: Release
@@ -53,11 +52,11 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           git clone --depth 1 git@github.com:6cclab/homebrew-tap.git tap
           mkdir -p tap/Formula
-          for cmd in gcp-local aws-local github-local; do
-            scripts/formula.sh "$cmd" "$GITHUB_REF_NAME" dist/checksums.txt > "tap/Formula/$cmd.rb"
-          done
+          scripts/formula.sh "$GITHUB_REF_NAME" dist/checksums.txt > tap/Formula/stackyard.rb
           cd tap
+          # v0.1.0's three formulas; stackyard replaced them.
+          git rm -q --ignore-unmatch Formula/gcp-local.rb Formula/aws-local.rb Formula/github-local.rb
           git add Formula
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "gcp-local, aws-local, github-local $GITHUB_REF_NAME"
+            commit -m "stackyard $GITHUB_REF_NAME"
           git push origin HEAD

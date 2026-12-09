@@ -13,7 +13,7 @@ import (
 	cidp "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 
-	"gcp-local/pkg/aws/cognito"
+	"github.com/6cclab/stackyard/pkg/aws/cognito"
 )
 
 func TestRememberedDeviceSkipsMFA(t *testing.T) {

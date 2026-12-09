@@ -15,7 +15,7 @@ On top of `~/.claude/rules/testing.md`. What this repo already has, so you don't
 | Terraform import blocks, parsing `show` output | `pkg/iac/iactest` |
 | A REST client for a gcp service | `pkg/gcp/rest/resttest` |
 | Lambda, EKS, registry fakes | `pkg/aws/lambda/lambdatest`, `pkg/aws/eks/ekstest`, `pkg/registry/registrytest` |
-| A whole gcp-local binary on its own home and ports | `stack` in `cmd/gcp-local/e2e_helpers_test.go` |
+| A whole gcp-local binary on its own home and ports | `stack` in `cmd/stackyard/gcp/e2e_helpers_test.go` |
 
 - **Clocks.** Pass the service a `now func() time.Time` and step it. gcp packages each define a
   small clock type in their tests (`pkg/gcp/kms/service_test.go`); aws uses `awstest.Clock`.
@@ -25,11 +25,11 @@ On top of `~/.claude/rules/testing.md`. What this repo already has, so you don't
   (`web/e2e/setup.ts`). A stack left running from an earlier test holds those ports: stop it
   (`lsof -nP -iTCP -sTCP:LISTEN`) rather than moving to another offset and leaving it.
 - **Gated tests.** A test that needs Docker starts with
-  `if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" { t.Skip(...) }` and lives in `*_docker_test.go`. Run
+  `if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" { t.Skip(...) }` and lives in `*_docker_test.go`. Run
   it with `-run` and a `-timeout`, not the whole package.
 - **Acceptance.** Run it only when the change touches examples, `pkg/iac`, a `terraform*.go`
   file, or what a provider calls. One binary per run. gcp-local: `TEST_EXAMPLES=a,b` picks examples;
-  aws-local: `-run '^TestIaCAcceptance$/^terraform$/^sqs$'`. Details in `acceptance.md`.
+  aws-local: `-run '^TestIaCAcceptance$/^terraform$/^messaging$'`. Details in `acceptance.md`.
 - **Web.** Vitest files sit beside their module in `web/src/lib/*.test.ts`. A rule that lives inside a
   component moves into `web/src/lib/` and is tested there. Playwright's global setup builds all three
   binaries and starts real stacks, so run one spec at a time while working

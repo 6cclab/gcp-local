@@ -14,9 +14,9 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/dns"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/dns"
 )
 
 func TestDNSFailoverUsesComputeHealth(t *testing.T) {

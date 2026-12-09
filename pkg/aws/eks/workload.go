@@ -29,8 +29,8 @@ import (
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/containers/k3s"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/containers/k3s"
 )
 
 const dockerHost = "host.docker.internal"

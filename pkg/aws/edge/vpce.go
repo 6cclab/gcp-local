@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // VPCEndpointLookup finds a VPC endpoint by id, in the request's region.

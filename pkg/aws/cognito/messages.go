@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // A Purpose is why Cognito sends a message. It names the CustomMessage

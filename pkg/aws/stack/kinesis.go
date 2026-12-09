@@ -1,8 +1,8 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/kinesis"
-	"gcp-local/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/kinesis"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
 )
 
 func init() {

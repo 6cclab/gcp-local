@@ -21,7 +21,7 @@ import (
 	sd "github.com/aws/aws-sdk-go-v2/service/servicediscovery"
 	sdtypes "github.com/aws/aws-sdk-go-v2/service/servicediscovery/types"
 
-	"gcp-local/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
 )
 
 // backend answers with the Host header and path it was called with, and the

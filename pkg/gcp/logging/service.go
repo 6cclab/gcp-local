@@ -31,10 +31,10 @@ import (
 	// Payload types entries commonly carry, so they decode.
 	_ "google.golang.org/genproto/googleapis/cloud/audit"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/lro"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/lro"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const migrationKey = "logging"

@@ -15,9 +15,9 @@ import (
 	streamtypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awstest"
-	ddb "gcp-local/pkg/aws/dynamodb"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	ddb "github.com/6cclab/stackyard/pkg/aws/dynamodb"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func code(err error) string {
@@ -34,8 +34,8 @@ func n(v string) types.AttributeValue { return &types.AttributeValueMemberN{Valu
 
 // The real DynamoDB Local, through the edge, with the AWS SDK.
 func TestDynamoDBLocal(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	// A backstop: the first run pulls the image.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

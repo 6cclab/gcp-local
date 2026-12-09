@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func TestRender(t *testing.T) {

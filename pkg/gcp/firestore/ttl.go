@@ -20,7 +20,7 @@ import (
 
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // ttlBatch is how many expired documents one query reads. A sweep repeats

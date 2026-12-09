@@ -10,8 +10,8 @@ It zips `function/`, uploads it to a bucket and deploys four functions from it:
   to `my-project-audit`.
 - `on-document`, an internal-only function that logs Firestore writes matching `orders/{orderId}`.
 
-The IaC acceptance test (`cmd/gcp-local/terraform_test.go`) runs it with Terraform when
-`GCP_LOCAL_DOCKER_TESTS=1` is set.
+The IaC acceptance test (`cmd/stackyard/gcp/terraform_test.go`) runs it with Terraform when
+`STACKYARD_DOCKER_TESTS=1` is set.
 
 ## Run it
 
@@ -19,10 +19,10 @@ gcp-local builds functions with Google's buildpacks and runs them in containers,
 be running.
 
 ```sh
-gcp-local start                 # in another terminal
-gcp-local terraform init        # once
-gcp-local terraform apply
-curl "$(gcp-local terraform output -raw hello_url)?name=you"
+stackyard gcp start                 # in another terminal
+stackyard gcp terraform init        # once
+stackyard gcp terraform apply
+curl "$(stackyard gcp terraform output -raw hello_url)?name=you"
 ```
 
 Publish an order. It shows up in the `my-project-orders` bucket, and then its audit entry in
@@ -36,7 +36,7 @@ curl 'localhost:9001/storage/v1/b/my-project-orders/o?prefix=orders/'
 curl 'localhost:9001/storage/v1/b/my-project-audit/o?prefix=audit/'
 ```
 
-Then `gcp-local terraform destroy`.
+Then `stackyard gcp terraform destroy`.
 
 ## How long it takes
 

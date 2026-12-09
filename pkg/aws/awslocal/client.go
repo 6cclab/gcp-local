@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // EdgeService is the run state's one service: every AWS service is on the
@@ -42,7 +42,7 @@ func Running(rs *local.RunState) bool {
 	return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(&h) == nil && h.PID == rs.PID
 }
 
-// EnvVars are the variables `aws-local env` sets for an edge at url. It
+// EnvVars are the variables `stackyard aws env` sets for an edge at url. It
 // refuses a url that would send clients anywhere but this machine.
 func EnvVars(cfg *Config, url string) ([][2]string, error) {
 	if !local.IsLocalURL(url) {
@@ -81,7 +81,7 @@ var ErrRunning = errors.New("aws-local is running")
 // sentence.
 func Reset(stateDir, account string) (string, error) {
 	if rs, err := ReadRunState(); err == nil && Running(rs) {
-		return "", fmt.Errorf("%w (pid %d). Stop it with `aws-local stop`, then reset", ErrRunning, rs.PID)
+		return "", fmt.Errorf("%w (pid %d). Stop it with `stackyard aws stop`, then reset", ErrRunning, rs.PID)
 	}
 	dirs, what, err := ResetTargets(stateDir, account)
 	if err != nil {

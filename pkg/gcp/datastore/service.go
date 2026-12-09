@@ -30,12 +30,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/emulatorexport"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/lro"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/emulatorexport"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/lro"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // DefaultImage is the Cloud SDK image with the Firestore emulator, which

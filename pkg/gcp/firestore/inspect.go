@@ -10,7 +10,7 @@ import (
 
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // Emulator states, as Summary reports them.

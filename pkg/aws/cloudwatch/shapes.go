@@ -2,7 +2,7 @@
 // github.com/aws/api-models-aws commit 00963cb6e3bd2cee061a279682a744bf54e544b2.
 package cloudwatch
 
-import "gcp-local/pkg/aws/protocol"
+import "github.com/6cclab/stackyard/pkg/aws/protocol"
 
 type empty struct{}
 

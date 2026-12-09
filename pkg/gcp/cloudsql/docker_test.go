@@ -15,15 +15,15 @@ import (
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // These tests run real PostgreSQL and MySQL servers in Docker. They pull
 // images and take a minute or two, so they run only with
-// GCP_LOCAL_DOCKER_TESTS=1.
+// STACKYARD_DOCKER_TESTS=1.
 func dockerTest(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 }
 

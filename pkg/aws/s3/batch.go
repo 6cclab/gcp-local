@@ -22,8 +22,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // S3 Batch Operations. CreateJob takes a CSV or S3 Inventory manifest and one

@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // fakeEmulator is just enough of goccy/bigquery-emulator: datasets and

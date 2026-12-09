@@ -1,5 +1,5 @@
 # A plain Cloud Storage setup, written for real GCP. gcp-local reaches it
-# through gcp_local_override.tf (written by `gcp-local terraform`), so this
+# through gcp_local_override.tf (written by `stackyard gcp terraform`), so this
 # file has nothing gcp-local specific in it.
 
 terraform {

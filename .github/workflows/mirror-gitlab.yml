@@ -1,4 +1,4 @@
-# Mirrors every branch and tag to gitlab.com/6cclab/gcp-local after each push
+# Mirrors every branch and tag to gitlab.com/6cclab/stackyard after each push
 # or branch delete. GitHub is where changes land (pull requests merge here),
 # and GitLab follows: a branch or tag deleted here is deleted there.
 #
@@ -51,5 +51,5 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/gitlab_mirror -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           # --prune deletes what GitHub no longer has. --force follows a
           # rewritten branch; GitLab still refuses one on its protected main.
-          git -C repo.git push --prune --force git@gitlab.com:6cclab/gcp-local.git \
+          git -C repo.git push --prune --force git@gitlab.com:6cclab/stackyard.git \
             '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'

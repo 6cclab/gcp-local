@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/aws/sigv4"
+	"github.com/6cclab/stackyard/pkg/aws/sigv4"
 )
 
 // In-process integration calls pass the edge's signature check when it is on:

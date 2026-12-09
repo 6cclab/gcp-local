@@ -1,8 +1,8 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 func init() {

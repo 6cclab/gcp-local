@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/sfn/asl"
+	"github.com/6cclab/stackyard/pkg/aws/sfn/asl"
 )
 
 func (s *Service) registerActivities() {

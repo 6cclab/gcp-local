@@ -5,12 +5,12 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // CheckLocal refuses a run state that would send a client to a host that
 // isn't this machine, most of all Google's: a service whose URL is empty or
-// not local. `gcp-local env` and client.SetEndpoints call it before they
+// not local. `stackyard gcp env` and client.SetEndpoints call it before they
 // give out any setting. A service that isn't in the run state (disabled)
 // has no URL to check.
 func CheckLocal(rs *local.RunState) error {

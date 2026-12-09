@@ -6,11 +6,11 @@ import (
 	"net"
 	"strconv"
 
-	"gcp-local/pkg/aws/apigateway"
-	"gcp-local/pkg/aws/cloudwatch"
-	"gcp-local/pkg/aws/route53"
-	"gcp-local/pkg/aws/s3"
-	"gcp-local/pkg/local/dnsserver"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway"
+	"github.com/6cclab/stackyard/pkg/aws/cloudwatch"
+	"github.com/6cclab/stackyard/pkg/aws/route53"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/local/dnsserver"
 )
 
 func init() {

@@ -13,8 +13,8 @@ import (
 
 	"cloud.google.com/go/redis/apiv1/redispb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/cacheserver"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/cacheserver"
 )
 
 // endpoint forwards each connection to one node. Changing targets drops

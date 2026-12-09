@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
 )
 
 type PrincipalPolicies struct {

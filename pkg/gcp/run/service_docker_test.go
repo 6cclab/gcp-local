@@ -20,17 +20,17 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/artifactregistry"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/oidc"
-	"gcp-local/pkg/gcp/secretmanager"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/artifactregistry"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerSidecarSecretTrafficAndInvoker(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker tests")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Docker tests")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -164,8 +164,8 @@ func dockerHTTPProbe(port int32) *runpb.Probe {
 }
 
 func TestDockerSourceDeployment(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker tests")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Docker tests")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()

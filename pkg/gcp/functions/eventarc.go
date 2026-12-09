@@ -12,9 +12,9 @@ import (
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 // Eventarc owns the transport and filters for second-generation events.

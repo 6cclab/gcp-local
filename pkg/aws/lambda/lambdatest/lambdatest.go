@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // Invocation is what the runtime received from the API.

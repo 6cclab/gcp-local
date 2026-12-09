@@ -9,8 +9,8 @@ import (
 	cidp "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cognito"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cognito"
 )
 
 func TestSignUpConfirmAndPasswordSignIn(t *testing.T) {

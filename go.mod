@@ -1,4 +1,4 @@
-module gcp-local
+module github.com/6cclab/stackyard
 
 go 1.26.0
 

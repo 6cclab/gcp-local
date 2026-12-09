@@ -31,9 +31,9 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 const dockerProject = "shop-project"
@@ -48,8 +48,8 @@ func (a testTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func featureServer(t *testing.T, now func() time.Time, enforce bool) (*Service, *httptest.Server) {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	dir := t.TempDir()
 	var nextID atomic.Int64

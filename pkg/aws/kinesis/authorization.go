@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // ResourcePolicy returns the resource-based policy of a stream or one of its

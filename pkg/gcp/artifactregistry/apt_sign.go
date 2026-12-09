@@ -15,8 +15,8 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 const aptKeySchema = `CREATE TABLE ar_apt_keys (repo TEXT PRIMARY KEY, private_key BLOB NOT NULL);`

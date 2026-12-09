@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 var httpPathVariable = regexp.MustCompile(`^\{([A-Za-z0-9_.-]+)(\+)?\}$`)

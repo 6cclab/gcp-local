@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 const blobEncryption = "_blobEncryption"

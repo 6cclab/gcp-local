@@ -17,9 +17,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func start(t *testing.T) (*kms.Service, *awskms.Client, *awstest.Clock) {

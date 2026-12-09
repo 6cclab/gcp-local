@@ -2,7 +2,7 @@
 
 package elasticache
 
-import "gcp-local/pkg/aws/protocol"
+import "github.com/6cclab/stackyard/pkg/aws/protocol"
 
 func (s *Service) register() {
 	register[CreateCacheClusterMessage, CreateCacheClusterResult](s, "CreateCacheCluster")

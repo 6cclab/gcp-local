@@ -17,7 +17,7 @@ import (
 	"cloud.google.com/go/workflows/executions/apiv1/executionspb"
 	kube "k8s.io/client-go/rest"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 type Executions interface {

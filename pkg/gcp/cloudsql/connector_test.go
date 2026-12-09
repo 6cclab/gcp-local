@@ -11,7 +11,7 @@ import (
 
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"
 
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 func TestConnectorRouting(t *testing.T) {

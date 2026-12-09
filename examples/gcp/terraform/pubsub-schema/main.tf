@@ -1,5 +1,5 @@
 # An ordinary GCP Pub/Sub config with schemas and exactly-once delivery:
-# nothing in it knows about gcp-local. `gcp-local terraform apply`
+# nothing in it knows about gcp-local. `stackyard gcp terraform apply`
 # provisions it into the emulator.
 
 terraform {

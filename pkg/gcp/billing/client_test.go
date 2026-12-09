@@ -20,8 +20,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/gateway"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gateway"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // localTransport runs the actual client's HTTP requests through the gateway.

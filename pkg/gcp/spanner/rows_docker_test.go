@@ -1,7 +1,7 @@
 package spanner
 
 // Rows that survive a restart, against the real emulator in Docker: runs
-// only with GCP_LOCAL_DOCKER_TESTS=1.
+// only with STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 	"cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
 	"google.golang.org/api/iterator"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // rowsStack is a service on a test server over a state directory, with a
@@ -73,8 +73,8 @@ func queryAll(t *testing.T, c *spanner.Client, sql string) []*spanner.Row {
 }
 
 func TestRowsSurviveRestart(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute) // a backstop
 	defer cancel()

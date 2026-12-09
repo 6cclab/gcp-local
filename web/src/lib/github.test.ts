@@ -115,7 +115,7 @@ describe("GitHub routes and cloud", () => {
   });
   it("lists repositories on the picker, and lands on all runs", () => {
     const c: CloudInfo = {
-      name: "github", title: "GitHub", current: false, running: true, url: "http://localhost:9900/_github-local/", command: "github-local start",
+      name: "github", title: "GitHub", current: false, running: true, url: "http://localhost:9900/_github-local/", command: "stackyard github start",
       scopes: { repositories: [{ name: "acme/demo", dir: "/src/demo", runs: 3 }, { name: "acme/api", dir: "/src/api", runs: 1 }] },
     };
     const cards = scopeCards(c);
@@ -168,7 +168,7 @@ describe("blockedReason", () => {
 
 describe("problem", () => {
   it("reads a failed fetch as github-local not answering", () => {
-    expect(problem("Failed to fetch")).toBe("Couldn't reach github-local. Run github-local status to see whether it's running.");
+    expect(problem("Failed to fetch")).toBe("Couldn't reach github-local. Run stackyard github status to see whether it's running.");
   });
   it("makes a Go error a sentence, keeping names and paths as they are", () => {
     expect(problem("there's no run 5: github-local keeps the newest 100 runs")).toBe("There's no run 5: github-local keeps the newest 100 runs.");

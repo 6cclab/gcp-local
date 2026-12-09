@@ -9,7 +9,7 @@ import (
 
 	pb "cloud.google.com/go/container/apiv1/containerpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const computeRoot = "https://www.googleapis.com/compute/v1/"

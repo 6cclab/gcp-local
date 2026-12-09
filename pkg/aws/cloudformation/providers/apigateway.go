@@ -7,8 +7,8 @@ import (
 	"maps"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/template"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const apiGateway = "apigateway"

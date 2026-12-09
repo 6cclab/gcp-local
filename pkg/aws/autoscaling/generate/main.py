@@ -61,7 +61,7 @@ class Shapes:
         yield ""
         yield "package autoscaling"
         yield ""
-        yield 'import "gcp-local/pkg/aws/protocol"'
+        yield 'import "github.com/6cclab/stackyard/pkg/aws/protocol"'
         for shape_name in sorted(self.needed):
             yield ""
             yield f"type {shape_name} struct {{"

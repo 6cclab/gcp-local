@@ -3,7 +3,7 @@ package s3
 import (
 	"bytes"
 	"encoding/xml"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 	"net/http"
 	"net/url"
 	"strings"

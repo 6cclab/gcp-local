@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // maxPayload is the largest secret value Secret Manager accepts.

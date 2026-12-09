@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 type Config struct {

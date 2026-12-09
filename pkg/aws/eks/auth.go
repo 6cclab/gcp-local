@@ -17,8 +17,8 @@ import (
 	authentication "k8s.io/api/authentication/v1"
 	"sigs.k8s.io/yaml"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers/k3s"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers/k3s"
 )
 
 const tokenPrefix = "k8s-aws-v1."

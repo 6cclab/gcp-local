@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func (s *Service) ReadLogEvents(ctx context.Context, account, region string, start, end time.Time, visit func(awslocal.LogEvent)) error {

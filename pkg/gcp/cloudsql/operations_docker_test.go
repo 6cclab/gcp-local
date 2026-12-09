@@ -9,7 +9,7 @@ import (
 
 	"cloud.google.com/go/cloudsqlconn"
 	"fmt"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/oauth2"
@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1beta4"

@@ -22,9 +22,9 @@ import (
 	gcs "cloud.google.com/go/storage"
 	"google.golang.org/api/option"
 
-	"gcp-local/pkg/gcp/gateway"
-	"gcp-local/pkg/gcp/hierarchy"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/gateway"
+	"github.com/6cclab/stackyard/pkg/gcp/hierarchy"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 // gateway serves the gateway, guarded, with the stack's hierarchy.

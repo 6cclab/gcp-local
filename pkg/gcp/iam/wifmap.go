@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 )
 
 const (

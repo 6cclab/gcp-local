@@ -4,7 +4,7 @@ package artifactregistry
 // references, manifests, and how GCP image URIs map to the local registry.
 
 import (
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/registry"
 	"net/url"
 	"regexp"
 	"strings"
@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var (

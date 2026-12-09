@@ -12,9 +12,9 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
-	"gcp-local/pkg/aws/lambda"
-	"gcp-local/pkg/aws/lambda/lambdatest"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/lambda"
+	"github.com/6cclab/stackyard/pkg/aws/lambda/lambdatest"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 const streamPrelude = `{"statusCode":202,"headers":{"x-stream":"yes"},"cookies":["a=1"]}` + "\x00\x00\x00\x00\x00\x00\x00\x00"

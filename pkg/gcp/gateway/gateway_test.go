@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 func get(t *testing.T, h http.Handler, method, path string) (int, map[string]any) {

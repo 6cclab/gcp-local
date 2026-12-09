@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 // Stopping aws-local while DynamoDB Local is still starting used to leave

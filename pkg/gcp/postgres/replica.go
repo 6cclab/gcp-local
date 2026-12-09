@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 type NetworkRuntime interface {

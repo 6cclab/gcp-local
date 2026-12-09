@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // ReadSecretString returns the current string value of the secret an ARN

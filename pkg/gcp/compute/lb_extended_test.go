@@ -19,7 +19,7 @@ import (
 
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
-	"gcp-local/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 )

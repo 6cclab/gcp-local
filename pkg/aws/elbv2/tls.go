@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func secure(protocol string) bool { return protocol == "HTTPS" || protocol == "TLS" }

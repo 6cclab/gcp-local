@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"maps"
 
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/organizations"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/organizations"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func init() {

@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	signature "gcp-local/pkg/aws/sigv4"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	signature "github.com/6cclab/stackyard/pkg/aws/sigv4"
 )
 
 // VerifyEKSToken verifies a reconstructed, presigned STS request even when

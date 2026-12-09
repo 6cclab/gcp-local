@@ -13,7 +13,7 @@ import (
 	"google.golang.org/api/idtoken"
 	"google.golang.org/api/option"
 
-	"gcp-local/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
 )
 
 type redirect struct{ to *url.URL }

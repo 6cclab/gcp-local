@@ -8,7 +8,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 func (c collection[T]) patch(ctx context.Context, project, region, name string, in T) (*computepb.Operation, error) {

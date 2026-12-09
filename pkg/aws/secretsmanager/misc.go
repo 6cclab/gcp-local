@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // publicPolicy reports whether a resource policy lets anyone in: a principal

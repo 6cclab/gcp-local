@@ -1,7 +1,7 @@
 # An S3 access point that only a VPC reaches: the access point takes requests
 # through a VPC endpoint in its VPC, the endpoint's policy lets only that access
 # point through, and the bucket hands its access control to access points of
-# this account. Run it with `aws-local terraform apply`.
+# this account. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

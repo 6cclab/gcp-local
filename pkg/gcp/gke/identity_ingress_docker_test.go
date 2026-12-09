@@ -15,15 +15,15 @@ import (
 	"cloud.google.com/go/iam/apiv1/iampb"
 	"k8s.io/apimachinery/pkg/util/wait"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/compute"
-	"gcp-local/pkg/gcp/iam"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/compute"
+	"github.com/6cclab/stackyard/pkg/gcp/iam"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 func TestDockerWorkloadIdentityAndIngress(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run k3s in Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run k3s in Docker")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()

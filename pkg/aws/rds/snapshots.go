@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type commandRuntime interface {

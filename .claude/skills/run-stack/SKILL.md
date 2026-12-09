@@ -15,7 +15,7 @@ curl -fsS -o /dev/null http://localhost:4566/_aws-local/health && echo "aws-loca
 curl -fsS -o /dev/null http://localhost:9900/_github-local/ && echo "github-local up"
 ```
 
-If one answers, it may be an installed binary, not this checkout. `gcp-local status` shows its pid;
+If one answers, it may be an installed binary, not this checkout. `stackyard gcp status` shows its pid;
 ask before stopping it.
 
 ## 2. Build and start
@@ -24,9 +24,8 @@ Build into the session's scratchpad directory (`$SCRATCH` below), then start wit
 `run_in_background` (start runs in the foreground):
 
 ```sh
-go build -o "$SCRATCH/gcp-local" ./cmd/gcp-local && "$SCRATCH/gcp-local" start
-go build -o "$SCRATCH/aws-local" ./cmd/aws-local && "$SCRATCH/aws-local" start
-go build -o "$SCRATCH/github-local" ./cmd/github-local && "$SCRATCH/github-local" start
+go build -o "$SCRATCH/stackyard" ./cmd/stackyard
+"$SCRATCH/stackyard" gcp start      # or aws, or github; one background command each
 ```
 
 This uses Andre's normal state (`~/.gcp-local`, `~/.aws-local`, `~/.github-local`). For a clean,

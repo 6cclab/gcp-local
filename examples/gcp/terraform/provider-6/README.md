@@ -7,12 +7,12 @@ the project's data and IAM, Service Usage, service accounts, a KMS key's IAM and
 Before 8.0 those clients add the API version to an endpoint that already ends in one, unless the
 endpoint is `https://`, so gcp-local receives paths like `/v1/v1/projects/my-project/serviceAccounts`.
 gcp-local serves them as the single version. The DNS client also takes `/dns/` out of the endpoint,
-so `gcp-local terraform` sets the DNS endpoint to `/v1/dns/`, which leaves it a valid URL.
+so `stackyard gcp terraform` sets the DNS endpoint to `/v1/dns/`, which leaves it a valid URL.
 
-The IaC acceptance test (`cmd/gcp-local/terraform_test.go`) runs it with Terraform and OpenTofu.
+The IaC acceptance test (`cmd/stackyard/gcp/terraform_test.go`) runs it with Terraform and OpenTofu.
 
 ```sh
-gcp-local start                 # in another terminal
-gcp-local terraform init
-gcp-local terraform apply
+stackyard gcp start                 # in another terminal
+stackyard gcp terraform init
+stackyard gcp terraform apply
 ```

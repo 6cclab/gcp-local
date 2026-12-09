@@ -1,6 +1,6 @@
 # S3 as a team would set it up: a private, versioned, encrypted bucket with
 # lifecycle rules and CORS, a public website bucket, objects, and EventBridge
-# notifications. Run it with `aws-local terraform apply`.
+# notifications. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

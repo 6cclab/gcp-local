@@ -12,17 +12,18 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	awsconsole "gcp-local/pkg/aws/console"
-	"gcp-local/pkg/aws/iac"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/console"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	awsconsole "github.com/6cclab/stackyard/pkg/aws/console"
+	"github.com/6cclab/stackyard/pkg/aws/iac"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/console"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // open starts the whole stack on a stepped clock and a fake container
-// runtime, with the console on top, as aws-local start wires it.
+// runtime, with the console on top, as stackyard aws start wires it.
 func open(t *testing.T) (*awsconsole.Console, http.Handler, *stack.Stack) {
 	t.Helper()
 	clock := awstest.NewClock()
@@ -290,12 +291,11 @@ func TestTerraformAndClouds(t *testing.T) {
 	}
 
 	// The picker's API names this console as AWS and running. It lists a
-	// stopped cloud only when its command is installed, so PATH has them.
-	bin := t.TempDir()
-	for _, name := range []string{"gcp-local", "github-local"} {
-		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755)
+	// stopped cloud only when it's turned on, so all three are.
+	t.Setenv(local.EnvStackyardHome, t.TempDir())
+	if err := local.WriteStackyardConfig(local.StackyardConfig{Clouds: local.Clouds}); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", api+"clouds", nil)
 	req.Host = "localhost:4566"

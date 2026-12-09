@@ -9,8 +9,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/bigquery"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 type analyticsQuery struct {

@@ -2,7 +2,7 @@ package iamcheck_test
 
 // Each checked service against Google's client library, with two identities:
 // one the policies allow, one they don't. Every service runs in-process on
-// its own port behind the Guard, as `gcp-local start` runs them.
+// its own port behind the Guard, as `stackyard gcp start` runs them.
 
 import (
 	"context"
@@ -42,17 +42,17 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/hierarchy"
-	"gcp-local/pkg/gcp/iam"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/iampolicy"
-	kmssvc "gcp-local/pkg/gcp/kms"
-	pssvc "gcp-local/pkg/gcp/pubsub"
-	smsvc "gcp-local/pkg/gcp/secretmanager"
-	"gcp-local/pkg/gcp/storage"
-	"gcp-local/pkg/gcp/tasks"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/hierarchy"
+	"github.com/6cclab/stackyard/pkg/gcp/iam"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	kmssvc "github.com/6cclab/stackyard/pkg/gcp/kms"
+	pssvc "github.com/6cclab/stackyard/pkg/gcp/pubsub"
+	smsvc "github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/tasks"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const (
@@ -129,7 +129,7 @@ func newStack(t *testing.T) *stack {
 	s.ps = ps
 	ps.PullWait = time.Millisecond // notifications are published before the write returns
 	// Bucket notifications, published as the bucket project's Storage agent,
-	// as gcp-local start wires them.
+	// as stackyard gcp start wires them.
 	store.SetNotifier(ps, "http://"+s.addr["storage"])
 	store.SetPublishCheck(func(member, topic string) bool { return s.guard.Allowed(member, "pubsub.topics.publish", topic) })
 

@@ -25,7 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmt "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func TestMetricStreamToFirehose(t *testing.T) {

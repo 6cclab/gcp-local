@@ -1,6 +1,6 @@
 package tasks
 
-import "gcp-local/pkg/gcp/gcplocal"
+import "github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 
 func (s *Service) MonitoringSamples() []gcplocal.ServiceMetric {
 	s.mu.Lock()

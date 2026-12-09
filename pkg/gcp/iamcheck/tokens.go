@@ -27,11 +27,11 @@ import (
 // No token is an anonymous caller. Anything else is rejected.
 
 // AdminToken is the bearer token of gcp-local's own calls and of Terraform
-// runs started by `gcp-local terraform`.
+// runs started by `stackyard gcp terraform`.
 const AdminToken = "gcp-local:admin"
 
 // OwnerToken is the Firebase emulators' admin token: firebase-tools sends
-// it to every http:// endpoint (so to gcp-local, from `gcp-local firebase`),
+// it to every http:// endpoint (so to gcp-local, from `stackyard gcp firebase`),
 // as the Firebase Admin SDK does to an emulator. It passes every check, as
 // AdminToken does.
 const OwnerToken = "owner"

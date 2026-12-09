@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // fakeProjects places projects by name.
