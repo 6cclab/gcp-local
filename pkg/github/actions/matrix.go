@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/github/expr"
-	"gcp-local/pkg/github/workflow"
+	"github.com/6cclab/stackyard/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/github/workflow"
 )
 
 // matrixGroup is what a matrix's legs share: how they run.

@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 // Guard checks callers when IAM enforcement is on; *iamcheck.Guard is one.

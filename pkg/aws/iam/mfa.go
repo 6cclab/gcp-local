@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Virtual MFA devices are time-based one-time password (RFC 6238) devices.

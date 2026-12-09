@@ -4,7 +4,7 @@ package datastore
 // container runtime: it answers the emulator's own API (export, import) and
 // a small part of Datastore's gRPC and REST API, enough for the real client
 // library to pass through the proxy. The real emulator is tested by
-// docker_test.go with GCP_LOCAL_DOCKER_TESTS=1.
+// docker_test.go with STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -25,8 +25,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 // fakeEmulator keeps entities in memory and records what gcp-local asks

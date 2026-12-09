@@ -1,66 +1,76 @@
-# gcp-local
+# stackyard
 
-Google Cloud services on your machine, for development and tests. One binary runs Cloud Storage,
-Pub/Sub, Cloud Run functions, IAM, Secret Manager, Cloud Run services, jobs and worker pools, Firestore, Datastore,
-Cloud Spanner, Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc, Memorystore for Redis, Cloud
-Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc triggers, Cloud Workflows, Cloud Logging,
-Cloud Monitoring, Cloud DNS, external Application Load Balancers and VPC networks. Each service has its own port, and
-state is kept under `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and
-Terraform work against it.
+Cloud services on your machine, for development and tests. One command, `stackyard`, runs three
+clouds, each under its own name:
+
+- **gcp-local** (`stackyard gcp`): Google Cloud. Cloud Storage, Pub/Sub, Cloud Run functions, IAM,
+  Secret Manager, Cloud Run services, jobs and worker pools, Firestore, Datastore, Cloud Spanner,
+  Cloud Bigtable, BigQuery, Cloud SQL (PostgreSQL, MySQL and SQL Server), AlloyDB, Dataproc,
+  Memorystore for Redis, Cloud Tasks, Cloud Scheduler, Cloud KMS, Artifact Registry, Eventarc
+  triggers, Cloud Workflows, Cloud Logging, Cloud Monitoring, Cloud DNS, external Application Load
+  Balancers and VPC networks. Each service has its own port, and state is kept under
+  `~/.gcp-local`. Google's own client libraries, `gcloud`-style REST calls and Terraform work
+  against it. This README covers it.
+- **aws-local** (`stackyard aws`): AWS. S3, SQS, SNS, DynamoDB, Lambda, Kinesis and more on one
+  port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
+- **github-local** (`stackyard github`): runs a repository's GitHub Actions workflows on your
+  machine, each job on GitHub's own runner in Docker, `actions/checkout` and other actions
+  included. It's early: caching and artifacts don't work yet. See
+  [docs/github-local.md](docs/github-local.md).
+
+All three serve the same console, with a picker to switch between them.
 
 It's a development tool: by default there's no authentication, and IAM policies are stored but not
 checked. [Enforcing IAM](#enforcing-iam) turns checking on for most services.
-
-The same repo builds **aws-local**, which does this for AWS: S3, SQS, SNS, DynamoDB, Lambda, Kinesis
-and more on one port, for the AWS SDKs, the CLI and Terraform. See [docs/aws-local.md](docs/aws-local.md).
-Both serve the same console, with a picker to switch between them.
-
-It also builds **github-local**, which runs a repository's GitHub Actions workflows on your machine,
-each job on GitHub's own runner in Docker, `actions/checkout` and other actions included. Start runs
-with `github-local run` or from the same console, and follow their logs there. It's early: caching and
-artifacts don't work yet. See [docs/github-local.md](docs/github-local.md).
 
 ## Install
 
 On macOS or Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/6cclab/stackyard/main/install.sh | sh
 ```
 
-It installs gcp-local from the latest release into a directory already on your PATH (`~/.local/bin`,
-Homebrew's `bin`, or `/usr/local/bin`, asking for sudo only there). It checks the download against
-the release's checksums, and tells you if your shell would run a different copy. aws-local and
-github-local are only installed if you ask:
+It installs stackyard from the latest release into a directory already on your PATH
+(`~/.local/bin`, Homebrew's `bin`, or `/usr/local/bin`, asking for sudo only there). It checks the
+download against the release's checksums, and tells you if your shell would run a different copy.
+`--version v0.2.0` picks a release, and `--dir DIR` picks the directory. Run it again to upgrade;
+it replaces the copy the shell finds.
+
+Or with Homebrew, or Go 1.26 or later:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --with aws,github
-```
-
-`--only aws` installs only aws-local, `--version v0.1.0` picks a release, and `--dir DIR` picks the
-directory. Run it again to upgrade; it replaces the copy the shell finds.
-
-Or with Homebrew:
-
-```sh
-brew install 6cclab/tap/gcp-local     # and 6cclab/tap/aws-local, 6cclab/tap/github-local
+brew install 6cclab/tap/stackyard
+go install github.com/6cclab/stackyard/cmd/stackyard@latest   # into $(go env GOPATH)/bin
 ```
 
 Functions, Cloud Run services and jobs, Firestore, Datastore, Realtime Database, Spanner, Bigtable,
-BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis need Docker. The other services
-don't.
+BigQuery, Cloud SQL, AlloyDB, Dataproc and Memorystore for Redis need Docker, as do aws-local's
+DynamoDB, Lambda, RDS and EKS, and every github-local job. The other services don't.
 
-To build from source you need Go 1.26 or later; no C compiler (SQLite is pure Go):
+To build from a checkout (no C compiler needed; SQLite is pure Go):
 
 ```sh
-git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
-go install ./cmd/gcp-local    # into $(go env GOPATH)/bin, which must be on your PATH
+git clone https://github.com/6cclab/stackyard.git && cd stackyard
+go install ./cmd/stackyard
 ```
+
+## Choose your clouds
+
+Only Google Cloud is turned on at first. Turn on the others you use:
+
+```sh
+stackyard config clouds gcp,aws,github
+```
+
+`stackyard start`, `stop` and `status` act on the clouds that are turned on, and the console lists
+them. Each cloud's own commands are under its name, whether it's turned on or not:
+`stackyard aws start` starts AWS by itself, and `stackyard gcp env` prints gcp-local's variables.
 
 ## Start
 
 ```sh
-gcp-local start
+stackyard start
 ```
 
 ```
@@ -133,7 +143,7 @@ State: /Users/you/.gcp-local
 | 9026 | Kubernetes Engine API (v1 gRPC, v1 and v1beta1 REST). Each Kubernetes API server publishes its own localhost port | endpoint option |
 | 9027 | Dataproc v1 REST and gRPC | endpoint option |
 | 9028 | Firebase Realtime Database (Firebase's emulator, REST and WebSocket) | `FIREBASE_DATABASE_EMULATOR_HOST` |
-| 9100+ | One port for each load balancer's forwarding rule | `gcp-local status` |
+| 9100+ | One port for each load balancer's forwarding rule | `stackyard gcp status` |
 
 ### The console
 
@@ -143,7 +153,7 @@ State: /Users/you/.gcp-local
   project of gcp-local and every account of aws-local (each opens in that console's default region),
   with a search box. A cloud that isn't running shows the command that starts it, with a copy button,
   and the page looks again when you return to the window. A cloud that isn't running and isn't
-  installed (its command isn't on PATH) isn't listed. The Cloud menu in the top bar opens the
+  turned on ([Choose your clouds](#choose-your-clouds)) isn't listed. The Cloud menu in the top bar opens the
   other cloud's console at its default project or account, or shows the start command if it isn't
   running, and links back to this page.
 - **Overview**: errors in the logs, the containers gcp-local started with their memory, and the
@@ -157,7 +167,7 @@ State: /Users/you/.gcp-local
 - **Terraform**: resources Terraform manages are marked `tf`. Saving a change to one first shows
   what the next `terraform apply` puts back, nested blocks and maps included, and the HCL that would
   keep the change. Values Terraform marks sensitive are never read.
-  `gcp-local terraform` and `tofu` record each configuration they run in
+  `stackyard gcp terraform` and `tofu` record each configuration they run in
   (`~/.gcp-local/terraform-dirs.json`); the console reads their `gcp-local.tfstate`.
 - **Actions**: upload, download and delete objects; publish to a topic; pull and ack a
   subscription's messages; add a secret version and read one; run a Cloud Run job and read each
@@ -188,7 +198,7 @@ start`.
 ## Use it from code
 
 The Cloud Storage, Pub/Sub, Firestore, Spanner, Bigtable and Datastore libraries look for an emulator
-variable, and so do BigQuery's Python and Node.js libraries. `eval "$(gcp-local env)"` sets them all (`start` prints them too). The other services
+variable, and so do BigQuery's Python and Node.js libraries. `eval "$(stackyard gcp env)"` sets them all (`start` prints them too). The other services
 have no such variable, so point the client at the port, without credentials:
 
 ```go
@@ -211,22 +221,22 @@ bq, _ := bigquery.NewClient(ctx, "my-project", ep.REST("bigquery")...)
 The module path is `gcp-local`, so another module needs a `replace` directive pointing at a clone
 of this repo to import it.
 
-`gcp-local env` and `client.SetEndpoints` refuse to run when the run state puts a service anywhere
+`stackyard gcp env` and `client.SetEndpoints` refuse to run when the run state puts a service anywhere
 but this machine: an empty URL, an `https` URL or a LAN address. A damaged run state or a `listen`
-setting can't point a client at Google Cloud that way. `gcp-local env` also warns, on stderr, when
+setting can't point a client at Google Cloud that way. `stackyard gcp env` also warns, on stderr, when
 your shell already sets an emulator variable (`STORAGE_EMULATOR_HOST` and the like) to something
 other than gcp-local's address, such as a stale port from an earlier run.
 
 ### gcloud
 
-`eval "$(gcp-local env)"` also points gcloud at gcp-local: an endpoint for each API it serves,
+`eval "$(stackyard gcp env)"` also points gcloud at gcp-local: an endpoint for each API it serves,
 the default project, and a placeholder access token, so gcloud never sends your own credentials.
 Checked with gcloud 594, a create or list command or two in each group: `gcloud storage`, `pubsub`,
 `secrets`, `iam`, `kms`, `tasks`, `scheduler`, `logging`, `monitoring`, `dns`, `redis`, `sql`,
 `spanner`, `bigtable`, `firestore`, `artifacts`, `eventarc`, `workflows`, `alloydb`, `compute`, `projects`
 and `services`. Cloud Run functions need `--v2` (`gcloud functions list --v2`).
 `gcloud run` doesn't work: it uses Cloud Run's older v1 API, and gcp-local serves v2.
-`eval "$(gcp-local env --unset)"` puts gcloud back.
+`eval "$(stackyard gcp env --unset)"` puts gcloud back.
 
 ## Cloud Billing
 
@@ -307,11 +317,11 @@ timestamps. Export retries use stable insert IDs. [Standard usage cost schema](h
 Run your own config against gcp-local, unchanged:
 
 ```sh
-gcp-local terraform init
-gcp-local terraform apply
+stackyard gcp terraform init
+stackyard gcp terraform apply
 ```
 
-`gcp-local tofu …` does the same with OpenTofu. The Google provider works from 6.x (the
+`stackyard gcp tofu …` does the same with OpenTofu. The Google provider works from 6.x (the
 [6.x example](examples/gcp/terraform/provider-6) pins it). For each command, gcp-local adds an override
 file that points every Google API at gcp-local and keeps state in `gcp-local.tfstate`, and
 removes the file afterwards. The override also turns off the provider's request batching, which
@@ -348,7 +358,7 @@ a [Cloud Run job](examples/gcp/terraform/runjob), [Eventarc triggers](examples/g
 Use your installed Firebase CLI with a running gcp-local stack:
 
 ```sh
-gcp-local firebase deploy --only firestore:rules,firestore:indexes,storage,database,hosting,functions
+stackyard gcp firebase deploy --only firestore:rules,firestore:indexes,storage,database,hosting,functions
 ```
 
 Firestore rules are applied by the emulator and restored after restart. Firestore composite indexes
@@ -363,12 +373,12 @@ Hosting rewrites preserve the original request path and query.
 
 First- and second-generation functions build and run in Docker. First-generation HTTP, Pub/Sub,
 Storage, and Firestore functions use the v1 API. First-generation deployments snapshot Runtime Config
-into `CLOUD_RUNTIME_CONFIG`. Use `gcp-local firebase functions:config:set` and `functions:config:get`
+into `CLOUD_RUNTIME_CONFIG`. Use `stackyard gcp firebase functions:config:set` and `functions:config:get`
 to manage it. Firebase CLI versions that gate these commands require
 `FIREBASE_CLI_EXPERIMENTS=legacyRuntimeConfigCommands`.
 
-`gcp-local firebase ext:install publisher/extension@version` stores an instance without consulting the
-publisher registry. A local directory with an `extension.yaml` also works. Use `gcp-local firebase
+`stackyard gcp firebase ext:install publisher/extension@version` stores an instance without consulting the
+publisher registry. A local directory with an `extension.yaml` also works. Use `stackyard gcp firebase
 ext:list` to list the instances. Extensions do not run.
 
 The wrapper uses isolated CLI settings and local API endpoints. With IAM enforcement enabled it
@@ -596,7 +606,7 @@ delivery services. Managed containers can use `GCP_LOCAL_RUN_INTERNAL_URL/PROJEC
 as their internal address. The internal-and-load-balancing setting also accepts gcp-local's load
 balancers.
 
-With the gcloud endpoints set by `eval "$(gcp-local env)"`, run
+With the gcloud endpoints set by `eval "$(stackyard gcp env)"`, run
 `gcloud run deploy SERVICE --source . --region REGION` from a directory containing a Dockerfile.
 gcloud uploads the source to local Cloud Storage, submits the build, and polls its Cloud Build
 operation. The emulator builds with Docker and pushes the image to local Artifact Registry.
@@ -604,7 +614,7 @@ The v2 service API also accepts `buildConfig.sourceLocation` for a staged ZIP or
 a Dockerfile. Buildpack builds depend on the local Docker buildpack runtime and builder image.
 
 The [Terraform example](examples/gcp/terraform/run) creates a service and a domain mapping. After
-the initial apply, run `gcp-local terraform apply -var=revision=web-next -var=previous_revision=web-initial`
+the initial apply, run `stackyard gcp terraform apply -var=revision=web-next -var=previous_revision=web-initial`
 to deploy a second revision and split traffic evenly. Pass the same variables to the next plan.
 
 ## Firestore
@@ -682,7 +692,7 @@ Spanner is Google's own emulator, run in Docker, so queries, mutations, transact
 database admin API (DDL included) behave as the emulator does. It starts with the first request; that
 first start pulls a 250 MB image. Clients reach it through the one port, gRPC and REST:
 `export SPANNER_EMULATOR_HOST=localhost:9019` for the client libraries, `spanner_custom_endpoint` for
-Terraform (`gcp-local terraform` sets it). gcp-local adds what the emulator lacks:
+Terraform (`stackyard gcp terraform` sets it). gcp-local adds what the emulator lacks:
 
 - Instances, databases, their DDL and their rows, all of which last. The emulator keeps everything
   in memory, so gcp-local records instances and databases after each admin call and creates them
@@ -727,7 +737,7 @@ the Instance Admin API itself:
   configured duration. Logical-view SQL, materialized-view SQL, schema bundles and row key
   schemas are stored definitions. The emulator does not execute Bigtable SQL or materialize views.
 
-Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `gcp-local terraform` sets it for
+Point clients at it with `BIGTABLE_EMULATOR_HOST=localhost:9020`. `stackyard gcp terraform` sets it for
 Terraform, since the provider reaches instances and tables over gRPC.
 
 ## Realtime Database
@@ -739,7 +749,7 @@ and runs it in the image Firestore uses, so that first start needs network acces
 Later starts use the saved jar.
 
 Point the Firebase Admin SDK at it with `FIREBASE_DATABASE_EMULATOR_HOST=localhost:9028`
-(`gcp-local env` sets it). The JavaScript SDK takes `connectDatabaseEmulator(db, "localhost", 9028)`.
+(`stackyard gcp env` sets it). The JavaScript SDK takes `connectDatabaseEmulator(db, "localhost", 9028)`.
 REST works on the same port: `curl 'localhost:9028/messages.json?ns=my-project'`, and a request with
 `Accept: text/event-stream` streams changes. The WebSocket the SDKs use is `/.ws`.
 
@@ -752,7 +762,7 @@ REST works on the same port: `curl 'localhost:9028/messages.json?ns=my-project'`
   If gcp-local is killed, the last few seconds of writes are lost. Priorities (`.priority`) aren't saved.
   While a WebSocket is open the database is saved every few seconds, since writes over it
   can't be told from reads.
-- `gcp-local firebase deploy --only database` applies the rules to the emulator, and gcp-local gives
+- `stackyard gcp firebase deploy --only database` applies the rules to the emulator, and gcp-local gives
   them again whenever the emulator starts. The rules are checked as the emulator checks them: a
   request with no auth, or a client SDK's, follows them. The console, and any request with
   `Authorization: Bearer owner` (what the Admin SDK sends to an emulator), skips them.
@@ -869,7 +879,7 @@ with grpc.insecure_channel("localhost:9022") as channel:
     frame = bq.list_rows(table).to_dataframe(bqstorage_client=reader)
 ```
 
-`gcp-local terraform` sets the BigQuery, Data Transfer, Reservation and Connection custom
+`stackyard gcp terraform` sets the BigQuery, Data Transfer, Reservation and Connection custom
 endpoints. The [BigQuery example](examples/gcp/terraform/bigquery) creates resources in all
 four APIs.
 
@@ -980,9 +990,9 @@ and reach matching `google.cloud.storage.object.v1.metadataUpdated` triggers.
 Deploy a workflow, start an execution, read its result. One port serves the Workflows API and the
 Workflow Executions API, over gRPC and REST. Use Google's `cloud.google.com/go/workflows` clients
 with `ep.GRPC("workflows")` or `ep.REST("workflows")` from `pkg/gcp/client`, or Terraform:
-`workflows_custom_endpoint` is set for you by `gcp-local terraform`, and
+`workflows_custom_endpoint` is set for you by `stackyard gcp terraform`, and
 [`examples/gcp/terraform/workflows`](examples/gcp/terraform/workflows) deploys a workflow that archives an
-order over HTTP and publishes it to Pub/Sub. `eval "$(gcp-local env)"` sets gcloud's endpoints for
+order over HTTP and publishes it to Pub/Sub. `eval "$(stackyard gcp env)"` sets gcloud's endpoints for
 both APIs, and `gcloud workflows deploy`, `run`, `executions list` and `executions describe` work
 (gcloud 594).
 
@@ -1449,7 +1459,7 @@ time beyond this Spark setup.
 ## AlloyDB
 
 Each AlloyDB cluster runs PostgreSQL in Docker. Set `database_version` to `POSTGRES_13` through
-`POSTGRES_18`. New clusters default to PostgreSQL 16. `gcp-local pull alloydb` fetches the images.
+`POSTGRES_18`. New clusters default to PostgreSQL 16. `stackyard gcp pull alloydb` fetches the images.
 Cluster data persists across emulator restarts. Deleting a primary instance keeps its data for the
 next primary. Deleting the cluster removes its data.
 
@@ -1533,7 +1543,7 @@ The Go SDK also reads `GOOGLE_VERTEX_BASE_URL=http://localhost:9025` when
 `option.WithEndpoint("http://localhost:9025")` and
 `option.WithoutAuthentication()`. The Go `apiv1` PredictionService client
 uses gRPC. Connect it to `localhost:9025` with insecure transport credentials.
-`gcp-local terraform` sets the Google provider's `vertex_ai_custom_endpoint`
+`stackyard gcp terraform` sets the Google provider's `vertex_ai_custom_endpoint`
 to this port.
 
 OpenAI-compatible chat clients can use
@@ -1585,14 +1595,14 @@ backend. Generation usage comes from the upstream model when available.
 GKE runs each cluster in Docker using pinned k3s images. A Standard cluster has one server
 and one agent container per local pool node. Autopilot runs workloads on the server node.
 Clusters are ready when the Kubernetes API and nodes are ready. The server data lives in a
-named Docker volume and retains its Kubernetes API port across `gcp-local stop` and `start`.
-Deleting the cluster or running `gcp-local reset` removes its containers and volume. Snapshot
+named Docker volume and retains its Kubernetes API port across `stackyard gcp stop` and `start`.
+Deleting the cluster or running `stackyard gcp reset` removes its containers and volume. Snapshot
 files do not include the volume.
 
 Start gcp-local, then point gcloud at the local GKE endpoint and use a separate kubeconfig:
 
 ```sh
-eval "$(gcp-local env)"
+eval "$(stackyard gcp env)"
 export KUBECONFIG="$PWD/kubeconfig.local"
 gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
 gcloud container clusters get-credentials demo --location=europe-west1-b
@@ -1606,7 +1616,7 @@ credentials for the API calls and write the kubeconfig with a local token:
 
 ```sh
 CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true gcloud container clusters create demo --location=europe-west1-b --num-nodes=1
-(umask 077; gcp-local gke kubeconfig demo --location=europe-west1-b > "$KUBECONFIG")
+(umask 077; stackyard gcp gke kubeconfig demo --location=europe-west1-b > "$KUBECONFIG")
 kubectl get nodes
 ```
 
@@ -1616,8 +1626,8 @@ has `container.clusters.get` on the cluster project. Accepted tokens are assigne
 from `GCP_LOCAL_GKE_TOKEN`.
 
 The [Terraform GKE example](examples/gcp/terraform/gke) creates a cluster, a labeled and tainted
-autoscaling node pool, a Workload Identity service account binding, and a namespace and ConfigMap in Kubernetes. Run `gcp-local terraform init` and
-`gcp-local terraform apply` from the example directory. The wrapper sets
+autoscaling node pool, a Workload Identity service account binding, and a namespace and ConfigMap in Kubernetes. Run `stackyard gcp terraform init` and
+`stackyard gcp terraform apply` from the example directory. The wrapper sets
 `container_custom_endpoint` for both the Google and Google Beta providers. Configure the
 `kubernetes` or `helm` provider with `https://` plus the cluster endpoint, its decoded
 `master_auth[0].cluster_ca_certificate`, and `data.google_client_config.current.access_token`.
@@ -1800,7 +1810,7 @@ needed. SSH authorizes users from instance `ssh-keys` metadata and listens on a 
 loopback port. Discover the port and pass it to gcloud.
 
 ```sh
-eval "$(gcp-local env)"
+eval "$(stackyard gcp env)"
 VM=local-vm
 ZONE=europe-west1-b
 container=$(docker ps -q --filter label=gcp-local.kind=compute-vm \
@@ -1829,7 +1839,7 @@ HTTPS proxy, a URL map, and backend services and buckets. They're global for an 
 regional for an internal one (`INTERNAL_MANAGED`) or a regional external one (`EXTERNAL_MANAGED`).
 gcp-local stores them, along with SSL certificates, SSL policies and health checks, and each
 forwarding rule with a proxy gets a port of its own on localhost, from 9100 upwards, kept across
-restarts. `gcp-local status` and the console list them.
+restarts. `stackyard gcp status` and the console list them.
 
 The URL map supports host rules, longest-match path rules, and priority-ordered route rules.
 Matches can use headers, query parameters and path templates such as `/{shop=*}/items/{item=**}`.
@@ -1868,7 +1878,7 @@ use the listed TLS port when the matching HTTPS forwarding rule can be identifie
 Regional external and internal Application Load Balancers use the same URL map routing as global
 ones. Regional managed forwarding rules require an active `REGIONAL_MANAGED_PROXY` subnet in the
 rule's VPC and region. Regional internal rules also keep their subnet IP in the Compute API.
-`gcp-local status` lists a host URL and a `host.docker.internal` URL on the same allocated port
+`stackyard gcp status` lists a host URL and a `host.docker.internal` URL on the same allocated port
 for callers in VM, Cloud Run and GKE containers.
 
 TCP and SSL target proxies forward streams to healthy backends. SSL proxies terminate frontend
@@ -1964,7 +1974,7 @@ Terraform sees no drift:
 - **Network Connectivity**: service connection policies, one per network, service class and region.
   Other Network Connectivity resources answer 501.
 
-`gcp-local terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
+`stackyard gcp terraform` points `certificate_manager_custom_endpoint`, `vpc_access_custom_endpoint`
 and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
 balancers: a target HTTPS proxy still serves plain HTTP.
 
@@ -2046,7 +2056,7 @@ turn checking on in the config file:
 { "iam": { "enforce": true } }
 ```
 
-or start with `GCP_LOCAL_IAM_ENFORCE=1`; `gcp-local status` says which. Most services then check each
+or start with `GCP_LOCAL_IAM_ENFORCE=1`; `stackyard gcp status` says which. Most services then check each
 call against the policy of the resource and the ones above it (a key ring's for its keys, a Cloud Run
 service's, the project's for everything):
 
@@ -2100,7 +2110,7 @@ Callers say who they are with a bearer token:
   that principal, with no sign-in. `gcp-local:admin` passes every check, and so does `owner`, the
   Firebase emulators' token, which the Firebase CLI and Admin SDK send to local addresses.
 - A token from IAM Credentials `generateAccessToken` for a service account, if the caller has the
-  Token Creator role on it (served by the gateway; `gcp-local terraform` sets
+  Token Creator role on it (served by the gateway; `stackyard gcp terraform` sets
   `iam_credentials_custom_endpoint`).
 - A service account key file made while enforcement is on: its `token_uri` points at gcp-local, so
   Google's libraries sign in with it unchanged. Key files made before keep Google's URL.
@@ -2124,10 +2134,10 @@ on that topic. A bucket notification needs the bucket project's Cloud Storage se
 `pubsub.topics.publish` on its topic: without it, creating the notification fails with 403, and once
 the grant is removed its notifications are dropped.
 
-A new project's policy is empty, so the first grants come from `gcp-local:admin`. `gcp-local terraform`
+A new project's policy is empty, so the first grants come from `gcp-local:admin`. `stackyard gcp terraform`
 runs as `gcp-local:admin`; to run it as a deployer account, set
 `GCP_LOCAL_TERRAFORM_TOKEN=gcp-local:serviceAccount:deployer@my-project.iam.gserviceaccount.com`.
-`gcp-local firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
+`stackyard gcp firebase` deploys as `gcp-local:admin`: the Firebase CLI sends `owner`, never its sign-in, to
 local addresses. A workflow's connector steps (`googleapis.*`) call as the workflow's service account, so
 it needs, say, `roles/pubsub.publisher` to publish; its `http.*` steps and BigQuery call gcp-local's other
 services as `gcp-local:admin`. Cloud Tasks and Cloud
@@ -2221,28 +2231,28 @@ a project in them, a group with a member, and folder and organization grants.
 ## Commands
 
 ```sh
-gcp-local start                 # run every service, in the foreground
-gcp-local stop                  # stop a running gcp-local
-gcp-local status                # whether it's running (exit 3 if not), and its settings
-gcp-local env [--unset]         # variables for client libraries and gcloud: eval "$(gcp-local env)"
-gcp-local pull [SERVICE...]     # fetch the Docker images services run, before first use
-gcp-local config my-project     # set the default project
-gcp-local reset [--project P]   # delete stored state, function images and leftover containers
+stackyard gcp start                 # run every service, in the foreground
+stackyard gcp stop                  # stop a running gcp-local
+stackyard gcp status                # whether it's running (exit 3 if not), and its settings
+stackyard gcp env [--unset]         # variables for client libraries and gcloud: eval "$(stackyard gcp env)"
+stackyard gcp pull [SERVICE...]     # fetch the Docker images services run, before first use
+stackyard gcp config my-project     # set the default project
+stackyard gcp reset [--project P]   # delete stored state, function images and leftover containers
                                 # (while running: services restart for a moment; asks first)
-gcp-local terraform …           # run Terraform against gcp-local
-gcp-local tofu …                # run OpenTofu against gcp-local
-gcp-local firebase …            # run the Firebase CLI against gcp-local
-gcp-local snapshot save|restore|list|delete   # save a project's state, put it back
-gcp-local mcp                   # serve gcp-local and aws-local to coding agents (stdio)
+stackyard gcp terraform …           # run Terraform against gcp-local
+stackyard gcp tofu …                # run OpenTofu against gcp-local
+stackyard gcp firebase …            # run the Firebase CLI against gcp-local
+stackyard gcp snapshot save|restore|list|delete   # save a project's state, put it back
+stackyard gcp mcp                   # serve gcp-local and aws-local to coding agents (stdio)
 ```
 
 ### Snapshots
 
 ```sh
-gcp-local snapshot save after-seed       # the default project; --project P for another
-gcp-local snapshot restore after-seed
-gcp-local snapshot list
-gcp-local snapshot delete after-seed
+stackyard gcp snapshot save after-seed       # the default project; --project P for another
+stackyard gcp snapshot restore after-seed
+stackyard gcp snapshot list
+stackyard gcp snapshot delete after-seed
 ```
 
 A snapshot is a copy of one project's state: its database, its Cloud Storage objects and the data of
@@ -2266,12 +2276,12 @@ A running gcp-local serves coding agents over the Model Context Protocol at
 both clouds, so register one:
 
 ```sh
-claude mcp add --transport http local-stack http://localhost:9099/mcp
+claude mcp add --transport http stackyard http://localhost:9099/mcp
 ```
 
 The endpoint is up whenever that stack runs, and stays up while gcp-local restarts for a reset or a
 snapshot. To reach the tools while neither stack runs (to see what's stored, or to reset), register
-the stdio server instead: `claude mcp add local-stack -- gcp-local mcp` (or `aws-local mcp`). Most
+the stdio server instead: `claude mcp add stackyard -- stackyard gcp mcp` (or `stackyard aws mcp`). Most
 tools take `cloud`, `gcp` or `aws`:
 
 | Tool | gcp | aws |
@@ -2281,16 +2291,16 @@ tools take `cloud`, `gcp` or `aws`:
 | `resources` | What a `project` holds (the console's summary), or one `section`, such as `Buckets` | How many resources each service holds in an `account` and `region`, or with `section` set to a service (`sqs`), its resources |
 | `read_logs` | Cloud Logging entries, newest first, with a Cloud Logging `filter` | CloudWatch Logs events, newest first, across log groups or one `group`, with a filter pattern |
 | `read_outbox` | An alert `policy`'s notifications | The [outbox](docs/aws-local.md#outbox): SES and SNS email, SMS and push, Cognito codes, by `service`, `kind` and `to` |
-| `env` | What `gcp-local env` prints | What `aws-local env` prints |
+| `env` | What `stackyard gcp env` prints | What `stackyard aws env` prints |
 | `reset` | Delete a project's state (a running gcp-local restarts for a moment) | Delete an account's state. aws-local has to be stopped first |
 | `snapshot_save`, `snapshot_restore`, `snapshot_list` | As the commands above | None: aws-local has no snapshots |
 
-From `aws-local mcp`, gcp-local's `reset` and snapshots work only while gcp-local runs.
-`gcp-local mcp` does them while it's stopped too.
+From `stackyard aws mcp`, gcp-local's `reset` and snapshots work only while gcp-local runs.
+`stackyard gcp mcp` does them while it's stopped too.
 
 ## Configuration
 
-`~/.gcp-local/config.json`, created by `gcp-local config`:
+`~/.gcp-local/config.json`, created by `stackyard gcp config`:
 
 ```json
 {
@@ -2307,7 +2317,7 @@ hardcodes it: in a default service account's email (`371272199218-compute@develo
 a service agent's, or a `project_number` variable. `organization` gives the home an organization
 (see [Organization, folders and groups](#organization-folders-and-groups)). Set a project's number before you use the project: whatever
 already has the old number in it, such as a default account gcp-local created, keeps it until
-`gcp-local reset --project my-project`.
+`stackyard gcp reset --project my-project`.
 
 Services take ports from `port_base` upwards, in the order of the table above, unless one sets its
 own `port`. These variables override the file: `GCP_LOCAL_HOME` (where the config and state live),
@@ -2328,17 +2338,17 @@ and others) get the same answer as a 400, because they retry a 501 until their 2
 
 ```sh
 go test ./...                                   # everything except Docker builds and the IaC acceptance test
-GCP_LOCAL_DOCKER_TESTS=1 go test ./...       # also real functions, services and every emulator (minutes)
-GCP_LOCAL_IAC_TESTS=1 go test ./cmd/...      # also every Terraform example, under Terraform and OpenTofu
+STACKYARD_DOCKER_TESTS=1 go test ./...       # also real functions, services and every emulator (minutes)
+STACKYARD_IAC_TESTS=1 go test ./cmd/...      # also every Terraform example, under Terraform and OpenTofu
 ```
 
 The IaC acceptance test applies every example under `examples/` with the real providers, checks
 that a second plan shows no changes and that imports match, then destroys it. It needs `terraform`
 and `tofu` on your `PATH`. Examples run side by side: gcp-local's in four lanes (a stack each,
 shared out between the installed tools), aws-local's twice as many as the machine has CPUs (at most 16) across both tools, each on its own instance
-(`GCP_LOCAL_IAC_WORKERS` changes that). With both tools installed it takes about 6 minutes for
+(`STACKYARD_IAC_WORKERS` changes that). With both tools installed it takes about 6 minutes for
 each binary on a laptop, most of it the providers' own waits (the AWS provider waits 25 seconds
-after creating an SQS queue, however fast the answer). `GCP_LOCAL_IAC_SHARD=2/3` runs every third example from
+after creating an SQS queue, however fast the answer). `STACKYARD_IAC_SHARD=2/3` runs every third example from
 the second, to spread them over machines. The
 [Acceptance workflow](.github/workflows/acceptance.yml) runs it every night on the self-hosted
 runners, and on pull requests that change the examples or the Terraform glue; run it from the
@@ -2349,7 +2359,7 @@ at once.
 The repo builds three binaries from one module:
 
 ```
-cmd/gcp-local, cmd/aws-local, cmd/github-local   the three commands
+cmd/stackyard/gcp, cmd/stackyard/aws, cmd/stackyard/github   the three commands
 pkg/gcp/                       gcp-local's services, its console API and its config (gcplocal)
 pkg/aws/                       aws-local's services, edge, protocols and console API
 pkg/github/                    github-local: the Actions service the runner talks to, expressions, workflows

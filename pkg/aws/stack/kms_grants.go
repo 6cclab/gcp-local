@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
 )
 
 // grantOperationField and grantIDKey carry what the grant checks need from

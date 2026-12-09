@@ -18,13 +18,13 @@ import (
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/eks"
-	"gcp-local/pkg/aws/eks/ekstest"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/eks"
+	"github.com/6cclab/stackyard/pkg/aws/eks/ekstest"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 func require[T any](t *testing.T, out T, err error) T {

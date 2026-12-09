@@ -21,8 +21,8 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/kms"
-	"gcp-local/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/kms"
+	"github.com/6cclab/stackyard/pkg/gcp/oidc"
 )
 
 func TestSubscriptionExpiryTracksActivityAcrossRestart(t *testing.T) {

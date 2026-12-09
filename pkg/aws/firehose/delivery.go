@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 	"log/slog"
 	"strings"
 	"time"

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 type suppression struct {

@@ -29,8 +29,8 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const (

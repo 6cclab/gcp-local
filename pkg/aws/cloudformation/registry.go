@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // The type registry. ListTypes and DescribeType describe the resource types

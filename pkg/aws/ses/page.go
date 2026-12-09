@@ -3,7 +3,7 @@ package ses
 import (
 	"strconv"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func page[T any](items []T, token string, limit int) ([]T, string, error) {

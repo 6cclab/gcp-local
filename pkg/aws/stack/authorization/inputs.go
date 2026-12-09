@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func resourceFields(service, operation string, input map[string]any) map[string]any {

@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/local"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/local"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 const TargetPrefix = "AmazonEC2ContainerRegistry_V20150921"

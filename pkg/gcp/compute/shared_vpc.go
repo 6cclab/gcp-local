@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const sharedVPCMigration = `

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	pb "cloud.google.com/go/aiplatform/apiv1/aiplatformpb"

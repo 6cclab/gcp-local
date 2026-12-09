@@ -6,8 +6,8 @@ import (
 	"net"
 	"slices"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/local/dnsserver"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/local/dnsserver"
 
 	"github.com/miekg/dns"
 )

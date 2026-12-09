@@ -9,7 +9,7 @@ import (
 
 	"cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	pb "cloud.google.com/go/firestore/apiv1/firestorepb"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"

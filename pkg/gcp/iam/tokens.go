@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/delivery"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 // Access tokens for enforce mode (pkg/gcp/iamcheck). A service account key file

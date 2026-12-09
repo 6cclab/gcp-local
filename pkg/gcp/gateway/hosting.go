@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/hosting"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/hosting"
 )
 
 const hostingSitePrefix = "hosting/sites/"

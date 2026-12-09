@@ -5,7 +5,7 @@ import (
 	"maps"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
 )
 
 const queueAttributes = "ContentBasedDeduplication DeduplicationScope DelaySeconds FifoQueue FifoThroughputLimit KmsDataKeyReusePeriodSeconds KmsMasterKeyId MaximumMessageSize MessageRetentionPeriod ReceiveMessageWaitTimeSeconds RedriveAllowPolicy RedrivePolicy SqsManagedSseEnabled VisibilityTimeout"

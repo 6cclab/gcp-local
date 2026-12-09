@@ -16,11 +16,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/secretsmanager"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/secretsmanager"
 )
 
 type env struct {

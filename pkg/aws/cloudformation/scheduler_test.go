@@ -11,8 +11,8 @@ import (
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 const samSchedule = `

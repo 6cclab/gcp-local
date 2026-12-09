@@ -3,8 +3,8 @@ package stack
 import (
 	"context"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // rdsConnect is the rds-db:connect check of IAM database authentication: the

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func queryOp[I, O any](s *Service, name string, f func(dataStore, *I, *O) error) {

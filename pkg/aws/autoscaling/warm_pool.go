@@ -3,7 +3,7 @@ package autoscaling
 import (
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) registerWarmPool() {

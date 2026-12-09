@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func tagMap(tags []Tag) map[string]string {

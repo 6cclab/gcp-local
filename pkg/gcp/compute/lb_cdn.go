@@ -8,7 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/seal"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"net/http"

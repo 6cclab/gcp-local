@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
-// RunStatePath is where gcp-local start records its local.RunState: gcp-local.pid in Home.
+// RunStatePath is where stackyard gcp start records its local.RunState: gcp-local.pid in Home.
 func RunStatePath() string {
 	return filepath.Join(Home(), "gcp-local.pid")
 }

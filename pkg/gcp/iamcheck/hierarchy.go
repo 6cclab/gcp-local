@@ -5,7 +5,7 @@ import (
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 // Hierarchy lets the guard look above projects: at the folders and

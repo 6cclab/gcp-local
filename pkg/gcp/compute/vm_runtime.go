@@ -23,12 +23,12 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/containers"
-	vmbox "gcp-local/pkg/containers/vm"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/logging"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	vmbox "github.com/6cclab/stackyard/pkg/containers/vm"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // VMRuntime runs the containers used by VM instances.

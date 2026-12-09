@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/sfn/asl"
+	"github.com/6cclab/stackyard/pkg/aws/sfn/asl"
 )
 
 // childEntry is a child workflow execution as a Distributed Map reports it,

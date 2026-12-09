@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/vm"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/vm"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type guest struct {

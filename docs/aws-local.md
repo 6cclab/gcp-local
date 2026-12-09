@@ -9,28 +9,21 @@ It's a development tool. Signature verification and IAM enforcement are opt-in.
 
 ## Install
 
-On macOS or Linux, from the latest release:
+aws-local is part of stackyard: install it as [the README](../README.md#install) says, then turn
+AWS on:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --only aws
+curl -fsSL https://raw.githubusercontent.com/6cclab/stackyard/main/install.sh | sh
+stackyard config clouds gcp,aws     # or just aws
 ```
 
-`--with aws` installs it alongside gcp-local instead. Or `brew install 6cclab/tap/aws-local`. The
-installer is described in [the README](../README.md#install).
-
-DynamoDB, Lambda, RDS, and EKS need Docker.
-
-To build from source you need Go 1.26 or later; no C compiler (SQLite is pure Go):
-
-```sh
-git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
-go install ./cmd/aws-local
-```
+`stackyard aws start` also starts it without turning it on. DynamoDB, Lambda, RDS, and EKS need
+Docker.
 
 ## Start
 
 ```sh
-aws-local start
+stackyard aws start
 ```
 
 ```
@@ -46,16 +39,16 @@ aws-local is running (pid 4242). Press Ctrl+C to stop.
 State: /Users/you/.aws-local
 ```
 
-`aws-local status` shows whether it's running, its settings, and the local URLs for
-active load balancer listeners. `aws-local stop` stops it.
+`stackyard aws status` shows whether it's running, its settings, and the local URLs for
+active load balancer listeners. `stackyard aws stop` stops it.
 
 ## Use it from code
 
-Current AWS SDKs and the AWS CLI v2 send every service to `AWS_ENDPOINT_URL`. `aws-local env`
+Current AWS SDKs and the AWS CLI v2 send every service to `AWS_ENDPOINT_URL`. `stackyard aws env`
 prints that and the rest of what a shell needs:
 
 ```sh
-eval "$(aws-local env)"
+eval "$(stackyard aws env)"
 aws s3 mb s3://uploads
 aws sqs create-queue --queue-name jobs
 ```
@@ -74,7 +67,7 @@ export AWS_LOCAL_DNS_PORT='4566'
 It unsets `AWS_PROFILE` and sets placeholder keys, so even in a shell set up for real AWS, a call
 meant for aws-local can't reach AWS or carry your real credentials. When aws-local isn't running, `env` still prints
 the variables, says on stderr that calls will fail until you start it, and exits with status 3.
-`aws-local env --unset` prints the lines that undo it.
+`stackyard aws env --unset` prints the lines that undo it.
 
 For S3, use path-style addressing (`s3_use_path_style = true` in Terraform, `addressing_style:
 "path"` in boto3, `UsePathStyle` in Go). Virtual-hosted requests work too when the host is
@@ -104,7 +97,7 @@ client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
 ## Send traffic through a load balancer
 
 The ELBv2 API returns AWS-style DNS names. For local traffic, use the listener URL printed by
-`aws-local status`. The same information is available from `GET /_aws-local/elb/listeners` on the
+`stackyard aws status`. The same information is available from `GET /_aws-local/elb/listeners` on the
 edge. Each listener binds to loopback and keeps its allocated port across restarts when that port
 is free. New ports come from 48000–48999. The configured listener port remains the port reported by
 the ELBv2 API. Host rules also match a name with `.localhost` appended. For example, use
@@ -194,12 +187,12 @@ DELETE clears all records in that account and region and returns HTTP 204.
 ## Terraform and OpenTofu
 
 ```sh
-aws-local terraform init
-aws-local terraform apply
-aws-local tofu plan
+stackyard aws terraform init
+stackyard aws terraform apply
+stackyard aws tofu plan
 ```
 
-`aws-local terraform` and `aws-local tofu` run the tool with the AWS provider pointed at aws-local,
+`stackyard aws terraform` and `stackyard aws tofu` run the tool with the AWS provider pointed at aws-local,
 without editing your configuration. For the length of the command they add
 `aws_local_override.tf`, which keeps state in `aws-local.tfstate` (never your real backend), signs
 with a placeholder key and sends every AWS API call to aws-local. Calls to any other host are
@@ -207,7 +200,7 @@ blocked, except during `init`, which downloads providers and modules. Run `init`
 
 The examples in `examples/aws/terraform/` (S3, S3 access points in a VPC, messaging, DynamoDB, Lambda, ECS, Kinesis, IAM, IAM virtual MFA devices, secrets,
 Cloud Map, events) each apply, show no changes on a second plan, import, and destroy cleanly with both tools;
-the acceptance tests in `cmd/aws-local` check that, every night in CI (see Development in the README).
+the acceptance tests in `cmd/stackyard/aws` check that, every night in CI (see Development in the README).
 
 ## The console
 
@@ -215,7 +208,7 @@ the acceptance tests in `cmd/aws-local` check that, every night in CI (see Devel
 page that lists every account of aws-local and every project of gcp-local, with a search box; an
 account opens in the console's default region. A cloud that isn't running shows the command that
 starts it, with a copy button, and the page looks again when you return to the window; one that
-isn't installed either isn't listed. The logo goes to this page.
+isn't turned on either isn't listed. The logo goes to this page.
 
 The Cloud menu in the top bar switches between the two: it opens the other cloud's console at its
 default project or account, or shows the command that starts it, and links to the page of all
@@ -497,7 +490,7 @@ the guest. The guest needs a running SSH server and credentials configured for i
 ## Query Route 53 over DNS
 
 Point `dig` at the host configured in `listen` and the UDP port shown by
-`aws-local status`: by default the edge's port number, 4566, over UDP. The [Terraform example](../examples/aws/terraform/route53/)
+`stackyard aws status`: by default the edge's port number, 4566, over UDP. The [Terraform example](../examples/aws/terraform/route53/)
 creates the public zone and records used here.
 
 ```sh
@@ -506,7 +499,7 @@ dig @127.0.0.1 -p 4566 route53.example MX
 ```
 
 The listener refuses queries outside its public zones. Use `dns_port` or
-`AWS_LOCAL_DNS_PORT` to choose a different UDP port. `aws-local env` exports
+`AWS_LOCAL_DNS_PORT` to choose a different UDP port. `stackyard aws env` exports
 the listener's port when aws-local is running.
 
 ## IAM and signatures
@@ -609,22 +602,22 @@ endpoints are treated the same, and the endpoint isn't checked against the servi
 ## Coding agents
 
 ```sh
-claude mcp add --transport http local-stack http://localhost:4566/_aws-local/mcp
+claude mcp add --transport http stackyard http://localhost:4566/_aws-local/mcp
 ```
 
 A running aws-local serves Model Context Protocol tools at `/_aws-local/mcp` on the edge, and
-`aws-local mcp` serves the same ones on stdin and stdout, which works while aws-local is stopped.
+`stackyard aws mcp` serves the same ones on stdin and stdout, which works while aws-local is stopped.
 They're the tools gcp-local serves, for both clouds:
 which one runs, accounts and what they hold, CloudWatch Logs, the outbox, `env`, and `reset` (only
-while aws-local is stopped, as `aws-local reset`). The table is in the README's
+while aws-local is stopped, as `stackyard aws reset`). The table is in the README's
 [Coding agents](../README.md#coding-agents) section.
 
 ## Reset
 
 ```sh
-aws-local stop
-aws-local reset --account 111111111111 --yes   # one account
-aws-local reset --yes                           # every account, and the keys STS and IAM issued
+stackyard aws stop
+stackyard aws reset --account 111111111111 --yes   # one account
+stackyard aws reset --yes                           # every account, and the keys STS and IAM issued
 ```
 
 Without `--yes`, `reset` only says what it would delete. It keeps the config file, and it refuses to
@@ -632,7 +625,7 @@ run while aws-local is running. It can't be undone.
 
 ## Push an image to ECR
 
-Run `eval "$(aws-local env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
+Run `eval "$(stackyard aws env)"` in your shell to point the AWS CLI at the local edge, then run these commands. Replace `my-image:latest` with an image you have built.
 
 ```sh
 uri=$(aws ecr create-repository --repository-name team/app --query repository.repositoryUri --output text)

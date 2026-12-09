@@ -3,8 +3,8 @@ package stack
 import (
 	"slices"
 
-	"gcp-local/pkg/aws/cognito"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/cognito"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 func init() {

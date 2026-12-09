@@ -3,14 +3,14 @@ package ec2
 import (
 	"context"
 	"fmt"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 	"io"
 	"net"
 	"os"
 	"strconv"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // ResolveInstance returns the private address and lifecycle state in the caller's region.

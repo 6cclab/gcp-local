@@ -5,7 +5,7 @@ import (
 	"hash"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func hotp(key []byte, counter uint64, digits int, h func() hash.Hash) string {

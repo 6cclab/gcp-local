@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // ManagedGuest contains the EC2 metadata and runtime address SSM needs.

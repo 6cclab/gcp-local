@@ -8,13 +8,13 @@ import (
 
 	"cloud.google.com/go/run/apiv2/runpb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerJobCloudStorageVolume(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker tests")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Docker tests")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()

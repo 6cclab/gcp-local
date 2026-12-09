@@ -5,7 +5,7 @@
 # As in Google Cloud, key rings and keys can't be deleted: destroy removes
 # them from the state and schedules every key version for destruction, and
 # applying again fails because the key ring exists. Import it, or run
-# `gcp-local reset` to start over.
+# `stackyard gcp reset` to start over.
 
 terraform {
   required_providers {

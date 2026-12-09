@@ -5,9 +5,9 @@ import (
 	"maps"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 
-	"gcp-local/pkg/aws/sfn/asl"
+	"github.com/6cclab/stackyard/pkg/aws/sfn/asl"
 )
 
 func (s *Service) registerMachines() {

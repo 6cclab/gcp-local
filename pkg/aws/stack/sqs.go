@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/sqs"
+import "github.com/6cclab/stackyard/pkg/aws/sqs"
 
 func init() {
 	// SQS opens before the services that deliver to queues (SNS, EventBridge,

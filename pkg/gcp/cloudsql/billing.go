@@ -3,7 +3,7 @@ package cloudsql
 import (
 	"time"
 
-	"gcp-local/pkg/gcp/billing/meter"
+	"github.com/6cclab/stackyard/pkg/gcp/billing/meter"
 )
 
 func (s *Service) BillingUsage(project string, start, end time.Time) ([]meter.Usage, error) {

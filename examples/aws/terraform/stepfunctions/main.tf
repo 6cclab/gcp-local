@@ -1,4 +1,4 @@
-# Run with `aws-local terraform apply`. Start order-workflow:live with an
+# Run with `stackyard aws terraform apply`. Start order-workflow:live with an
 # input such as {"orders":[{"id":"123"}]} to invoke the worker for each order.
 #
 # order-totals uses the JSONata query language. Start it with

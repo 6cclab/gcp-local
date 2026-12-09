@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 type metricRecorder struct{ metrics []awslocal.Metric }

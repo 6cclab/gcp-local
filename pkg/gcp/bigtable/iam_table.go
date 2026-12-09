@@ -7,11 +7,11 @@ import (
 
 	pb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	"cloud.google.com/go/iam/apiv1/iampb"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 func (s *Service) tablePolicyDB(ctx context.Context, name string) (*sql.DB, error) {

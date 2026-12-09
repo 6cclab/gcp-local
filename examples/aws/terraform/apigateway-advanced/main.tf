@@ -3,7 +3,7 @@
 #     one with a response cache and one with a canary;
 #   - an HTTP API with throttling on a route and on the stage;
 #   - a WebSocket API with routes, a stage and a custom domain mapping.
-# Run it with `aws-local terraform apply`. Custom domains are served over plain
+# Run it with `stackyard aws terraform apply`. Custom domains are served over plain
 # HTTP, by Host header (or <name>.localhost), so the certificate ARNs are never
 # checked:
 #   curl -H 'Host: store.example.com' "http://localhost:4566/blue/hello?q=cache"

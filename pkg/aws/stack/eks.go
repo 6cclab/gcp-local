@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/eks"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/sts"
+	"github.com/6cclab/stackyard/pkg/aws/eks"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/sts"
 )
 
 func init() {

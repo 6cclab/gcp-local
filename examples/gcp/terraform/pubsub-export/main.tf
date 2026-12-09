@@ -1,6 +1,6 @@
 # An ordinary GCP config for Pub/Sub export subscriptions: one topic whose
 # messages go to a BigQuery table and to Cloud Storage objects. Nothing in it
-# knows about gcp-local. `gcp-local terraform apply` provisions it into the
+# knows about gcp-local. `stackyard gcp terraform apply` provisions it into the
 # emulator; BigQuery runs in Docker.
 
 terraform {

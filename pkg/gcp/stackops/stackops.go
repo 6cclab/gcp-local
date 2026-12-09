@@ -1,7 +1,7 @@
 // Package stackops is the caller's side of gcp-local's stack operations:
 // saving or restoring a snapshot and resetting a project, which need every
 // service stopped. A running gcp-local takes them on its gateway, stops the
-// stack, runs them on the files and starts again (cmd/gcp-local/admin.go):
+// stack, runs them on the files and starts again (cmd/stackyard/gcp/admin.go):
 //
 //	POST /_gcp-local/admin/ops      {"kind":"save|restore|reset","project":…,"name":…}  → 202 {"id":N}
 //	GET  /_gcp-local/admin/ops/N    → {"id":N,"state":"pending|done|failed",…}
@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/snapshot"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/snapshot"
 )
 
 // AdminPrefix is where the gateway serves the operations.
@@ -111,7 +111,7 @@ func Live(ctx context.Context, gatewayURL string, req Request) (Result, error) {
 				downSince = time.Now()
 			}
 			if time.Since(downSince) > RestartGiveUp {
-				return Result{}, fmt.Errorf("gcp-local didn't come back within %s. Look at the output of `gcp-local start`, then start it again. (%v)", RestartGiveUp, err)
+				return Result{}, fmt.Errorf("gcp-local didn't come back within %s. Look at the output of `stackyard gcp start`, then start it again. (%v)", RestartGiveUp, err)
 			}
 			continue
 		}

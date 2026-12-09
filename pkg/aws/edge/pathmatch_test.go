@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"gcp-local/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
 )
 
 // A path matcher routes the paths it accepts and leaves the rest to the

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // liveGrace is how much longer than the function's timeout the pool waits on

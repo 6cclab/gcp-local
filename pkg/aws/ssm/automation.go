@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 	"github.com/google/uuid"
 	"github.com/ohler55/ojg/jp"
 	"sigs.k8s.io/yaml"

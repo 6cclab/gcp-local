@@ -18,9 +18,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/gcp/cloudsql"
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/gcp/cloudsql"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 )
 
 // regionOf parses the parent of a create call: a region, not "-".

@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/gcp/delivery"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var (

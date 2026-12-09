@@ -21,9 +21,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/bqauth"
-	"gcp-local/pkg/gcp/bqsql"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/bqsql"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const storageGRPCPort = "9060"

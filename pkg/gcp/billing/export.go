@@ -13,7 +13,7 @@ import (
 
 	bq "google.golang.org/api/bigquery/v2"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // ExportRow includes a stable streaming insert ID for retries.

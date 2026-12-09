@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 )
 
 type fakeBQ struct {

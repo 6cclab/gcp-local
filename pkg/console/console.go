@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // AssetPrefix is where both binaries serve the app's built files, so the

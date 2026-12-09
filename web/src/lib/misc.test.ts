@@ -226,8 +226,8 @@ describe("firestore import", () => {
 });
 
 describe("cloud picker", () => {
-  const gcp: CloudInfo = { name: "gcp", title: "GCP", current: true, running: true, url: "http://localhost:9000/_gcp-local/", command: "gcp-local start", scopes: { projects: ["analytics dev", "my-project"], default: "my-project" } };
-  const aws: CloudInfo = { name: "aws", title: "AWS", current: false, running: true, url: "http://localhost:4566/_aws-local/", command: "aws-local start", scopes: { accounts: ["000000000000", "111122223333"], defaultAccount: "000000000000", defaultRegion: "eu-west-1" } };
+  const gcp: CloudInfo = { name: "gcp", title: "GCP", current: true, running: true, url: "http://localhost:9000/_gcp-local/", command: "stackyard gcp start", scopes: { projects: ["analytics dev", "my-project"], default: "my-project" } };
+  const aws: CloudInfo = { name: "aws", title: "AWS", current: false, running: true, url: "http://localhost:4566/_aws-local/", command: "stackyard aws start", scopes: { accounts: ["000000000000", "111122223333"], defaultAccount: "000000000000", defaultRegion: "eu-west-1" } };
   it("makes a card for each project, linking to its overview", () => {
     expect(scopeCards(gcp)).toEqual([
       { name: "analytics dev", sub: "project", isDefault: false, href: "http://localhost:9000/_gcp-local/projects/analytics%20dev" },

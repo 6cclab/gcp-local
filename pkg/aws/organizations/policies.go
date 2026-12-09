@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 	"reflect"
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
 )
 
 const (

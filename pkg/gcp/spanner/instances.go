@@ -15,9 +15,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
 )
 
 // The emulator can't update an instance ("does not support updating

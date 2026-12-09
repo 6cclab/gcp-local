@@ -12,9 +12,9 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/rds/types"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/rds"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/rds"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 func client(t *testing.T, opts rds.Options) (*sdk.Client, *awstest.Clock, *rds.Service) {

@@ -1,6 +1,6 @@
 package redis
 
-import "gcp-local/pkg/containers/cacheserver"
+import "github.com/6cclab/stackyard/pkg/containers/cacheserver"
 
 type Client = cacheserver.Client
 type RESP = cacheserver.RESP

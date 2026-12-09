@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"sort"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/console"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/console"
 )
 
 func (c *Console) serveMessages(w http.ResponseWriter, r *http.Request, scope Scope) {

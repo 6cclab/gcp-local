@@ -17,10 +17,10 @@ import (
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 type fixture struct {

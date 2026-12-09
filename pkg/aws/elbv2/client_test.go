@@ -15,8 +15,8 @@ import (
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/elbv2"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/elbv2"
 )
 
 func must[T any](t *testing.T) func(T, error) T {

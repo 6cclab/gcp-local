@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // selectInstances is what DiscoverInstances returns from a service's

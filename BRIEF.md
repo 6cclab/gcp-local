@@ -1,4 +1,7 @@
-# gcp-local: LocalStack for Google Cloud Platform
+# stackyard: design brief
+
+stackyard runs Google Cloud (gcp-local), AWS (aws-local) and GitHub Actions (github-local) on your
+machine. Most of this brief is gcp-local's; aws-local's and github-local's are in their docs.
 
 ## What It Is
 A local emulator stack for GCP (Google Cloud Platform) services, modeled after LocalStack's approach for AWS. Enables developers to use real GCP client SDKs locally with zero configuration changes — just point at `localhost` and get working responses.
@@ -27,7 +30,7 @@ Backend developers building applications on Google Cloud who need local testing 
 Teams bootstrap GCP with IaC, so gcp-local must accept the same code. The goal: the Terraform (or
 OpenTofu) config that builds a real project builds the local stack too, with no edits to it.
 
-- **Terraform / OpenTofu (primary).** `gcp-local terraform <args>` and `gcp-local tofu <args>` wrap
+- **Terraform / OpenTofu (primary).** `stackyard gcp terraform <args>` and `stackyard gcp tofu <args>` wrap
   the tool. For the length of one command they add `gcp_local_override.tf` (Terraform merges
   `*_override.tf` files into the config), then remove it. The override:
   - forces a `local` backend (`gcp-local.tfstate`), so a local run never reads or writes the team's
@@ -59,7 +62,7 @@ served.
 Acceptance bar, per service, as part of that service's phase: `apply` creates its resources, a
 second `plan` reports no changes, `import` works for the resources the provider can import, and
 `destroy` removes everything. Tested against both Terraform and OpenTofu
-(`cmd/gcp-local/terraform_test.go`).
+(`cmd/stackyard/gcp/terraform_test.go`).
 
 ## Tech Stack
 - **Language**: Go 1.23+
@@ -100,26 +103,26 @@ Each service shares a persistent state directory (`~/.gcp-local/projects/<projec
   (`gcp-local-fn/<state key>/<project>/<region>/<function>`), and the last build's log is under
   `projects/<p>/functions/`. Containers are started on the first call and removed on stop
 - **Persistence**: Every change is written through to SQLite, so nothing is lost on a crash or
-  restart; `gcp-local reset` clears all, function images included
+  restart; `stackyard gcp reset` clears all, function images included
 
 ## Auth Model
 No real GCP credentials needed. A local config file (`~/.gcp-local/config.json`) defines projects and endpoints. All endpoints bypass auth checks — purely for development/testing.
 
 CLI commands:
 ```bash
-gcp-local start    # Start all services (foreground)
-gcp-local stop     # Graceful shutdown
-gcp-local status   # Show running state + project info
-gcp-local config PROJECT  # Set default project
-gcp-local reset [--project]  # Wipe state and function images (while running: through the admin API, as snapshot restore)
-gcp-local terraform|tofu ... # Run IaC against gcp-local
+stackyard gcp start    # Start all services (foreground)
+stackyard gcp stop     # Graceful shutdown
+stackyard gcp status   # Show running state + project info
+stackyard gcp config PROJECT  # Set default project
+stackyard gcp reset [--project]  # Wipe state and function images (while running: through the admin API, as snapshot restore)
+stackyard gcp terraform|tofu ... # Run IaC against gcp-local
 ```
 
 ## Directory Structure
 Tests sit next to the code they test (`*_test.go`), so unit tests can reach unexported rules.
 ```
 gcp-local/
-├── cmd/gcp-local/       # CLI: start, stop, status, config, reset, terraform/tofu/firebase wrappers
+├── cmd/stackyard/gcp/       # CLI: start, stop, status, config, reset, terraform/tofu/firebase wrappers
 │                          # (plus the CLI and IaC acceptance tests)
 ├── pkg/gcp/gcplocal/        # Shared: config, server lifecycle, SQLite helpers, run state
 ├── pkg/gcp/gateway/           # Project lookups and IAM, "not emulated" for every other API
@@ -153,7 +156,7 @@ gcp-local/
 - **Cloud Storage** — full bucket CRUD, object CRUD, presigned URLs, ACLs
 
 ### Phase 1b: IaC foundation (done after Phase 1, before Phase 2)
-- `gcp-local terraform` / `gcp-local tofu` wrappers, and the gateway
+- `stackyard gcp terraform` / `stackyard gcp tofu` wrappers, and the gateway
 - Cloud Storage meets the IaC acceptance bar (`google_storage_bucket`, `google_storage_bucket_object`,
   bucket and object ACL resources)
 
@@ -237,7 +240,7 @@ Built:
   it.
 - **IaC**: `google_cloudfunctions2_function` and its IAM resources, through
   `cloudfunctions2_custom_endpoint`. The functions example runs in the acceptance test with
-  `GCP_LOCAL_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
+  `STACKYARD_DOCKER_TESTS=1` (Terraform only: OpenTofu adds nothing here, and builds take minutes).
 - **Client helper**: `pkg/gcp/client.SetEndpoints(project)` finds the running gcp-local, sets
   `STORAGE_EMULATOR_HOST`, `PUBSUB_EMULATOR_HOST` and `GOOGLE_CLOUD_PROJECT`, and returns gRPC and REST
   client options for the other services. It returns an `*Endpoints` as well as the error, since
@@ -987,7 +990,7 @@ Built (Bigtable, port 9020):
   CheckAndMutateRow, ReadModifyWriteRow, DropRowRange and the table calls) and on stop, and loads it
   with MutateRows batches of 1,000 rows once the tables exist. Deleting an instance removes the file.
 - **Finding it**: Terraform's instance and table resources use gRPC against the endpoint, with TLS, so
-  `gcp-local terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
+  `stackyard gcp terraform` sets `BIGTABLE_EMULATOR_HOST` (which Google's Go client honours for the admin
   clients too); the app profile resource calls REST at `bigtable_custom_endpoint`. Client libraries
   find it through `BIGTABLE_EMULATOR_HOST`, as with Google's emulator.
 - **Dashboard**: instances with their type, clusters and tables.
@@ -1040,7 +1043,7 @@ Built:
   the function's event endpoint) and Cloud Run services (HTTP); logs; Terraform's resources.
   Actions: objects (browse, upload, download, delete), publish, pull and ack, secret versions, job
   runs and task output, Firestore documents.
-- **Terraform**: `gcp-local terraform` and `tofu` record each configuration directory; the
+- **Terraform**: `stackyard gcp terraform` and `tofu` record each configuration directory; the
   console reads its `gcp-local.tfstate` (including blocks and maps, with sensitive values left out) and matches
   resources by id, self link, or a short id on a type of the same name.
 - **Later additions**: Workflows (with each workflow's executions), AlloyDB (clusters, instances,
@@ -1284,7 +1287,7 @@ Built:
   clients from reaching Google Cloud
 
 Built:
-- **Project snapshots**: `gcp-local snapshot save|restore|list|delete`. `pkg/gcp/snapshot` copies a project
+- **Project snapshots**: `stackyard gcp snapshot save|restore|list|delete`. `pkg/gcp/snapshot` copies a project
   directory under `$GCP_LOCAL_HOME/snapshots/NAME/` (manifest plus `data/`), replaces the target
   atomically (rename), and refuses a restore into another project.
 - **Live save and restore**: the gateway serves `POST /_gcp-local/admin/ops` and `GET .../ops/N`; the
@@ -1295,16 +1298,16 @@ Built:
   would be wrong.
 - **The admin API** takes only JSON requests whose Host is localhost, so a web page can't call it.
 - **Env guard**: `RunState.CheckLocal` (`pkg/gcp/gcplocal/guard.go`) refuses a run state with a service whose
-  URL is empty or isn't http on localhost, 127.x, ::1 or 0.0.0.0. `gcp-local env` and
-  `client.SetEndpoints` call it. `gcp-local env` also warns on stderr about emulator variables set to
+  URL is empty or isn't http on localhost, 127.x, ::1 or 0.0.0.0. `stackyard gcp env` and
+  `client.SetEndpoints` call it. `stackyard gcp env` also warns on stderr about emulator variables set to
   another address.
-- **`gcp-local mcp`**: MCP over stdio (`github.com/modelcontextprotocol/go-sdk`) with `status`,
+- **`stackyard gcp mcp`**: MCP over stdio (`github.com/modelcontextprotocol/go-sdk`) with `status`,
   `list_projects`, `project_resources`, `read_logs`, `reset_project`, `snapshot_save`,
   `snapshot_restore`, `snapshot_list` and `env`. It reads the stack through the run state, the console
   API and Cloud Logging's `entries:list`.
 
 Not done: a GitHub Actions composite action (a follow-up would be a `setup-gcp-local` action that
-downloads the released binary, runs `gcp-local start`, waits for `status` and
+downloads the released binary, runs `stackyard gcp start`, waits for `status` and
 exposes `snapshot restore` as a step). Restoring a project restarts every service, not only that
 project's. A live save or restore of a project with Cloud SQL on Linux hasn't been tried: the database
 container may write files the host user can't read (reported as a copy error naming the file).
@@ -1358,7 +1361,7 @@ getIamPolicy). Basic roles are built in `roleHas` (no reference page exists for 
 
 ### Phase 32: Firebase CLI deploys
 
-Built: `gcp-local firebase …` (`cmd/gcp-local/firebase.go`) runs the user's `firebase` (firebase-tools,
+Built: `stackyard gcp firebase …` (`cmd/stackyard/gcp/firebase.go`) runs the user's `firebase` (firebase-tools,
 tried with 15.38.1) with each API origin it reads from the environment (`src/api.ts`:
 `FIREBASE_FUNCTIONS_V2_URL`, `CLOUD_RUN_URL`, `FIREBASE_SERVICE_USAGE_URL`, …) pointed at a running
 service or a gateway path, the gateway as the proxy for everything else, and `XDG_CONFIG_HOME` at
@@ -1833,12 +1836,15 @@ Built:
 7. **Functions are really built**: buildpacks in Docker, as Cloud Run functions does, rather than
    running source with a local runtime. Slower to deploy, but what runs locally is what would run in
    Google Cloud, dependencies and all
-8. **Installed as prebuilt binaries**: a `v*` tag builds gcp-local, aws-local and github-local for
-   macOS and Linux on arm64 and amd64 (`scripts/release.sh`, `.github/workflows/release.yml`), and
-   updates the `6cclab/homebrew-tap` formulas. `install.sh` installs gcp-local into a directory
-   already on PATH; aws-local and github-local only with `--with`, and the console lists a cloud only
-   when it's running or installed. Not built: Windows builds, signed or notarized macOS binaries
-   (curl and Homebrew formulas don't quarantine, so Gatekeeper doesn't ask).
+8. **One binary, prebuilt**: `stackyard` holds all three clouds as subcommands (`cmd/stackyard`),
+   each running as its own process with its own home, env vars and run state. `stackyard start`
+   starts the clouds turned on in `~/.stackyard/config.json` (only gcp by default), each as a child
+   process; the console lists a cloud when it's running or turned on. A `v*` tag builds it for macOS
+   and Linux on arm64 and amd64 (`scripts/release.sh`, `.github/workflows/release.yml`) and updates
+   `6cclab/homebrew-tap`; `install.sh` puts it in a directory already on PATH. v0.1.0 shipped the
+   three clouds as separate binaries; v0.2.0 replaced them. Not built: Windows builds, signed or
+   notarized macOS binaries (curl and Homebrew formulas don't quarantine, so Gatekeeper doesn't
+   ask).
 
 ## Future (Post-MVP)
 - [x] **Vertex AI** (Phase 35).
@@ -1849,5 +1855,5 @@ Built:
 ## Notes
 - This is a **development tool**, not meant for production use or high availability
 - GCP REST API contracts are the source of truth — endpoints must match real patterns
-- All data persists to disk; `gcp-local reset` wipes everything
+- All data persists to disk; `stackyard gcp reset` wipes everything
 - No real charges, no quota enforcement, no rate limiting

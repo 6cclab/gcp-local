@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 var uriParam = regexp.MustCompile(`\{([^}+]+)\+?\}`)

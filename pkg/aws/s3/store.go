@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 
 	"github.com/google/uuid"
 )

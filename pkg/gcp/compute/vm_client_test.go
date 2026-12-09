@@ -21,9 +21,9 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/iam"
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/iam"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 const vmTestZone = "europe-west1-b"

@@ -25,14 +25,14 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerAlloyDBFeatures(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -391,8 +391,8 @@ func waitForSQL(t *testing.T, ctx context.Context, ready func(context.Context) b
 }
 
 func TestDockerPostgres18(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

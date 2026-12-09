@@ -15,9 +15,9 @@ import (
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Projects tells the hierarchy where projects sit. The gateway keeps each
@@ -66,7 +66,7 @@ func Open(o Options) *Store {
 }
 
 // Dir is where the store keeps its database, under the state directory.
-// `gcp-local reset` for every project deletes it with them: folders and
+// `stackyard gcp reset` for every project deletes it with them: folders and
 // groups would otherwise outlive the projects and the Terraform state that
 // made them.
 func Dir(stateDir string) string { return filepath.Join(stateDir, "hierarchy") }

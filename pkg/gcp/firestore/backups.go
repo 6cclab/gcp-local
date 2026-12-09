@@ -22,8 +22,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/emulatorexport"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/emulatorexport"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var backupIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

@@ -13,7 +13,7 @@ import (
 	"cloud.google.com/go/bigtable"
 	"google.golang.org/grpc/metadata"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 func TestRowsFileRoundTrip(t *testing.T) {

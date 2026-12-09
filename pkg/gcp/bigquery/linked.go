@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const allLogsView = "_AllLogs"

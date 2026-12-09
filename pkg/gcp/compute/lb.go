@@ -21,9 +21,9 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/proto"
 
-	vmbox "gcp-local/pkg/containers/vm"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/local"
+	vmbox "github.com/6cclab/stackyard/pkg/containers/vm"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type listener struct {

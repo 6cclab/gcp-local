@@ -1,9 +1,9 @@
 # An ordinary GCP config for an external Application Load Balancer: a
 # website bucket at /, a Cloud Run API at /api/, HTTPS with a managed
 # certificate, and HTTP redirected to HTTPS. Nothing in it knows about
-# gcp-local. `gcp-local terraform apply` builds it in the emulator (with
+# gcp-local. `stackyard gcp terraform apply` builds it in the emulator (with
 # Docker, for the Cloud Run service), and each forwarding rule gets a port on
-# localhost: `gcp-local status` lists them.
+# localhost: `stackyard gcp status` lists them.
 
 terraform {
   required_providers {

@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const cognitoIDP = "cognito-idp"

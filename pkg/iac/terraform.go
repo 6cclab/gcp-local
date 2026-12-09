@@ -1,5 +1,5 @@
 // Package iac renders the Terraform/OpenTofu override that points a config at
-// gcp-local. The command that runs Terraform with it is `gcp-local terraform`.
+// gcp-local. The command that runs Terraform with it is `stackyard gcp terraform`.
 package iac
 
 import (

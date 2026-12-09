@@ -16,7 +16,7 @@ import (
 
 	wa "github.com/go-webauthn/webauthn/webauthn"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Challenges a session can be waiting on.

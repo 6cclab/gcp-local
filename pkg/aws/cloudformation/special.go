@@ -16,9 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/cloudformation/template"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) provider(parent *record, id, kind string, capabilities []string) (providers.Provider, bool) {

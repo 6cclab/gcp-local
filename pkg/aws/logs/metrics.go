@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

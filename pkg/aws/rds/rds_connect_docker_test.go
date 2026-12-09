@@ -16,19 +16,19 @@ import (
 	iamsdk "github.com/aws/aws-sdk-go-v2/service/iam"
 	sdk "github.com/aws/aws-sdk-go-v2/service/rds"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/stack"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 // With IAM enforcement on, a database token only gets a connection when the
 // principal that signed it is allowed rds-db:connect on the dbuser ARN, which
 // names the instance's DbiResourceId and the database user.
 func TestDockerPostgresIAMNeedsRDSDBConnect(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 	clock := awstest.NewClock()
 	clock.Advance(time.Since(clock.Now()))

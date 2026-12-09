@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/iac"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/iac"
 )
 
 func TestTerraformState(t *testing.T) {

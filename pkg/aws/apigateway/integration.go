@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
-	"gcp-local/pkg/aws/apigateway/vtl"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/vtl"
 )
 
 func (s *Service) lambda() Lambda {

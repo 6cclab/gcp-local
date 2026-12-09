@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/gcp/bqsql"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/bqsql"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/local"
 	bq "google.golang.org/api/bigquery/v2"
 )
 

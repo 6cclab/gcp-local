@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 )
 
 func (s *Service) UpgradeCluster(_ context.Context, r *alloydbpb.UpgradeClusterRequest) (*longrunningpb.Operation, error) {

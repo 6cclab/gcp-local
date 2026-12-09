@@ -20,10 +20,10 @@ import (
 	apigwv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	v2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 
-	"gcp-local/pkg/aws/apigateway"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
 )
 
 // stageVarMock makes GET /hello on a new API answer with the stage's name

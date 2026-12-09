@@ -14,8 +14,8 @@ import (
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	iampb "cloud.google.com/go/iam/apiv1/iampb"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

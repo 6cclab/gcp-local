@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 type StreamRuntime interface {

@@ -18,15 +18,15 @@ import (
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/eventarc"
-	"gcp-local/pkg/gcp/firestore"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/eventarc"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 func TestDockerFunctionFirestoreWrite(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Docker tests")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Docker tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()

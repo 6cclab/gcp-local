@@ -3,7 +3,7 @@ package cloudsql
 import (
 	"context"
 	"database/sql"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 // engine is a kind of database server gcp-local runs.
@@ -82,7 +82,7 @@ func socketCommand(e engine, conn string) (command []string, env map[string]stri
 	return []string{"sh", "-c", script}, map[string]string{"GCP_LOCAL_CLOUDSQL_SOCKET": path}, true
 }
 
-// PullImages are the images `gcp-local pull` fetches ahead of time: the
+// PullImages are the images `stackyard gcp pull` fetches ahead of time: the
 // newest PostgreSQL and MySQL gcp-local runs.
 var PullImages = []string{versions["POSTGRES_16"].image, versions["MYSQL_8_0"].image}
 

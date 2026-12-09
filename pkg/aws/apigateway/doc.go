@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // doc is a JSON object. API Gateway's resources are deeply nested and the

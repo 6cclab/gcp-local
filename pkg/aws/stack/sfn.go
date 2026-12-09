@@ -3,7 +3,7 @@ package stack
 import (
 	"slices"
 
-	"gcp-local/pkg/aws/sfn"
+	"github.com/6cclab/stackyard/pkg/aws/sfn"
 )
 
 func init() {

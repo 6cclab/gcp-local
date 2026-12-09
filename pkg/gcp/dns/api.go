@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // Handler returns the HTTP handler for the Cloud DNS API:

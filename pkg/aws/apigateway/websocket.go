@@ -17,8 +17,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"gcp-local/pkg/aws/apigateway/vtl"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/vtl"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // WebSocket APIs (apigatewayv2 with protocolType WEBSOCKET). A client

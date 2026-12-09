@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // PrivateTargets is what a VPC link integration points at: the load

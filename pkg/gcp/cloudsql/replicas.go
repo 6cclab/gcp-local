@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 )
 
 type sqlNetwork = postgres.NetworkRuntime

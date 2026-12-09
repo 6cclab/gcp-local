@@ -18,9 +18,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/gcp/rest"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const (

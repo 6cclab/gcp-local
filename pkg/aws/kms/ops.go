@@ -7,8 +7,8 @@ import (
 	"crypto/subtle"
 	"slices"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // maxPlaintext is what Encrypt takes; the Go API below has no limit because

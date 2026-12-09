@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 // TargetPrefix is Systems Manager's X-Amz-Target prefix.

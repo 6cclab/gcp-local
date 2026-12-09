@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // The console and other services call S3 through the same HTTP handler the

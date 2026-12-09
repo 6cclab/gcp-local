@@ -24,7 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 const testProject = "my-project"

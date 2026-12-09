@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // maxTargetsPerRule is EventBridge's limit.

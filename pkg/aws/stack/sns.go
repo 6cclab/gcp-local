@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/sns"
+import "github.com/6cclab/stackyard/pkg/aws/sns"
 
 func init() {
 	// SNS opens after SQS so subscriptions can deliver to queues; both go

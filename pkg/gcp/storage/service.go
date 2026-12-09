@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/iampolicy"
-	"gcp-local/pkg/gcp/kms"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/kms"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const serviceName = "storage"

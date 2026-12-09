@@ -15,15 +15,15 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/rds/types"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/rds"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/rds"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 func TestDockerSnapshotRestore(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 	api, clock, _ := client(t, rds.Options{Runtime: &containers.Docker{}})
 	ctx := t.Context()
@@ -91,8 +91,8 @@ func TestDockerSnapshotRestore(t *testing.T) {
 }
 
 func TestDockerPostgresIAM(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 	issued, err := awslocal.OpenCredentials(t.TempDir())
 	if err != nil {
@@ -146,8 +146,8 @@ func TestDockerPostgresIAM(t *testing.T) {
 }
 
 func TestDockerMySQLFamilySnapshotRestore(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run tests that need Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run tests that need Docker")
 	}
 	for _, engine := range []string{"mysql", "mariadb"} {
 		t.Run(engine, func(t *testing.T) {

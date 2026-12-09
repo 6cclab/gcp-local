@@ -1,7 +1,7 @@
 package spanner
 
 // Against the real emulator in Docker: runs only with
-// GCP_LOCAL_DOCKER_TESTS=1.
+// STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -19,12 +19,12 @@ import (
 	"cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
 	"google.golang.org/api/iterator"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func TestRealEmulator(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	// A backstop: the clients retry an unavailable service until it ends.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

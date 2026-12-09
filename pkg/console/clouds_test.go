@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Both consoles serve the app's files under /_console/, and their own
@@ -48,7 +48,7 @@ func TestMount(t *testing.T) {
 // The picker lists both clouds: this one as running at the address the
 // request used, the other by its run state, and only when its health
 // endpoint answers with the recorded pid. A cloud that isn't running and
-// isn't installed is left out.
+// isn't turned on is left out.
 func TestClouds(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_aws-local/api/v1/accounts" {
@@ -61,21 +61,21 @@ func TestClouds(t *testing.T) {
 	state := func(rs *local.RunState) func() (*local.RunState, error) {
 		return func() (*local.RunState, error) { return rs, nil }
 	}
-	run := func(other func() (*local.RunState, error), installed ...string) []Cloud {
+	run := func(other func() (*local.RunState, error), on ...string) []Cloud {
 		known := []Cloud{
-			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
-			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", scopes: "accounts", state: other, service: "edge", health: "/health"},
+			{Name: "gcp", Title: "GCP", Command: "stackyard gcp start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
+			{Name: "aws", Title: "AWS", Command: "stackyard aws start", Prefix: "/_aws-local/", scopes: "accounts", state: other, service: "edge", health: "/health"},
 		}
 		self := func() (any, error) {
 			return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil
 		}
-		onPath := func(command string) bool { return slices.Contains(installed, command) }
-		return (&Clouds{Self: "gcp", SelfScopes: self, known: known, installed: onPath}).List(context.Background(), "http", "localhost:9000")
+		turnedOn := func(cloud string) bool { return slices.Contains(on, cloud) }
+		return (&Clouds{Self: "gcp", SelfScopes: self, known: known, on: turnedOn}).List(context.Background(), "http", "localhost:9000")
 	}
 	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}
 
 	got := run(state(rs))
-	if g, a := got[0], got[1]; !g.Current || !g.Running || g.URL != "http://localhost:9000/_gcp-local/" || a.Current || !a.Running || a.URL != up.URL+"/_aws-local/" || a.Command != "aws-local start" {
+	if g, a := got[0], got[1]; !g.Current || !g.Running || g.URL != "http://localhost:9000/_gcp-local/" || a.Current || !a.Running || a.URL != up.URL+"/_aws-local/" || a.Command != "stackyard aws start" {
 		t.Errorf("both running: %+v", got)
 	}
 	// Each running cloud says where its console can open: this one from its
@@ -90,17 +90,16 @@ func TestClouds(t *testing.T) {
 		"unreadable":    func() (*local.RunState, error) { return nil, errors.New("unreadable") },
 		"nothing there": state(&local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: "http://127.0.0.1:1"}}}),
 	} {
-		if a := run(other, "aws-local")[1]; a.Running || a.URL != "" || a.Command != "aws-local start" || a.Scopes != nil {
+		if a := run(other, "aws")[1]; a.Running || a.URL != "" || a.Command != "stackyard aws start" || a.Scopes != nil {
 			t.Errorf("%s: %+v", name, a)
 		}
-		// Not running and not installed: only this cloud is listed, since
-		// "aws-local start" wouldn't work.
+		// Not running and not turned on: only this cloud is listed.
 		if got := run(other); len(got) != 1 || got[0].Name != "gcp" {
-			t.Errorf("%s, aws-local not installed: %+v", name, got)
+			t.Errorf("%s, aws not turned on: %+v", name, got)
 		}
 	}
-	// Running but not on PATH (started from a build directory): listed.
+	// Running but not turned on (started by name): listed.
 	if got := run(state(rs)); len(got) != 2 || !got[1].Running {
-		t.Errorf("running, not on PATH: %+v", got)
+		t.Errorf("running, not turned on: %+v", got)
 	}
 }

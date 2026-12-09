@@ -2,7 +2,7 @@ package iamcheck
 
 import (
 	"bytes"
-	"gcp-local/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
 	"net/http"
 	"net/http/httptest"
 	"reflect"

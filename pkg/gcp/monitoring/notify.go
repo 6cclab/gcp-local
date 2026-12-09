@@ -17,8 +17,8 @@ import (
 	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Publisher publishes Pub/Sub messages: gcp-local's Pub/Sub.

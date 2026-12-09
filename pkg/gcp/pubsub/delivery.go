@@ -8,7 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 	"io"
 	"log"
 	"net/http"
@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"

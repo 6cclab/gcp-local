@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var now = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)

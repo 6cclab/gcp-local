@@ -1,4 +1,4 @@
-# Apply with aws-local terraform apply. Use the outputs to call the function.
+# Apply with stackyard aws terraform apply. Use the outputs to call the function.
 terraform {
   required_providers {
     aws = {

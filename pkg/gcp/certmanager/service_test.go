@@ -19,9 +19,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/gateway"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/rest/resttest"
+	"github.com/6cclab/stackyard/pkg/gcp/gateway"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/rest/resttest"
 )
 
 const global = "projects/test-project/locations/global"

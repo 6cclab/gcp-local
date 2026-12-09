@@ -7,7 +7,7 @@ import (
 	"errors"
 	"os"
 
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 const layerPartSize = 5 << 20

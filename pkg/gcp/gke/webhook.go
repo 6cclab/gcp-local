@@ -7,7 +7,7 @@ import (
 
 	auth "k8s.io/api/authentication/v1"
 
-	"gcp-local/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 )
 
 // TokenAuthorizer authenticates tokens from the Kubernetes API servers.

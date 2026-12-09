@@ -17,17 +17,17 @@ Only the examples the change can affect. A service change: that service's exampl
 
 ```sh
 # gcp-local: TEST_EXAMPLES names example directories under examples/gcp/terraform
-TEST_EXAMPLES=storage,pubsub GCP_LOCAL_IAC_TESTS=1 \
-  go test -count=1 -timeout 30m -run '^TestIaCAcceptance$' ./cmd/gcp-local
+TEST_EXAMPLES=storage,pubsub STACKYARD_IAC_TESTS=1 \
+  go test -count=1 -timeout 30m -run '^TestIaCAcceptance$' ./cmd/stackyard/gcp
 
 # aws-local: pick examples with -run (tool, then example directory)
-GCP_LOCAL_IAC_TESTS=1 \
-  go test -count=1 -timeout 30m -run '^TestIaCAcceptance$/^terraform$/^(sqs|sns)$' ./cmd/aws-local
+STACKYARD_IAC_TESTS=1 \
+  go test -count=1 -timeout 30m -run '^TestIaCAcceptance$/^terraform$/^(messaging|s3)$' ./cmd/stackyard/aws
 ```
 
 - Add `-v` to see each Terraform command and its time.
 - Another copy already running: add `TEST_PORT_OFFSET=<n>`.
-- Examples that need Docker run only with `GCP_LOCAL_DOCKER_TESTS=1`, and under Terraform only.
+- Examples that need Docker run only with `STACKYARD_DOCKER_TESTS=1`, and under Terraform only.
 - Run it in the background and wait for the notification; don't poll.
 
 ## 3. Read the result

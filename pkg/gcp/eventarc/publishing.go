@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	"gcp-local/pkg/gcp/eventpattern"
+	"github.com/6cclab/stackyard/pkg/gcp/eventpattern"
 )
 
 const auditWritten = "google.cloud.audit.log.v1.written"

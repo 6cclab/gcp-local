@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 func (s *Service) stopInstance(ctx context.Context, project, name string) error {

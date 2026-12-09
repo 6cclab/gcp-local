@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os/exec"
-	"strings"
 	"sync"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/github/githublocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/github/githublocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Cloud is one of the consoles, as the picker in the top bar lists it.
@@ -37,11 +35,11 @@ type Cloud struct {
 // knownClouds are the consoles: GCP, AWS, then GitHub.
 func knownClouds() []Cloud {
 	return []Cloud{
-		{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
-		{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: awslocal.ConsolePrefix, scopes: "accounts", state: func() (*local.RunState, error) {
+		{Name: "gcp", Title: "GCP", Command: "stackyard gcp start", Prefix: "/_gcp-local/", scopes: "projects", state: gcplocal.ReadRunState, service: "gateway", health: gcplocal.HealthPath},
+		{Name: "aws", Title: "AWS", Command: "stackyard aws start", Prefix: awslocal.ConsolePrefix, scopes: "accounts", state: func() (*local.RunState, error) {
 			return local.ReadRunState(awslocal.RunStatePath())
 		}, service: "edge", health: awslocal.HealthPath},
-		{Name: "github", Title: "GitHub", Command: "github-local start", Prefix: githublocal.ConsolePrefix, scopes: "repositories", state: githublocal.ReadRunState,
+		{Name: "github", Title: "GitHub", Command: "stackyard github start", Prefix: githublocal.ConsolePrefix, scopes: "repositories", state: githublocal.ReadRunState,
 			service: githublocal.ServerService, health: githublocal.HealthPath},
 	}
 }
@@ -58,15 +56,15 @@ type Clouds struct {
 	SelfScopes func() (any, error)
 	// Known replaces the clouds' definitions; tests set it.
 	known []Cloud
-	// installed says whether a command is on PATH; tests replace it.
-	installed func(command string) bool
+	// on says whether a cloud is turned on in stackyard's config; tests
+	// replace it.
+	on func(cloud string) bool
 }
 
-// List describes every cloud people can use here: this one, the ones
-// running, and the ones installed, so a cloud nobody installed (the
-// installer adds aws-local and github-local only on request) stays out of
-// the way. host is how the request reached this console (r.Host), scheme is
-// http or https.
+// List describes every cloud people use here: this one, the ones running,
+// and the ones turned on (`stackyard config clouds`), so a cloud nobody
+// turned on stays out of the way. host is how the request reached this
+// console (r.Host), scheme is http or https.
 func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 	clouds := c.known
 	if clouds == nil {
@@ -103,23 +101,27 @@ func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 		}()
 	}
 	wg.Wait()
-	installed := c.installed
-	if installed == nil {
-		installed = onPath
+	on := c.on
+	if on == nil {
+		on = turnedOn
 	}
 	shown := clouds[:0]
 	for _, cl := range clouds {
-		if cl.Current || cl.Running || installed(strings.Fields(cl.Command)[0]) {
+		if cl.Current || cl.Running || on(cl.Name) {
 			shown = append(shown, cl)
 		}
 	}
 	return shown
 }
 
-// onPath says whether the shell finds command, as `aws-local start` would.
-func onPath(command string) bool {
-	_, err := exec.LookPath(command)
-	return err == nil
+// turnedOn reads stackyard's config; an unreadable one turns on only gcp,
+// as no config does.
+func turnedOn(cloud string) bool {
+	cfg, err := local.ReadStackyardConfig()
+	if err != nil {
+		return cloud == "gcp"
+	}
+	return cfg.On(cloud)
 }
 
 // fetchScopes reads another console's list of projects or accounts, or

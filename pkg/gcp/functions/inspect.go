@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/functions/apiv2/functionspb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // Summary is a function as the console shows it.

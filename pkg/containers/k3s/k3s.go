@@ -18,7 +18,7 @@ import (
 
 	core "k8s.io/api/core/v1"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 const APIPort = "6443"

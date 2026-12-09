@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
 )
 
 // Route 53 record sets in a hosted zone, which SAM's Domain property makes.

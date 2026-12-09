@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
 	celref "github.com/google/cel-go/common/types/ref"

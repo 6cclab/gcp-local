@@ -5,11 +5,11 @@ import (
 	"encoding/base64"
 	"net/http"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/stack/authorization"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/stack/authorization"
 )
 
 func (a iamAuthorization) kmsCryptAuthorization(ctx context.Context, r *http.Request, operation string, caller protocol.Caller, principal iam.PrincipalPolicies, fields map[string]any) error {

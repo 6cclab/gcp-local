@@ -15,8 +15,8 @@ import (
 // imports a scratch image so the test can run without a public registry.
 func Docker(t testing.TB) *DockerClient {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	env := os.Environ()
 	if os.Getenv("DOCKER_HOST") == "" {

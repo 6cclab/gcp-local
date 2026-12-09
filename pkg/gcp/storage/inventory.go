@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 type inventoryDate struct{ Year, Month, Day int }

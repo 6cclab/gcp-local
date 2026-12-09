@@ -3,7 +3,7 @@ package ec2
 import (
 	"encoding/json"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 // VPCEndpointVPC returns the VPC a VPC endpoint is in, and whether the

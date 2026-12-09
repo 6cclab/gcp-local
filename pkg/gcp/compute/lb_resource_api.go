@@ -3,7 +3,7 @@ package compute
 import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"context"
-	"gcp-local/pkg/gcp/rest"
+	"github.com/6cclab/stackyard/pkg/gcp/rest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"

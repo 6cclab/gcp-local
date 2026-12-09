@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/gcp/iamcondition"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcondition"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 )

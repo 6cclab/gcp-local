@@ -24,7 +24,7 @@ import (
 
 	ggcr "github.com/google/go-containerregistry/pkg/registry"
 
-	"gcp-local/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
 )
 
 func image(t *testing.T, content string) v1.Image {

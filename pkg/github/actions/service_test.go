@@ -18,8 +18,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/github/expr"
 )
 
 // fakeRunner stands in for GitHub's runner: it reads the JIT config from

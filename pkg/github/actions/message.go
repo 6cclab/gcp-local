@@ -14,8 +14,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"gcp-local/pkg/github/expr"
-	"gcp-local/pkg/github/workflow"
+	"github.com/6cclab/stackyard/pkg/github/expr"
+	"github.com/6cclab/stackyard/pkg/github/workflow"
 )
 
 // The runner's wire format is in actions/runner's src/Sdk (AgentJobRequestMessage,

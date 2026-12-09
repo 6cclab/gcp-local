@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/billing/meter"
+	"github.com/6cclab/stackyard/pkg/gcp/billing/meter"
 )
 
 type skuPrice struct {

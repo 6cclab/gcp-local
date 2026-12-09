@@ -1,6 +1,6 @@
 // Package iac renders the Terraform/OpenTofu override that points a config's
 // AWS provider at aws-local. The command that runs Terraform with it is
-// `aws-local terraform`.
+// `stackyard aws terraform`.
 //
 // The endpoint itself comes from AWS_ENDPOINT_URL, which the provider reads
 // for every service, so the override names no endpoints: listing the

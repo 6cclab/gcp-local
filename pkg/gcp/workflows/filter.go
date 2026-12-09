@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
 )
 
 var workflowFilterSchema = secretmanager.Schema{

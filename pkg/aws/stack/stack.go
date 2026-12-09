@@ -19,10 +19,10 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/edge"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/edge"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // Stack is the running services.

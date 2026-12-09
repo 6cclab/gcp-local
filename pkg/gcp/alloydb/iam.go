@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"gcp-local/pkg/containers/dbserver"
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 )
 
 const iamRoleComment = "gcp-local:alloydb-iam"

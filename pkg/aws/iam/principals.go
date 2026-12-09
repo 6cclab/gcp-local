@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Roles, users and groups all take managed and inline policies. Their

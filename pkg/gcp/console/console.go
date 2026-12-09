@@ -16,9 +16,9 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/console"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/iac"
+	"github.com/6cclab/stackyard/pkg/console"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/iac"
 )
 
 // Prefix is where the console is served.
@@ -34,7 +34,7 @@ var catalogJSON []byte
 type Console struct {
 	StateDir       string
 	DefaultProject string
-	// Home is gcp-local's home directory, where `gcp-local terraform`
+	// Home is gcp-local's home directory, where `stackyard gcp terraform`
 	// records the configurations it runs.
 	Home string
 	// URLs maps each running service to its base URL (http://host:port).

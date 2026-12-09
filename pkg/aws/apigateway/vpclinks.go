@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // REST VPC links and client certificates. A VPC link is stored and AVAILABLE

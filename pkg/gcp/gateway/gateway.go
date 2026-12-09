@@ -1,5 +1,5 @@
 // Package gateway answers the Google APIs gcp-local doesn't run as a full
-// service. `gcp-local terraform` points every such API at
+// service. `stackyard gcp terraform` points every such API at
 // http://<gateway>/<api>/v1/, where <api> is the provider setting's name
 // without "_custom_endpoint". The gateway serves Resource Manager projects,
 // project IAM policies and mounted APIs. Unsupported calls return 501, so a
@@ -25,10 +25,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/hierarchy"
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/iampolicy"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/hierarchy"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/iampolicy"
 )
 
 // Gateway serves the gateway port.
@@ -68,7 +68,7 @@ func (g *Gateway) SetHierarchy(store *hierarchy.Store) {
 	}
 }
 
-// Mount serves an API at /<api>/, the path `gcp-local terraform` points
+// Mount serves an API at /<api>/, the path `stackyard gcp terraform` points
 // its endpoint setting at, with the /<api> prefix removed: an API small
 // enough not to need a port of its own.
 func (g *Gateway) Mount(api string, h http.Handler) {
@@ -303,7 +303,7 @@ func (g *Gateway) db(project string) (*sql.DB, error) {
 }
 
 // refuseProxy answers a request sent to the gateway as an HTTP proxy.
-// `gcp-local terraform` sets HTTPS_PROXY to the gateway, so any call that
+// `stackyard gcp terraform` sets HTTPS_PROXY to the gateway, so any call that
 // would leave the machine (an aliased provider block the override doesn't
 // reach, a token exchange, a remote state read) fails here instead of reaching
 // real Google Cloud. Go reports a refused CONNECT by its status text, so the

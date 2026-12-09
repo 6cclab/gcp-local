@@ -24,7 +24,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/metric"
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 const prometheusPath = "/location/global/prometheus/api/v1/"

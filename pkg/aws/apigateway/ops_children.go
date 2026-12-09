@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // child is a kind of thing that lives inside a REST API's document and has

@@ -3,9 +3,9 @@ package stack_test
 import (
 	"testing"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/route53"
-	"gcp-local/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/route53"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"

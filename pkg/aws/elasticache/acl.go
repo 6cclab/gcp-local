@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/containers/cacheserver"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/containers/cacheserver"
 )
 
 func aclGroups(r *resource) []string {

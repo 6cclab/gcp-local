@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"time"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func init() {

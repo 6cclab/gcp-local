@@ -6,8 +6,8 @@ import (
 	"encoding/xml"
 	"fmt"
 
-	"gcp-local/pkg/aws/cloudformation/template"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 type bucketConfig struct{ op, root string }

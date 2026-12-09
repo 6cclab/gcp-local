@@ -1,5 +1,5 @@
 # An ordinary GCP config for Cloud Run functions: nothing in it knows
-# about gcp-local. `gcp-local terraform apply` builds and deploys them
+# about gcp-local. `stackyard gcp terraform apply` builds and deploys them
 # into the emulator (with Docker).
 
 terraform {

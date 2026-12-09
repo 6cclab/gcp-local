@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	signature "gcp-local/pkg/aws/sigv4"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	signature "github.com/6cclab/stackyard/pkg/aws/sigv4"
 )
 
 func (e *Edge) VerifySignatures(clock func() time.Time) {

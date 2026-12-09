@@ -1,8 +1,8 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/s3"
-	"gcp-local/pkg/aws/s3tables"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/s3tables"
 )
 
 func init() {

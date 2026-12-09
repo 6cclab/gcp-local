@@ -1,21 +1,28 @@
-# gcp-local
+# stackyard
 
-Cloud services on your machine, for development and tests. One Go module builds three binaries:
+Cloud services on your machine, for development and tests. One binary, `stackyard`, runs three
+clouds, each under its own subcommand:
 
-- **gcp-local**: Google Cloud services, one port each from 9000, state under `~/.gcp-local`.
-- **aws-local**: AWS services on one edge port, 4566 (`docs/aws-local.md`).
-- **github-local**: runs a repository's GitHub Actions workflows on GitHub's own runner in Docker,
-  port 9900 (`docs/github-local.md`).
+- **gcp-local** (`stackyard gcp`): Google Cloud services, one port each from 9000, state under
+  `~/.gcp-local`.
+- **aws-local** (`stackyard aws`): AWS services on one edge port, 4566 (`docs/aws-local.md`).
+- **github-local** (`stackyard github`): runs a repository's GitHub Actions workflows on GitHub's
+  own runner in Docker, port 9900 (`docs/github-local.md`).
 
-All three serve the same console. The repo is `6cclab/gcp-local` on GitHub, mirrored to GitLab
-(`.github/workflows/mirror-gitlab.yml`). The checkout folder and the MCP server are named
-local-stack; the project isn't. README.md is the user guide. BRIEF.md is the design brief and
+`stackyard start`, `stop` and `status` act on the clouds turned on in `~/.stackyard/config.json`
+(only gcp by default; `stackyard config clouds`). Each cloud keeps its own env vars
+(`GCP_LOCAL_*`), home and console URL (`/_gcp-local/`); those name the cloud, not the project.
+
+All three serve the same console. The repo is `6cclab/stackyard` on GitHub (it was
+`6cclab/gcp-local`), mirrored to GitLab (`.github/workflows/mirror-gitlab.yml`). The checkout
+folder and the MCP server are named local-stack; the project isn't. README.md is the user guide. BRIEF.md is the design brief and
 roadmap, and lists per service what's built and what isn't.
 
 ## Layout
 
 ```
-cmd/gcp-local, cmd/aws-local, cmd/github-local   the commands; IaC acceptance tests in cmd/*/terraform*_test.go
+cmd/stackyard            the binary: start, stop, status, config; each cloud's commands below it
+cmd/stackyard/gcp, /aws, /github   each cloud's commands; IaC acceptance tests in terraform*_test.go
 pkg/gcp/<service>       gcp-local's services; gcplocal/ is its config, ports and run state
 pkg/aws/<service>       aws-local's services; stack/ wires them, edge/ routes requests, awstest/ for tests
 pkg/github              github-local: actions/ (the service the runner talks to), expr/, workflow/, githublocal/
@@ -32,8 +39,8 @@ examples/gcp, examples/aws   Terraform (and Firebase) examples, run by the accep
 
 ```sh
 go test ./...                                    # everything except Docker and IaC (about a minute)
-GCP_LOCAL_DOCKER_TESTS=1 go test -run X ./cmd/gcp-local   # real emulators and containers (minutes)
-GCP_LOCAL_IAC_TESTS=1 go test -timeout 60m ./cmd/gcp-local   # Terraform and OpenTofu acceptance, one binary
+STACKYARD_DOCKER_TESTS=1 go test -run X ./cmd/stackyard/gcp   # real emulators and containers (minutes)
+STACKYARD_IAC_TESTS=1 go test -timeout 60m ./cmd/stackyard/gcp   # Terraform and OpenTofu acceptance, one binary
 TEST_EXAMPLES=storage,pubsub ...                 # gcp-local acceptance: only these examples
 TEST_PORT_OFFSET=1 ...                           # a second copy of any suite, on other ports
 gofmt -l cmd pkg && go vet ./...
@@ -61,8 +68,8 @@ local run is the only check, so run it.
 - **Time is injected.** Services take `now func() time.Time` (or `stack.Options.Now`); tests step a
   fake clock (`awstest.Clock` for aws; a small clock type per gcp package). Don't add sleeps to wait
   on a service's timers.
-- **Docker and IaC tests skip by default.** Each checks its own variable (`GCP_LOCAL_DOCKER_TESTS`,
-  `GCP_LOCAL_IAC_TESTS`) and calls `t.Skip`. Docker tests live in `*_docker_test.go` or the e2e files.
+- **Docker and IaC tests skip by default.** Each checks its own variable (`STACKYARD_DOCKER_TESTS`,
+  `STACKYARD_IAC_TESTS`) and calls `t.Skip`. Docker tests live in `*_docker_test.go` or the e2e files.
 - **Pure Go.** `CGO_ENABLED=0` everywhere (SQLite is `modernc.org/sqlite`). Prefer a pure-Go library
   to one that needs a C compiler.
 - **The console is embedded from `pkg/console/dist`**, so `go build` needs no Node. A change under

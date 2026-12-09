@@ -1,7 +1,7 @@
 package gateway
 
 // The resource hierarchy against Google's own API clients (Resource Manager
-// v1 and v3, Cloud Identity v1), served by the gateway as `gcp-local start`
+// v1 and v3, Cloud Identity v1), served by the gateway as `stackyard gcp start`
 // serves it.
 
 import (
@@ -19,8 +19,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/hierarchy"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/hierarchy"
 )
 
 const testOrg = "123456789012"

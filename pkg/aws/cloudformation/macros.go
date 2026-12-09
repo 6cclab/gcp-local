@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/cloudformation/template"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // Macros. An AWS::CloudFormation::Macro resource registers a Lambda function

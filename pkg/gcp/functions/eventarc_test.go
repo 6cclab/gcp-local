@@ -13,9 +13,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/eventarc"
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/run"
+	"github.com/6cclab/stackyard/pkg/gcp/eventarc"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/run"
 )
 
 func TestManagedDatastoreTrigger(t *testing.T) {

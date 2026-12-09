@@ -11,28 +11,21 @@ local actions, `run:` steps), but caching, artifacts, matrices and service conta
 
 ## Install
 
-You need Docker. The runner image is about 1.8 GB, and Docker pulls it the first time a job runs.
-
-On macOS or Linux, from the latest release:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --only github
-```
-
-`--with github` installs it alongside gcp-local instead. Or `brew install 6cclab/tap/github-local`.
-The installer is described in [the README](../README.md#install).
-
-To build from source you need Go 1.26 or later:
+github-local is part of stackyard: install it as [the README](../README.md#install) says, then
+turn GitHub on:
 
 ```sh
-git clone https://github.com/6cclab/gcp-local.git && cd gcp-local
-go install ./cmd/github-local
+curl -fsSL https://raw.githubusercontent.com/6cclab/stackyard/main/install.sh | sh
+stackyard config clouds gcp,github     # or just github
 ```
+
+`stackyard github start` also starts it without turning it on. You need Docker. The runner image
+is about 1.8 GB, and Docker pulls it the first time a job runs.
 
 ## Start
 
 ```sh
-github-local start
+stackyard github start
 ```
 
 ```
@@ -43,19 +36,19 @@ github-local is running (pid 4242). Press Ctrl+C to stop.
   Runners  http://host.docker.internal:54212 (from containers)
   Image    ghcr.io/actions/actions-runner:2.338.2
 
-To run a repository's workflows, run `github-local run` in it.
+To run a repository's workflows, run `stackyard github run` in it.
 State: /Users/you/.github-local
 ```
 
-`github-local status` shows whether it's running and its settings, and exits with status 3 when it
-isn't running. `github-local stop` stops it, and the runner containers of any job still running.
+`stackyard github status` shows whether it's running and its settings, and exits with status 3 when it
+isn't running. `stackyard github stop` stops it, and the runner containers of any job still running.
 
 ## Run a repository's workflows
 
 In a repository with workflows in `.github/workflows`:
 
 ```sh
-github-local run
+stackyard github run
 ```
 
 That runs the workflows a push to the current branch would start, and prints their jobs' logs as
@@ -81,7 +74,7 @@ It exits with status 0 when every run succeeded, and 1 otherwise.
   anything runs.
 - `--workflow ci.yml` runs only that workflow (its file name or its `name:`).
 - `--ref feature/x` runs for another branch than the current one.
-- `github-local run path/to/repo` runs another directory's workflows.
+- `stackyard github run path/to/repo` runs another directory's workflows.
 
 Ctrl-C cancels the runs and keeps printing until they've stopped. Press it again to stop following;
 the runs still stop.
@@ -189,7 +182,7 @@ still there after a restart. A run that was still going when github-local stoppe
 
 ## How it works
 
-`github-local start` serves two listeners: the API on `localhost`, and the endpoints runners call, on
+`stackyard github start` serves two listeners: the API on `localhost`, and the endpoints runners call, on
 an address containers reach as `host.docker.internal` (loopback with Docker Desktop and OrbStack, the
 Docker bridge's gateway on Linux). For each job that's ready, it starts a container of the runner
 image with `run.sh --jitconfig`: a just-in-time config, as GitHub gives to ephemeral runners, so the

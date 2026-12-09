@@ -22,10 +22,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/stackops"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/stackops"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 type fixture struct {
@@ -157,10 +157,10 @@ func TestNothingRunning(t *testing.T) {
 	f := newFixture(t, nil)
 	var status map[string]map[string]any
 	json.Unmarshal([]byte(f.ok("status", nil)), &status)
-	if status["gcp"]["running"] != false || status["gcp"]["start"] != "gcp-local start" || status["gcp"]["default_project"] != "test-project" {
+	if status["gcp"]["running"] != false || status["gcp"]["start"] != "stackyard gcp start" || status["gcp"]["default_project"] != "test-project" {
 		t.Errorf("gcp status: %v", status["gcp"])
 	}
-	if status["aws"]["running"] != false || status["aws"]["start"] != "aws-local start" || status["aws"]["default_account"] != "000000000000" || status["aws"]["default_region"] != "us-east-1" {
+	if status["aws"]["running"] != false || status["aws"]["start"] != "stackyard aws start" || status["aws"]["default_account"] != "000000000000" || status["aws"]["default_region"] != "us-east-1" {
 		t.Errorf("aws status: %v", status["aws"])
 	}
 
@@ -174,8 +174,8 @@ func TestNothingRunning(t *testing.T) {
 		}
 	}
 
-	f.fails("resources", map[string]any{"cloud": "gcp"}, "gcp-local isn't running. Start it with `gcp-local start`.")
-	f.fails("resources", map[string]any{"cloud": "aws"}, "aws-local isn't running. Start it with `aws-local start`.")
+	f.fails("resources", map[string]any{"cloud": "gcp"}, "gcp-local isn't running. Start it with `stackyard gcp start`.")
+	f.fails("resources", map[string]any{"cloud": "aws"}, "aws-local isn't running. Start it with `stackyard aws start`.")
 	f.fails("read_logs", map[string]any{"cloud": "aws"}, "aws-local isn't running")
 	f.fails("read_outbox", map[string]any{"cloud": "aws"}, "aws-local isn't running")
 	f.fails("env", map[string]any{"cloud": "gcp"}, "gcp-local isn't running")
@@ -193,8 +193,8 @@ func TestNothingRunning(t *testing.T) {
 
 	// Without gcp-local's own code (aws-local's server), gcp operations
 	// need gcp-local running.
-	f.fails("reset", map[string]any{"cloud": "gcp"}, "gcp-local isn't running. From aws-local, resets and snapshots go through a running gcp-local. Start it with `gcp-local start`, or run `gcp-local reset --project test-project` yourself.")
-	f.fails("snapshot_save", map[string]any{"name": "base"}, "or run `gcp-local snapshot save base --project test-project` yourself.")
+	f.fails("reset", map[string]any{"cloud": "gcp"}, "gcp-local isn't running. From aws-local, resets and snapshots go through a running gcp-local. Start it with `stackyard gcp start`, or run `stackyard gcp reset --project test-project` yourself.")
+	f.fails("snapshot_save", map[string]any{"name": "base"}, "or run `stackyard gcp snapshot save base --project test-project` yourself.")
 	if out := f.ok("snapshot_list", nil); !strings.Contains(out, `"snapshots": []`) {
 		t.Errorf("snapshot_list: %s", out)
 	}
@@ -311,7 +311,7 @@ func TestAWSRunning(t *testing.T) {
 	if out := f.ok("env", map[string]any{"cloud": "aws"}); !strings.Contains(out, "export AWS_ENDPOINT_URL='"+edge+"'") || !strings.Contains(out, "export AWS_REGION='us-east-1'") {
 		t.Errorf("env:\n%s", out)
 	}
-	f.fails("reset", map[string]any{"cloud": "aws"}, fmt.Sprintf("aws-local is running (pid %d). Stop it with `aws-local stop`, then reset", os.Getpid()))
+	f.fails("reset", map[string]any{"cloud": "aws"}, fmt.Sprintf("aws-local is running (pid %d). Stop it with `stackyard aws stop`, then reset", os.Getpid()))
 
 	wantSeen := []string{
 		"POST /_aws-local/api/v1/call/sqs/ListQueues?account=111122223333&region=eu-west-1",

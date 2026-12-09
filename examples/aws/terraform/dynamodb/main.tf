@@ -1,6 +1,6 @@
 # DynamoDB as a team would set it up: an on-demand table with a sort key, a
 # global secondary index, a stream, TTL, point-in-time recovery and tags; a
-# provisioned table; and a seed item. Run it with `aws-local terraform apply`.
+# provisioned table; and a seed item. Run it with `stackyard aws terraform apply`.
 # DynamoDB runs in Docker, so Docker has to be running.
 
 terraform {

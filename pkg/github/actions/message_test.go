@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"gcp-local/pkg/github/workflow"
+	"github.com/6cclab/stackyard/pkg/github/workflow"
 )
 
 func testWorkflow(t *testing.T, src string) *workflow.Workflow {

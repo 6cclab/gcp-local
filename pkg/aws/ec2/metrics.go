@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 func (s *Service) SetMetricSink(sink awslocal.MetricSink) { s.metricSink = sink }

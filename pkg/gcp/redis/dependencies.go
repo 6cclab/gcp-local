@@ -8,7 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/kms"
+	"github.com/6cclab/stackyard/pkg/gcp/kms"
 )
 
 type KeyChecker interface {

@@ -15,15 +15,15 @@ import (
 	sdk "github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/cacheserver"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/cacheserver"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 func dockerEnv(t *testing.T) clientEnv {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run actual cache containers")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run actual cache containers")
 	}
 	docker := &containers.Docker{}
 	e := start(t, docker, nil)

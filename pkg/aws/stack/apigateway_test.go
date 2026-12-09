@@ -11,7 +11,7 @@ import (
 	apigw "github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 
-	"gcp-local/pkg/aws/stack"
+	"github.com/6cclab/stackyard/pkg/aws/stack"
 )
 
 // API Gateway is wired into the edge: the control plane answers signed

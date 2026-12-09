@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // migrations is the schema for what aws-local keeps beside DynamoDB Local's

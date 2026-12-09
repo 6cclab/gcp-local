@@ -3,7 +3,7 @@ package functions
 import (
 	"crypto/sha256"
 	"fmt"
-	"gcp-local/pkg/gcp/run"
+	"github.com/6cclab/stackyard/pkg/gcp/run"
 	"net/http"
 	"strings"
 )

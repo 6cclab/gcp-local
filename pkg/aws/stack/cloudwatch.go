@@ -1,10 +1,10 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 
-	"gcp-local/pkg/aws/cloudwatch"
-	"gcp-local/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/cloudwatch"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
 )
 
 func init() {

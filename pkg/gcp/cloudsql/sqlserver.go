@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 )
 
 var sqlServerEngine = engine{name: "sqlserver", port: "1433"}

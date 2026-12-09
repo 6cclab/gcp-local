@@ -12,9 +12,9 @@ import (
 
 	"cloud.google.com/go/workflows/executions/apiv1/executionspb"
 
-	"gcp-local/pkg/gcp/pubsub"
-	"gcp-local/pkg/gcp/secretmanager"
-	"gcp-local/pkg/gcp/storage"
+	"github.com/6cclab/stackyard/pkg/gcp/pubsub"
+	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
+	"github.com/6cclab/stackyard/pkg/gcp/storage"
 )
 
 type seen struct{ method, uri, body, contentType string }

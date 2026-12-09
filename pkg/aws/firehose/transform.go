@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 type lambdaProcessor struct {

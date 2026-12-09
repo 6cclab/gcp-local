@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/gcp/iamcheck"
-	"gcp-local/pkg/gcp/postgres"
+	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
+	"github.com/6cclab/stackyard/pkg/gcp/postgres"
 )
 
 func (s *Service) ExecuteSql(ctx context.Context, r *alloydbpb.ExecuteSqlRequest) (*alloydbpb.ExecuteSqlResponse, error) {

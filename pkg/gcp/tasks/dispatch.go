@@ -6,7 +6,7 @@ package tasks
 import (
 	"bytes"
 	"context"
-	"gcp-local/pkg/gcp/delivery"
+	"github.com/6cclab/stackyard/pkg/gcp/delivery"
 	"io"
 	"net/http"
 	"net/url"

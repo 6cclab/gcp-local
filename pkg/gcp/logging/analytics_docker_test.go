@@ -17,12 +17,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/bigquery"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 )
 
 func TestClientLogAnalytics(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
 		t.Skip("needs the BigQuery emulator in Docker")
 	}
 	e := newEnv(t)

@@ -3,7 +3,7 @@
 // with only one running, both say so and show what starts the other.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, openSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { envFor, ports } from "./setup";
 
@@ -51,8 +51,8 @@ test("says the other cloud isn't running, and how to start it", async ({ page })
   const dir = join(process.env.E2E_DIR!, `alone-${test.info().repeatEachIndex}`);
   mkdirSync(dir, { recursive: true });
   const port = ports().extra + test.info().repeatEachIndex;
-  // gcp-local on its PATH: the picker lists a stopped cloud only when it's installed.
-  const env = { ...envFor(process.env.E2E_DIR!), GCP_LOCAL_HOME: join(dir, "gcp"), AWS_LOCAL_HOME: join(dir, "aws"), AWS_LOCAL_PORT: String(port), PATH: `${process.env.E2E_DIR}${delimiter}${process.env.PATH}` };
+  // gcp is turned on (the default), so the picker lists it while it's stopped.
+  const env = { ...envFor(process.env.E2E_DIR!), STACKYARD_HOME: join(dir, "stackyard"), GCP_LOCAL_HOME: join(dir, "gcp"), AWS_LOCAL_HOME: join(dir, "aws"), AWS_LOCAL_PORT: String(port) };
   const bin = join(process.env.E2E_DIR!, "aws-local");
   const log = openSync(join(dir, "aws.log"), "w");
   const server = spawn(bin, ["start"], { env, stdio: ["ignore", log, log], detached: true });
@@ -65,13 +65,13 @@ test("says the other cloud isn't running, and how to start it", async ({ page })
     await page.getByRole("button", { name: "Cloud" }).click();
     const gcp = page.getByRole("menuitem", { name: /GCP/ });
     await expect(gcp).toContainText("not running");
-    await expect(gcp).toContainText("gcp-local start");
+    await expect(gcp).toContainText("stackyard gcp start");
     await expect(gcp).toHaveAttribute("aria-disabled", "true");
     // The picker page says the same.
     await page.goto(base + "/");
     const group = page.getByRole("region", { name: "GCP" });
     await expect(group).toContainText("gcp-local isn't running");
-    await expect(group.getByRole("button", { name: "Copy gcp-local start" })).toBeVisible();
+    await expect(group.getByRole("button", { name: "Copy stackyard gcp start" })).toBeVisible();
   } finally {
     execFileSync(bin, ["stop"], { env, stdio: "inherit" });
   }

@@ -5,11 +5,11 @@ tools: Bash, Read, Grep, Glob
 color: orange
 ---
 
-You triage failed runs of the IaC acceptance test in the gcp-local repo (`6cclab/gcp-local`). The test
+You triage failed runs of the IaC acceptance test in the stackyard repo (`6cclab/stackyard`). The test
 applies every Terraform example under `examples/gcp/terraform` and `examples/aws/terraform` with the
 real providers, under Terraform and OpenTofu, against gcp-local and aws-local: apply, a second plan
 that must show no changes, imports that must match, destroy that must leave nothing. The tests are
-`TestIaCAcceptance` in `cmd/gcp-local/terraform_test.go` and `cmd/aws-local/terraform_test.go`;
+`TestIaCAcceptance` in `cmd/stackyard/gcp/terraform_test.go` and `cmd/stackyard/aws/terraform_test.go`;
 each example's checks are in its `terraform_<name>_test.go`. Read `.claude/rules/acceptance.md`
 first.
 
@@ -46,8 +46,8 @@ first.
 - Code: <file:line of the handler or test, if found>
 - Not run after it: <examples skipped in the lane, or none>
 - New since: <first failing run id, or "also failed in <id>">
-- Reproduce: TEST_EXAMPLES=<dir> GCP_LOCAL_IAC_TESTS=1 go test -count=1 -timeout 30m -run '^TestIaCAcceptance$' ./cmd/gcp-local
-  (aws-local: GCP_LOCAL_IAC_TESTS=1 go test -count=1 -timeout 30m -run '^TestIaCAcceptance$/^<tool>$/^<dir>$' ./cmd/aws-local)
+- Reproduce: TEST_EXAMPLES=<dir> STACKYARD_IAC_TESTS=1 go test -count=1 -timeout 30m -run '^TestIaCAcceptance$' ./cmd/stackyard/gcp
+  (aws-local: STACKYARD_IAC_TESTS=1 go test -count=1 -timeout 30m -run '^TestIaCAcceptance$/^<tool>$/^<dir>$' ./cmd/stackyard/aws)
 ```
 
 Quote what you saw. If you couldn't find the cause, say so and give the log lines you'd look at next;

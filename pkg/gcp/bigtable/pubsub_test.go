@@ -12,7 +12,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/api/bigtableadmin/v2"
 
-	"gcp-local/pkg/gcp/pubsub"
+	"github.com/6cclab/stackyard/pkg/gcp/pubsub"
 )
 
 type observedBigtable struct {

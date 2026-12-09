@@ -27,9 +27,9 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
-	"gcp-local/pkg/gcp/certmanager"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/gcp/certmanager"
 )
 
 func addLB(t *testing.T, s *Service, m *computepb.UrlMap, certs ...string) string {

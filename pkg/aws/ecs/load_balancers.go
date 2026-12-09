@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) syncTaskTargets(ctx context.Context, caller protocol.Caller, state *regionState, task *taskRecord, now time.Time) {

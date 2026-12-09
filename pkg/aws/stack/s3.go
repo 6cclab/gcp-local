@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/s3"
+import "github.com/6cclab/stackyard/pkg/aws/s3"
 
 func init() {
 	register("s3", 20, func(s *Stack) error {

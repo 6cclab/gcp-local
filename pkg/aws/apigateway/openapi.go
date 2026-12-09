@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/aws/apigateway/internal/gateway"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway/internal/gateway"
 )
 
 // parseOpenAPI reads an OpenAPI 3 or Swagger 2 document, as JSON or YAML.

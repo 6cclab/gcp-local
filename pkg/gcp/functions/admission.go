@@ -9,8 +9,8 @@ import (
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 func functionLimits(sc *functionspb.ServiceConfig) (int64, string, error) {

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func TestParseRef(t *testing.T) {

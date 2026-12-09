@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strconv"
 
-	"gcp-local/pkg/console"
+	"github.com/6cclab/stackyard/pkg/console"
 )
 
 // LogEntry is one event of a log group, as the Logs page lists it.

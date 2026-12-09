@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // OperationIdentity contains identity and policy metadata, without credentials.

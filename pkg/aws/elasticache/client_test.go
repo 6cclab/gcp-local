@@ -12,11 +12,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/elasticache"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/cacheserver"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/elasticache"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/cacheserver"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 type clientEnv struct {

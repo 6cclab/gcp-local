@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) call(ctx context.Context, sc scope, action string, in fields) (fields, error) {

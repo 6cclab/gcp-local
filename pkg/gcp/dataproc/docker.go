@@ -18,8 +18,8 @@ import (
 	"time"
 
 	pb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 const sparkImage = "apache/spark:4.0.2-scala2.13-java17-python3-ubuntu"

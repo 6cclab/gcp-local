@@ -18,7 +18,7 @@ import (
 	core "k8s.io/api/core/v1"
 	networking "k8s.io/api/networking/v1"
 
-	"gcp-local/pkg/gcp/compute"
+	"github.com/6cclab/stackyard/pkg/gcp/compute"
 )
 
 const ingressLabel = "gcp-local.gke-ingress"

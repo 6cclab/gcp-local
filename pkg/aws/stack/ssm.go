@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/ec2"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/s3"
-	"gcp-local/pkg/aws/ssm"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/ec2"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/ssm"
 )
 
 func init() {

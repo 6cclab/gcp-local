@@ -21,10 +21,10 @@ import (
 	"sort"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iac"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/console"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iac"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/console"
 )
 
 // Prefix is where the console is served.
@@ -47,7 +47,7 @@ type Console struct {
 	Services []string
 	// URL is the edge's address, once it listens.
 	URL func() string
-	// StateDir holds the accounts; Home is where `aws-local terraform`
+	// StateDir holds the accounts; Home is where `stackyard aws terraform`
 	// records the configurations it runs.
 	StateDir, Home string
 	DefaultRegion  string

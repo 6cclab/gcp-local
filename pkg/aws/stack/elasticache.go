@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/elasticache"
+import "github.com/6cclab/stackyard/pkg/aws/elasticache"
 
 func init() {
 	register("elasticache", 65, func(s *Stack) error {

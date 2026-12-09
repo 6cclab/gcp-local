@@ -1,6 +1,6 @@
 package stack
 
-import "gcp-local/pkg/aws/dynamodb"
+import "github.com/6cclab/stackyard/pkg/aws/dynamodb"
 
 func init() {
 	register("dynamodb", 40, func(s *Stack) error {

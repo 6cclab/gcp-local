@@ -4,7 +4,7 @@ package firestore
 // container runtime: it answers the emulator's own API (export, import,
 // triggers, clearing data) and a small part of Firestore's gRPC API, enough
 // for the real client library to pass through the proxy. The real emulator
-// is tested by docker_test.go with GCP_LOCAL_DOCKER_TESTS=1.
+// is tested by docker_test.go with STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -35,8 +35,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 // fakeEmulator records what gcp-local asks of the emulator.

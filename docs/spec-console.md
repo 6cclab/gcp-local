@@ -29,10 +29,10 @@ browser ── /_gcp-local/            SPA (static files embedded in the binary)
   rule, and nothing the UI does can put a resource in a state the API couldn't.
 - **The API adds only what GCP's APIs don't have:**
   - `GET services`: name, port, URL and status of each running service (from the run state and each
-    server's health endpoint, as `gcp-local status` does).
+    server's health endpoint, as `stackyard gcp status` does).
   - `GET projects`: the projects that have state, and the default one.
   - `GET clouds`: the consoles (`gcp`, `aws`, `github`), for the top bar's Cloud menu and the picker page,
-    leaving out one that isn't running and whose command isn't on PATH:
+    leaving out one that isn't running and isn't turned on (`stackyard config clouds`):
     `name`, `title`, `current` (the console that answered), `running`, `url` and `command` (what
     starts it). A running cloud also has `scopes`, where its console can open: for this console, its
     own list (GCP's `projects` and `default`, AWS's `accounts`, `defaultAccount` and
@@ -59,7 +59,7 @@ browser ── /_gcp-local/            SPA (static files embedded in the binary)
     `TestConsoleCatalogListsAreServed` against a running stack. The discovery documents have the
     field docs the proto descriptors lack, and one source serves every API, hand-written or not.
   - `GET terraform`: which resources Terraform manages, with their address
-    (`google_pubsub_subscription.fulfilment`) and config directory. `gcp-local terraform` and
+    (`google_pubsub_subscription.fulfilment`) and config directory. `stackyard gcp terraform` and
     `tofu` record each directory they run in (`~/.gcp-local/terraform-dirs.json`); the API reads
     `gcp-local.tfstate` in each and matches resources by their GCP id.
   - Invoking needs no endpoint of its own: an event goes, through the proxy, to the function's
@@ -121,7 +121,7 @@ At the lowest level that catches each bug (`rules/testing.md`):
   them.
 - **SPA unit tests** (Vitest): pure logic only: catalog to table columns, schema validation, the
   Terraform diff and HCL snippet, filter building.
-- **Browser tests** (Playwright, against a real `gcp-local start`): one per core flow, checking the
+- **Browser tests** (Playwright, against a real `stackyard gcp start`): one per core flow, checking the
   parts are wired together: open a resource list and a resource; edit and save through the generic
   editor, including the Terraform warning; create a bucket and upload an object; invoke a function and
   see its log entry. Waits are on what appears, never on time.

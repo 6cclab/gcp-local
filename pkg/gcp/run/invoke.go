@@ -15,9 +15,9 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 // maxRequestBytes caps a request body, as Cloud Run does (32 MiB).

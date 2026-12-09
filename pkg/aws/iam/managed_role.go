@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 // ManagedRole describes an IAM role maintained by another local AWS service.

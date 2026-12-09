@@ -1,7 +1,7 @@
 package database
 
 // Against the real emulator in Docker: runs only with
-// GCP_LOCAL_DOCKER_TESTS=1. The first run downloads the emulator jar.
+// STACKYARD_DOCKER_TESTS=1. The first run downloads the emulator jar.
 
 import (
 	"bufio"
@@ -17,12 +17,12 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func TestDockerEmulator(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	dir := t.TempDir()
 	newProject(t, dir, "my-project")

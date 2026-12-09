@@ -20,7 +20,7 @@ import (
 	"cloud.google.com/go/redis/apiv1/redispb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func usesTLS(inst *redispb.Instance) bool {

@@ -2,7 +2,7 @@ package artifactregistry
 
 // The real tools, in their official images, against the registry: npm
 // publish and npm install, and pip install. Skipped unless
-// GCP_LOCAL_DOCKER_TESTS=1.
+// STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"archive/zip"
@@ -14,7 +14,7 @@ import (
 
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 
-	"gcp-local/pkg/registry/registrytest"
+	"github.com/6cclab/stackyard/pkg/registry/registrytest"
 )
 
 // listenOnAll serves the environment's registry on every interface, so a

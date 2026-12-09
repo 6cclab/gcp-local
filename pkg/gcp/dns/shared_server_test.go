@@ -1,6 +1,6 @@
 package dns
 
-import "gcp-local/pkg/local/dnsserver"
+import "github.com/6cclab/stackyard/pkg/local/dnsserver"
 
 const maxCNAMEChain = dnsserver.MaxCNAMEChain
 

@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/cloudwatch"
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/aws/scheduler"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/cloudwatch"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/scheduler"
 )
 
 func init() {

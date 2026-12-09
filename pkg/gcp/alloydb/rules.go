@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 var (
@@ -131,7 +131,7 @@ var versions = []struct {
 // default for an existing Terraform configuration.
 const defaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
 
-// PullImages are the images `gcp-local pull` fetches ahead of time.
+// PullImages are the images `stackyard gcp pull` fetches ahead of time.
 var PullImages = func() []string {
 	var out []string
 	for _, v := range versions {

@@ -3,7 +3,7 @@ package stack_test
 import (
 	"testing"
 
-	"gcp-local/pkg/aws/stack/authorization"
+	"github.com/6cclab/stackyard/pkg/aws/stack/authorization"
 )
 
 func TestIAMOperationCoverage(t *testing.T) {

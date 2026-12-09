@@ -12,13 +12,13 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 func dockerLBGroup(t *testing.T) (vmClientEnv, string) {
 	t.Helper()
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("set GCP_LOCAL_DOCKER_TESTS=1 to run Compute VMs in Docker")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("set STACKYARD_DOCKER_TESTS=1 to run Compute VMs in Docker")
 	}
 	docker := &containers.Docker{}
 	if err := docker.Available(t.Context()); err != nil {

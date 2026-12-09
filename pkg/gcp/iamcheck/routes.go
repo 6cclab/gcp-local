@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/gcp/bqauth"
-	"gcp-local/pkg/gcp/bqsql"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/bqsql"
 )
 
 // Hand-written REST APIs: Cloud DNS and BigQuery. Their routes aren't proto

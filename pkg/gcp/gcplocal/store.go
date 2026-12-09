@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // ProjectDBFile is the SQLite database inside each project's state directory.

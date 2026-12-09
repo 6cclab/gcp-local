@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // DBs opens each account's database once for a service and applies the

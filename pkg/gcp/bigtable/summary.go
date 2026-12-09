@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // Emulator states, for the console.

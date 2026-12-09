@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
 )
 
 const (

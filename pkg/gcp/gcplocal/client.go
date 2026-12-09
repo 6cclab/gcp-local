@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // GcloudTokenFile is the access token gcloud is given: a placeholder, so
@@ -55,7 +55,7 @@ func WriteGcloudToken() error {
 	return os.WriteFile(filepath.Join(Home(), GcloudTokenFile), []byte("gcp-local\n"), 0o600)
 }
 
-// EnvVars are the variables `gcp-local env` sets, as name and value pairs.
+// EnvVars are the variables `stackyard gcp env` sets, as name and value pairs.
 // It refuses a run state that points a service anywhere but this machine.
 func EnvVars(cfg *Config, rs *local.RunState) ([][2]string, error) {
 	if err := CheckLocal(rs); err != nil {

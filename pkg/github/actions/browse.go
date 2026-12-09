@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/github/workflow"
+	"github.com/6cclab/stackyard/pkg/github/workflow"
 )
 
 // Repository is a repository github-local has run workflows from.

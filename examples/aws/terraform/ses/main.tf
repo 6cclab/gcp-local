@@ -72,7 +72,7 @@ resource "aws_sns_topic_subscription" "sms" {
 }
 
 # Receiving mail: aws-local takes mail for verified domains on its SMTP
-# listener (`aws-local status` shows the port) and runs the active rule set.
+# listener (`stackyard aws status` shows the port) and runs the active rule set.
 resource "aws_s3_bucket" "mail" {
   bucket = "inbound-mail"
 }

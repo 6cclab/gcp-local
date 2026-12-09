@@ -3,8 +3,8 @@ package secretsmanager
 import (
 	"context"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) AuthorizationSecret(ctx context.Context, name string) (string, error) {

@@ -7,8 +7,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
-	"gcp-local/pkg/gcp/events"
-	"gcp-local/pkg/gcp/firestore"
+	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/firestore"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // functionName is a parsed "projects/{project}/locations/{location}/functions/{id}".

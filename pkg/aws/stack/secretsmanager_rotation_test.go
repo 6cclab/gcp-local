@@ -11,8 +11,8 @@ import (
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	secretsmanager "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/containerstest"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/containerstest"
 )
 
 // Under IAM enforcement, Secrets Manager can call a rotation function only

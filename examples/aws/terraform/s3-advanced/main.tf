@@ -1,7 +1,7 @@
 # S3's newer features: Intelligent-Tiering archive tiers, an Express One Zone
 # directory bucket, a Multi-Region Access Point over buckets in two Regions, an
 # Object Lambda access point, and an S3 Tables table bucket with a namespace
-# and a table. Run it with `aws-local terraform apply`.
+# and a table. Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

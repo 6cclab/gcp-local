@@ -1,6 +1,6 @@
 package cloudsql
 
-import "gcp-local/pkg/gcp/gcplocal"
+import "github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 
 func privateOnly(sp spec) bool {
 	enabled, ok := path(sp, "settings", "ipConfiguration", "ipv4Enabled").(bool)

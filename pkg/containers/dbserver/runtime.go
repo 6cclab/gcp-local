@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // Container configures persistent storage and the image's bootstrap environment.

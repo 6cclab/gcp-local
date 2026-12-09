@@ -1,7 +1,7 @@
 package firestore
 
 // Against the real emulator in Docker: runs only with
-// GCP_LOCAL_DOCKER_TESTS=1.
+// STACKYARD_DOCKER_TESTS=1.
 
 import (
 	"context"
@@ -20,14 +20,14 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // A TTL sweep deletes through the real emulator, so a delete trigger fires
 // for each expired document.
 func TestDockerEmulatorTTL(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)

@@ -2,7 +2,7 @@
 
 package elbv2
 
-import "gcp-local/pkg/aws/protocol"
+import "github.com/6cclab/stackyard/pkg/aws/protocol"
 
 type Action struct {
 	Type                      *string                          `json:"Type,omitempty"`

@@ -1,7 +1,7 @@
 # Messaging as a team would set it up: an orders queue with a dead-letter
 # queue, a FIFO queue for ordered jobs, and an SNS topic that fans events out
 # to the orders queue through a filter policy. Run it with
-# `aws-local terraform apply`.
+# `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

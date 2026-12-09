@@ -3,7 +3,7 @@
 
 package ec2
 
-import "gcp-local/pkg/aws/protocol"
+import "github.com/6cclab/stackyard/pkg/aws/protocol"
 
 type AcceleratorCount struct {
 	Min *int `json:"Min,omitempty" query:"Min" ec2xml:"min"`

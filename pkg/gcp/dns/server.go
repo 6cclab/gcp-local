@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"gcp-local/pkg/local/dnsserver"
+	"github.com/6cclab/stackyard/pkg/local/dnsserver"
 
 	mdns "github.com/miekg/dns"
 )

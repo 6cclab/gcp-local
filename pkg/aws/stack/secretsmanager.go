@@ -1,8 +1,8 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/secretsmanager"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/secretsmanager"
 )
 
 func init() {

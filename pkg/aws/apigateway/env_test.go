@@ -24,11 +24,11 @@ import (
 	apigwv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/smithy-go"
 
-	"gcp-local/pkg/aws/apigateway"
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/awstest"
-	"gcp-local/pkg/aws/logs"
-	"gcp-local/pkg/aws/sqs"
+	"github.com/6cclab/stackyard/pkg/aws/apigateway"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/awstest"
+	"github.com/6cclab/stackyard/pkg/aws/logs"
+	"github.com/6cclab/stackyard/pkg/aws/sqs"
 )
 
 const account = "000000000000"

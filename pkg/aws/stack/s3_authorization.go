@@ -4,9 +4,9 @@ import (
 	"context"
 	"maps"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/iam/policy"
-	"gcp-local/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/iam/policy"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
 )
 
 func (a iamAuthorization) checkS3(ctx context.Context, req policy.Request, policies policy.Policies, fields map[string]any, apARN string) error {

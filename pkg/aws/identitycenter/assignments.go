@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"gcp-local/pkg/aws/iam"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/iam"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 
 	"github.com/google/uuid"
 )

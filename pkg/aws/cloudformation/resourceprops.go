@@ -4,8 +4,8 @@ import (
 	"maps"
 	"strings"
 
-	"gcp-local/pkg/aws/cloudformation/providers"
-	"gcp-local/pkg/aws/cloudformation/template"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/providers"
+	"github.com/6cclab/stackyard/pkg/aws/cloudformation/template"
 )
 
 func withStackTags(kind string, props providers.Object, inherited []tag) providers.Object {

@@ -11,7 +11,7 @@ import (
 	pb "cloud.google.com/go/billing/budgets/apiv1/budgetspb"
 	"google.golang.org/protobuf/proto"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 const NotificationInterval = 6 * time.Hour

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gcp-local/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 )
 
 // FirebaseHandler answers the Firebase Management API calls firebase-tools

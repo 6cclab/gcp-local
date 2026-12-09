@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // SampleEvery is how often gcp-local samples its containers and state.

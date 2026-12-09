@@ -7,7 +7,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"gcp-local/pkg/gcp/billing/meter"
+	"github.com/6cclab/stackyard/pkg/gcp/billing/meter"
 )
 
 func (s *Service) BillingUsage(project string, start, end time.Time) ([]meter.Usage, error) {

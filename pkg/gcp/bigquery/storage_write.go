@@ -21,7 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"gcp-local/pkg/gcp/bqauth"
+	"github.com/6cclab/stackyard/pkg/gcp/bqauth"
 )
 
 type storageWrite struct {

@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/registry"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/registry"
 )
 
 // Edge routes requests to services.
@@ -305,7 +305,7 @@ func (e *Edge) serveService(w http.ResponseWriter, r *http.Request, service stri
 }
 
 // refuseProxy answers a request sent to the edge as an HTTP proxy.
-// `aws-local terraform` sets HTTPS_PROXY to the edge, so a call that would
+// `stackyard aws terraform` sets HTTPS_PROXY to the edge, so a call that would
 // leave the machine (a provider block the override doesn't reach, a remote
 // state read) fails here instead of reaching AWS. Go reports a refused
 // CONNECT by its status text, so the explanation goes in the status line.

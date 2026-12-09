@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/events"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/events"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 	"github.com/google/uuid"
 )
 

@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 const shardLimit = 1000

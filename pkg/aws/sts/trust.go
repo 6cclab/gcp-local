@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
 )
 
 func (s *Service) webIdentityTrust(ctx context.Context, in *assumeRoleWithWebIdentityInput) (TrustRequest, string, string, string, error) {

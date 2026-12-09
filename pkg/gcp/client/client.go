@@ -25,8 +25,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"gcp-local/pkg/gcp/gcplocal"
-	"gcp-local/pkg/local"
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
+	"github.com/6cclab/stackyard/pkg/local"
 )
 
 // Endpoints are the running gcp-local's services.
@@ -35,9 +35,9 @@ type Endpoints struct {
 	urls    map[string]string // service → http://host:port
 }
 
-var errNotRunning = errors.New("gcp-local isn't running. Start it with `gcp-local start`")
+var errNotRunning = errors.New("gcp-local isn't running. Start it with `stackyard gcp start`")
 
-// SetEndpoints finds the running gcp-local (started by `gcp-local start`
+// SetEndpoints finds the running gcp-local (started by `stackyard gcp start`
 // with the same GCP_LOCAL_HOME) and sets, in this process, the variables
 // the Cloud Storage and Pub/Sub libraries read to find an emulator, plus
 // GOOGLE_CLOUD_PROJECT. Clients created afterwards use gcp-local. For the

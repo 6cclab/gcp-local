@@ -1,10 +1,10 @@
 package stack
 
 import (
-	"gcp-local/pkg/aws/firehose"
-	"gcp-local/pkg/aws/kinesis"
-	"gcp-local/pkg/aws/kms"
-	"gcp-local/pkg/aws/s3"
+	"github.com/6cclab/stackyard/pkg/aws/firehose"
+	"github.com/6cclab/stackyard/pkg/aws/kinesis"
+	"github.com/6cclab/stackyard/pkg/aws/kms"
+	"github.com/6cclab/stackyard/pkg/aws/s3"
 )
 
 func init() {

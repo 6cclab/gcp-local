@@ -1,7 +1,7 @@
 # A user and a virtual MFA device for them. Terraform can create the device and
 # read its seed, but enabling it takes two codes from an authenticator app
 # (`aws iam enable-mfa-device`), so that step stays outside the config.
-# Run it with `aws-local terraform apply`.
+# Run it with `stackyard aws terraform apply`.
 
 terraform {
   required_providers {

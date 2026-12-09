@@ -23,7 +23,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"gcp-local/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/logging"
 )
 
 // The alerting loop, with a clock the tests step: write series with

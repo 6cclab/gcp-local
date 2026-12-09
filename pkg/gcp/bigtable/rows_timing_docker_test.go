@@ -12,15 +12,15 @@ import (
 
 	"cloud.google.com/go/bigtable"
 
-	"gcp-local/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers"
 )
 
 // TestRowsTiming measures saving and loading 10,000 rows (three cells
 // each), and checks they are all there after. It reports the times; it
 // asserts none. Docker only.
 func TestRowsTiming(t *testing.T) {
-	if os.Getenv("GCP_LOCAL_DOCKER_TESTS") != "1" {
-		t.Skip("needs Docker: set GCP_LOCAL_DOCKER_TESTS=1")
+	if os.Getenv("STACKYARD_DOCKER_TESTS") != "1" {
+		t.Skip("needs Docker: set STACKYARD_DOCKER_TESTS=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute) // a backstop
 	defer cancel()

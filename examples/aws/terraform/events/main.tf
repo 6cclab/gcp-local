@@ -2,7 +2,7 @@
 # bus, a rule sends them through an input transformer to a Firehose stream
 # that archives them to S3, a nightly schedule rule pings the same stream,
 # and the app logs to a CloudWatch log group with a metric filter on errors.
-# Run it with `aws-local terraform apply`.
+# Run it with `stackyard aws terraform apply`.
 #
 # The bucket is named by a literal ARN: the stream is created without it.
 

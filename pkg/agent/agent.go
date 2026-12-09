@@ -1,5 +1,5 @@
 // Package agent is the Model Context Protocol server both binaries serve
-// (`gcp-local mcp`, `aws-local mcp`), so a coding agent sees and resets the
+// (`stackyard gcp mcp`, `stackyard aws mcp`), so a coding agent sees and resets the
 // gcp-local and aws-local running on this machine, whichever binary it was
 // registered with. Like the console, it reads each cloud through its run
 // state and its console API, so it works against stacks started by anyone
@@ -33,7 +33,7 @@ func New(gcp *GCP, aws *AWS) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "resources", Description: "What a GCP project or an AWS account and region holds, as JSON. gcp: each service's resources (section narrows it, such as Buckets). aws: how many resources each service holds, or with section set to a service (sqs, dynamodb, lambda…), its resources. Needs that cloud running."}, s.resources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_logs", Description: "Recent log entries, newest first: Cloud Logging for gcp (with a Cloud Logging filter), CloudWatch Logs for aws (with a filter pattern, across log groups or one)."}, s.readLogs)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read_outbox", Description: "Messages the emulators recorded instead of sending, newest first. aws: SES and SNS email, SMS and push, Cognito codes and temporary passwords (filter by service, kind, to). gcp: an alert policy's notifications."}, s.readOutbox)
-	mcp.AddTool(srv, &mcp.Tool{Name: "env", Description: "The shell commands (what `gcp-local env` or `aws-local env` prints) that point clients at that cloud."}, s.env)
+	mcp.AddTool(srv, &mcp.Tool{Name: "env", Description: "The shell commands (what `stackyard gcp env` or `stackyard aws env` prints) that point clients at that cloud."}, s.env)
 	mcp.AddTool(srv, &mcp.Tool{Name: "reset", Description: "Delete all of a GCP project's or an AWS account's state. Can't be undone (gcp: except from a snapshot). gcp restarts for a moment; aws must be stopped first."}, s.reset)
 	mcp.AddTool(srv, &mcp.Tool{Name: "snapshot_save", Description: "gcp-local only: save a project's whole state under a name. Restarts a running gcp-local for a moment. aws-local has no snapshots."}, s.snapshotSave)
 	mcp.AddTool(srv, &mcp.Tool{Name: "snapshot_restore", Description: "gcp-local only: replace a project's state with a saved snapshot. Anything stored since is lost. Restarts a running gcp-local for a moment."}, s.snapshotRestore)

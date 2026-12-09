@@ -20,9 +20,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"gcp-local/pkg/aws/awslocal"
-	"gcp-local/pkg/aws/protocol"
-	"gcp-local/pkg/seal"
+	"github.com/6cclab/stackyard/pkg/aws/awslocal"
+	"github.com/6cclab/stackyard/pkg/aws/protocol"
+	"github.com/6cclab/stackyard/pkg/seal"
 )
 
 const TargetPrefix = "CertificateManager"

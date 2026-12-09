@@ -1,5 +1,5 @@
 # An ordinary GCP config for an app's identity, secrets and permissions:
-# nothing in it knows about gcp-local. `gcp-local terraform apply`
+# nothing in it knows about gcp-local. `stackyard gcp terraform apply`
 # provisions it into the emulator.
 
 terraform {

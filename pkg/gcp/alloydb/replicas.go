@@ -13,8 +13,8 @@ import (
 
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
-	"gcp-local/pkg/containers"
-	"gcp-local/pkg/containers/dbserver"
+	"github.com/6cclab/stackyard/pkg/containers"
+	"github.com/6cclab/stackyard/pkg/containers/dbserver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
