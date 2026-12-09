@@ -144,5 +144,11 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           GCP_LOCAL_IAC_TESTS: "1"
           GCP_LOCAL_IAC_SHARD: ${{ matrix.shard }}/3
+          # aws-local only. The default, 2 x CPUs up to 16, counts the
+          # node's CPUs, and runner pods share nodes: on 2026-12-08 two
+          # 16-worker jobs on one 16-core, 15.5 GB node took it to 99% CPU
+          # and 90% memory, and three AWS providers timed out starting.
+          # Jobs on 4-core nodes run 8 and passed.
+          GCP_LOCAL_IAC_WORKERS: "8"
           CGO_ENABLED: "0" # pure Go throughout (modernc.org/sqlite): no C compiler on the runner
         run: go test -v -count=1 -timeout 80m -run '^(TestIaCAcceptance|TestSecretsImportByRandomIDs)$/^${{ matrix.tool }}$' ./cmd/${{ matrix.binary }}/
