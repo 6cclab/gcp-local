@@ -50,8 +50,9 @@ var awsExamples = []awsExample{
 	},
 }
 
-// iacTestsEnv turns on the IaC acceptance test: real Terraform and OpenTofu
-// providers against every example, which takes minutes. The Acceptance
+// iacTestsEnv turns on the IaC tests: real Terraform and OpenTofu providers
+// against every example (TestIaCAcceptance, which takes minutes) and the
+// secrets import by random ids (TestSecretsImportByRandomIDs). The Acceptance
 // workflow (.github/workflows/acceptance.yml) runs it nightly and on pull
 // requests that change the examples or the Terraform glue.
 const iacTestsEnv = "GCP_LOCAL_IAC_TESTS"

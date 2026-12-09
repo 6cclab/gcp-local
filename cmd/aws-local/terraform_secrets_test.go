@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,11 +24,22 @@ func init() {
 
 // The key id and the secret's ARN suffix are random, so the shared flow
 // can't name them in its table: this applies the example, then imports each
-// by the id Terraform printed.
+// by the id Terraform printed. Like TestIaCAcceptance it runs real providers
+// (about 40 s), so it waits for GCP_LOCAL_IAC_TESTS, and in CI only the first
+// shard of each tool runs it.
 func TestSecretsImportByRandomIDs(t *testing.T) {
+	if os.Getenv(iacTestsEnv) != "1" {
+		t.Skip("Set " + iacTestsEnv + "=1 to import the secrets example by its random ids with Terraform and OpenTofu (about 40 s). CI runs it nightly.")
+	}
 	for _, tool := range []string{"terraform", "tofu"} {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
+			if !inShard(t, 0) {
+				t.Skip("another shard runs it")
+			}
+			if _, err := exec.LookPath(tool); err != nil {
+				t.Skipf("%s isn't installed", tool)
+			}
 			inst := startInstance(t)
 			inst.env = append(inst.env, tfEnv(t, tool)...)
 			dir := t.TempDir()
