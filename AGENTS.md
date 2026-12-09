@@ -13,9 +13,11 @@ clouds, each under its own subcommand:
 (only gcp by default; `stackyard config clouds`). Each cloud keeps its own env vars
 (`GCP_LOCAL_*`), home and console URL (`/_gcp-local/`); those name the cloud, not the project.
 
-All three serve the same console. The repo is `6cclab/stackyard` on GitHub (it was
-`6cclab/gcp-local`), mirrored to GitLab (`.github/workflows/mirror-gitlab.yml`). The checkout
-folder and the MCP server are named local-stack; the project isn't. README.md is the user guide. BRIEF.md is the design brief and
+All three serve the same console, and `stackyard start` (or `stackyard console`) serves it for
+every cloud on one address, `localhost:9500` (`pkg/console/front.go`), forwarding each cloud's
+prefix. The repo is `6cclab/stackyard` on GitHub (it was `6cclab/gcp-local`), mirrored to GitLab
+(`.github/workflows/mirror-gitlab.yml`). The checkout folder and the MCP server are named
+local-stack; the project isn't. README.md is the user guide. BRIEF.md is the design brief and
 roadmap, and lists per service what's built and what isn't.
 
 ## Layout

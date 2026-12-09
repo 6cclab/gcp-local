@@ -63,9 +63,10 @@ Only Google Cloud is turned on at first. Turn on the others you use:
 stackyard config clouds gcp,aws,github
 ```
 
-`stackyard start`, `stop` and `status` act on the clouds that are turned on, and the console lists
-them. Each cloud's own commands are under its name, whether it's turned on or not:
-`stackyard aws start` starts AWS by itself, and `stackyard gcp env` prints gcp-local's variables.
+`stackyard start`, `stop` and `status` act on the clouds that are turned on, and the console at
+`http://localhost:9500/` lists them. Each cloud's own commands are under its name, whether it's
+turned on or not: `stackyard aws start` starts AWS by itself, and `stackyard gcp env` prints
+gcp-local's variables.
 
 ## Start
 
@@ -147,7 +148,13 @@ State: /Users/you/.gcp-local
 
 ### The console
 
-`http://localhost:9000/_gcp-local/` is a management UI for everything gcp-local holds:
+`stackyard start` serves the console for every cloud on one address, `http://localhost:9500/`
+(`STACKYARD_CONSOLE_PORT` moves it). It opens on gcp-local's console, and AWS accounts and GitHub
+repositories open on the same address. When you start clouds by name (`stackyard gcp start`), run
+`stackyard console` for that address, or use each cloud's own: `http://localhost:9000/_gcp-local/`
+for gcp-local.
+
+gcp-local's console is a management UI for everything it holds:
 
 - **Projects and accounts**: the page the console opens on, and where the logo goes. It lists every
   project of gcp-local and every account of aws-local (each opens in that console's default region),

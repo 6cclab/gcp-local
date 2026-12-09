@@ -1839,7 +1839,11 @@ Built:
 8. **One binary, prebuilt**: `stackyard` holds all three clouds as subcommands (`cmd/stackyard`),
    each running as its own process with its own home, env vars and run state. `stackyard start`
    starts the clouds turned on in `~/.stackyard/config.json` (only gcp by default), each as a child
-   process; the console lists a cloud when it's running or turned on. A `v*` tag builds it for macOS
+   process, and serves every cloud's console on one address, `localhost:9500`
+   (`console.Front`, also `stackyard console`): it serves the app's files and forwards
+   `/_gcp-local/`, `/_aws-local/` and `/_github-local/` to the running clouds, which list each
+   other's URLs on that address (`X-Stackyard-Console`). The console lists a cloud when it's running
+   or turned on. A `v*` tag builds it for macOS
    and Linux on arm64 and amd64 (`scripts/release.sh`, `.github/workflows/release.yml`) and updates
    `6cclab/homebrew-tap`; `install.sh` puts it in a directory already on PATH. v0.1.0 shipped the
    three clouds as separate binaries; v0.2.0 replaced them. Not built: Windows builds, signed or

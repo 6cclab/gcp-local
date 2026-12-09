@@ -49,7 +49,8 @@ func newRootCmd() *cobra.Command {
 		Long: `stackyard runs cloud services on your machine, for development and tests:
 Google Cloud (gcp), AWS (aws) and GitHub Actions workflows (github).
 
-  stackyard start                  # the clouds turned on (gcp unless you change it)
+  stackyard start                  # the clouds turned on (gcp unless you change it),
+                                   # and the console at http://localhost:9500/
   stackyard config clouds gcp,aws  # turn AWS on too
   stackyard gcp env                # each cloud's own commands are under its name`,
 		SilenceUsage:  true,
@@ -61,6 +62,6 @@ Google Cloud (gcp), AWS (aws) and GitHub Actions workflows (github).
 		cmd.GroupID = "clouds"
 		root.AddCommand(cmd)
 	}
-	root.AddCommand(newStartCmd(), newStopCmd(), newStatusCmd(), newConfigCmd())
+	root.AddCommand(newStartCmd(), newStopCmd(), newStatusCmd(), newConfigCmd(), newConsoleCmd())
 	return root
 }

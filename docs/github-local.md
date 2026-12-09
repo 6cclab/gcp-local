@@ -85,8 +85,10 @@ repository, so commit a change before you run it: uncommitted changes aren't in 
 
 ## The console
 
-`http://localhost:9900/_github-local/` opens the same console as gcp-local's and aws-local's, with
-GitHub in its cloud menu and on its first page. Its pages:
+`http://localhost:9500/` is the console for every cloud when you use `stackyard start` (or
+`stackyard console`); github-local's own address is `http://localhost:9900/_github-local/`. It's
+the same console as gcp-local's and aws-local's, with GitHub in its cloud menu and on its first
+page. Its pages:
 
 - **Runs** lists every run, newest first, for all repositories or one. Run workflow opens a dialog:
   give the repository's folder, pick `push` or `workflow_dispatch`, a workflow and a branch, and fill

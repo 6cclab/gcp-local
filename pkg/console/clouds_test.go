@@ -61,6 +61,7 @@ func TestClouds(t *testing.T) {
 	state := func(rs *local.RunState) func() (*local.RunState, error) {
 		return func() (*local.RunState, error) { return rs, nil }
 	}
+	front := ""
 	run := func(other func() (*local.RunState, error), on ...string) []Cloud {
 		known := []Cloud{
 			{Name: "gcp", Title: "GCP", Command: "stackyard gcp start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
@@ -70,7 +71,7 @@ func TestClouds(t *testing.T) {
 			return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil
 		}
 		turnedOn := func(cloud string) bool { return slices.Contains(on, cloud) }
-		return (&Clouds{Self: "gcp", SelfScopes: self, known: known, on: turnedOn}).List(context.Background(), "http", "localhost:9000")
+		return (&Clouds{Self: "gcp", SelfScopes: self, known: known, on: turnedOn}).List(context.Background(), "http", "localhost:9000", front)
 	}
 	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}
 
@@ -98,6 +99,16 @@ func TestClouds(t *testing.T) {
 			t.Errorf("%s, aws not turned on: %+v", name, got)
 		}
 	}
+	// Through stackyard's console, every running cloud's URL is on its
+	// address; scopes still come from the cloud itself.
+	front = "http://localhost:9500"
+	if got := run(state(rs)); got[0].URL != "http://localhost:9500/_gcp-local/" || got[1].URL != "http://localhost:9500/_aws-local/" || string(got[1].Scopes) == "" {
+		t.Errorf("through the console: %+v", got)
+	}
+	if got := run(state(nil), "aws"); got[1].URL != "" {
+		t.Errorf("a stopped cloud gets no URL through the console: %+v", got[1])
+	}
+	front = ""
 	// Running but not turned on (started by name): listed.
 	if got := run(state(rs)); len(got) != 2 || !got[1].Running {
 		t.Errorf("running, not turned on: %+v", got)
