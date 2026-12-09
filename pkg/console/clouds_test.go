@@ -64,7 +64,9 @@ func TestClouds(t *testing.T) {
 			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
 			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", scopes: "accounts", state: other, service: "edge", health: "/health"},
 		}
-		self := func() (any, error) { return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil }
+		self := func() (any, error) {
+			return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil
+		}
 		return (&Clouds{Self: "gcp", SelfScopes: self, known: known}).List(context.Background(), "http", "localhost:9000")
 	}
 	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}

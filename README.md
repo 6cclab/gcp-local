@@ -2317,14 +2317,15 @@ runners, and on pull requests that change the examples or the Terraform glue; ru
 Actions tab for any other branch. Set `TEST_PORT_OFFSET` to run two copies of the suite
 at once.
 
-The repo builds two binaries from one module:
+The repo builds three binaries from one module:
 
 ```
-cmd/gcp-local, cmd/aws-local   the two commands
+cmd/gcp-local, cmd/aws-local, cmd/github-local   the three commands
 pkg/gcp/                       gcp-local's services, its console API and its config (gcplocal)
 pkg/aws/                       aws-local's services, edge, protocols and console API
-pkg/local/                     what both share to run: server manager, run state, SQLite state
-pkg/console/                   the console app both serve, built from web/
+pkg/github/                    github-local: the Actions service the runner talks to, expressions, workflows
+pkg/local/                     what they share to run: server manager, run state, SQLite state
+pkg/console/                   the console app they all serve, built from web/
 pkg/containers, pkg/iac, pkg/seal   Docker, Terraform wrapping, sealing secrets at rest
 examples/gcp/, examples/aws/   Terraform (and Firebase) examples, run by the acceptance tests
 ```

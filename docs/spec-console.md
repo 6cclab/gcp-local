@@ -1,6 +1,6 @@
 # Console: a management UI for gcp-local
 
-Status: built (Phase 23 in BRIEF.md). Design: studio project `gcp-local`, page Screens (file `Console`).
+Status: built (Phase 23 in BRIEF.md). Design: studio project `local-stack`, page Screens (file `Console`).
 
 ## Goal
 
