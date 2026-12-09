@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os/exec"
+	"strings"
 	"sync"
 
 	"gcp-local/pkg/aws/awslocal"
@@ -56,10 +58,15 @@ type Clouds struct {
 	SelfScopes func() (any, error)
 	// Known replaces the clouds' definitions; tests set it.
 	known []Cloud
+	// installed says whether a command is on PATH; tests replace it.
+	installed func(command string) bool
 }
 
-// List describes every cloud. host is how the request reached this console
-// (r.Host), scheme is http or https.
+// List describes every cloud people can use here: this one, the ones
+// running, and the ones installed, so a cloud nobody installed (the
+// installer adds aws-local and github-local only on request) stays out of
+// the way. host is how the request reached this console (r.Host), scheme is
+// http or https.
 func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 	clouds := c.known
 	if clouds == nil {
@@ -96,7 +103,23 @@ func (c *Clouds) List(ctx context.Context, scheme, host string) []Cloud {
 		}()
 	}
 	wg.Wait()
-	return clouds
+	installed := c.installed
+	if installed == nil {
+		installed = onPath
+	}
+	shown := clouds[:0]
+	for _, cl := range clouds {
+		if cl.Current || cl.Running || installed(strings.Fields(cl.Command)[0]) {
+			shown = append(shown, cl)
+		}
+	}
+	return shown
+}
+
+// onPath says whether the shell finds command, as `aws-local start` would.
+func onPath(command string) bool {
+	_, err := exec.LookPath(command)
+	return err == nil
 }
 
 // fetchScopes reads another console's list of projects or accounts, or

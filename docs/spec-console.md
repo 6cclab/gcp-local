@@ -31,7 +31,8 @@ browser ── /_gcp-local/            SPA (static files embedded in the binary)
   - `GET services`: name, port, URL and status of each running service (from the run state and each
     server's health endpoint, as `gcp-local status` does).
   - `GET projects`: the projects that have state, and the default one.
-  - `GET clouds`: both consoles (`gcp`, `aws`), for the top bar's Cloud menu and the picker page:
+  - `GET clouds`: the consoles (`gcp`, `aws`, `github`), for the top bar's Cloud menu and the picker page,
+    leaving out one that isn't running and whose command isn't on PATH:
     `name`, `title`, `current` (the console that answered), `running`, `url` and `command` (what
     starts it). A running cloud also has `scopes`, where its console can open: for this console, its
     own list (GCP's `projects` and `default`, AWS's `accounts`, `defaultAccount` and

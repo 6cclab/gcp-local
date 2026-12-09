@@ -11,8 +11,18 @@ local actions, `run:` steps), but caching, artifacts, matrices and service conta
 
 ## Install
 
-You need Go 1.26 or later and Docker. The runner image is about 1.8 GB, and Docker pulls it the first
-time a job runs.
+You need Docker. The runner image is about 1.8 GB, and Docker pulls it the first time a job runs.
+
+On macOS or Linux, from the latest release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/6cclab/gcp-local/main/install.sh | sh -s -- --only github
+```
+
+`--with github` installs it alongside gcp-local instead. Or `brew install 6cclab/tap/github-local`.
+The installer is described in [the README](../README.md#install).
+
+To build from source you need Go 1.26 or later:
 
 ```sh
 git clone https://github.com/6cclab/gcp-local.git && cd gcp-local

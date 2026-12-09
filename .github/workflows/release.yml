@@ -1,0 +1,63 @@
+# Publishes a release when a version tag is pushed (git tag v0.1.0 && git
+# push origin v0.1.0): gcp-local, aws-local and github-local for macOS and
+# Linux on arm64 and amd64 (scripts/release.sh), as a GitHub Release that
+# install.sh downloads from, then the Homebrew formulas in 6cclab/homebrew-tap
+# (scripts/formula.sh).
+#
+# The tap push uses a deploy key with write access, registered on
+# 6cclab/homebrew-tap ("gcp-local release"). Its private half is the
+# HOMEBREW_TAP_KEY secret. Tags are pushed by maintainers only, so a fork's
+# pull request can't reach the key.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the archives
+        run: scripts/release.sh "$GITHUB_REF_NAME" dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+      - name: Update the Homebrew tap
+        env:
+          HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+          # github.com's ED25519 host key, SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
+          # (GitHub publishes it in its SSH key fingerprints docs).
+          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$HOMEBREW_TAP_KEY" > ~/.ssh/tap
+          chmod 600 ~/.ssh/tap
+          printf '%s\n' "$GITHUB_HOST_KEY" > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/tap -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git clone --depth 1 git@github.com:6cclab/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          for cmd in gcp-local aws-local github-local; do
+            scripts/formula.sh "$cmd" "$GITHUB_REF_NAME" dist/checksums.txt > "tap/Formula/$cmd.rb"
+          done
+          cd tap
+          git add Formula
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "gcp-local, aws-local, github-local $GITHUB_REF_NAME"
+          git push origin HEAD

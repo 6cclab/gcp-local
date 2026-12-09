@@ -1303,8 +1303,8 @@ Built:
   `snapshot_restore`, `snapshot_list` and `env`. It reads the stack through the run state, the console
   API and Cloud Logging's `entries:list`.
 
-Not done: a GitHub Actions composite action (there are no released binaries yet; a follow-up would be a
-`setup-gcp-local` action that downloads the binary, runs `gcp-local start`, waits for `status` and
+Not done: a GitHub Actions composite action (a follow-up would be a `setup-gcp-local` action that
+downloads the released binary, runs `gcp-local start`, waits for `status` and
 exposes `snapshot restore` as a step). Restoring a project restarts every service, not only that
 project's. A live save or restore of a project with Cloud SQL on Linux hasn't been tried: the database
 container may write files the host user can't read (reported as a copy error naming the file).
@@ -1833,6 +1833,12 @@ Built:
 7. **Functions are really built**: buildpacks in Docker, as Cloud Run functions does, rather than
    running source with a local runtime. Slower to deploy, but what runs locally is what would run in
    Google Cloud, dependencies and all
+8. **Installed as prebuilt binaries**: a `v*` tag builds gcp-local, aws-local and github-local for
+   macOS and Linux on arm64 and amd64 (`scripts/release.sh`, `.github/workflows/release.yml`), and
+   updates the `6cclab/homebrew-tap` formulas. `install.sh` installs gcp-local into a directory
+   already on PATH; aws-local and github-local only with `--with`, and the console lists a cloud only
+   when it's running or installed. Not built: Windows builds, signed or notarized macOS binaries
+   (curl and Homebrew formulas don't quarantine, so Gatekeeper doesn't ask).
 
 ## Future (Post-MVP)
 - [x] **Vertex AI** (Phase 35).

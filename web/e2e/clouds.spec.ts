@@ -3,7 +3,7 @@
 // with only one running, both say so and show what starts the other.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, openSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { envFor, ports } from "./setup";
 
@@ -51,7 +51,8 @@ test("says the other cloud isn't running, and how to start it", async ({ page })
   const dir = join(process.env.E2E_DIR!, `alone-${test.info().repeatEachIndex}`);
   mkdirSync(dir, { recursive: true });
   const port = ports().extra + test.info().repeatEachIndex;
-  const env = { ...envFor(process.env.E2E_DIR!), GCP_LOCAL_HOME: join(dir, "gcp"), AWS_LOCAL_HOME: join(dir, "aws"), AWS_LOCAL_PORT: String(port) };
+  // gcp-local on its PATH: the picker lists a stopped cloud only when it's installed.
+  const env = { ...envFor(process.env.E2E_DIR!), GCP_LOCAL_HOME: join(dir, "gcp"), AWS_LOCAL_HOME: join(dir, "aws"), AWS_LOCAL_PORT: String(port), PATH: `${process.env.E2E_DIR}${delimiter}${process.env.PATH}` };
   const bin = join(process.env.E2E_DIR!, "aws-local");
   const log = openSync(join(dir, "aws.log"), "w");
   const server = spawn(bin, ["start"], { env, stdio: ["ignore", log, log], detached: true });

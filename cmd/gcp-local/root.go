@@ -4,13 +4,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"gcp-local/pkg/gcp/gcplocal"
+	"gcp-local/pkg/local"
 )
 
 func newRootCmd() *cobra.Command {
 	var configPath string
 	root := &cobra.Command{
-		Use:   "gcp-local",
-		Short: "Local emulators for Google Cloud services",
+		Version: local.Version,
+		Use:     "gcp-local",
+		Short:   "Local emulators for Google Cloud services",
 		Long: `gcp-local runs local emulators for Google Cloud services.
 Point the official client libraries at it instead of Google Cloud, for example
 with STORAGE_EMULATOR_HOST=localhost:9001 for Cloud Storage.`,

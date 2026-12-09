@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -46,7 +47,8 @@ func TestMount(t *testing.T) {
 
 // The picker lists both clouds: this one as running at the address the
 // request used, the other by its run state, and only when its health
-// endpoint answers with the recorded pid.
+// endpoint answers with the recorded pid. A cloud that isn't running and
+// isn't installed is left out.
 func TestClouds(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_aws-local/api/v1/accounts" {
@@ -59,7 +61,7 @@ func TestClouds(t *testing.T) {
 	state := func(rs *local.RunState) func() (*local.RunState, error) {
 		return func() (*local.RunState, error) { return rs, nil }
 	}
-	run := func(other func() (*local.RunState, error)) []Cloud {
+	run := func(other func() (*local.RunState, error), installed ...string) []Cloud {
 		known := []Cloud{
 			{Name: "gcp", Title: "GCP", Command: "gcp-local start", Prefix: "/_gcp-local/", scopes: "projects", state: state(nil), service: "gateway", health: "/health"},
 			{Name: "aws", Title: "AWS", Command: "aws-local start", Prefix: "/_aws-local/", scopes: "accounts", state: other, service: "edge", health: "/health"},
@@ -67,7 +69,8 @@ func TestClouds(t *testing.T) {
 		self := func() (any, error) {
 			return map[string]any{"projects": []string{"my-project"}, "default": "my-project"}, nil
 		}
-		return (&Clouds{Self: "gcp", SelfScopes: self, known: known}).List(context.Background(), "http", "localhost:9000")
+		onPath := func(command string) bool { return slices.Contains(installed, command) }
+		return (&Clouds{Self: "gcp", SelfScopes: self, known: known, installed: onPath}).List(context.Background(), "http", "localhost:9000")
 	}
 	rs := &local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: up.URL}}}
 
@@ -87,8 +90,17 @@ func TestClouds(t *testing.T) {
 		"unreadable":    func() (*local.RunState, error) { return nil, errors.New("unreadable") },
 		"nothing there": state(&local.RunState{PID: 77, Services: []local.RunningService{{Name: "edge", URL: "http://127.0.0.1:1"}}}),
 	} {
-		if a := run(other)[1]; a.Running || a.URL != "" || a.Command != "aws-local start" || a.Scopes != nil {
+		if a := run(other, "aws-local")[1]; a.Running || a.URL != "" || a.Command != "aws-local start" || a.Scopes != nil {
 			t.Errorf("%s: %+v", name, a)
 		}
+		// Not running and not installed: only this cloud is listed, since
+		// "aws-local start" wouldn't work.
+		if got := run(other); len(got) != 1 || got[0].Name != "gcp" {
+			t.Errorf("%s, aws-local not installed: %+v", name, got)
+		}
+	}
+	// Running but not on PATH (started from a build directory): listed.
+	if got := run(state(rs)); len(got) != 2 || !got[1].Running {
+		t.Errorf("running, not on PATH: %+v", got)
 	}
 }
