@@ -124,10 +124,17 @@ jobs:
           tofu_version: 1.13.11
           tofu_wrapper: false
 
-      # S3 Control calls go to <account>.localhost: macOS resolves every
-      # subdomain of localhost, a plain Linux container doesn't.
-      - name: Resolve the account's localhost name
-        run: echo "127.0.0.1 000000000000.localhost" | sudo tee -a /etc/hosts
+      # S3 Control calls go to <account>.localhost, and the AWS provider
+      # always addresses a directory bucket by virtual host
+      # (<bucket>.localhost). macOS resolves every subdomain of localhost; a
+      # plain Linux container doesn't, so each name goes in /etc/hosts. The
+      # runners' DNS isn't to be relied on: it answered the bucket's name until
+      # 2026-12-08 and then stopped.
+      - name: Resolve the localhost names the examples use
+        run: |
+          printf '%s\n' \
+            "127.0.0.1 000000000000.localhost" \
+            "127.0.0.1 acme-scratch--euw1-az1--x-s3.localhost" | sudo tee -a /etc/hosts
 
       - name: Run the acceptance test
         env:
