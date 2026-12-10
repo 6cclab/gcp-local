@@ -20,6 +20,26 @@ import (
 	"github.com/6cclab/stackyard/pkg/gcp/secretmanager"
 )
 
+// The daemon-side pull host names an address the Docker daemon can reach
+// (#112): a VM-backed daemon (Colima) has no registry at its own localhost,
+// so the default is host.docker.internal; an override may supply its own
+// host, or a full host:port that wins over the registry's port.
+func TestRegistryPullHost(t *testing.T) {
+	for name, c := range map[string]struct{ override, want string }{
+		"VM-backed daemon by default": {"", "host.docker.internal:11013"},
+		"blank override is the default": {"  ", "host.docker.internal:11013"},
+		"host override takes the registry port": {"host.lima.internal", "host.lima.internal:11013"},
+		"host:port override wins": {"localhost:9999", "localhost:9999"},
+		"ipv6 override": {"[::1]", "[::1]:11013"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := registryPullHost("11013", c.override); got != c.want {
+				t.Fatalf("registryPullHost = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 type cleanupAuditRecorder struct{ entries []*loggingpb.LogEntry }
 
 func (r *cleanupAuditRecorder) Write(entries ...*loggingpb.LogEntry) {

@@ -371,7 +371,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		if err != nil {
 			return ""
 		}
-		return "localhost:" + port
+		return registryPullHost(port, os.Getenv(envRegistryPullHost))
 	}
 	runOpts := run.Options{
 		Metrics:           recordMetric,
@@ -1302,6 +1302,31 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 // envFunctionsBuilder overrides the buildpacks builder image functions are
 // built with.
 const envFunctionsBuilder = "GCP_LOCAL_FUNCTIONS_BUILDER"
+
+// envRegistryPullHost overrides the host Docker is told to pull local
+// registry images from (#112).
+const envRegistryPullHost = "GCP_LOCAL_REGISTRY_HOST"
+
+// registryPullHost is where the Docker daemon pulls local registry images
+// from: the host part is what the daemon can reach. The daemon usually runs
+// in a VM (Colima on macOS), where `localhost` is the VM itself and nothing
+// listens — host.docker.internal reaches the host there, which is also how
+// the BigQuery emulator env and containerEnv already address gcp-local's
+// services. An override lets a setup whose daemon shares the host network
+// (or a Lima host) name its own reachable host; an override may carry its
+// own port, which then wins over the registry's.
+//
+// The console's push addresses (Summaries) keep using localhost: they are
+// for a browser on the host, not for the daemon.
+func registryPullHost(port, override string) string {
+	if h := strings.TrimSpace(override); h != "" {
+		if _, _, err := net.SplitHostPort(h); err == nil {
+			return h
+		}
+		return net.JoinHostPort(h, port)
+	}
+	return "host.docker.internal:" + port
+}
 
 // envFirestoreImage replaces the Firestore emulator image.
 const envFirestoreImage = "GCP_LOCAL_FIRESTORE_IMAGE"
