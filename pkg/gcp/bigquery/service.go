@@ -289,30 +289,23 @@ func (s *Service) start(project string) (string, error) {
 		User:       fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // the data belongs to the user
 		Env:        s.opts.Env,
 		Labels:     s.containerLabels(),
+		KeepOnExit: true, // its output says why, if it exits before it answers
 	})
 	if err != nil {
 		return "", fmt.Errorf("the emulator couldn't start: %v", err)
 	}
-	// Waiting on another process is real time; poll until it answers.
-	backstop := time.NewTimer(2 * time.Minute)
-	defer backstop.Stop()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		if res, err := s.client.Get("http://" + addr + "/bigquery/v2/projects/" + project + "/datasets"); err == nil {
-			res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				return addr, nil
-			}
+	err = containers.AwaitAnswer(s.ctx, rt, s.containerName(project), 100*time.Millisecond, func() bool {
+		res, err := s.client.Get("http://" + addr + "/bigquery/v2/projects/" + project + "/datasets")
+		if err != nil {
+			return false
 		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			return "", errors.New("the emulator didn't answer within 2 minutes")
-		case <-s.ctx.Done():
-			return "", s.ctx.Err()
-		}
+		res.Body.Close()
+		return res.StatusCode == http.StatusOK
+	})
+	if err != nil {
+		return "", err
 	}
+	return addr, nil
 }
 
 // reply is an answer from the emulator.

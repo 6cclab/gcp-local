@@ -164,3 +164,34 @@ func TestLegacySchedules(t *testing.T) {
 		t.Errorf("next: %v", next)
 	}
 }
+
+// An HTTP target always has headers, with the User-Agent Cloud Scheduler
+// sends: the Google provider panics reading a job without them.
+func TestCheckJobDefaultsTheUserAgent(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   map[string]string
+		want map[string]string
+	}{
+		{"no headers", nil, map[string]string{"User-Agent": userAgent}},
+		{"other headers", map[string]string{"X-Env": "dev"}, map[string]string{"X-Env": "dev", "User-Agent": userAgent}},
+		{"its own User-Agent", map[string]string{"User-Agent": "cron"}, map[string]string{"User-Agent": "cron"}},
+	} {
+		j := &schedulerpb.Job{Schedule: "* * * * *", Target: &schedulerpb.Job_HttpTarget{HttpTarget: &schedulerpb.HttpTarget{
+			Uri: "https://example.com/run", Headers: c.in,
+		}}}
+		if err := checkJob(j); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		got := j.GetHttpTarget().GetHeaders()
+		if len(got) != len(c.want) {
+			t.Errorf("%s: headers %v, want %v", c.name, got, c.want)
+			continue
+		}
+		for k, v := range c.want {
+			if got[k] != v {
+				t.Errorf("%s: headers %v, want %v", c.name, got, c.want)
+			}
+		}
+	}
+}

@@ -278,7 +278,8 @@ func (s *Service) startEmulator() error {
 	var err error
 	s.grpcAddr, err = rt.Start(s.ctx, containers.Container{
 		Image: s.opts.Image, Name: s.containerName(), Port: grpcPort, ExtraPorts: []string{restPort},
-		Labels: s.containerLabels(),
+		Labels:     s.containerLabels(),
+		KeepOnExit: true, // its output says why, if it exits before it answers
 	})
 	if err != nil {
 		return fmt.Errorf("the emulator couldn't start: %v", err)
@@ -287,24 +288,16 @@ func (s *Service) startEmulator() error {
 		return fmt.Errorf("the emulator couldn't start: %v", err)
 	}
 	// The REST gateway answers once the emulator behind it does.
-	backstop := time.NewTimer(2 * time.Minute)
-	defer backstop.Stop()
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		if res, err := s.client.Get("http://" + s.restAddr + "/v1/projects/gcp-local/instances"); err == nil {
-			res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				break
-			}
+	err = containers.AwaitAnswer(s.ctx, rt, s.containerName(), 200*time.Millisecond, func() bool {
+		res, err := s.client.Get("http://" + s.restAddr + "/v1/projects/gcp-local/instances")
+		if err != nil {
+			return false
 		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			return errors.New("the emulator didn't answer within 2 minutes")
-		case <-s.ctx.Done():
-			return s.ctx.Err()
-		}
+		res.Body.Close()
+		return res.StatusCode == http.StatusOK
+	})
+	if err != nil {
+		return err
 	}
 	s.conn, err = grpc.NewClient(s.grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {

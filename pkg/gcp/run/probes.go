@@ -59,6 +59,25 @@ func probePeriod(p *runpb.Probe) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// startupWindow is how long the containers' startup probes may take: the
+// initial delay, then failureThreshold attempts a period apart, each up to its
+// timeout, and a minute more to start the container. Zero without a probe.
+func startupWindow(cs []*runpb.Container) time.Duration {
+	var longest time.Duration
+	for _, c := range cs {
+		p := c.GetStartupProbe()
+		if p == nil {
+			continue
+		}
+		attempt := probePeriod(p) + time.Duration(max(1, p.TimeoutSeconds))*time.Second
+		longest = max(longest, time.Duration(p.InitialDelaySeconds)*time.Second+time.Duration(probeThreshold(p))*attempt)
+	}
+	if longest == 0 {
+		return 0
+	}
+	return longest + time.Minute
+}
+
 func probeThreshold(p *runpb.Probe) int32 {
 	if p.FailureThreshold <= 0 {
 		return 3

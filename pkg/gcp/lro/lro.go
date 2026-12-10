@@ -149,8 +149,14 @@ func (st *Store) getLocked(name string) (*longrunningpb.Operation, error) {
 	if err != nil {
 		return nil, err
 	}
+	return st.ReadLocked(db, name)
+}
+
+// ReadLocked reads an operation from a database the caller has picked, for
+// APIs whose operation names don't start projects/{project}/.
+func (st *Store) ReadLocked(db *sql.DB, name string) (*longrunningpb.Operation, error) {
 	var spec string
-	err = db.QueryRow(`SELECT spec FROM `+st.Table+` WHERE name = ?`, name).Scan(&spec)
+	err := db.QueryRow(`SELECT spec FROM `+st.Table+` WHERE name = ?`, name).Scan(&spec)
 	if err == sql.ErrNoRows {
 		return nil, status.Errorf(codes.NotFound, "Operation %s doesn't exist.", name)
 	}

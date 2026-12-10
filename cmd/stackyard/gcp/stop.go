@@ -3,9 +3,11 @@ package gcp
 import (
 	"errors"
 	"fmt"
+	"io"
 	"syscall"
 	"time"
 
+	"github.com/6cclab/stackyard/pkg/gcp/gcplocal"
 	"github.com/6cclab/stackyard/pkg/local"
 
 	"github.com/spf13/cobra"
@@ -15,7 +17,7 @@ import (
 // shutdown timeout plus time to close state.
 const stopWait = local.ShutdownTimeout + 5*time.Second
 
-func newStopCmd() *cobra.Command {
+func newStopCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop",
 		Short: "Stop a running gcp-local",
@@ -28,13 +30,13 @@ func newStopCmd() *cobra.Command {
 			}
 			if rs == nil {
 				fmt.Fprintln(out, "gcp-local isn't running.")
-				return nil
+				return stopLeftovers(cmd, *configPath, out)
 			}
 			if !rs.running() {
 				// Don't signal the pid: the OS may have given it to another process.
 				removeRunState()
 				fmt.Fprintf(out, "gcp-local isn't running. Removed the leftover %s.\n", runStatePath())
-				return nil
+				return stopLeftovers(cmd, *configPath, out)
 			}
 
 			if err := syscall.Kill(rs.PID, syscall.SIGTERM); err != nil {
@@ -69,4 +71,21 @@ func stopping(pid int) bool {
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// stopLeftovers removes the containers a gcp-local that was killed left
+// running, which nothing else would until the next start.
+func stopLeftovers(cmd *cobra.Command, configPath string, out io.Writer) error {
+	cfg, err := gcplocal.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	n, err := removeLeftovers(cmd.Context(), cfg.StateDir)
+	if err != nil {
+		return fmt.Errorf("remove the containers a killed gcp-local left running: %w", err)
+	}
+	if n > 0 {
+		fmt.Fprintf(out, "Removed %d %s a killed gcp-local left running.\n", n, containersNoun(n))
+	}
+	return nil
 }

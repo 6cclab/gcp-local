@@ -204,6 +204,29 @@ func TestPrepareHTTPSProxyReferences(t *testing.T) {
 	}
 }
 
+func TestPrepareHTTPSProxyCertificateManagerCertificates(t *testing.T) {
+	const scope = "regions/us-central1"
+	for _, tt := range []struct {
+		name, cert string
+		want       codes.Code
+	}{
+		{"prefixed, same region", "//certificatemanager.googleapis.com/projects/" + project + "/locations/us-central1/certificates/cert", codes.OK},
+		{"bare, same region", "projects/" + project + "/locations/us-central1/certificates/cert", codes.OK},
+		{"other region", "//certificatemanager.googleapis.com/projects/" + project + "/locations/europe-west1/certificates/cert", codes.InvalidArgument},
+		{"global", "//certificatemanager.googleapis.com/projects/" + project + "/locations/global/certificates/cert", codes.InvalidArgument},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &computepb.TargetHttpsProxy{
+				UrlMap:          proto.String(selfLink(project, scope, "urlMaps", "map")),
+				SslCertificates: []string{tt.cert},
+			}
+			if err := prepareHTTPSProxy(project, scope, p); status.Code(err) != tt.want {
+				t.Fatalf("want %s, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 func TestPrepareRegionalForwardingRule(t *testing.T) {
 	const region = "europe-west1"
 	scope := scopeOf(region)

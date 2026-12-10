@@ -2,9 +2,14 @@ package cloudsql
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+// freeString is what a STRING flag without a list of values may hold: a time
+// zone (+00:00, UTC) or a collation name, nothing a server would read as more.
+var freeString = regexp.MustCompile(`^[A-Za-z0-9_+:./-]{1,64}$`)
 
 func flagArguments(version string, raw any) ([]string, error) {
 	if raw == nil {
@@ -38,12 +43,20 @@ func flagArguments(version string, raw any) ([]string, error) {
 			hi, _ := strconv.ParseInt(str(flag, "maxValue"), 10, 64)
 			valid = err == nil && n >= lo && n <= hi
 		case "STRING":
-			for _, allowed := range flag["allowedStringValues"].([]any) {
-				valid = valid || value == allowed
+			allowed, listed := flag["allowedStringValues"].([]any)
+			valid = !listed && freeString.MatchString(value)
+			for _, a := range allowed {
+				valid = valid || value == a
 			}
 		}
 		if !valid {
 			return nil, invalid("Invalid request: invalid value %q for database flag %q.", value, name)
+		}
+		if name == "cloudsql.logical_decoding" {
+			if value == "on" {
+				args = append(args, "-c", "wal_level=logical")
+			}
+			continue
 		}
 		if strings.HasPrefix(name, "cloudsql") {
 			continue // handled by the connector

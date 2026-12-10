@@ -114,7 +114,7 @@ State: /Users/you/.gcp-local
 
 | Port | Service | Clients find it through |
 |------|---------|-------------------------|
-| 9000 | Gateway: Resource Manager projects and project IAM, Service Usage, Certificate Manager, Serverless VPC Access, Network Connectivity, Cloud Billing and Billing Budgets, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
+| 9000 | Gateway: Resource Manager projects and project IAM, Service Usage, Certificate Manager, Serverless VPC Access, Network Connectivity, API Keys, Memorystore for Valkey, OS Config patch deployments, Service Networking connections, Datastream, Firebase web apps, Cloud Billing and Billing Budgets, the console, and a 501 for every API gcp-local doesn't emulate | Terraform override |
 | 9001 | Cloud Storage (JSON API, XML object paths, signed URLs) | `STORAGE_EMULATOR_HOST` |
 | 9002 | Pub/Sub (gRPC and REST) | `PUBSUB_EMULATOR_HOST` |
 | 9003 | Cloud Run functions (Cloud Functions v2 API, and the functions themselves) | endpoint option |
@@ -387,6 +387,11 @@ to manage it. Firebase CLI versions that gate these commands require
 `stackyard gcp firebase ext:install publisher/extension@version` stores an instance without consulting the
 publisher registry. A local directory with an `extension.yaml` also works. Use `stackyard gcp firebase
 ext:list` to list the instances. Extensions do not run.
+
+Web apps (`projects/P/webApps`, what `google_firebase_web_app` manages) are stored on the gateway:
+create, get, list, update, remove (30 days to undelete, or `immediate`) and undelete, and the app's
+`config`. An app gets an ID shaped like Google's (`1:NUMBER:web:HEX`). One created without an
+`apiKeyId` gets a made-up key ID: no key is added to the API Keys service.
 
 The wrapper uses isolated CLI settings and local API endpoints. With IAM enforcement enabled it
 deploys as `gcp-local:admin`. See the [Firebase example](examples/gcp/firebase) for setup and requests.
@@ -1215,6 +1220,17 @@ local zones use the host resolver. Otherwise, the server refuses those queries.
 `projects.get` reports local quota limits. DNS query logging, Service Directory zones, GKE bindings,
 and external endpoint health-check settings are stored and have no effect on answers.
 
+## Memorystore for Valkey
+
+The Memorystore API (`memorystore.googleapis.com` v1, what `google_memorystore_instance` manages) is
+served on the gateway at `/memorystore/v1/`. Unlike Memorystore for Redis below, **no server runs**:
+instances are stored, `ACTIVE` at once, with Google's defaults for what a create leaves out. Each
+auto-created endpoint gets PSC connections with made-up `10.x` addresses on port 6379: a discovery
+endpoint in Cluster Mode, and a primary (plus a reader with replicas) with Cluster Mode Disabled. An
+instance with `SERVER_AUTHENTICATION` gets a self-signed server CA, returned by
+`getCertificateAuthority` (the provider's `managed_server_ca`). Deletion protection blocks a delete.
+ACL policies and backups answer 501.
+
 ## Memorystore for Redis
 
 Each instance is a real Redis server in a Docker container (`redis:7.2` for `REDIS_7_2`, and so on
@@ -1688,7 +1704,12 @@ Repositories report Google Cloud's `registry_uri` (`europe-west1-docker.pkg.dev/
 so configs that build image names from it don't change. A Cloud Run service or job whose image is
 `europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Images in
 repositories gcp-local doesn't have, like Google's public `us-docker.pkg.dev/cloudrun/...`, are
-pulled from Google as usual. Immutable
+pulled from Google as usual. gcp-local fetches a service's or job's image from the local registry
+itself, for the Docker daemon's platform, and loads it into Docker (`docker load`), so it runs when the
+daemon is in a VM whose `localhost` isn't this machine's (Colima). Pushing goes through the daemon, so
+there `docker push localhost:9012/...` can't reach gcp-local: push from this machine with
+[crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) instead
+(`crane push --insecure image.tar localhost:9012/...`). Immutable
 tags are enforced. Since the location isn't in the local address, two repositories with the same ID
 in different locations of one project can't be told apart by the registry.
 
@@ -1985,6 +2006,38 @@ Terraform sees no drift:
 and `network_connectivity_custom_endpoint` at them. Certificate maps aren't connected to load
 balancers: a target HTTPS proxy still serves plain HTTP.
 
+### API Keys
+
+The gateway serves the API Keys API (v2) at `/apikeys/v2/`, where `gcp-local terraform` points
+`apikeys_custom_endpoint`. Keys have restrictions, annotations and a key string shaped like Google's
+(`AIza` and 35 characters), which only `GetKeyString` returns. Names carry the project number, as
+Google's do. A deleted key can be undeleted and is listed with `show_deleted`; it isn't purged.
+Keys aren't checked: requests to gcp-local's other APIs don't need one. `LookupKey` answers 501.
+
+### Service Networking connections
+
+Private services access connections (`google_service_networking_connection`) are served on the
+gateway at `/service_networking/v1/`: create, list by network, update of the reserved ranges and
+`deleteConnection`, each done at once. A network has one connection per service. No peering is added
+to the VPC network, and Cloud SQL doesn't need one to start.
+
+### Datastream
+
+The gateway serves Datastream (v1) at `/datastream/v1/`, where `gcp-local terraform` points
+`datastream_custom_endpoint`: private connections (`CREATED` at once), connection profiles and
+streams. A stream is created `NOT_STARTED` (or `RUNNING` when asked) and moves between `RUNNING` and
+`PAUSED` through an update of its state. Profiles and streams must name resources that exist, and a
+profile or private connection something uses can't be deleted. Passwords in profiles are input-only,
+as in Datastream. Nothing is replicated: a running stream moves no data. Routes, stream objects and
+backfill jobs answer 501.
+
+### OS Config patch deployments
+
+The gateway serves OS Config patch deployments (v1) at `/os_config/v1/`, where `gcp-local terraform`
+points `os_config_custom_endpoint`: create, get, list, update, delete, pause and resume. A deployment
+needs an instance filter and a schedule. Nothing is patched: deployments never run, and patch jobs
+answer 501.
+
 ## Secret Manager
 
 Secrets and versions work as in Secret Manager, over gRPC and REST on port 9005. Beyond the basics:
@@ -2239,7 +2292,8 @@ a project in them, a group with a member, and folder and organization grants.
 
 ```sh
 stackyard gcp start                 # run every service, in the foreground
-stackyard gcp stop                  # stop a running gcp-local
+stackyard gcp stop                  # stop a running gcp-local; with none running, remove the
+                                    # containers a killed one (SIGKILL) left, which `status` lists
 stackyard gcp status                # whether it's running (exit 3 if not), and its settings
 stackyard gcp env [--unset]         # variables for client libraries and gcloud: eval "$(stackyard gcp env)"
 stackyard gcp pull [SERVICE...]     # fetch the Docker images services run, before first use

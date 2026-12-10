@@ -424,10 +424,25 @@ func flags(version string) []any {
 			}
 			add(flag.Name, "INTEGER", extra)
 		}
+		for _, name := range []string{"log_checkpoints", "log_connections", "log_disconnections", "log_lock_waits"} {
+			add(name, "BOOLEAN", nil)
+		}
+		// Sets wal_level=logical, as on Cloud SQL, so the server can feed logical replication.
+		add("cloudsql.logical_decoding", "BOOLEAN", spec{"requiresRestart": true})
 	case "mysql":
 		add("max_connections", "INTEGER", spec{"minValue": "1", "maxValue": "100000"})
 		add("slow_query_log", "BOOLEAN", nil)
+		add("performance_schema", "BOOLEAN", spec{"requiresRestart": true})
 		add("character_set_server", "STRING", spec{"allowedStringValues": []any{"utf8", "utf8mb4", "latin1"}, "requiresRestart": true})
+		add("collation_server", "STRING", nil)
+		add("default_time_zone", "STRING", spec{"requiresRestart": true})
+		add("binlog_row_image", "STRING", spec{"allowedStringValues": []any{"full", "minimal", "noblob"}})
+		// Ranges are MySQL's own (dev.mysql.com/doc/refman/8.0/en/server-system-variables.html).
+		add("binlog_expire_logs_seconds", "INTEGER", spec{"minValue": "0", "maxValue": "4294967295"})
+		add("max_allowed_packet", "INTEGER", spec{"minValue": "1024", "maxValue": "1073741824"})
+		for _, name := range []string{"net_read_timeout", "net_write_timeout", "wait_timeout"} {
+			add(name, "INTEGER", spec{"minValue": "1", "maxValue": "31536000"})
+		}
 	}
 	if e := versions[version].engine; e == pgEngine || e == mysqlEngine {
 		add("cloudsql.iam_authentication", "BOOLEAN", nil)

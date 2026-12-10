@@ -398,6 +398,9 @@ func (rt *route) decode(r *http.Request, vars map[string]string, decodeBody func
 			if decodeBody != nil {
 				decode = decodeBody
 			}
+			if data, err = dropNullElements(data, target.ProtoReflect().Descriptor()); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "Invalid JSON body: %v.", err)
+			}
 			if err := decode(data, target); err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "Invalid JSON body: %v.", err)
 			}

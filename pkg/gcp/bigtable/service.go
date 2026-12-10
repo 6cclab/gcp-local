@@ -284,9 +284,10 @@ func (s *Service) startEmulator() (string, error) {
 	}
 	addr, err := rt.Start(s.ctx, containers.Container{
 		Image: s.opts.Image, Name: s.containerName(), Port: emulatorPort,
-		Command: []string{emulatorBin},
-		Args:    []string{"-host", "0.0.0.0", "-port", emulatorPort},
-		Labels:  s.containerLabels(),
+		Command:    []string{emulatorBin},
+		Args:       []string{"-host", "0.0.0.0", "-port", emulatorPort},
+		Labels:     s.containerLabels(),
+		KeepOnExit: true, // its output says why, if it exits before it answers
 	})
 	if err != nil {
 		return "", fmt.Errorf("the emulator couldn't start: %v", err)
@@ -298,26 +299,15 @@ func (s *Service) startEmulator() (string, error) {
 	tables := adminpb.NewBigtableTableAdminClient(conn)
 	// The container answers once the emulator listens: ask for tables
 	// until it does.
-	backstop := time.NewTimer(2 * time.Minute)
-	defer backstop.Stop()
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for {
+	err = containers.AwaitAnswer(s.ctx, rt, s.containerName(), 200*time.Millisecond, func() bool {
 		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+		defer cancel()
 		_, err := tables.ListTables(ctx, &adminpb.ListTablesRequest{Parent: "projects/gcp-local/instances/gcp-local"})
-		cancel()
-		if err == nil {
-			break
-		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			conn.Close()
-			return "", errors.New("the emulator didn't answer within 2 minutes")
-		case <-s.ctx.Done():
-			conn.Close()
-			return "", s.ctx.Err()
-		}
+		return err == nil
+	})
+	if err != nil {
+		conn.Close()
+		return "", err
 	}
 	s.conn, s.tables = conn, tables
 	s.addr = addr // read by others only once ready is closed

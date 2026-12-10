@@ -22,6 +22,7 @@ import (
 	"github.com/6cclab/stackyard/pkg/console"
 	"github.com/6cclab/stackyard/pkg/containers"
 	"github.com/6cclab/stackyard/pkg/gcp/alloydb"
+	"github.com/6cclab/stackyard/pkg/gcp/apikeys"
 	"github.com/6cclab/stackyard/pkg/gcp/artifactregistry"
 	"github.com/6cclab/stackyard/pkg/gcp/bigquery"
 	"github.com/6cclab/stackyard/pkg/gcp/bigtable"
@@ -33,6 +34,7 @@ import (
 	"github.com/6cclab/stackyard/pkg/gcp/database"
 	"github.com/6cclab/stackyard/pkg/gcp/dataproc"
 	"github.com/6cclab/stackyard/pkg/gcp/datastore"
+	"github.com/6cclab/stackyard/pkg/gcp/datastream"
 	"github.com/6cclab/stackyard/pkg/gcp/dns"
 	"github.com/6cclab/stackyard/pkg/gcp/eventarc"
 	"github.com/6cclab/stackyard/pkg/gcp/events"
@@ -47,9 +49,11 @@ import (
 	"github.com/6cclab/stackyard/pkg/gcp/iamcheck"
 	"github.com/6cclab/stackyard/pkg/gcp/kms"
 	"github.com/6cclab/stackyard/pkg/gcp/logging"
+	"github.com/6cclab/stackyard/pkg/gcp/memorystore"
 	"github.com/6cclab/stackyard/pkg/gcp/monitoring"
 	"github.com/6cclab/stackyard/pkg/gcp/netconnectivity"
 	"github.com/6cclab/stackyard/pkg/gcp/oidc"
+	"github.com/6cclab/stackyard/pkg/gcp/osconfig"
 	"github.com/6cclab/stackyard/pkg/gcp/pubsub"
 	"github.com/6cclab/stackyard/pkg/gcp/redis"
 	"github.com/6cclab/stackyard/pkg/gcp/run"
@@ -779,6 +783,34 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		return err
 	}
 	gw.Mount("vpc_access", enforce.usageOnly(connectorHandler, "vpcaccess", true))
+	apiKeys := apikeys.Open(cfg.StateDir, nil)
+	defer apiKeys.Close()
+	apiKeysHandler, err := apiKeys.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("apikeys", enforce.usageOnly(apiKeysHandler, "apikeys", true))
+	valkey := memorystore.Open(cfg.StateDir, nil)
+	defer valkey.Close()
+	valkeyHandler, err := valkey.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("memorystore", enforce.usageOnly(valkeyHandler, "memorystore", true))
+	replication := datastream.Open(cfg.StateDir, nil)
+	defer replication.Close()
+	replicationHandler, err := replication.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("datastream", enforce.usageOnly(replicationHandler, "datastream", true))
+	patching := osconfig.Open(cfg.StateDir, nil)
+	defer patching.Close()
+	patchingHandler, err := patching.Handler()
+	if err != nil {
+		return err
+	}
+	gw.Mount("os_config", enforce.usageOnly(patchingHandler, "osconfig", true))
 	connectivity := netconnectivity.Open(cfg.StateDir, nil)
 	defer connectivity.Close()
 	connectivityHandler, err := connectivity.Handler()
@@ -789,6 +821,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 	gw.Mount("network_connectivityv1", enforce.usageOnly(connectivityHandler, "networkconnectivity", true))
 	gw.Mount("oauth_refresh", gateway.RefreshHandler()) // firebase-tools refreshes its sign-in here
 	gw.Mount("firebase", gw.FirebaseHandler())
+	gw.Mount("service_networking", enforce.usageOnly(gw.ServiceNetworkingHandler(), "servicenetworking", false))
 	rulesService := fsSvc
 	if rulesService == nil && cfg.Services["storage"].Enabled {
 		rulesService, err = firestore.Open(cfg.StateDir, firestore.Options{RulesGuard: enforce.guard})

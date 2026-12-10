@@ -69,6 +69,10 @@ type Request struct {
 	Body           []byte
 	// Timeout bounds the request once the container is up.
 	Timeout time.Duration
+	// StartupTimeout is how long a new instance may take to start, when
+	// that's longer than the pool's cold-start limit (a Cloud Run startup
+	// probe's window, say).
+	StartupTimeout time.Duration
 	// Done, when set, is told how the request ended: the status sent (500
 	// or 502 when the container couldn't start or answer), the response's
 	// size, and how long it took.

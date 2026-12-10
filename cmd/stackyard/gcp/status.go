@@ -3,6 +3,7 @@ package gcp
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -53,6 +54,10 @@ when it isn't running, so scripts can wait for it:
 				}
 			} else {
 				fmt.Fprint(out, "gcp-local isn't running. Start it with `stackyard gcp start`.\n\n")
+				if names := leftovers(cmd.Context(), cfg.StateDir); len(names) > 0 {
+					fmt.Fprintf(out, "A killed gcp-local left %d %s running (%s). `stackyard gcp stop` removes them, as the next start does.\n\n",
+						len(names), containersNoun(len(names)), strings.Join(names, ", "))
+				}
 			}
 			fmt.Fprintf(out, "Default project: %s\n", cfg.DefaultProject)
 			fmt.Fprintf(out, "State:           %s\n", cfg.StateDir)
