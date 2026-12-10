@@ -358,33 +358,26 @@ func (s *Service) startEmulator() (string, error) {
 		Image: s.opts.Image, Name: s.containerName(), Port: emulatorPort,
 		// Java runs as the container's first process, so it gets the stop
 		// signal (the image's launcher script would swallow it).
-		Command: []string{"java", "-Duser.language=en", "-cp", emulatorJar, "com.google.cloud.datastore.emulator.firestore.CloudFirestore"},
-		Args:    args,
-		Mounts:  map[string]string{s.stateDir: stateMount},
-		User:    fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // exports belong to the user
-		Labels:  s.containerLabels(),
+		Command:    []string{"java", "-Duser.language=en", "-cp", emulatorJar, "com.google.cloud.datastore.emulator.firestore.CloudFirestore"},
+		Args:       args,
+		Mounts:     map[string]string{s.stateDir: stateMount},
+		User:       fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), // exports belong to the user
+		Labels:     s.containerLabels(),
+		KeepOnExit: true, // its output says why, if it exits before it answers
 	})
 	if err != nil {
 		return "", fmt.Errorf("the emulator couldn't start: %v", err)
 	}
-	backstop := time.NewTimer(2 * time.Minute)
-	defer backstop.Stop()
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		if res, err := s.client.Get("http://" + addr + "/"); err == nil {
-			res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				break
-			}
+	err = containers.AwaitAnswer(s.ctx, rt, s.containerName(), 200*time.Millisecond, func() bool {
+		res, err := s.client.Get("http://" + addr + "/")
+		if err != nil {
+			return false
 		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			return "", errors.New("the emulator didn't answer within 2 minutes")
-		case <-s.ctx.Done():
-			return "", s.ctx.Err()
-		}
+		res.Body.Close()
+		return res.StatusCode == http.StatusOK
+	})
+	if err != nil {
+		return "", err
 	}
 	if err := s.checkMount(addr); err != nil {
 		return "", err

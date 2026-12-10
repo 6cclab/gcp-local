@@ -230,31 +230,26 @@ func (s *Service) startEmulator() (string, error) {
 	addr, err := rt.Start(s.ctx, containers.Container{
 		Image: s.opts.Image, Name: s.containerName(), Port: emulatorPort,
 		// Java runs as the container's first process, so it gets the stop signal.
-		Command: []string{"java", "-Duser.language=en", "-jar", jarMount + "/" + jar},
-		Args:    []string{"--host", "0.0.0.0", "--port", emulatorPort},
-		Mounts:  map[string]string{s.opts.CacheDir: jarMount + ":ro"},
-		Labels:  s.containerLabels(),
+		Command:    []string{"java", "-Duser.language=en", "-jar", jarMount + "/" + jar},
+		Args:       []string{"--host", "0.0.0.0", "--port", emulatorPort},
+		Mounts:     map[string]string{s.opts.CacheDir: jarMount + ":ro"},
+		Labels:     s.containerLabels(),
+		KeepOnExit: true, // its output says why, if it exits before it answers
 	})
 	if err != nil {
 		return "", fmt.Errorf("the emulator couldn't start: %v", err)
 	}
-	backstop := time.NewTimer(2 * time.Minute)
-	defer backstop.Stop()
-	tick := time.NewTicker(200 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		// Any answer means it's listening.
-		if res, err := s.client.Get("http://" + addr + "/.json?shallow=true&ns=gcp-local-ready"); err == nil {
-			res.Body.Close()
-			break
+	// Any answer means it's listening.
+	err = containers.AwaitAnswer(s.ctx, rt, s.containerName(), 200*time.Millisecond, func() bool {
+		res, err := s.client.Get("http://" + addr + "/.json?shallow=true&ns=gcp-local-ready")
+		if err != nil {
+			return false
 		}
-		select {
-		case <-tick.C:
-		case <-backstop.C:
-			return "", errors.New("the emulator didn't answer within 2 minutes")
-		case <-s.ctx.Done():
-			return "", s.ctx.Err()
-		}
+		res.Body.Close()
+		return true
+	})
+	if err != nil {
+		return "", err
 	}
 	s.importAll(addr)
 	for _, in := range s.instances() {

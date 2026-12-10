@@ -55,6 +55,10 @@ go run ./pkg/gcp/console/gencatalog   # after changing pkg/gcp/console/collectio
 go run ./pkg/aws/console/gencatalog   # after changing pkg/aws/console/types.txt or gencatalog/main.go
 ```
 
+On Colima, run the tests with `TMPDIR` under your home folder (`TMPDIR=~/.cache/stackyard-tmp go test ./...`):
+Colima shares only the home folder with its VM, so an emulator container can't write a test's state under
+`/var/folders` and exits (BigQuery's says `permission denied`).
+
 No CI job runs `go test` or the web tests. `.github/workflows/acceptance.yml` runs only the IaC
 acceptance test (nightly, and on pull requests that touch examples or the Terraform glue). Your
 local run is the only check, so run it.
