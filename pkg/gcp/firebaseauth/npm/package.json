@@ -1,0 +1,7 @@
+{
+  "name": "gcp-local-firebase-auth",
+  "private": true,
+  "dependencies": {
+    "firebase-tools": "15.38.1"
+  }
+}

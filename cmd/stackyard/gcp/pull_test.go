@@ -25,6 +25,7 @@ func TestPullPlan(t *testing.T) {
 	want := "gcr.io/buildpacks/builder:latest functions\n" +
 		"buildpacksio/pack:0.40.11 functions\n" +
 		"gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-emulators firestore,datastore,database,bigtable\n" +
+		"node:22.23.5-slim auth\n" +
 		"gcr.io/cloud-spanner-emulator/emulator:1.5.59 spanner\n" +
 		"ghcr.io/goccy/bigquery-emulator:0.8.1 bigquery\n" +
 		"redis:7.2 redis\n" +

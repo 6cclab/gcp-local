@@ -1822,6 +1822,34 @@ Built:
 - **IAM and IaC** cover the new APIs. The BigQuery Terraform example adds a routine, a row access
   policy, a scheduled query, a reservation and a connection.
 
+### Phase 51: Firebase Authentication
+
+So a Firebase app's local stack can run on gcp-local alone: the Realtime Database was there, and
+the Auth emulator was the piece missing.
+
+Built (`pkg/gcp/firebaseauth`, the `auth` service, port base + 29):
+- **The Firebase CLI's emulator**, proxied, started by the first request. It lives inside
+  firebase-tools (Node.js), and Google's standalone CLI binaries are x64 only, so gcp-local installs
+  the npm package into its cache and runs it in `node:22.23.5-slim`, native on arm64.
+  firebase-tools publishes no lockfile; gcp-local embeds one made for 15.38.1 and installs with
+  `npm ci --ignore-scripts`, so every one of the 626 packages is pinned and checked against its
+  integrity hash. A changed lockfile reinstalls.
+- **Accounts that survive restarts**, per project: saved a few seconds after a write and on stop,
+  loaded on start, in the files `firebase emulators:export` writes (`accounts.json` from
+  `accounts:batchGet`, `config.json` from the emulator config; loaded with `accounts:batchCreate`
+  and a config PATCH, as `--import` does). Requests with no project use the default project, as the
+  emulator's `--project`.
+- **Wiring**: `FIREBASE_AUTH_EMULATOR_HOST` in `stackyard gcp env`, `GCP_LOCAL_AUTH_IMAGE`, and
+  `stackyard gcp pull`.
+
+Not built: tenants' accounts aren't saved; blocking functions don't run (the emulator finds them
+through the CLI's functions emulator); the console shows the service under its plain name.
+
+Tests: a fake emulator for routing, saving and loading; a fake runtime for the install; and, with
+`STACKYARD_DOCKER_TESTS=1`, the real emulator through sign-up, a restart and sign-in in two
+projects. Checked by hand with the Firebase Admin SDK 13.10.0: create a user, set custom claims,
+`verifyIdToken` and `listUsers`, and the claims after a restart of gcp-local.
+
 ## Key Design Decisions
 1. **Per-service ports**: Each service on its own port for clean routing and isolation
 2. **Real REST endpoints**: Match GCP's actual URL patterns so clients need minimal config. For

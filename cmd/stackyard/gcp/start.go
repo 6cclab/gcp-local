@@ -38,6 +38,7 @@ import (
 	"github.com/6cclab/stackyard/pkg/gcp/dns"
 	"github.com/6cclab/stackyard/pkg/gcp/eventarc"
 	"github.com/6cclab/stackyard/pkg/gcp/events"
+	"github.com/6cclab/stackyard/pkg/gcp/firebaseauth"
 	"github.com/6cclab/stackyard/pkg/gcp/firestore"
 	"github.com/6cclab/stackyard/pkg/gcp/functions"
 	"github.com/6cclab/stackyard/pkg/gcp/gateway"
@@ -324,6 +325,16 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		defer db.Close()
 		gw.SetDatabaseRules(db.SetRules)
 		dbHandler = db.Handler()
+	}
+	// Firebase Authentication runs the Firebase CLI's emulator in Docker.
+	var authHandler http.Handler
+	if cfg.Services["auth"].Enabled {
+		fa, err := firebaseauth.Open(cfg.StateDir, firebaseauth.Options{Runtime: docker, Image: os.Getenv(envAuthImage), DefaultProject: cfg.DefaultProject})
+		if err != nil {
+			return fmt.Errorf("open Firebase Auth state: %w", err)
+		}
+		defer fa.Close()
+		authHandler = fa.Handler()
 	}
 	fns, err := functions.Open(cfg.StateDir, functions.Options{
 		Invoker: enforce.guard, IDTokens: idSigner, InternalKey: runInternalKey,
@@ -963,6 +974,7 @@ func runStart(cmd *cobra.Command, configPath string, ops *stackOps) error {
 		"bigtable":         guarded["bigtable"],
 		"datastore":        guarded["datastore"],
 		"database":         dbHandler,
+		"auth":             authHandler,
 		"compute":          enforce.wrap(computeHandler),
 		"tasks":            enforce.wrap(tasksHandler),
 		"scheduler":        enforce.wrap(schedulerHandler),
@@ -1353,6 +1365,9 @@ const (
 	// envDatabaseImage replaces the image the Realtime Database emulator's
 	// jar runs in.
 	envDatabaseImage = "GCP_LOCAL_DATABASE_IMAGE"
+	// envAuthImage replaces the Node.js image firebase-tools is installed
+	// and the Auth emulator runs in.
+	envAuthImage = "GCP_LOCAL_AUTH_IMAGE"
 )
 
 // containerEnv tells function containers where gcp-local's services are:
