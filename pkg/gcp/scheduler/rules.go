@@ -90,6 +90,8 @@ const (
 	defaultMaxBackoff = time.Hour
 	defaultDoublings  = 5
 	defaultDeadline   = 3 * time.Minute
+	// userAgent is the User-Agent of an HTTP target's requests.
+	userAgent = "Google-Cloud-Scheduler"
 )
 
 // checkJob validates a job and fills Cloud Scheduler's defaults.
@@ -112,6 +114,7 @@ func checkJob(j *schedulerpb.Job) error {
 		if ht.HttpMethod == schedulerpb.HttpMethod_HTTP_METHOD_UNSPECIFIED {
 			ht.HttpMethod = schedulerpb.HttpMethod_POST
 		}
+		defaultUserAgent(ht)
 		if len(ht.Body) > 0 && ht.HttpMethod != schedulerpb.HttpMethod_POST && ht.HttpMethod != schedulerpb.HttpMethod_PUT && ht.HttpMethod != schedulerpb.HttpMethod_PATCH {
 			return status.Errorf(codes.InvalidArgument, "A job with a body must be POST, PUT or PATCH, not %s.", ht.HttpMethod)
 		}
@@ -143,6 +146,20 @@ func checkJob(j *schedulerpb.Job) error {
 		return status.Error(codes.InvalidArgument, "min_backoff_duration is longer than max_backoff_duration.")
 	}
 	return nil
+}
+
+// defaultUserAgent gives an HTTP target the User-Agent header Cloud Scheduler
+// sends, unless it has its own: Cloud Scheduler always returns it. The Google
+// provider strips that value back out, and panics on a job without headers
+// (flattenCloudSchedulerJobHttpTargetHeaders).
+func defaultUserAgent(ht *schedulerpb.HttpTarget) {
+	if ht.Headers["User-Agent"] != "" {
+		return
+	}
+	if ht.Headers == nil {
+		ht.Headers = map[string]string{}
+	}
+	ht.Headers["User-Agent"] = userAgent
 }
 
 // fillRetry fills Cloud Scheduler's retry defaults.

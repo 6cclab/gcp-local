@@ -123,6 +123,9 @@ func Open(stateDir string, opts Options) (*Service, error) {
 				continue
 			}
 			n, _ := parseJobName(j.Name)
+			if ht := j.GetHttpTarget(); ht != nil {
+				defaultUserAgent(ht) // a job stored before it was set
+			}
 			if j.State == schedulerpb.Job_ENABLED && j.GetScheduleTime().AsTime().Before(now) {
 				j.ScheduleTime = timestamppb.New(nextRun(j, now))
 			}
@@ -528,7 +531,7 @@ func (s *Service) sendHTTP(j *schedulerpb.Job, scheduledFor, now time.Time) *sta
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
 	n, _ := parseJobName(j.Name)
-	req.Header.Set("User-Agent", "Google-Cloud-Scheduler")
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("X-CloudScheduler", "true")
 	req.Header.Set("X-CloudScheduler-JobName", n.ID)
 	req.Header.Set("X-CloudScheduler-ScheduleTime", scheduledFor.UTC().Format(time.RFC3339))
