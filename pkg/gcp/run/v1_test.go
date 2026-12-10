@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"cloud.google.com/go/run/apiv2/runpb"
 	runv1 "google.golang.org/api/run/v1"
 )
 
@@ -60,5 +61,23 @@ func TestV1Delete(t *testing.T) {
 	}
 	if code := do(http.MethodDelete); code != 404 {
 		t.Fatalf("second delete: %d", code)
+	}
+}
+
+// A failed deploy reads as Knative reports one: Ready False, with a reason.
+func TestV1FailedReadyHasAReason(t *testing.T) {
+	svc := &runpb.Service{
+		Name:     "projects/p/locations/us-central1/services/api",
+		Template: &runpb.RevisionTemplate{},
+		TerminalCondition: &runpb.Condition{Type: "Ready", State: runpb.Condition_CONDITION_FAILED,
+			Message: "Image us-docker.pkg.dev/p/r/api:1 couldn't be pulled"},
+	}
+	got := toV1(svc, "p").Status.Conditions
+	if len(got) != 1 || got[0].Status != "False" || got[0].Reason != "RevisionFailed" || got[0].Message == "" {
+		t.Fatalf("conditions: %+v", got[0])
+	}
+	svc.TerminalCondition.State = runpb.Condition_CONDITION_SUCCEEDED
+	if got := toV1(svc, "p").Status.Conditions[0]; got.Status != "True" || got.Reason != "" {
+		t.Fatalf("a ready service has a reason: %+v", got)
 	}
 }

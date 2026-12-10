@@ -227,14 +227,17 @@ func toV1(svc *runpb.Service, namespace string) *runv1.Service {
 		if c == nil {
 			continue
 		}
-		state := "Unknown"
+		state, reason := "Unknown", ""
 		switch c.State {
 		case runpb.Condition_CONDITION_SUCCEEDED:
 			state = "True"
 		case runpb.Condition_CONDITION_FAILED:
 			state = "False"
+			if c.Type == "Ready" {
+				reason = "RevisionFailed" // Knative's reason when the latest revision didn't become ready
+			}
 		}
-		out.Status.Conditions = append(out.Status.Conditions, &runv1.GoogleCloudRunV1Condition{Type: c.Type, Status: state, Message: c.Message})
+		out.Status.Conditions = append(out.Status.Conditions, &runv1.GoogleCloudRunV1Condition{Type: c.Type, Status: state, Reason: reason, Message: c.Message})
 	}
 	return out
 }
