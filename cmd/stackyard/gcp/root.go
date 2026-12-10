@@ -21,7 +21,7 @@ with STORAGE_EMULATOR_HOST=localhost:9001 for Cloud Storage.`,
 
 	root.AddCommand(
 		newStartCmd(&configPath),
-		newStopCmd(),
+		newStopCmd(&configPath),
 		newStatusCmd(&configPath),
 		newEnvCmd(&configPath),
 		newPullCmd(),

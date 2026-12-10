@@ -2292,7 +2292,8 @@ a project in them, a group with a member, and folder and organization grants.
 
 ```sh
 stackyard gcp start                 # run every service, in the foreground
-stackyard gcp stop                  # stop a running gcp-local
+stackyard gcp stop                  # stop a running gcp-local; with none running, remove the
+                                    # containers a killed one (SIGKILL) left, which `status` lists
 stackyard gcp status                # whether it's running (exit 3 if not), and its settings
 stackyard gcp env [--unset]         # variables for client libraries and gcloud: eval "$(stackyard gcp env)"
 stackyard gcp pull [SERVICE...]     # fetch the Docker images services run, before first use

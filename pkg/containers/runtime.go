@@ -454,19 +454,32 @@ func (d *Docker) StopAll(ctx context.Context, labels map[string]string) error {
 	if len(labels) == 0 {
 		return errors.New("StopAll needs a label: without one it would remove every container")
 	}
-	args := []string{"ps", "-aq"}
+	ids, err := d.list(ctx, labels, "{{.ID}}")
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return d.run(ctx, nil, append([]string{"rm", "-f"}, ids...)...)
+}
+
+// Names lists the names of every container, running or not, that has all
+// the labels.
+func (d *Docker) Names(ctx context.Context, labels map[string]string) ([]string, error) {
+	if len(labels) == 0 {
+		return nil, errors.New("Names needs a label: without one it would list every container")
+	}
+	return d.list(ctx, labels, "{{.Names}}")
+}
+
+func (d *Docker) list(ctx context.Context, labels map[string]string, format string) ([]string, error) {
+	args := []string{"ps", "-a", "--format", format}
 	for _, k := range SortedKeys(labels) {
 		args = append(args, "--filter", "label="+k+"="+labels[k]) // Docker matches all of them
 	}
 	var out bytes.Buffer
 	if err := d.run(ctx, &out, args...); err != nil {
-		return err
+		return nil, err
 	}
-	ids := strings.Fields(out.String())
-	if len(ids) == 0 {
-		return nil
-	}
-	return d.run(ctx, nil, append([]string{"rm", "-f"}, ids...)...)
+	return strings.Fields(out.String()), nil
 }
 
 // Stat is a running container and the memory it uses.
