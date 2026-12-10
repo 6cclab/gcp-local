@@ -199,7 +199,7 @@ func (d *Docker) Pull(ctx context.Context, image string, log *bytes.Buffer) erro
 	if d.HasImage(ctx, image) {
 		return nil // a local image, or one pulled before
 	}
-	return d.run(ctx, log, "pull", image)
+	return d.pull(ctx, image, log)
 }
 
 // PullPlatform fetches an image for an explicitly selected architecture.
@@ -221,7 +221,7 @@ func (d *Docker) PullRegistry(ctx context.Context, image string, log *bytes.Buff
 	if err := d.Available(ctx); err != nil {
 		return err
 	}
-	return d.run(ctx, log, "pull", image)
+	return d.pull(ctx, image, log)
 }
 
 func (d *Docker) Start(ctx context.Context, c Container) (string, error) {

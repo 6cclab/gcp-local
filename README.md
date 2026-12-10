@@ -1704,7 +1704,12 @@ Repositories report Google Cloud's `registry_uri` (`europe-west1-docker.pkg.dev/
 so configs that build image names from it don't change. A Cloud Run service or job whose image is
 `europe-west1-docker.pkg.dev/my-project/containers/my-app:1` runs the image pushed above. Images in
 repositories gcp-local doesn't have, like Google's public `us-docker.pkg.dev/cloudrun/...`, are
-pulled from Google as usual. Immutable
+pulled from Google as usual. gcp-local fetches a service's or job's image from the local registry
+itself, for the Docker daemon's platform, and loads it into Docker (`docker load`), so it runs when the
+daemon is in a VM whose `localhost` isn't this machine's (Colima). Pushing goes through the daemon, so
+there `docker push localhost:9012/...` can't reach gcp-local: push from this machine with
+[crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane) instead
+(`crane push --insecure image.tar localhost:9012/...`). Immutable
 tags are enforced. Since the location isn't in the local address, two repositories with the same ID
 in different locations of one project can't be told apart by the registry.
 
